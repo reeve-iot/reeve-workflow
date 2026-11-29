@@ -93,7 +93,14 @@ function url(baseUrl: string, operation: string, route: Route, args: UnknownArgs
     if (value !== undefined && value !== null) query.append(name, String(value))
   }
   const search = query.toString()
-  return `${baseUrl.replace(/\/+$/, '')}${path}${search === '' ? '' : `?${search}`}`
+  return `${withoutTrailingSlashes(baseUrl)}${path}${search === '' ? '' : `?${search}`}`
+}
+
+/** Drops the trailing slashes of a base URL in one pass; a `/\/+$/` replace is quadratic on a run of slashes. */
+function withoutTrailingSlashes(value: string): string {
+  let end = value.length
+  while (end > 0 && value.charCodeAt(end - 1) === 0x2f) end--
+  return value.slice(0, end)
 }
 
 function build<Ops extends OperationSet<Ops>>(

@@ -48,6 +48,13 @@ describe('templateOf', () => {
       '/api/workflows/{id}/versions/{versionNumber}',
     )
   })
+
+  it('stays linear on a run of unclosed constraints', () => {
+    const path = `api/${'{{0:'.repeat(50_000)}`
+    const started = performance.now()
+    expect(templateOf(path)).toBe(`/${path}`)
+    expect(performance.now() - started).toBeLessThan(1_000)
+  })
 })
 
 describe('generateTypes', () => {

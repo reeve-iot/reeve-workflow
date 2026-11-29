@@ -38,7 +38,8 @@ export function translate(term: string): string {
 
 /** Strips the route constraints the server's template carries: `{id:guid}` is `{id}` to a caller. */
 export function templateOf(path: string): string {
-  return `/${path.replace(/\{(\w+):[^}]+\}/g, '{$1}')}`
+  // `[^{}]` and not `[^}]`: a constraint never opens a brace, and letting it would make the match quadratic on `{{0:`.
+  return `/${path.replace(/\{(\w+):[^{}]+\}/g, '{$1}')}`
 }
 
 /** What one success resolves to, and whether the client should expect a body at all. */
