@@ -4,6 +4,8 @@ Reeve Workflow is a workflow-graph engine in two halves that ship separately. Fo
 graph; twelve NuGet packages execute one. Either half works without the other: the editor runs against any server
 that speaks the same HTTP surface, and the engine runs with no editor at all.
 
+Part of [Reeve](https://reeve-iot.dev). Available on [NuGet](https://www.nuget.org/packages/ReeveWorkflow.Core).
+
 All packages carry one version number and are MIT licensed.
 
 ## Which package do I need?
