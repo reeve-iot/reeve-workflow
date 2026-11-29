@@ -24,6 +24,12 @@ function requestFor(fetch: typeof globalThis.fetch): { url: string; init: Reques
 }
 
 describe('url building', () => {
+  it('drops every trailing slash of the base URL', async () => {
+    const fetch = respondWith({})
+    await clientOver(fetch, 'https://host///').getWorkflow({ id: 'w1' })
+    expect(requestFor(fetch).url).toBe('https://host/api/workflows/w1')
+  })
+
   it('substitutes a path parameter and escapes what it substitutes', async () => {
     const fetch = respondWith({})
     await clientOver(fetch).getWorkflow({ id: 'a/b' })
