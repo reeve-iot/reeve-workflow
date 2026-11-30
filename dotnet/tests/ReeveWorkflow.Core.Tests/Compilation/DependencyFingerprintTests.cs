@@ -191,7 +191,7 @@ public class DependencyFingerprintTests
             Version(With(round with { Capability = round.Capability + "x" })),
         };
 
-        moved.Should().OnlyContain(v => v != DependencyFingerprint.CompilerVersion).And.OnlyHaveUniqueItems();
+        moved.Should().NotBeEmpty().And.OnlyContain(v => v != DependencyFingerprint.CompilerVersion).And.OnlyHaveUniqueItems();
     }
 
     [Fact]

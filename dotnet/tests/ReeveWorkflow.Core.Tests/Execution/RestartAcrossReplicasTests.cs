@@ -233,7 +233,7 @@ public sealed class RestartAcrossReplicasTests
         var trigger = replica.Coordinator.AcquireAsync(CancellationToken.None);
 
         await WaitUntilAsync(() => Task.FromResult(replica.Signal.Published.Count(sent => sent.Channel == Channel) >= 2));
-        replica.Signal.Published.Where(sent => sent.Channel == Channel).Should().OnlyContain(sent => sent.Payload == "1");
+        replica.Signal.Published.Where(sent => sent.Channel == Channel).Should().NotBeEmpty().And.OnlyContain(sent => sent.Payload == "1");
         cluster.Lock.HeldByPeer = false;
         await (await trigger.WaitAsync(Patience)).Lease!.DisposeAsync();
     }

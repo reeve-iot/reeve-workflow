@@ -39,7 +39,7 @@ public class RootOutputMappingCompilationTests
 
         var result = WorkflowCompiler.Compile(graph, Blocks(), Signature(outputs: [("final", PortValueType.String, true)]));
 
-        result.Diagnostics.Should().OnlyContain(d => d.RuleId == CompilationRules.WirePortUnknown && d.NodeId == "wo")
+        result.Diagnostics.Should().NotBeEmpty().And.OnlyContain(d => d.RuleId == CompilationRules.WirePortUnknown && d.NodeId == "wo")
             .And.Subject.Select(d => d.PortName).Should().BeEquivalentTo(["extra", "echo"]);
     }
 

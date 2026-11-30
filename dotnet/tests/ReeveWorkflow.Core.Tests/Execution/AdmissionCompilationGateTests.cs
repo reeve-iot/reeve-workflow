@@ -136,7 +136,7 @@ public sealed class AdmissionCompilationGateTests
 
         var entries = world.Journal.Entries[row.Id];
         entries.Select(e => e.NodeId).Should().Equal(refusal.Diagnostics.Select(d => d.NodeId));
-        entries.Should().OnlyContain(e => e.Level == LogEntryLevel.Error);
+        entries.Should().NotBeEmpty().And.OnlyContain(e => e.Level == LogEntryLevel.Error);
         entries.Select(e => JsonDocument.Parse(e.DataJson!).RootElement.GetProperty("ruleId").GetString())
             .Should().Equal(refusal.Diagnostics.Select(d => d.RuleId));
     }
@@ -344,7 +344,7 @@ public sealed class AdmissionCompilationGateTests
         var entries = world.Journal.Entries[row.Id];
         entries.Select(e => JsonDocument.Parse(e.DataJson!).RootElement.GetProperty("ruleId").GetString())
             .Should().BeEquivalentTo([CompilationRules.BlockTypeUnknown, CompilationRules.BlockTypeIdTooLong]);
-        entries.Should().OnlyContain(e => e.Message.Length == 4000);
+        entries.Should().NotBeEmpty().And.OnlyContain(e => e.Message.Length == 4000);
     }
 
     [Theory]

@@ -21,7 +21,7 @@ public sealed class WorkflowDefinitionSecretsTests
 
         var masked = Mask(text, withCodec: true);
 
-        Literals(masked).Should().AllSatisfy(literal => literal.Should().Equal(
+        Literals(masked).Should().NotBeEmpty().And.AllSatisfy(literal => literal.Should().Equal(
             ("Accept", "text/plain"), ("X-Custom", "***"), ("Authorization", "***"), ("Authorization-Backup", Reference), ("X-Ref", Reference)));
     }
 

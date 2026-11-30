@@ -45,7 +45,7 @@ public sealed class WorkflowEditorTransactionTests
         await db.EditAsync(editor => editor.UpdateAsync(Owner, created.Workflow.Id,
             new UpdateWorkflowRequest("Ship", null, Definition)));
 
-        recorder.Intents.Select(i => i.HostMetadata).Should().AllSatisfy(metadata => metadata.Should().BeNull());
+        recorder.Intents.Select(i => i.HostMetadata).Should().NotBeEmpty().And.AllSatisfy(metadata => metadata.Should().BeNull());
     }
 
     [Fact]

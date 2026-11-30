@@ -34,7 +34,7 @@ public sealed class StoredVersionComparisonTests
             .SelectMany(kind => kind.Fields.Select(field => $"{kind.Name}.{field.Key}"));
 
         StoredVersionComparison.Fields.Select(f => f.Label).Should().BeEquivalentTo(table);
-        StoredVersionComparison.Fields.Should().OnlyContain(f => f.Says.Length > 0);
+        StoredVersionComparison.Fields.Should().NotBeEmpty().And.OnlyContain(f => f.Says.Length > 0);
         StoredVersionComparison.Fields.Where(f => !f.Compared).Select(f => f.Label).Should().BeEquivalentTo(NotCompared);
     }
 

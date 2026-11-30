@@ -77,7 +77,7 @@ public sealed class WorkflowApiSurfaceTests
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        named.Should().OnlyContain(name => described.Contains(name),
+        named.Should().NotBeEmpty().And.OnlyContain(name => described.Contains(name),
             because: "a reference with no shape behind it generates a type name that does not exist, and "
                      + "the generator would emit code that cannot compile");
     }
@@ -85,7 +85,7 @@ public sealed class WorkflowApiSurfaceTests
     [Fact]
     public void Every_endpoint_declares_what_it_answers_with()
     {
-        Describe().Endpoints.Should().OnlyContain(e => e.Responses.Count > 0,
+        Describe().Endpoints.Should().NotBeEmpty().And.OnlyContain(e => e.Responses.Count > 0,
             because: "a minimal API carries no response metadata by itself; an endpoint that declares none "
                      + "is generated as returning nothing, whatever it really returns");
     }

@@ -40,7 +40,7 @@ public sealed class WorkflowTypeRegistryTests
         types.Select(t => (t.Name, t.Owner)).Should().BeEquivalentTo(
             new[] { "Boolean", "DateTime", "Int", "Json", "Number", "String" }.Select(n => (n, "library")));
         types.Single(t => t.Name == "Int").WidensTo.Should().Equal("Number");
-        types.Where(t => t.Name != "Int").Select(t => t.WidensTo.Count).Should().OnlyContain(c => c == 0);
+        types.Where(t => t.Name != "Int").Select(t => t.WidensTo.Count).Should().NotBeEmpty().And.OnlyContain(c => c == 0);
         registry.Current.Constructors.Should().BeEquivalentTo(
         [
             new RegisteredPortConstructor("Collection", "library", WorkflowTypeVariance.Covariant, null, null, [WorkflowCapability.Iterable]),

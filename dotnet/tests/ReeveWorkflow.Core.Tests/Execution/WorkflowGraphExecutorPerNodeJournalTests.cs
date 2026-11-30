@@ -19,7 +19,7 @@ public sealed class WorkflowGraphExecutorPerNodeJournalTests
         debug.Run.Status.Should().Be(WorkflowExecutionStatus.Succeeded);
         var perNode = debug.Entries.Where(entry => entry.Level == LogEntryLevel.Debug).ToArray();
         perNode.Should().HaveCount(4);
-        perNode.GroupBy(entry => entry.NodeId).Select(group => group.Count()).Should().OnlyContain(count => count == 2);
+        perNode.GroupBy(entry => entry.NodeId).Select(group => group.Count()).Should().NotBeEmpty().And.OnlyContain(count => count == 2);
     }
 
     private static async Task<(WorkflowExecutionLog Run, WorkflowExecutionLogEntry[] Entries)> ExecuteAsync(bool debug)

@@ -53,7 +53,7 @@ public sealed class BlockCatalogueDescriptionTests
         http.GetProperty("inputs").EnumerateArray()
             .Where(p => p.GetProperty("secretValues").GetBoolean()).Select(p => p.GetProperty("name").GetString())
             .Should().Equal("Headers");
-        http.GetProperty("outputs").EnumerateArray().Should().OnlyContain(p => !p.GetProperty("secretValues").GetBoolean());
+        http.GetProperty("outputs").EnumerateArray().Should().NotBeEmpty().And.OnlyContain(p => !p.GetProperty("secretValues").GetBoolean());
     }
 
     [Fact]

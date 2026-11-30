@@ -34,7 +34,7 @@ public sealed class CompilationSweepTests : IDisposable
 
         listed.Select(v => v.Version.Id).Should().BeEquivalentTo([withHistory.Current, withDraft.Current, plain.Current]);
         listed.Should().OnlyHaveUniqueItems(v => v.Version.Id);
-        listed.Should().OnlyContain(v => v.WorkflowId == v.Version.WorkflowId);
+        listed.Should().NotBeEmpty().And.OnlyContain(v => v.WorkflowId == v.Version.WorkflowId);
     }
 
     [Fact]

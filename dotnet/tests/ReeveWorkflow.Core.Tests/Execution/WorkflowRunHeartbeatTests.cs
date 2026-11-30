@@ -215,7 +215,7 @@ public sealed class WorkflowRunHeartbeatTests
         await run.WaitAsync(Patience);
 
         world.RunState.Completions.Should().ContainSingle().Which.Status.Should().Be(WorkflowRunStateStatus.Completed);
-        slots.Renewed.Should().OnlyContain(token => token == slots.Taken.Single(), "the slot renewed is the one taken");
+        slots.Renewed.Should().NotBeEmpty().And.OnlyContain(token => token == slots.Taken.Single(), "the slot renewed is the one taken");
     }
 
     [Fact]

@@ -192,7 +192,7 @@ public sealed class WorkflowEngineTests
         engine.Dispose();
 
         signal.SubscriptionCount.Should().Be(0);
-        clock.Timers.Should().OnlyContain(timer => timer.Disposed);
+        clock.Timers.Should().NotBeEmpty().And.OnlyContain(timer => timer.Disposed);
     }
 
     [Fact]
@@ -590,7 +590,7 @@ public sealed class WorkflowEngineTests
 
         var ours = OfWorkflow(started, world.WorkNodeWorkflowId);
         ours.Select(a => a.OperationName).Should().Contain(["workflow.execute", "workflow.block.execute"]);
-        ours.Should().OnlyContain(a => a.Source.Name == "ReeveWorkflow");
+        ours.Should().NotBeEmpty().And.OnlyContain(a => a.Source.Name == "ReeveWorkflow");
         started.Should().NotContain(a => a.Source.Name.StartsWith("Reeve.Infrastructure", StringComparison.Ordinal));
     }
 
@@ -609,7 +609,7 @@ public sealed class WorkflowEngineTests
 
         var ours = OfWorkflow(started, world.WorkNodeWorkflowId);
         ours.Select(a => a.OperationName).Should().Contain(["workflow.execute", "workflow.block.execute"]);
-        ours.Should().OnlyContain(a => a.Source.Name == "acme.dispatch.workflows",
+        ours.Should().NotBeEmpty().And.OnlyContain(a => a.Source.Name == "acme.dispatch.workflows",
             "a rename this library half-applied drops every trace the host's collector is subscribed to");
     }
 

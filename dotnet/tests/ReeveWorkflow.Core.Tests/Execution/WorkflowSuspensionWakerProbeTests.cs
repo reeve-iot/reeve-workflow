@@ -31,12 +31,12 @@ public sealed class WorkflowSuspensionWakerProbeTests
         await waker.WakeOnceAsync(default);
         await waker.WakeOnceAsync(default);
 
-        store.ProbeCalls.Select(call => call.After).Should().OnlyContain(after => after == Retake);
+        store.ProbeCalls.Select(call => call.After).Should().NotBeEmpty().And.OnlyContain(after => after == Retake);
         store.ProbeCalls[0].Cursor.AfterTakenAtUtc.Should().BeNull("a replica that starts reads every take there is once");
         store.ProbeCalls[1].Cursor.AfterTakenAtUtc.Should().Be(Now - Retake);
         store.ProbeCalls[2].Cursor.AfterTakenAtUtc.Should().Be(Now.AddSeconds(5) - Retake,
             "the range the probe reads stays one cutoff wide while the table is idle");
-        store.ProbeCalls.Select(call => call.Cursor.AfterSuspensionId).Should().OnlyContain(id => id == null);
+        store.ProbeCalls.Select(call => call.Cursor.AfterSuspensionId).Should().NotBeEmpty().And.OnlyContain(id => id == null);
         store.Looks.Should().Be(0);
         store.Scans.Should().Be(0);
     }
@@ -50,8 +50,8 @@ public sealed class WorkflowSuspensionWakerProbeTests
         await waker.WakeOnceAsync(default);
         await waker.WakeOnceAsync(default);
 
-        store.ProbeCalls.Select(call => call.After).Should().OnlyContain(after => after == null);
-        store.ProbeCalls.Select(call => call.Cursor).Should().OnlyContain(cursor => cursor == WorkflowAbandonedTakeCursor.Start);
+        store.ProbeCalls.Select(call => call.After).Should().NotBeEmpty().And.OnlyContain(after => after == null);
+        store.ProbeCalls.Select(call => call.Cursor).Should().NotBeEmpty().And.OnlyContain(cursor => cursor == WorkflowAbandonedTakeCursor.Start);
         store.Looks.Should().Be(0);
     }
 

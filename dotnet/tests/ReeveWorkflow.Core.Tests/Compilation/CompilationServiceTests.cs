@@ -780,8 +780,8 @@ public class CompilationServiceTests
         var results = await Task.WhenAll(
             Enumerable.Range(0, 16).Select(_ => world.Service.EnsureAsync(version, null, CancellationToken.None)));
 
-        results.Should().AllSatisfy(v => v.DependencyHash.Should().Be(results[0].DependencyHash));
-        results.Should().AllSatisfy(v => v.IsValid.Should().BeTrue());
+        results.Should().NotBeEmpty().And.AllSatisfy(v => v.DependencyHash.Should().Be(results[0].DependencyHash));
+        results.Should().NotBeEmpty().And.AllSatisfy(v => v.IsValid.Should().BeTrue());
     }
 
     [Fact]
@@ -1265,7 +1265,7 @@ public class CompilationServiceTests
         var results = await calls;
 
         store.MaxConcurrentFinds.Should().BeGreaterThan(1, "the calls must have genuinely overlapped inside the store");
-        results.Should().AllSatisfy(v => v.IsValid.Should().BeTrue());
+        results.Should().NotBeEmpty().And.AllSatisfy(v => v.IsValid.Should().BeTrue());
     }
 
     [Fact]

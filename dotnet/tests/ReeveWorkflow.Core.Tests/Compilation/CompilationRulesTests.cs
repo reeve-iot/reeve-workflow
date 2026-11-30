@@ -26,7 +26,7 @@ public class CompilationRulesTests
     {
         var values = RuleValues().ToList();
 
-        values.Should().OnlyContain(id => Regex.IsMatch(id, "^[a-z]+(-[a-z]+)*$"));
+        values.Should().NotBeEmpty().And.OnlyContain(id => Regex.IsMatch(id, "^[a-z]+(-[a-z]+)*$"));
         values.Should().OnlyHaveUniqueItems();
     }
 

@@ -80,7 +80,7 @@ public sealed class ExpressionSyntaxCacheTests
             return ExpressionSyntaxCache.ParseCached(hotSource);
         })));
 
-        results.Should().OnlyContain(tree => ReferenceEquals(tree, hotTree));
+        results.Should().NotBeEmpty().And.OnlyContain(tree => ReferenceEquals(tree, hotTree));
     }
 
     [Fact]

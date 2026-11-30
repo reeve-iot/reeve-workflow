@@ -95,7 +95,7 @@ public sealed class SubWorkflowBlockTests
 
         outcomes.Should().HaveCount(maxDepth);
         outcomes[0].Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain("depth");
-        outcomes.Skip(1).Should().AllSatisfy(e => e.Should().BeNull());
+        outcomes.Skip(1).Should().NotBeEmpty().And.AllSatisfy(e => e.Should().BeNull());
     }
 
     [Fact]

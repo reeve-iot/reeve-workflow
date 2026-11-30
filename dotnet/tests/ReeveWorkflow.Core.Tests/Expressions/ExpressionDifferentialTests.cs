@@ -121,7 +121,7 @@ public sealed class ExpressionDifferentialTests
         foreach (var expression in ExpressionGrid.Grid())
         {
             if (ExpressionTyper.Type(expression, Scopes.Typing("workflow")).Tree is { } tree)
-                Overloads(tree).Should().OnlyContain(id => Failures.ContainsKey(id), expression);
+                Overloads(tree).Should().NotBeEmpty().And.OnlyContain(id => Failures.ContainsKey(id), expression);
         }
     }
 
