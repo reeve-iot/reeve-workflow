@@ -70,6 +70,7 @@ public sealed class WhileLoopBlock : IWorkflowBlockPlugin
         var iteration = 0;
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (iteration >= maxIterations)
                 throw new InvalidOperationException(
                     $"WhileLoop exceeded the maximum iteration limit of {maxIterations}.");
@@ -154,6 +155,7 @@ public sealed class ForLoopBlock : IWorkflowBlockPlugin
 
         while ((step > 0 && current < to) || (step < 0 && current > to))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (index >= maxIterations)
                 throw new InvalidOperationException(
                     $"ForLoop exceeded the maximum iteration limit of {maxIterations}.");
@@ -266,6 +268,7 @@ public sealed class IterateOverBlock : IWorkflowBlockPlugin
 
         foreach (var item in collection)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (index >= maxItems)
                 throw new InvalidOperationException(
                     $"IterateOver exceeded the maximum item limit of {maxItems}.");

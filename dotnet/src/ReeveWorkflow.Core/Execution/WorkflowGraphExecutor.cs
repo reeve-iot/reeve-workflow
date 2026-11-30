@@ -591,6 +591,7 @@ public sealed class WorkflowGraphExecutor
                 }
 
                 outputs = ValueGate.Outputs(compiledNode, outputs);
+                WorkflowOutputSize.EnsureWithin(node.NodeId, outputs, _options.MaxNodeOutputBytes);
                 executedOutputs[node.NodeId] = outputs;
                 if (depth == 0)
                     runWrites?.OutputFragments.Record(node.NodeId, outputs, compiledNode, _options.MaxCheckpointBytes);
@@ -1539,6 +1540,23 @@ public sealed class WorkflowGraphExecutorOptions
     /// run from its start.</summary>
     public int MaxCheckpointBytes { get; init; } = 256 * 1024;
 
+    /// <summary>The default of <see cref="MaxNodeOutputBytes"/>: 16 MiB.</summary>
+    public const long DefaultMaxNodeOutputBytes = 16L * 1024 * 1024;
+
+    /// <summary>The hard cap on what one node may output, measured as the approximate size of its outputs written as
+    /// JSON (a string counts its length). A node whose outputs are larger fails with
+    /// <see cref="ReeveWorkflow.Abstractions.WorkflowErrorCodes.BlockOutputTooLarge"/> before the value is kept, so a graph
+    /// that grows a value on every pass of a loop stops at this bound instead of exhausting the host's memory. Unlike
+    /// <see cref="MaxPayloadValueBytes"/>, which only trims what a trace writes, this one fails the node. 16 MiB by default;
+    /// must be positive.</summary>
+    public long MaxNodeOutputBytes
+    {
+        get;
+        init => field = value > 0
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "MaxNodeOutputBytes must be positive.");
+    } = DefaultMaxNodeOutputBytes;
+
     /// <summary>The clock a node's deadline and its retry backoff wait on. Null is the system clock. A parked sleep is
     /// not on it: the waker wakes that against the store's clock.</summary>
     public TimeProvider? TimeProvider { get; init; }
@@ -1561,6 +1579,7 @@ public sealed class WorkflowGraphExecutorOptions
             MaxSuspendPayloadBytes = settings.MaxSuspendPayloadBytes,
             RunStateWriteMode = settings.RunStateWriteMode,
             MaxCheckpointBytes = settings.MaxCheckpointBytes,
+            MaxNodeOutputBytes = settings.MaxNodeOutputBytes,
             RetryOnlyIdempotentBlocks = settings.RetryOnlyIdempotentBlocks,
             DefaultContainerTimeoutSeconds = settings.DefaultContainerTimeoutSeconds,
             TimeProvider = settings.TimeProvider
