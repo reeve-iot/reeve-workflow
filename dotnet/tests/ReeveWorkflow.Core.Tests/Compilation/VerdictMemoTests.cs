@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Compilation;
 
 namespace ReeveWorkflow.Core.Tests.Compilation;
@@ -242,7 +242,7 @@ public class VerdictMemoTests
         memo.Replace(installed[0].Id, installed[0].Entry, Entry()).Should().BeTrue();
 
         memo.Count.Should().Be(4);
-        ids.Should().AllSatisfy(id => memo.Read(id).Should().NotBeNull());
+        ids.Should().NotBeEmpty().And.AllSatisfy(id => memo.Read(id).Should().NotBeNull());
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public class VerdictMemoTests
 
         var results = await Task.WhenAll(installs).WaitAsync(Deadline);
 
-        results.Should().AllSatisfy(r => r.Installed.Should().Be(installsEach, "every id was new, so every install lands"));
+        results.Should().NotBeEmpty().And.AllSatisfy(r => r.Installed.Should().Be(installsEach, "every id was new, so every install lands"));
         results.SelectMany(r => r.Counts).Should().HaveCount(writers * installsEach)
             .And.OnlyContain(c => c >= floor && c <= capacity);
         memo.Count.Should().BeInRange(floor, capacity);
@@ -329,7 +329,7 @@ public class VerdictMemoTests
         await Task.WhenAll(installs).WaitAsync(Deadline);
         var missed = await Task.WhenAll(misses).WaitAsync(Deadline);
 
-        missed.Should().AllSatisfy(m => m.Should().Be(0));
+        missed.Should().NotBeEmpty().And.AllSatisfy(m => m.Should().Be(0));
     }
 
     [Fact]

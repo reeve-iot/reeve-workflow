@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
@@ -77,7 +77,7 @@ public sealed class WorkflowVersionDataCacheTests
                 _ = entry.DigestFor(null, null);
                 return entry;
             })));
-        entries.Should().OnlyContain(entry => ReferenceEquals(entry, entries[0]));
+        entries.Should().NotBeEmpty().And.OnlyContain(entry => ReferenceEquals(entry, entries[0]));
         entries.Select(entry => entry.Definition).Distinct(ReferenceEqualityComparer.Instance).Should().ContainSingle();
         entries.Select(entry => entry.DigestFor(null, null)).Distinct(ReferenceEqualityComparer.Instance).Should().ContainSingle();
     }

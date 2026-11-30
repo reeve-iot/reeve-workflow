@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;

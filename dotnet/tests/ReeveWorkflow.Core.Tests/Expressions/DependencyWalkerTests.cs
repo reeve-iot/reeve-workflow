@@ -1,5 +1,5 @@
 #pragma warning disable CA1861
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Expressions;
 using Xunit;
 

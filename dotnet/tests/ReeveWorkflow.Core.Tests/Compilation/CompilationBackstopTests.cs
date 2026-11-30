@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -127,7 +127,7 @@ public class CompilationBackstopTests
     }
 
     public static TheoryData<Exception> HostFaults() =>
-        new(new InvalidOperationException("host down"), new ArgumentException("host down"), new HttpRequestException("host down"));
+        new() { new InvalidOperationException("host down"), new ArgumentException("host down"), new HttpRequestException("host down") };
 
     [Theory]
     [MemberData(nameof(HostFaults))]
@@ -196,7 +196,7 @@ public class CompilationBackstopTests
         result.Fault.Should().BeSameAs(error);
     }
 
-    public static TheoryData<Exception> NotCaught() => new(new OperationCanceledException(), new TaskCanceledException(), new OutOfMemoryException(), new InsufficientMemoryException());
+    public static TheoryData<Exception> NotCaught() => new() { new OperationCanceledException(), new TaskCanceledException(), new OutOfMemoryException(), new InsufficientMemoryException() };
 
     [Theory]
     [MemberData(nameof(NotCaught))]

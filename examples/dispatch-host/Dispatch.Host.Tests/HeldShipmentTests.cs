@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Dispatch.Host.Freight;
 using Microsoft.Extensions.DependencyInjection;
 using ReeveWorkflow.Core.Execution;

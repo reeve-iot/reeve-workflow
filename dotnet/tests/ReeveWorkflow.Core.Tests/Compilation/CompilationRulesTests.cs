@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Tests.TestSupport;
 
@@ -26,7 +26,7 @@ public class CompilationRulesTests
     {
         var values = RuleValues().ToList();
 
-        values.Should().OnlyContain(id => Regex.IsMatch(id, "^[a-z]+(-[a-z]+)*$"));
+        values.Should().NotBeEmpty().And.OnlyContain(id => Regex.IsMatch(id, "^[a-z]+(-[a-z]+)*$"));
         values.Should().OnlyHaveUniqueItems();
     }
 

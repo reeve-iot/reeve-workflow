@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Hosting.Defaults;

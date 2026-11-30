@@ -1,5 +1,5 @@
 using Dispatch.Host.Freight;
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Dispatch.Host.Tests;
 

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Json;
@@ -27,7 +27,7 @@ public sealed class WorkflowEditorRefusalTests : IAsyncLifetime
 
     private bool authenticate = true;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         connection = new SqliteConnection("Filename=:memory:");
         await connection.OpenAsync();
@@ -60,7 +60,7 @@ public sealed class WorkflowEditorRefusalTests : IAsyncLifetime
         client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         client.Dispose();
         await app.StopAsync();

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
@@ -21,7 +21,7 @@ public sealed class WorkflowDefinitionSecretsTests
 
         var masked = Mask(text, withCodec: true);
 
-        Literals(masked).Should().AllSatisfy(literal => literal.Should().Equal(
+        Literals(masked).Should().NotBeEmpty().And.AllSatisfy(literal => literal.Should().Equal(
             ("Accept", "text/plain"), ("X-Custom", "***"), ("Authorization", "***"), ("Authorization-Backup", Reference), ("X-Ref", Reference)));
     }
 

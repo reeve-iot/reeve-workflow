@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
@@ -63,7 +63,7 @@ public sealed class AbsentDeclaredBranchTests
         run.Should().Contain(l => l.StartsWith("ended ", StringComparison.Ordinal), "each scenario runs to its end");
         (await Trace(absent)).Should().Equal(run, "the run reads an absent declared branch as the empty one");
         var verdict = Verdict(opened);
-        verdict.Should().OnlyContain(l => l.StartsWith("canvas ", StringComparison.Ordinal), "each scenario compiles");
+        verdict.Should().NotBeEmpty().And.OnlyContain(l => l.StartsWith("canvas ", StringComparison.Ordinal), "each scenario compiles");
         Verdict(absent).Should().Equal(verdict, "the compiler grades it as the empty one");
         StoredVersionComparison.Compare(new(1, absent, null, null), new(2, opened, null, null), Blocks(new Probe()))
             .Should().BeEquivalentTo(NoChange, "the two versions run alike");
@@ -85,7 +85,7 @@ public sealed class AbsentDeclaredBranchTests
         };
         var json = Canvas("start", outer).ToJson();
 
-        Verdict(json).Should().OnlyContain(l => l.StartsWith("canvas ", StringComparison.Ordinal));
+        Verdict(json).Should().NotBeEmpty().And.OnlyContain(l => l.StartsWith("canvas ", StringComparison.Ordinal));
         (await Trace(json)).Should().Contain(l => l.Contains("Circular reference detected at node 'twin'", StringComparison.Ordinal));
     }
 

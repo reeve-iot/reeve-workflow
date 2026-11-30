@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -243,7 +243,7 @@ public sealed class CompilationRegistrationTests : IDisposable
     {
         var map = typeof(EfWorkflowStore).GetInterfaceMap(typeof(IWorkflowStore));
 
-        map.TargetMethods.Should().OnlyContain(m => m.DeclaringType == typeof(EfWorkflowStore));
+        map.TargetMethods.Should().NotBeEmpty().And.OnlyContain(m => m.DeclaringType == typeof(EfWorkflowStore));
         map.TargetMethods.Should().HaveCount(4);
     }
 

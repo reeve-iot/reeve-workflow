@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
@@ -71,6 +71,6 @@ public class NodeLogBoundsTests
         diagnostics.Should().Contain(d => d.RuleId == CompilationRules.NodeIdTooLong)
             .And.Contain(d => d.RuleId == CompilationRules.BlockTypeIdTooLong);
         diagnostics.Where(d => d.RuleId is CompilationRules.NodeIdTooLong or CompilationRules.BlockTypeIdTooLong)
-            .Should().OnlyContain(d => d.CanvasPath.SequenceEqual(insideTheBody));
+            .Should().NotBeEmpty().And.OnlyContain(d => d.CanvasPath.SequenceEqual(insideTheBody));
     }
 }

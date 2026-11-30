@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 
@@ -227,7 +227,7 @@ public class WideningTableTests
                 }
         }
 
-        answers.Should().OnlyContain(count => count > 200, "both answers are graded");
+        answers.Should().NotBeEmpty().And.OnlyContain(count => count > 200, "both answers are graded");
     }
 
     private static PortValueType Nest(PortValueType element, int depth) =>

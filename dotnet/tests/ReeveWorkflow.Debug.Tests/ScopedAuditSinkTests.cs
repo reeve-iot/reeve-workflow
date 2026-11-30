@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,7 +48,7 @@ public class ScopedAuditSinkTests : IDisposable
         await provider.GetRequiredService<IWorkflowDebugSessionService>()
             .CreateAsync(workflowId, owner);
 
-        RecordingAuditSink.Written.Should().OnlyContain(write => write.Scope.IsDisposed);
+        RecordingAuditSink.Written.Should().NotBeEmpty().And.OnlyContain(write => write.Scope.IsDisposed);
     }
 
     public void Dispose()

@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
@@ -129,14 +129,14 @@ public class DeclaredBranchCompilationTests
         node.OutputPorts = [new() { Name = "p", DisplayName = "p", Type = "String", Sources = new() { ["Other"] = "k" } }];
         node.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.ContinueWithDefault, "{}");
         node.SubCanvases ??= new() { ["Other"] = OpenedEmpty() };
-        typeof(WorkflowNodeDefinition).GetProperties().Should().OnlyContain(p => p.GetValue(node) != null);
+        typeof(WorkflowNodeDefinition).GetProperties().Should().NotBeEmpty().And.OnlyContain(p => p.GetValue(node) != null);
         return node;
     }
 
     private static WorkflowDefinition Every(WorkflowDefinition canvas)
     {
         canvas.OutputMappings = [new() { SourceNodeId = "start", SourceOutput = "s", WorkflowOutput = "w" }];
-        typeof(WorkflowDefinition).GetProperties().Should().OnlyContain(p => p.GetValue(canvas) != null);
+        typeof(WorkflowDefinition).GetProperties().Should().NotBeEmpty().And.OnlyContain(p => p.GetValue(canvas) != null);
         return canvas;
     }
 

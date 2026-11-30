@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
@@ -368,7 +368,7 @@ public class StoredWorkflowDocumentTests
         document.Sites.Select(s => (s.Site, s.Location, s.NodeId)).Should().Equal(
             (PortTypeNameSite.DynamicInputPort, "/nodes/1/subCanvases/a~1b~0c/nodes/0/configuration/InputPorts#/0/type", "x/y~z"),
             (PortTypeNameSite.DeclaredOutput, "/nodes/1/subCanvases/a~1b~0c/nodes/0/outputPorts/0/type", "x/y~z"));
-        document.Sites.Should().OnlyContain(s => s.CanvasPath.SequenceEqual(new[] { new CanvasPathSegment("loop", "a/b~c") }));
+        document.Sites.Should().NotBeEmpty().And.OnlyContain(s => s.CanvasPath.SequenceEqual(new[] { new CanvasPathSegment("loop", "a/b~c") }));
     }
 
 

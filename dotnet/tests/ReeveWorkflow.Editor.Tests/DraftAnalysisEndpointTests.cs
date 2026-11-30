@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.Sqlite;
@@ -31,7 +31,7 @@ public sealed class DraftAnalysisEndpointTests : IAsyncLifetime
     private WebApplication app = null!;
     private HttpClient client = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         var database = $"Data Source=analysis-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
         keepAlive = new SqliteConnection(database);
@@ -70,7 +70,7 @@ public sealed class DraftAnalysisEndpointTests : IAsyncLifetime
         client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         client.Dispose();
         await app.StopAsync();

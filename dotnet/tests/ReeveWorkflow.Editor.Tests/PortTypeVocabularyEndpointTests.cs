@@ -4,7 +4,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
@@ -209,8 +209,8 @@ public sealed class PortTypeVocabularyEndpointTests
             .Should().Be(("library", "covariant", 2, "String"));
         (map.GetProperty("allowedArguments").ValueKind, Strings(map, "implements"), Literal(map)).Should().BeEquivalentTo((JsonValueKind.Null, Array.Empty<string>(), "none"));
         var other = new[] { "Collection", "Gauge" }.Select(name => Constructor(vocabulary, name)).ToList();
-        other.Select(c => c.GetProperty("arity").GetInt32()).Should().OnlyContain(a => a == 1);
-        other.Select(c => c.GetProperty("key").ValueKind).Should().OnlyContain(k => k == JsonValueKind.Null);
+        other.Select(c => c.GetProperty("arity").GetInt32()).Should().NotBeEmpty().And.OnlyContain(a => a == 1);
+        other.Select(c => c.GetProperty("key").ValueKind).Should().NotBeEmpty().And.OnlyContain(k => k == JsonValueKind.Null);
     }
 
     [Fact]

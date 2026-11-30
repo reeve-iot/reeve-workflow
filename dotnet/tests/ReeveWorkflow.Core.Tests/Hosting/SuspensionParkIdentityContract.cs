@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
@@ -52,7 +52,7 @@ public abstract class SuspensionParkIdentityContract
         parks.Select(park => park.Id).Should().OnlyHaveUniqueItems();
         var rows = await RowsAsync(run.ExecutionLogId);
         rows.Select(row => row.Id).Should().Equal(parks.Select(park => park.Id));
-        rows.Should().OnlyContain(row => row.BlockId == Node && row.Status == WorkflowSuspensionStatus.Resumed);
+        rows.Should().NotBeEmpty().And.OnlyContain(row => row.BlockId == Node && row.Status == WorkflowSuspensionStatus.Resumed);
     }
 
     [Fact]

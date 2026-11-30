@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Expressions;
 
 namespace ReeveWorkflow.Core.Tests.Expressions;

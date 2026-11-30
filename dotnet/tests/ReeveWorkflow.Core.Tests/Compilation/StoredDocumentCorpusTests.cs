@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Tests.TestSupport;
 
@@ -118,7 +118,7 @@ public sealed partial class StoredDocumentCorpusTests
     {
         var rows = Corpus.Value.Values.ToList();
         rows.Select(r => (Fault: r.TryGetProperty("fault", out var _), Sites: r.TryGetProperty("sites", out var _)))
-            .Should().OnlyContain(r => r.Fault != r.Sites);
+            .Should().NotBeEmpty().And.OnlyContain(r => r.Fault != r.Sites);
         rows.Where(r => r.TryGetProperty("fault", out var _)).Select(r => r.GetProperty("fault").GetProperty("rule").GetString())
             .Distinct().Should().BeEquivalentTo(StoredDocumentRules.All);
     }

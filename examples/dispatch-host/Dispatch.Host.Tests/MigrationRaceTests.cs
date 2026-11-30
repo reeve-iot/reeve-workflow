@@ -1,5 +1,5 @@
 using Dispatch.Host.Engine;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -20,7 +20,7 @@ public sealed class MigrationRaceTests(ClusterBackends backends)
 
         var outcomes = await RaceAsync(connectionString);
 
-        outcomes.Should().AllSatisfy(failure => failure.Should().BeNull(
+        outcomes.Should().NotBeEmpty().And.AllSatisfy(failure => failure.Should().BeNull(
             "Entity Framework's own lock is let go between migrations while each replica works from the list it "
             + "read at the start, so the loser applies a migration the winner has already applied"));
     }

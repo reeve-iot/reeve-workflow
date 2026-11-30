@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
@@ -79,7 +79,7 @@ public class TypedIrTests
         node.DroppedOutputs.Should().Equal("Results");
         node.OutputTypes.Should().NotContainKey("Results");
         node.TypeArguments.Keys.Should().Equal("T");
-        node.Types.Values.Should().OnlyContain(t => !t.Term.ContainsParameter, "no unbound parameter reaches the IR");
+        node.Types.Values.Should().NotBeEmpty().And.OnlyContain(t => !t.Term.ContainsParameter, "no unbound parameter reaches the IR");
     }
 
     [Theory]

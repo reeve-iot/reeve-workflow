@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Expressions;
@@ -191,7 +191,7 @@ public class DependencyFingerprintTests
             Version(With(round with { Capability = round.Capability + "x" })),
         };
 
-        moved.Should().OnlyContain(v => v != DependencyFingerprint.CompilerVersion).And.OnlyHaveUniqueItems();
+        moved.Should().NotBeEmpty().And.OnlyContain(v => v != DependencyFingerprint.CompilerVersion).And.OnlyHaveUniqueItems();
     }
 
     [Fact]

@@ -2,13 +2,12 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 using Xunit;
-using Xunit.Abstractions;
 using MainCheckpoint = ReeveWorkflow.Core.Tests.Execution.PreviousRelease.MainCheckpoint;
 using MainPayload = ReeveWorkflow.Core.Tests.Execution.PreviousRelease.WorkflowSuspensionStatePayload;
 using ReeveWorkflow.Core.Tests.TestSupport;
@@ -311,7 +310,7 @@ public sealed class WorkflowRunCheckpointOutputsTests(ITestOutputHelper output)
         }
 
         counts.Total.Should().Be(32);
-        Enumerable.Range(0, 32).Should().OnlyContain(id => counts.Of(id) == 1);
+        Enumerable.Range(0, 32).Should().NotBeEmpty().And.OnlyContain(id => counts.Of(id) == 1);
     }
 
     [Fact]
@@ -473,7 +472,7 @@ public sealed class WorkflowRunCheckpointOutputsTests(ITestOutputHelper output)
         WorkflowRunCheckpoint.Continuation(checkpoint).Should().NotBeEmpty("the write inside the container went through the nested path");
         PersistedValueCodec.ForDisplay(checkpoint.PreviousOutputsJson).Keys.Should().HaveCount(blocks + 1);
         counts.Total.Should().Be(blocks);
-        Enumerable.Range(0, blocks).Should().OnlyContain(index => counts.Of(index) == 1,
+        Enumerable.Range(0, blocks).Should().NotBeEmpty().And.OnlyContain(index => counts.Of(index) == 1,
             "each root block's output is serialised once for all the checkpoints after it, at the root and below it");
 
         world.Release.TrySetResult();
@@ -622,7 +621,7 @@ public sealed class WorkflowRunCheckpointOutputsTests(ITestOutputHelper output)
         buffer.Dispose();
 
         var again = System.Buffers.ArrayPool<byte>.Shared.Rent(64);
-        again.AsSpan().ToArray().Should().OnlyContain(value => value == 0);
+        again.AsSpan().ToArray().Should().NotBeEmpty().And.OnlyContain(value => value == 0);
         System.Buffers.ArrayPool<byte>.Shared.Return(again);
         var disposed = () => buffer.Write("x"u8);
         disposed.Should().Throw<ObjectDisposedException>();

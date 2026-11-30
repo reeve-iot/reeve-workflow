@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Tests.TestSupport;
 using Xunit;

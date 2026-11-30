@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Transactions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -354,7 +354,7 @@ public sealed class CompilationStoreTests : IDisposable
                 [typeof(EfWorkflowCompilationStore).FullName!] = 1,
                 [typeof(WorkflowCompilationService).FullName!] = 1,
             });
-        shared.Logged.Should().OnlyContain(entry => entry.Error == null, "a declined call is not a fault to trace");
+        shared.Logged.Should().NotBeEmpty().And.OnlyContain(entry => entry.Error == null, "a declined call is not a fault to trace");
     }
 
     [Theory]

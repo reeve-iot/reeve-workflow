@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
@@ -89,7 +89,7 @@ public class PortTypeNameCheckTests
         result.Malformed.Select(m => (m.Site, m.Error.Fault, m.Diagnostic.NodeId, m.Diagnostic.PortName)).Should().Equal(
             (PortTypeNameSite.DynamicInputPort, PortTypeSyntaxFault.IllegalCharacter, "inner", "In"),
             (PortTypeNameSite.DeclaredOutput, PortTypeSyntaxFault.Absent, "inner", "Out"));
-        result.Malformed.Should().OnlyContain(m =>
+        result.Malformed.Should().NotBeEmpty().And.OnlyContain(m =>
             m.Diagnostic.CanvasPath.SequenceEqual(new[] { new CanvasPathSegment("loop", "Body") }));
     }
 

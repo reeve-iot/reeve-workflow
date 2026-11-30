@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Npgsql;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;

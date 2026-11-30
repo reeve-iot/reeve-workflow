@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 
@@ -116,7 +116,7 @@ public sealed class ConstructorRegistrationTests
             () => table.With(PortValueType.Of("Crate"), [PortValueType.Of("Gauge")]),
             () => table.WithAlias(PortValueType.Of("gauge"), PortValueType.Number),
             () => table.WithAlias(PortValueType.Of("Reading"), PortValueType.Of("Gauge")),
-        }.Should().AllSatisfy(a =>
+        }.Should().NotBeEmpty().And.AllSatisfy(a =>
             a.Should().Throw<ArgumentException>().WithMessage("port-type-name-clash: *a constructor of that name is already registered.*"));
     }
 

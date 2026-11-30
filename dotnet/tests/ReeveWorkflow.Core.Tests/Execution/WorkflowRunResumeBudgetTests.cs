@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Hosting;

@@ -2,7 +2,7 @@ using System.Net;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -110,7 +110,7 @@ public sealed class ExpressionValueDeliveryTests
         var options = new CompilationOptions { NamespaceRegistrations = NamespaceRegistrations(ns).ToArray() };
         var all = WorkflowCompiler.Compile(Document(ns, road), new CatalogueBlockShapeSource(blocks.Catalogue), Signature(ns), options).Diagnostics;
         var declared = all.Where(d => d.RuleId == CompilationRules.PortTypeJsonPosition).ToList();
-        declared.Should().OnlyContain(d => d.Message.Contains("holds Json"));
+        declared.Should().NotBeEmpty().And.OnlyContain(d => d.Message.Contains("holds Json"));
         var diagnostics = all.Except(declared).ToList();
 
         var described = string.Join("; ", diagnostics.Select(d => d.RuleId + ": " + d.Message));

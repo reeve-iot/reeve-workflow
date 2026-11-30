@@ -53,14 +53,14 @@ public sealed class ClusterBackends : IAsyncLifetime
         }.ConnectionString;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await postgres.StartAsync();
         await redis.StartAsync();
         adminConnectionString = postgres.GetConnectionString();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         adminConnectionString = null;
         await redis.DisposeAsync();
