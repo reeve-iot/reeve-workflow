@@ -4,7 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +28,7 @@ public sealed class ImportDropsEndpointTests : IAsyncLifetime
     private WebApplication app = null!;
     private HttpClient client = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         connection = new SqliteConnection("Filename=:memory:");
         await connection.OpenAsync();
@@ -66,7 +66,7 @@ public sealed class ImportDropsEndpointTests : IAsyncLifetime
         return host;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         client.Dispose();
         await app.StopAsync();

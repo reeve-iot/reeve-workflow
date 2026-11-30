@@ -4,7 +4,7 @@ using System.Dynamic;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;

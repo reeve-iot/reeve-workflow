@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Tests.TestSupport;

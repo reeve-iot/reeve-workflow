@@ -1,5 +1,5 @@
 using ReeveWorkflow.Core.Tests.TestSupport;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;

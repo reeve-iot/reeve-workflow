@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Dispatch.Host.Engine;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;

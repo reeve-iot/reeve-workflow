@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;

@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Collections.Concurrent;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;

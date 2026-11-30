@@ -18,9 +18,9 @@ public sealed class SuspensionParkIdentityOnPostgresTests(ClusterBackends backen
 
     private IServiceScopeFactory Scopes => container!.GetRequiredService<IServiceScopeFactory>();
 
-    public async Task InitializeAsync() => container = FreightDesk.Container(await (migrated ??= MigrateAsync(backends)));
+    public async ValueTask InitializeAsync() => container = FreightDesk.Container(await (migrated ??= MigrateAsync(backends)));
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (container is not null)
             await container.DisposeAsync();

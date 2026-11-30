@@ -1,5 +1,5 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Model;
 
 namespace Dispatch.Host.Tests;

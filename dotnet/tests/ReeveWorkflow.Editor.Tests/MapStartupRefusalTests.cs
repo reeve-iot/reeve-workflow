@@ -1,6 +1,6 @@
 using System.Collections;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Builder;
@@ -22,9 +22,9 @@ public sealed class MapStartupRefusalTests : IAsyncLifetime
 {
     private readonly SqliteConnection connection = new("Filename=:memory:");
 
-    public Task InitializeAsync() => connection.OpenAsync();
+    public ValueTask InitializeAsync() => new(connection.OpenAsync());
 
-    public async Task DisposeAsync() => await connection.DisposeAsync();
+    public async ValueTask DisposeAsync() => await connection.DisposeAsync();
 
     private void AddLibrary(IServiceCollection services) =>
         services.AddWorkflows(options =>

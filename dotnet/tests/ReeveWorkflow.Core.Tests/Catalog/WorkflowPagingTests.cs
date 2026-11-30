@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Catalog;
 
 namespace ReeveWorkflow.Core.Tests.Catalog;

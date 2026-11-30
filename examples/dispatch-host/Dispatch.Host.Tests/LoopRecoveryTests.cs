@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 

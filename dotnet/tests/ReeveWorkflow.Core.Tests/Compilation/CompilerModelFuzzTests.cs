@@ -1,10 +1,9 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Model;
-using Xunit.Abstractions;
 
 namespace ReeveWorkflow.Core.Tests.Compilation;
 

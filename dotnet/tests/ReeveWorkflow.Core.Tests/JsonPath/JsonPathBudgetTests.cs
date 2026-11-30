@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.JsonPath;
 
 namespace ReeveWorkflow.Core.Tests.JsonPath;

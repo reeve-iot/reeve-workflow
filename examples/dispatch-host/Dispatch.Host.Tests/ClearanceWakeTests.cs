@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using Dispatch.Host.Freight;
-using FluentAssertions;
+using AwesomeAssertions;
 using StackExchange.Redis;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;

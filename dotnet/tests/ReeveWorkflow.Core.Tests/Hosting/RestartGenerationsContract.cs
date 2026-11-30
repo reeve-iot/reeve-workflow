@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Hosting;
 
 namespace ReeveWorkflow.Core.Tests.Hosting;

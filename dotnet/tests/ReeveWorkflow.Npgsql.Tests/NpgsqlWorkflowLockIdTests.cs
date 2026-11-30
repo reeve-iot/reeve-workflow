@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Npgsql;
 
 namespace ReeveWorkflow.Npgsql.Tests;

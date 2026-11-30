@@ -1,10 +1,11 @@
 using System.Reflection;
-using Xunit.Sdk;
+using Xunit;
+using Xunit.v3;
 
 namespace Dispatch.Host.Tests;
 
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class DropTestDatabasesAttribute : BeforeAfterTestAttribute
 {
-    public override void After(MethodInfo methodUnderTest) => ClusterBackends.DropCreatedDatabases();
+    public override void After(MethodInfo methodUnderTest, IXunitTest test) => ClusterBackends.DropCreatedDatabases();
 }
