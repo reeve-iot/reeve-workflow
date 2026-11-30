@@ -7,6 +7,20 @@ namespace ReeveWorkflow.Blocks;
 
 /// <summary>Sends one HTTP request and reports its status, body and success. A host that guards outbound
 /// traffic or pools its clients derives from this and fills the three hooks below rather than rewriting it.</summary>
+/// <remarks>
+/// <para><b>Security: this block applies no outbound policy of its own.</b> Anyone who may edit a workflow decides the
+/// URL, so on a host that can reach anything it should not expose (cloud metadata endpoints, loopback, the LAN, an
+/// admin API), the base block is a server-side request forgery primitive. The default client
+/// (<see cref="ResolveHttpClient"/>) follows redirects and makes no check on the address it connects to, and the
+/// default <see cref="ValidateUrl"/> permits every URL. A URL check alone is not enough: a public name can resolve to a
+/// private address, or redirect to one.</para>
+/// <para>A host whose workflows are written by anyone other than its own administrators derives from this block and
+/// overrides <see cref="ResolveHttpClient"/> to return a client whose handler refuses private, loopback, link-local and
+/// otherwise forbidden addresses <i>at connect time</i> (for example <c>SocketsHttpHandler.ConnectCallback</c>
+/// checking the resolved <c>IPEndPoint</c>) and either disables automatic redirects or re-validates each hop; it
+/// overrides <see cref="IsEgressBlocked"/> if that guard throws its own exception type. It then registers the derived
+/// factory in place of the standard one: <c>options.Override&lt;MyGuardedHttpRequestBlockFactory&gt;("HttpRequest")</c>.</para>
+/// </remarks>
 public class HttpRequestBlock : IWorkflowBlockPlugin
 {
     private const long MaxTimeoutSeconds = (uint.MaxValue - 1) / 1000;
@@ -31,6 +45,9 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
     /// <c>IHttpClientFactory</c> pool or to wrap a handler around it; say in the lease who disposes it.
     /// The client must keep no cookies (<c>UseCookies = false</c>): a jar would carry one run's session into
     /// another and merge it into an author's <c>Cookie</c> entry.</summary>
+    /// <remarks>The default is one shared client that <b>follows redirects and checks no address it connects to</b>.
+    /// It is meant for a host whose workflow authors are trusted with the host's network position. Every other host
+    /// overrides this with a client that enforces its egress policy at connect time; see the class remarks.</remarks>
     protected virtual HttpClientLease ResolveHttpClient(WorkflowBlockContext context) =>
         new(SharedClient, CallerOwnsClient: false);
 

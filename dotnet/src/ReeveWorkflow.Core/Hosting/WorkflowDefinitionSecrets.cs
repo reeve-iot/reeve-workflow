@@ -289,7 +289,8 @@ public sealed class WorkflowDefinitionSecrets(IWorkflowBlocks blocks, IWorkflowS
     private static Place PlaceOf(WorkflowSecretSave save, WorkflowSecretEntry entry) => PlaceOf(save.WorkflowId, entry);
 
     private static Place PlaceOf(Guid workflowId, WorkflowSecretEntry entry) =>
-        new(new(workflowId, WorkflowSecretSite.CanvasPathText(entry.Canvas), entry.NodeId, entry.Input, entry.Key), entry.EdgeId);
+        new(new(workflowId, WorkflowSecretSite.CanvasPathText(entry.Canvas), entry.NodeId, entry.Input, entry.Key), entry.EdgeId,
+            entry.BlockTypeId.ToUpperInvariant());
 
     private static WorkflowSecretSaveRefusedException Refusal(string code, Place place, int row, string what)
     {
@@ -305,5 +306,8 @@ public sealed class WorkflowDefinitionSecrets(IWorkflowBlocks blocks, IWorkflowS
     private static WorkflowDroppedSecret Dropped(Place place, string reason) =>
         new(place.Site.CanvasPath, place.Site.NodeId, place.Site.Input, place.Site.Key, place.EdgeId, reason);
 
-    private readonly record struct Place(WorkflowSecretSite Site, string? EdgeId);
+    /// <summary>Where an entry sits. The block type is part of it, upper-cased because block type ids match ignoring case,
+    /// so a node whose type changed is a new place: a <c>***</c> or a protected value is never carried from the stored
+    /// entry of one block type into an entry of another (where it would be revealed to a different block).</summary>
+    private readonly record struct Place(WorkflowSecretSite Site, string? EdgeId, string BlockTypeId);
 }

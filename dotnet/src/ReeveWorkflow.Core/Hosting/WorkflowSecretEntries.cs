@@ -4,8 +4,11 @@ using ReeveWorkflow.Core.Execution;
 
 namespace ReeveWorkflow.Core.Hosting;
 
+/// <summary>One secret-capable entry of a definition. <see cref="BlockTypeId"/> is the type of the node that holds it (or
+/// that the literal mapping feeds), so a stored value is only ever matched back to an entry of the same block type.</summary>
 internal readonly record struct WorkflowSecretEntry(
-    CanvasPath Canvas, string NodeId, string Input, string? EdgeId, string Key, string Value, int Row, string Pointer, bool IsText = true);
+    CanvasPath Canvas, string NodeId, string Input, string? EdgeId, string Key, string Value, int Row, string Pointer, bool IsText = true,
+    string BlockTypeId = "");
 
 internal static class WorkflowSecretEntries
 {
@@ -35,7 +38,7 @@ internal static class WorkflowSecretEntries
 
         public void Canvas(JsonElement canvas, string at, CanvasPath path)
         {
-            var secretNodes = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            var secretNodes = new Dictionary<string, (string BlockTypeId, IReadOnlyList<string> Inputs)>(StringComparer.Ordinal);
             if (canvas.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
             {
                 var index = 0;
@@ -50,40 +53,42 @@ internal static class WorkflowSecretEntries
             foreach (var edge in edges.EnumerateArray())
             {
                 var edgeAt = JsonPointer.Append(JsonPointer.Append(at, "edges"), edgeIndex++);
-                if (Text(edge, "targetNodeId") is not { } target || !secretNodes.TryGetValue(target, out var inputs)
+                if (Text(edge, "targetNodeId") is not { } target || !secretNodes.TryGetValue(target, out var targetNode)
                     || !edge.TryGetProperty("mappings", out var mappings) || mappings.ValueKind != JsonValueKind.Object)
                     continue;
 
                 var edgeId = Text(edge, "id") ?? "";
-                foreach (var input in inputs)
+                foreach (var input in targetNode.Inputs)
                 {
                     if (mappings.TryGetProperty(input, out var mapping) && mapping.ValueKind == JsonValueKind.Object
                         && string.Equals(Text(mapping, "type"), "literal", StringComparison.OrdinalIgnoreCase)
                         && mapping.TryGetProperty("literalValue", out var literal))
                     {
                         Entries(literal, JsonPointer.Append(JsonPointer.Append(JsonPointer.Append(edgeAt, "mappings"), input), "literalValue"),
-                            path, target, input, edgeId);
+                            path, target, input, edgeId, targetNode.BlockTypeId);
                     }
                 }
             }
         }
 
-        private void Node(JsonElement node, string at, CanvasPath path, Dictionary<string, IReadOnlyList<string>> secretNodes)
+        private void Node(
+            JsonElement node, string at, CanvasPath path, Dictionary<string, (string BlockTypeId, IReadOnlyList<string> Inputs)> secretNodes)
         {
             if (node.ValueKind != JsonValueKind.Object)
                 return;
 
             var id = Text(node, "id") ?? "";
-            var inputs = SecretInputs(Text(node, "blockTypeId"));
+            var blockTypeId = Text(node, "blockTypeId");
+            var inputs = SecretInputs(blockTypeId);
             if (inputs.Count > 0)
             {
-                secretNodes.TryAdd(id, inputs);
+                secretNodes.TryAdd(id, (blockTypeId!, inputs));
                 if (node.TryGetProperty("configuration", out var configuration) && configuration.ValueKind == JsonValueKind.Object)
                 {
                     foreach (var input in inputs)
                     {
                         if (configuration.TryGetProperty(input, out var literal))
-                            Entries(literal, JsonPointer.Append(JsonPointer.Append(at, "configuration"), input), path, id, input, null);
+                            Entries(literal, JsonPointer.Append(JsonPointer.Append(at, "configuration"), input), path, id, input, null, blockTypeId!);
                     }
                 }
             }
@@ -98,7 +103,8 @@ internal static class WorkflowSecretEntries
             }
         }
 
-        private void Entries(JsonElement literal, string at, CanvasPath path, string nodeId, string input, string? edgeId)
+        private void Entries(
+            JsonElement literal, string at, CanvasPath path, string nodeId, string input, string? edgeId, string blockTypeId)
         {
             if (literal.ValueKind != JsonValueKind.Object)
                 return;
@@ -108,9 +114,11 @@ internal static class WorkflowSecretEntries
             {
                 row++;
                 if (entry.Value.ValueKind == JsonValueKind.String)
-                    Found.Add(new(path, nodeId, input, edgeId, entry.Name, entry.Value.GetString()!, row, JsonPointer.Append(at, entry.Name)));
+                    Found.Add(new(path, nodeId, input, edgeId, entry.Name, entry.Value.GetString()!, row, JsonPointer.Append(at, entry.Name),
+                        BlockTypeId: blockTypeId));
                 else if (includeNonText)
-                    Found.Add(new(path, nodeId, input, edgeId, entry.Name, "", row, JsonPointer.Append(at, entry.Name), IsText: false));
+                    Found.Add(new(path, nodeId, input, edgeId, entry.Name, "", row, JsonPointer.Append(at, entry.Name), IsText: false,
+                        BlockTypeId: blockTypeId));
             }
         }
 

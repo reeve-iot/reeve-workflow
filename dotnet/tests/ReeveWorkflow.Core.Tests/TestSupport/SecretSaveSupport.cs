@@ -83,9 +83,13 @@ internal sealed class SecretTestBlocks : IWorkflowBlocks
 
     public static SecretTestBlock Box { get; } = new("box", container: true);
 
+    /// <summary>A second block with the same secret-capable <c>Headers</c> input, for a node whose type changes.</summary>
+    public static SecretTestBlock Mail { get; } = new("mail");
+
     public IWorkflowBlockFactory? Find(string blockTypeId) =>
         string.Equals(blockTypeId, "http", StringComparison.OrdinalIgnoreCase) ? Http
         : string.Equals(blockTypeId, "box", StringComparison.OrdinalIgnoreCase) ? Box
+        : string.Equals(blockTypeId, "mail", StringComparison.OrdinalIgnoreCase) ? Mail
         : null;
 
     public bool ContainsPrivilegedBlock(string? definitionJson) => false;
@@ -95,9 +99,10 @@ internal sealed class SecretTestBlocks : IWorkflowBlocks
 
 internal static class SecretDocs
 {
-    public static object Http(string id, Dictionary<string, string> headers, string url = "https://example.test") => new
+    public static object Http(
+        string id, Dictionary<string, string> headers, string url = "https://example.test", string blockTypeId = "http") => new
     {
-        id, blockTypeId = "http", position = new { x = 0, y = 0 },
+        id, blockTypeId, position = new { x = 0, y = 0 },
         configuration = new Dictionary<string, object> { ["Url"] = url, ["Headers"] = headers },
     };
 

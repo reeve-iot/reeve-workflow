@@ -39,6 +39,7 @@ message naming the setting.
 | `AddWorkflowEngine` | `RunStateWriteMode` is null; a mode other than `EveryBlock` with the heartbeat off; a `Heartbeat` interval not shorter than `Recovery.AbandonedAfter`. |
 | `AddWorkflowEngine` | `MaxRecordedSteps` is zero or negative. |
 | `AddWorkflowEngine` | `MaxCheckpointBytes` is zero or negative. |
+| `AddWorkflowEngine` | `MaxNodeOutputBytes` is zero or negative. |
 | `AddWorkflowEngine` | `Recovery.Enabled` with `Recovery.SweepInterval` zero or negative. |
 | `AddWorkflowEngine` | `DurableSleep.ParkWhenAtLeast` is zero or negative, or is set while `Waker.Enabled` is false or `Waker.Kinds` leaves out `Sleep`. |
 | `AddWorkflowEngine` | `Waker.Kinds` is an empty list (null means every kind). |
@@ -126,6 +127,7 @@ from `Defaults`.
 | `MaxPayloadValueBytes` | `int` | 8 KB | Cap on one serialised value in a persisted step payload, past which it is replaced by a note. Zero truncates every value. |
 | `MaxRecordedSteps` | `int` | 10 000 | Most steps, and most node log entries, one segment of a run's walk records; a segment runs from a start or a resume to the walk's end or next park, so a resumed run counts afresh. Both lists are held in memory until the segment ends and are then written in one batch; past this number the first ones are kept, no later one is recorded, and the run goes on. A step or log entry carrying an error is still recorded up to twice the number, so the step that failed the run is in its history. Must be positive. |
 | `MaxCheckpointBytes` | `int` | 256 KB | Largest checkpoint a run writes. Past it the row says so, and a recovery replays the run from its start. Must be positive. |
+| `MaxNodeOutputBytes` | `long` | 16 MiB | Hard cap on one node's outputs, measured as their approximate JSON size (strings, collections, maps and JSON values are counted; a host type of no known shape counts as one scalar). A node past it fails with `block-output-too-large` and its value is never kept, so a graph cannot grow a value without bound. Must be positive. |
 | `RunStateWriteMode` | `RunStateWriteMode` | `EveryBlock` | How often a run writes its row (checkpoint and fence): `EveryBlock` (a recovery repeats at most the block in flight), `BeforeNonIdempotentOnly` (writes before the first block, before every non-idempotent block and the block after it), or `Heartbeat(interval)` (writes when the last write is at least that old; a recovery re-enters only if every block it would repeat is idempotent). Anything but `EveryBlock` needs `RunHeartbeatInterval`. A workflow can override it, see [per-workflow settings](#per-workflow-settings). |
 | `RunHeartbeatInterval` | `TimeSpan?` | 10 seconds | How often a live run renews its row and re-asserts its cluster lock or slot, so a block longer than `Recovery.AbandonedAfter` is not reclaimed from a replica still running it. Each beat is one owner-fenced update, plus a lock check or slot renewal. `Recovery.AbandonedAfter` must be at least three of these. Null turns it off (a Restart run on a replica with peers still looks for a newer trigger every ten seconds). |
 | `SleepPollInterval` | `TimeSpan` | 5 seconds | How often an in-process durable sleep wakes to check for cancellation; also its row's renewal interval, so keep it well under `Recovery.AbandonedAfter`. Read only by the blocks in `Defaults.DurableSleepBlockTypeIds`. |
@@ -339,7 +341,9 @@ A run with a deadline or with more than one attempt cannot park a durable sleep;
 | Loop iterations, items | `ForLoop` 10 000 and `WhileLoop` 100 iterations unless the node's `MaxIterations` says otherwise; `IterateOver` 10 000 items unless its `MaxItems` does | The loop node fails past its cap. |
 | Sub-workflow call depth | 10 | Deeper calls are refused. |
 | Node id, block type id | 100 characters | Refused at compile (`node-id-too-long`, `block-type-id-too-long`): every entered node is written to the node log, whose columns are that wide. |
-| Expression | depth 32, 1 000 syntax nodes | Refused when parsed. |
+| Expression | 4 096 characters (`ExpressionLimits.MaxExpressionLength`), depth 32, 1 000 syntax nodes | Refused when parsed: at the preview endpoint, draft analysis, compile (save, publish, run) and in the parse cache alike. |
+| String built by an expression | 4 Mi UTF-16 code units (`ExpressionLimits.MaxStringLength`) | `+` on strings and `toJsonText` fail with category `too-large` (`expression-runtime-error`). |
+| One node's outputs | `MaxNodeOutputBytes` (16 MiB) | The node fails with `block-output-too-large`. |
 | Traced step value | `MaxPayloadValueBytes` (8 KB) | Replaced by a note saying so. |
 | Recorded steps and node log entries per walk segment | `MaxRecordedSteps` (10 000 of each; twice that for ones carrying an error) | Later ones are not recorded; the run goes on. |
 | Checkpoint | `MaxCheckpointBytes` (256 KB) | The row records that it did not fit; a recovery replays from the start. |

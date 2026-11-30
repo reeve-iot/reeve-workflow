@@ -127,6 +127,15 @@ What each call does:
   `options.Override<SsrfGuardedHttpRequestBlockFactory>("HttpRequest")`. The `HttpRequest` block applies no
   restriction on target hosts; outbound policy is the host's, through such a replacement or its `HttpClient`
   configuration.
+
+  > **Security — `HttpRequest` and SSRF.** The base block's default client follows redirects and performs no
+  > check on the IP address it connects to, and its default `ValidateUrl` accepts every URL. Anyone with edit
+  > rights on a workflow chooses the URL. Unless every workflow author is trusted with the host's own network
+  > position, derive from `HttpRequestBlock`, override `ResolveHttpClient` to return a client whose handler
+  > refuses loopback, private, link-local and metadata addresses **at connect time** (e.g.
+  > `SocketsHttpHandler.ConnectCallback` checking the resolved endpoint) and does not follow redirects blindly,
+  > and register it with `Override(...)` as above. Checking the URL text alone is not sufficient: DNS and
+  > redirects can lead a public name to a private address.
 - `EnsureWorkflowsDatabaseAsync` applies the library's migrations and verifies the schema. The library takes no
   lock around it; with several replicas, run it under a boot lock of your own (see
   [upgrading.md](upgrading.md#applying-migrations)).
@@ -142,6 +151,21 @@ seams; see [clustering.md](clustering.md).
 The default authorization seam grants no capability. Until the host fills `workflows.Defaults.GrantedCapabilities`
 (capability names from `WorkflowCapabilities`, granted to everyone) or registers its own `IWorkflowAuthorization`
 for per-principal answers, a workflow that needs a capability, such as one with a scripting block, is refused.
+
+The scripting capability is asked of the workflow's owner at admission **and again every time a parked or
+recovering run is re-entered** (a resolved wait, a woken sleep, a recovery sweep). A run whose owner lost the
+capability while it waited ends `Failed` with `scripting_denied` and a `scripting.denied` audit, before any of its
+blocks runs again.
+
+`IWorkflowAuthorization.MayReferenceWorkflowAsync(principalId, workflow)` decides which workflows an owner may use
+as a sub-workflow. The default (a default interface method) allows only the owner's own workflows. A callee the owner
+may not reference is treated as one that does not exist everywhere it is resolved: draft analysis
+(`WorkflowCompilationService.AnalyzeAsync(ownerId, …)`), import validation, version compiles, the run's pinned
+manifest and the `SubWorkflow` block's default `AuthorizeAsync`. A host where workflows are shared overrides it.
+
+Debug sessions: every `IWorkflowDebugSessionService` method but `CreateAsync` looks a session up by id alone. Anything
+a user drives (an endpoint, a hub) goes through `IWorkflowDebugSessionService.ForOwner(userId)`, under which a session
+another user owns answers as one that does not exist.
 
 Every route group returned by `MapWorkflowApi`, `MapWorkflowEditorApi`, `MapWorkflowBlockApi` and
 `MapWorkflowExpressionApi` must end in `.RequireAuthorization(...)` or `.AllowAnonymous()`. A group with neither
