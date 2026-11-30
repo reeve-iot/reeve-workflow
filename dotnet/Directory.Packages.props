@@ -10,7 +10,7 @@
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Options" Version="11.0.0" />
     <PackageVersion Include="Npgsql" Version="11.0.0" />
-    <PackageVersion Include="Reeve.EntityFrameworkCore.AdvisoryLocks" Version="1.0.1" />
+    <PackageVersion Include="Reeve.EntityFrameworkCore.AdvisoryLocks" Version="1.1.0" />
     <PackageVersion Include="Polly.Core" Version="8.9.1" />
     <PackageVersion Include="StackExchange.Redis" Version="3.4.35" />
   </ItemGroup>
