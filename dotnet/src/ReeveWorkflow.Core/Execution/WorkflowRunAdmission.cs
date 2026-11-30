@@ -555,32 +555,9 @@ public sealed class WorkflowRunAdmission(
     private async Task EnforceScriptingGateAsync(
         Workflow workflow, WorkflowVersion effectiveVersion, CancellationToken cancellationToken)
     {
-        var cached = WorkflowVersionDataCache.Get(effectiveVersion);
-        var hasPrivilegedBlock = blocks.ContainsPrivilegedBlock(cached.BlockTypes);
-        if (!hasPrivilegedBlock)
-            return;
-
-        var ownerMayScript = await authorization.HasCapabilityAsync(
-            workflow.CreatedByUserId, WorkflowCapabilities.Scripting, cancellationToken).ConfigureAwait(false);
-        if (ownerMayScript)
-            return;
-
-        try
-        {
-            await auditSink.WriteAsync(new WorkflowAuditEvent(
-                Kind: WorkflowAuditEventKinds.ScriptingDenied,
-                ActorId: workflow.CreatedByUserId,
-                SubjectId: workflow.Id,
-                Data: new { Reason = "execution-time" }), cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception auditEx)
-        {
-            logger.LogWarning(auditEx,
-                "Failed to write the scripting-denied audit for workflow {WorkflowId}; the denial itself still stands.",
-                workflow.Id);
-        }
-
-        throw new WorkflowScriptingPermissionException();
+        if (!await WorkflowScriptingGate.PermitsAsync(blocks, authorization, auditSink, logger, workflow, effectiveVersion,
+                WorkflowScriptingGate.AtAdmission, workflow.Id, cancellationToken).ConfigureAwait(false))
+            throw new WorkflowScriptingPermissionException();
     }
 
     private async Task<bool> IsCollapsedDuplicateFireAsync(

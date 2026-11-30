@@ -26,4 +26,10 @@ public static class WorkflowAbandonmentReasons
     /// <summary>The run's state row had already ended when the resume found it. Prefixes the journal entry's message, whether that
     /// entry ends Failed or Cancelled.</summary>
     public const string RunStateEnded = "run_state_ended";
+
+    /// <summary>The pinned version contains a privileged block (a script) and the workflow's owner no longer holds
+    /// <see cref="ReeveWorkflow.Core.Hosting.WorkflowCapabilities.Scripting"/> when the parked or recovering run was to be
+    /// re-entered; the detail is the version id. The gate admission runs is asked again on every re-entry, so a capability
+    /// revoked while a run was parked stops it before any of its blocks runs again.</summary>
+    public const string ScriptingDenied = "scripting_denied";
 }

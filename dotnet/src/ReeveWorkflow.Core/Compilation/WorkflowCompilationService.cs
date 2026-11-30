@@ -55,6 +55,8 @@ public sealed class WorkflowCompilationService
 
     internal CompilationOptions Options => options;
 
+    internal IWorkflowBlocks Blocks => blocks;
+
     private int storeUnavailableLogged;
 
     /// <param name="blocks">The catalogue.</param>
