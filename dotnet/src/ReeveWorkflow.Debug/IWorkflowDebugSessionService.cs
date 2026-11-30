@@ -6,11 +6,19 @@ namespace ReeveWorkflow.Debug;
 /// pause TaskCompletionSource and the debug hook cache for ReeveWorkflowEngine's zero-cost fast path.</summary>
 public interface IWorkflowDebugSessionService
 {
+    /// <summary>The same session operations, limited to the sessions <paramref name="ownerUserId"/> owns: a session
+    /// someone else owns answers exactly as one that does not exist. Every method of this interface other than
+    /// <see cref="CreateAsync"/> looks a session up by its id alone, so anything a user drives — an HTTP endpoint, a
+    /// hub — goes through this view.</summary>
+    WorkflowOwnedDebugSessions ForOwner(Guid ownerUserId) => new(this, ownerUserId);
+
     /// <summary>Create an Idle debug session for the given workflow.</summary>
     Task<WorkflowDebugSessionResponse> CreateAsync(Guid workflowId, Guid ownerUserId, CancellationToken cancellationToken = default);
 
     /// <summary>Transitions Idle to Bound and associates the execution log row. The next
     /// ReeveWorkflowEngine.ExecuteAsync call for this workflow will pick up the debug hook.</summary>
+    /// <remarks>Refused with <see cref="InvalidOperationException"/> when the run belongs to another workflow than the one
+    /// the session was created for, so a session id handed to someone else's run never watches it.</remarks>
     Task<WorkflowDebugSessionResponse> BindToExecutionAsync(Guid sessionId, Guid executionLogId, CancellationToken cancellationToken = default);
 
     /// <summary>Transitions Bound to Running. Called by ReeveWorkflowEngine right after BindToExecutionAsync and before
