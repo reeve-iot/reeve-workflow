@@ -35,6 +35,14 @@ internal sealed class CompilationScopes(
         return new Scope(this);
     }
 
+    /// <summary>A compile asks no capability; it only asks, through the interface's default, whether a callee is the
+    /// caller's own.</summary>
+    private sealed class OwnerOnly : IWorkflowAuthorization
+    {
+        public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("A compile asks no capability.");
+    }
+
     private sealed class Scope(CompilationScopes owner) : IWorkflowRunScope, IServiceProvider
     {
         public IServiceProvider Services => this;
@@ -45,7 +53,7 @@ internal sealed class CompilationScopes(
 
         public IWorkflowAuditSink Audit => throw new NotSupportedException("A compile audits nothing.");
 
-        public IWorkflowAuthorization Authorization => throw new NotSupportedException("A compile authorizes nothing.");
+        public IWorkflowAuthorization Authorization { get; } = new OwnerOnly();
 
         public object? GetService(Type serviceType) =>
             serviceType == typeof(IWorkflowCompilationStore) ? owner.verdicts

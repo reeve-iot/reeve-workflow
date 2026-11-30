@@ -90,11 +90,23 @@ public sealed class WorkflowCatalog(
         if (!isOwner)
             throw new WorkflowNotFoundException(workflowId);
     }
-    public async Task<WorkflowImportValidationResult> ValidateWorkflowImportAsync(
+    public Task<WorkflowImportValidationResult> ValidateWorkflowImportAsync(
         string? definitionJson, string? inputParametersJson, string? outputParametersJson,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ValidateWorkflowImportAsync(null, definitionJson, inputParametersJson, outputParametersJson, cancellationToken);
+
+    public Task<WorkflowImportValidationResult> ValidateWorkflowImportAsync(
+        Guid userId, string? definitionJson, string? inputParametersJson, string? outputParametersJson,
+        CancellationToken cancellationToken = default) =>
+        ValidateWorkflowImportAsync((Guid?)userId, definitionJson, inputParametersJson, outputParametersJson, cancellationToken);
+
+    private async Task<WorkflowImportValidationResult> ValidateWorkflowImportAsync(
+        Guid? userId, string? definitionJson, string? inputParametersJson, string? outputParametersJson,
+        CancellationToken cancellationToken)
     {
-        var check = await compiler.CheckAsync(definitionJson, inputParametersJson, outputParametersJson, cancellationToken)
+        var check = await (userId is { } owner
+                ? compiler.CheckAsync(owner, definitionJson, inputParametersJson, outputParametersJson, cancellationToken)
+                : compiler.CheckAsync(definitionJson, inputParametersJson, outputParametersJson, cancellationToken))
             .ConfigureAwait(false);
         var refused = check.Diagnostics.Where(d => d.RuleId != CompilationRules.BlockTypeUnknown).ToList();
         if (refused.Count > 0)

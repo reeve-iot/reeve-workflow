@@ -61,10 +61,10 @@ internal sealed class AdmissionGateWorld
     }
 
     public Guid AddWorkflow(string definitionJson, WorkflowMode mode = WorkflowMode.Parallel,
-        string? inputParametersJson = null, string? outputParametersJson = null)
+        string? inputParametersJson = null, string? outputParametersJson = null, Guid? owner = null)
     {
         var id = Guid.NewGuid();
-        var workflow = new Workflow(id, "wf", null, Owner, T0);
+        var workflow = new Workflow(id, "wf", null, owner ?? Owner, T0);
         workflow.ConfigureConcurrency(mode, 4, 10, WorkflowOverflowBehavior.Drop, T0);
         Store.Workflows[id] = workflow;
         Publish(id, definitionJson, inputParametersJson, outputParametersJson);

@@ -257,7 +257,7 @@ public static class WorkflowApiEndpoints
         HttpContext httpContext, ClaimsPrincipal user, [FromServices] IWorkflowCatalog catalog,
         CancellationToken cancellationToken)
     {
-        if (!TryGetUserId(user, out _))
+        if (!TryGetUserId(user, out var userId))
             return TypedResults.Unauthorized();
 
         var (dto, refusal) = await JsonRequestBody.ReadAsync<WorkflowExportDto>(
@@ -271,7 +271,7 @@ public static class WorkflowApiEndpoints
         try
         {
             return TypedResults.Ok(await catalog.ValidateWorkflowImportAsync(
-                dto.DefinitionJson, dto.InputParametersJson, dto.OutputParametersJson, cancellationToken));
+                userId, dto.DefinitionJson, dto.InputParametersJson, dto.OutputParametersJson, cancellationToken));
         }
         catch (WorkflowDoesNotCompileException exception)
         {

@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -22,8 +21,9 @@ public sealed class WorkflowNodeOutputTooLargeException(string nodeId, long limi
     public long LimitBytes { get; } = limitBytes;
 }
 
-/// <summary>Measures a node's outputs against the per-node cap without copying them: strings, collections and JSON
-/// values are walked and counted, and anything else is written as JSON into a counter that stops at the limit.</summary>
+/// <summary>Measures a node's outputs against the per-node cap without copying or serialising them: strings, byte
+/// arrays, collections, maps and JSON values are walked and counted, stopping as soon as the limit is passed; a host
+/// type of no known shape counts as one scalar.</summary>
 internal static class WorkflowOutputSize
 {
     private const int MaxDepth = 64;
@@ -83,8 +83,20 @@ internal static class WorkflowOutputSize
 
         switch (value)
         {
-            case JsonNode node:
-                return Serialized(node, budget);
+            case JsonValue jsonValue:
+                return jsonValue.TryGetValue<string>(out var jsonText) ? budget.Take(jsonText.Length + 2L) : budget.Take(ScalarBytes);
+            case JsonObject jsonObject:
+            {
+                if (!budget.Take(2))
+                    return false;
+                foreach (var (key, member) in jsonObject)
+                {
+                    if (!budget.Take(key.Length + 4L) || !Measure(member, budget, depth + 1))
+                        return false;
+                }
+
+                return true;
+            }
             case IDictionary map:
             {
                 if (!budget.Take(2))
@@ -110,7 +122,10 @@ internal static class WorkflowOutputSize
                 return true;
             }
             default:
-                return Serialized(value, budget);
+                // A host type of no known shape is not written out here (that would run its getters and cost a
+                // serialisation per node); it counts as one scalar. Strings, collections and JSON — what an expression
+                // or a loop can grow — are counted in full.
+                return budget.Take(ScalarBytes);
         }
     }
 
@@ -123,56 +138,6 @@ internal static class WorkflowOutputSize
         catch (ObjectDisposedException)
         {
             return ScalarBytes;
-        }
-    }
-
-    private static bool Serialized(object value, Budget budget)
-    {
-        var counter = new CountingWriter(budget.Left);
-        try
-        {
-            using var writer = new Utf8JsonWriter(counter);
-            JsonSerializer.Serialize(writer, value, value.GetType(), JsonSerializerOptions.Web);
-            writer.Flush();
-        }
-        catch (LimitReachedException)
-        {
-            return budget.Take(budget.Left + 1);
-        }
-        catch (Exception ex) when (ex is NotSupportedException or JsonException or InvalidOperationException)
-        {
-            return budget.Take(ScalarBytes);
-        }
-
-        return budget.Take(counter.Written);
-    }
-
-    private sealed class LimitReachedException : Exception;
-
-    /// <summary>An <see cref="IBufferWriter{T}"/> that keeps nothing: it counts what is written into one reused
-    /// buffer and throws once the count passes the budget.</summary>
-    private sealed class CountingWriter(long limit) : IBufferWriter<byte>
-    {
-        private byte[] buffer = new byte[1024];
-
-        public long Written { get; private set; }
-
-        public void Advance(int count)
-        {
-            Written += count;
-            if (Written > limit)
-                throw new LimitReachedException();
-        }
-
-        public Memory<byte> GetMemory(int sizeHint = 0) => Ensure(sizeHint);
-
-        public Span<byte> GetSpan(int sizeHint = 0) => Ensure(sizeHint).Span;
-
-        private Memory<byte> Ensure(int sizeHint)
-        {
-            if (sizeHint > buffer.Length)
-                buffer = new byte[Math.Max(sizeHint, buffer.Length * 2)];
-            return buffer;
         }
     }
 }

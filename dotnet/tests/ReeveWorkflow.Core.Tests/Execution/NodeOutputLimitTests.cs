@@ -50,8 +50,11 @@ public sealed class NodeOutputLimitTests
         FluentActions.Invoking(() => WorkflowOutputSize.EnsureWithin("n", nested, 50_000))
             .Should().Throw<WorkflowNodeOutputTooLargeException>().Which.Code.Should().Be(WorkflowErrorCodes.BlockOutputTooLarge);
         FluentActions.Invoking(() => WorkflowOutputSize.EnsureWithin("n", nested, 200_000)).Should().NotThrow();
-        WorkflowOutputSize.Approximate(new { Text = new string('z', 10_000) }, 1_000).Should().BeGreaterThan(1_000,
-            "an object of no known shape is written as JSON into a counter that stops past the limit");
+        WorkflowOutputSize.Approximate(
+                System.Text.Json.Nodes.JsonNode.Parse($"{{\"a\":[\"{new string('z', 10_000)}\"]}}"), 1_000_000)
+            .Should().BeGreaterThan(10_000, "a JSON node is walked and its strings counted");
+        WorkflowOutputSize.Approximate(new { Text = new string('z', 10_000) }, 1_000_000)
+            .Should().BeLessThan(100, "a host type of no known shape is not serialised to be measured");
     }
 
     [Fact]

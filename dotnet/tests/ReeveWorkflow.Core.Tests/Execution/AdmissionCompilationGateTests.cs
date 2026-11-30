@@ -101,6 +101,35 @@ public sealed class AdmissionCompilationGateTests
     }
 
     [Fact]
+    public async Task A_callee_another_user_owns_is_kept_out_of_the_manifest_and_the_start_is_refused()
+    {
+        var world = new AdmissionGateWorld();
+        var foreign = world.AddWorkflow(Graph(("n", Leaf, null)), owner: Guid.NewGuid());
+        var root = world.AddWorkflow(Graph(("before", Leaf, null), ("call", Call, Calls(foreign))));
+        using var engine = world.Engine();
+
+        var refusal = (await FluentActions.Awaiting(() => engine.ExecuteAsync(root, null, null))
+            .Should().ThrowAsync<WorkflowDoesNotCompileException>()).Which;
+
+        refusal.Diagnostics.Should().Contain(d => d.RuleId == CompilationRules.NodePortsUnresolved && d.NodeId == "call"
+            && d.Message.Contains("not in the pinned version manifest"));
+        world.Executed.Should().BeEmpty("the foreign callee never runs, nor does anything before it");
+    }
+
+    [Fact]
+    public async Task A_callee_the_same_user_owns_is_pinned_and_runs()
+    {
+        var world = new AdmissionGateWorld();
+        var own = world.AddWorkflow(Graph(("n", Leaf, null)));
+        var root = world.AddWorkflow(Graph(("call", Call, Calls(own))));
+        using var engine = world.Engine();
+
+        await engine.ExecuteAsync(root, null, null);
+
+        world.Executed.Should().NotBeEmpty();
+    }
+
+    [Fact]
     public async Task A_start_whose_version_does_not_compile_is_refused_before_its_first_node()
     {
         var world = new AdmissionGateWorld();
@@ -474,7 +503,7 @@ public sealed class AdmissionCompilationGateTests
 
         world.Scopes.Opened.Should().Be(scopes + 1, "the run's own scope, and no other");
         world.Store.Reads.Should().Equal(
-            $"workflow {root}", $"current {child}", $"version {childVersion}");
+            $"workflow {root}", $"workflow {child}", $"current {child}", $"version {childVersion}");
     }
 
     [Fact]

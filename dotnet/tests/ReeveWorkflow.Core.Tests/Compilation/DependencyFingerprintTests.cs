@@ -198,7 +198,7 @@ public class DependencyFingerprintTests
     public void The_golden_fixture_hashes_to_its_recorded_digest()
     {
         var digest = Golden();
-        digest.Should().Be("12fb7beecbf3bcf7e2803c2e367920d89247f119a08a0629ea606f94f7ed7d91",
+        digest.Should().Be("741768246fc517a799a20bf0072ebf0fe0dd299a95ffee5f26e2740fd1ea1c04",
             "the fixture's full digest for re-recording is {0}", digest);
     }
 
