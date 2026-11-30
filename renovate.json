@@ -4,6 +4,7 @@
     "config:recommended",
     ":semanticCommits",
     ":separateMultipleMajorReleases",
+    "helpers:pinGitHubActionDigests",
     "github>reeve-iot/reeve:renovate-licenses"
   ],
   "timezone": "Europe/Warsaw",

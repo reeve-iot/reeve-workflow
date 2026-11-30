@@ -5,6 +5,100 @@ All notable changes to Reeve Workflow are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and twelve NuGet packages carry one
 version number. Removing or renaming a public member is a major change.
 
+## [Unreleased]
+
+Security fixes from an audit of the .NET packages. Public API changes are additive and source-compatible (new
+overloads, new types and default interface methods); several defaults are stricter, listed under **Behaviour changes**.
+
+### Security
+
+- **Scripting gate on resume.** The `workflow.scripting` capability was checked only when a run was admitted. A run
+  parked on a wait or sleep, or re-entered by the recovery sweep, ran its script blocks even after its owner lost the
+  capability. `WorkflowRunResumer` (`ResumeFromSuspensionAsync` and `ReenterFromCheckpointAsync`) now asks the same
+  gate before any block of the pinned version runs again. A refused run ends `Failed` with the new abandonment reason
+  `scripting_denied` (`WorkflowAbandonmentReasons.ScriptingDenied`) and a `scripting.denied` audit. A sub-workflow
+  run that parks is its own run, so it is judged for its own workflow's owner when it wakes.
+- **Unbounded values (DoS).** A user who may edit workflows could chain Expression nodes or a loop to build a value
+  until the host ran out of memory.
+  - `+` on two strings and `toJsonText` now fail with the run-time category `too-large` past
+    `ExpressionLimits.MaxStringLength` (4 Mi UTF-16 code units). `contracts/expression-functions.json` lists the new
+    failure.
+  - The executor enforces a hard per-node output cap, `MaxNodeOutputBytes` (16 MiB by default; on
+    `WorkflowEngineOptions`, `WorkflowEngineSettings` and `WorkflowGraphExecutorOptions`). A node past it fails with
+    the new error code `block-output-too-large` (`WorkflowErrorCodes.BlockOutputTooLarge`,
+    `WorkflowNodeOutputTooLargeException`). `MaxPayloadValueBytes` still only trims what a trace records.
+  - `WhileLoop`, `ForLoop`, `IterateOver` and `Filter` check the run's cancellation between passes.
+- **Expression length.** `ExpressionLimits.MaxExpressionLength` (4 096 characters) was enforced only by the preview
+  endpoint. `ExpressionParser.Parse` now refuses longer text before lexing it, so draft analysis, save, publish,
+  compile, runs and the parse cache all apply the limit. The global parse cache is also bounded by the total
+  characters it holds (2 Mi), not only by its 4 096 entries.
+- **Sub-workflow callees of other users.** Draft analysis, import validation, version compiles and run manifests
+  resolved a `SubWorkflow` callee by id alone. Anyone who knew a workflow's id could learn that it exists and read
+  its parameter names and types.
+  - New `IWorkflowAuthorization.MayReferenceWorkflowAsync(principalId, workflow)`, a default interface method that
+    allows only the principal's own workflows. A callee that the owner may not reference is handled exactly like one
+    that does not exist.
+  - New overloads `WorkflowCompilationService.AnalyzeAsync(Guid requestingOwnerId, …)` and
+    `CheckAsync(Guid requestingOwnerId, …)`, and `IWorkflowCatalog.ValidateWorkflowImportAsync(Guid userId, …)` (a
+    default interface method). The editor's draft analysis and the import-validation endpoint use them.
+    `EnsureAsync` judges callees for the owner of the version's own workflow. Admission leaves a foreign callee out of
+    the run's pinned manifest.
+  - `SubWorkflowBlock.AuthorizeAsync` now refuses a foreign callee by default with `WorkflowNotFoundException`, using
+    the run scope's `IWorkflowAuthorization`. It stays `protected virtual`.
+- **Debug sessions.** `IWorkflowDebugSessionService` looked sessions up by id alone for every operation except
+  `CreateAsync`.
+  - New `IWorkflowDebugSessionService.ForOwner(ownerUserId)` (a default interface method; also on
+    `WorkflowDebugSessionService`) returns a `WorkflowOwnedDebugSessions` view. In that view, a session another user
+    owns answers as not found and nothing is done to it.
+  - `BindToExecutionAsync` refuses a run of another workflow than the one the session was created for.
+- **Secrets across block types.** `***` preservation, and keeping a stored protected value that is sent back, now
+  match on the node's block type as well as its place. Changing a node's block type can no longer carry a stored
+  secret into a different block. Such a save is refused with `secret-value-unmatched`.
+- **`HttpRequest` egress.** No behaviour change. The XML docs of `HttpRequestBlock` / `ResolveHttpClient` and the
+  operations guide now state that the default client follows redirects and makes no connect-time address check, and
+  explain how a host overrides `ResolveHttpClient` to enforce its egress policy.
+- **CI supply chain.**
+  - Every action in `.github/workflows` is pinned to a full commit SHA with a version comment, and Renovate extends
+    `helpers:pinGitHubActionDigests`.
+  - `npm ci` and `npm install` run with `--ignore-scripts`.
+  - The release workflow is split into build jobs (install, build, test, pack, upload artifacts) and publish jobs
+    (`npm-publish`, `nuget-publish`). Only the publish jobs have `id-token: write` and an `environment` (`npm`,
+    `nuget`), and they run no dependency code.
+
+### Behaviour changes
+
+Read these before upgrading. None removes a public member, but each can change what an existing host observes.
+
+- **Sub-workflows of another owner are refused by default.** A host where one user's workflow legitimately calls
+  another user's workflow (administrators, shared libraries) must implement
+  `IWorkflowAuthorization.MayReferenceWorkflowAsync`. Otherwise those runs are refused at admission because the callee
+  is not in the pinned manifest. That host may also need to override `SubWorkflowBlock.AuthorizeAsync` if it relied on
+  the old permissive default.
+- **Long expressions are refused.** A stored workflow with an expression longer than 4 096 characters no longer
+  compiles (`expression-syntax`), so its runs are refused until it is edited. The preview endpoint always refused
+  such text.
+- **Large values fail.** A string expression that would produce more than 4 Mi characters fails with `too-large`, and
+  a node whose outputs exceed 16 MiB fails with `block-output-too-large`. Raise `MaxNodeOutputBytes` if your blocks
+  return larger values.
+- Stored compilation verdicts are recomputed once after the upgrade, because the expression signatures (part of the
+  dependency fingerprint) changed.
+- A `scripting.denied` audit now carries `WorkflowId` and `WorkflowVersionId` in its data. At resume its subject is
+  the execution id.
+- A save that changes a node's block type while it keeps `***` for a secret entry is refused with
+  `secret-value-unmatched`. Send the value again.
+- `IWorkflowDebugSessionService.BindToExecutionAsync` throws `InvalidOperationException` for a run of another
+  workflow.
+- Run admission and stored-version compiles read the callee's (and the caller's) `Workflow` row once more to judge
+  ownership.
+
+### Upgrading
+
+- Reeve: route the debug controller and hub through `ForOwner(userId)`, or keep the checks it already has. Make sure
+  its `IWorkflowAuthorization` answers `MayReferenceWorkflowAsync` the way its own `SubWorkflowBlock` override does.
+- Hosts that publish packages from a fork of this repository: create the `npm` and `nuget` environments in the
+  repository settings, add protection rules if you want them, and, if trusted publishing on npm or NuGet is bound to
+  an environment, bind it to these names.
+
 ## [1.1.2] - 2026-11-29
 
 ### Fixed
@@ -144,6 +238,7 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.1.2...HEAD
 [1.1.2]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.1.2
 [1.1.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.1.1
 [1.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.1.0
