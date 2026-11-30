@@ -251,8 +251,17 @@ internal static partial class TypedExpressionCompiler
                 throw new ExpressionEvaluationException($"writing a value of '{term}' as JSON threw {ex.GetType().Name}: {ex.Message}", position, ex);
             }
 
-            return text ?? throw new ExpressionEvaluationException(
-                $"a value of '{term}' writes JSON null, so its JsonSerializable claim does not hold", position);
+            if (text is null)
+                throw new ExpressionEvaluationException(
+                    $"a value of '{term}' writes JSON null, so its JsonSerializable claim does not hold", position);
+            try
+            {
+                return ExpressionOperations.WithinStringLimit(text, "toJsonText");
+            }
+            catch (ExpressionOperationException failure)
+            {
+                throw Failed(failure, position);
+            }
         });
     }
 }

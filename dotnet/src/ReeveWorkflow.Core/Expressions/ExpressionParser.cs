@@ -22,8 +22,18 @@ public sealed class ExpressionParser
         _nodeCount = 0;
     }
 
+    /// <summary>Lexes and parses <paramref name="source"/>. Text longer than
+    /// <see cref="Abstractions.ExpressionLimits.MaxExpressionLength"/> is refused before it is lexed, so every path that
+    /// parses an expression — a save's analysis, a compile, a run, a preview and the parse cache — holds the same bound.</summary>
+    /// <exception cref="ExpressionSyntaxException">The text is too long or is not an expression.</exception>
     public static ExpressionNode Parse(string source)
     {
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.Length > Abstractions.ExpressionLimits.MaxExpressionLength)
+            throw new ExpressionSyntaxException(
+                $"expression is too long ({source.Length} characters; the maximum is {Abstractions.ExpressionLimits.MaxExpressionLength})",
+                Abstractions.ExpressionLimits.MaxExpressionLength);
+
         var lexer = new ExpressionLexer(source);
         var tokens = lexer.Tokenize();
         var parser = new ExpressionParser(tokens);

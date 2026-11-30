@@ -230,6 +230,37 @@ public sealed class TypedExpressionCompilerTests
     }
 
     [Fact]
+    public void A_string_concatenation_past_the_string_limit_fails_as_too_large()
+    {
+        var half = new string('x', Abstractions.ExpressionLimits.MaxStringLength / 2 + 1);
+        var (typing, scope) = new Probe("String", half).Scopes();
+
+        var failure = Thrown(Typed("${ns.R} + ${ns.R}", typing), scope);
+
+        failure.Category.Should().Be("too-large");
+        failure.Code.Should().Be(Abstractions.WorkflowErrorCodes.ExpressionRuntimeError);
+    }
+
+    [Fact]
+    public void A_string_concatenation_up_to_the_string_limit_is_built()
+    {
+        var half = new string('x', Abstractions.ExpressionLimits.MaxStringLength / 2);
+        var (typing, scope) = new Probe("String", half).Scopes();
+
+        TypedExpressionEvaluator.Evaluate(Typed("${ns.R} + ${ns.R}", typing), scope)
+            .Should().BeOfType<string>().Which.Length.Should().Be(Abstractions.ExpressionLimits.MaxStringLength);
+    }
+
+    [Fact]
+    public void A_json_text_past_the_string_limit_fails_as_too_large()
+    {
+        var text = new string('x', Abstractions.ExpressionLimits.MaxStringLength);
+        var (typing, scope) = new Probe("String", text).Scopes();
+
+        Thrown(Typed("toJsonText(${ns.R})", typing), scope).Category.Should().Be("too-large");
+    }
+
+    [Fact]
     public void An_operation_failure_is_reported_at_the_node_that_failed_and_not_at_the_root()
     {
         var root = Workflow("1 + (${previous.n.big} + 1)");

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Blocks;
@@ -36,9 +37,26 @@ public class SubWorkflowBlock : IWorkflowBlockPlugin
 
     /// <summary>Called once the node's workflow id is known and before anything of it runs. Throw to refuse.</summary>
     /// <remarks>The id is block configuration rather than something the caller chose, so a host whose runs
-    /// belong to users has to check here that this run's user may run that workflow. The default permits it.</remarks>
-    protected virtual Task AuthorizeAsync(
-        Guid workflowId, WorkflowBlockContext context, CancellationToken cancellationToken) => Task.CompletedTask;
+    /// belong to users has to check that this run's user may run that workflow. The default asks
+    /// <see cref="IWorkflowAuthorization.MayReferenceWorkflowAsync"/> of the run scope's authorization for the run's
+    /// user (<see cref="WorkflowBlockContext.UserId"/>, the owner of the calling workflow) and refuses a callee it may not
+    /// reference — by default one another user owns — with the same message as a callee that does not exist. Where the
+    /// container has no <see cref="IWorkflowRunScopeFactory"/> it permits, and the run's pinned manifest, which admission
+    /// builds with the same question, still keeps a foreign callee out. Override to apply a host's own policy.</remarks>
+    protected virtual async Task AuthorizeAsync(
+        Guid workflowId, WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        if (context.Services.GetService<IWorkflowRunScopeFactory>() is not { } scopes)
+            return;
+
+        using var scope = scopes.CreateScope();
+        var callee = await scope.Store.LoadAsync(workflowId, cancellationToken).ConfigureAwait(false);
+        if (callee is null)
+            return;
+
+        if (!await scope.Authorization.MayReferenceWorkflowAsync(context.UserId, callee, cancellationToken).ConfigureAwait(false))
+            throw new WorkflowNotFoundException(workflowId);
+    }
 
     private static IReadOnlyDictionary<string, ClosedPortType> AnswerTypes(WorkflowBlockContext context) =>
         context.OutputTypes ?? context.Types;

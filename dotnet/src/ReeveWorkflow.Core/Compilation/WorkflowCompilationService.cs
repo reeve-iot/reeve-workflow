@@ -55,6 +55,8 @@ public sealed class WorkflowCompilationService
 
     internal CompilationOptions Options => options;
 
+    internal IWorkflowBlocks Blocks => blocks;
+
     private int storeUnavailableLogged;
 
     /// <param name="blocks">The catalogue.</param>
@@ -145,7 +147,7 @@ public sealed class WorkflowCompilationService
         var inputParametersJson = version.InputParametersJson;
         var outputParametersJson = version.OutputParametersJson;
 
-        using var call = new CallScope(scopes);
+        using var call = new CallScope(scopes) { OwnerWorkflowId = version.WorkflowId };
 
         var current = CurrentSnapshot();
         var cachedVersion = WorkflowVersionDataCache.Get(versionId, definitionJson);
@@ -212,10 +214,23 @@ public sealed class WorkflowCompilationService
     /// <c>SubWorkflow</c> whose callee is not stored (or has no current version) files no
     /// <c>node-ports-unresolved</c>: its id is in <see cref="ImportCompilation.UnresolvedWorkflowIds"/> instead.</returns>
     /// <exception cref="CompilationFaultException">An exception escaped a compiler phase; no answer exists.</exception>
-    public async Task<ImportCompilation> CheckAsync(
-        string? definitionJson, string? inputParametersJson, string? outputParametersJson, CancellationToken cancellationToken)
+    public Task<ImportCompilation> CheckAsync(
+        string? definitionJson, string? inputParametersJson, string? outputParametersJson, CancellationToken cancellationToken) =>
+        CheckAsync(null, definitionJson, inputParametersJson, outputParametersJson, cancellationToken);
+
+    /// <summary>The same check, with every <c>SubWorkflow</c> callee judged for <paramref name="requestingOwnerId"/>
+    /// (<see cref="IWorkflowAuthorization.MayReferenceWorkflowAsync"/>): a callee the owner may not reference is
+    /// reported exactly as one that is not stored. Use this overload for anything a user asks for.</summary>
+    public Task<ImportCompilation> CheckAsync(
+        Guid requestingOwnerId, string? definitionJson, string? inputParametersJson, string? outputParametersJson,
+        CancellationToken cancellationToken) =>
+        CheckAsync((Guid?)requestingOwnerId, definitionJson, inputParametersJson, outputParametersJson, cancellationToken);
+
+    private async Task<ImportCompilation> CheckAsync(
+        Guid? requestingOwnerId, string? definitionJson, string? inputParametersJson, string? outputParametersJson,
+        CancellationToken cancellationToken)
     {
-        using var call = new CallScope(scopes);
+        using var call = new CallScope(scopes) { Owner = requestingOwnerId };
         var current = CurrentSnapshot();
         var document = StoredWorkflowDocument.Read(definitionJson, out var unreadable);
         var definition = document?.Definition ?? StoredWorkflowDocument.Empty.Definition;
@@ -250,10 +265,24 @@ public sealed class WorkflowCompilationService
     /// <param name="outputParametersJson">The stored output parameter list; null is none.</param>
     /// <param name="cancellationToken">Handed to every I/O step and to the compile.</param>
     /// <exception cref="CompilationFaultException">An exception escaped a compiler phase; no answer exists.</exception>
-    public async Task<DraftAnalysis> AnalyzeAsync(
-        string? definitionJson, string? inputParametersJson, string? outputParametersJson, CancellationToken cancellationToken)
+    public Task<DraftAnalysis> AnalyzeAsync(
+        string? definitionJson, string? inputParametersJson, string? outputParametersJson, CancellationToken cancellationToken) =>
+        AnalyzeAsync(null, definitionJson, inputParametersJson, outputParametersJson, cancellationToken);
+
+    /// <summary>The same analysis, with every <c>SubWorkflow</c> callee judged for <paramref name="requestingOwnerId"/>
+    /// (<see cref="IWorkflowAuthorization.MayReferenceWorkflowAsync"/>): a callee the owner may not reference answers
+    /// exactly as one that is not stored, so its parameters and its existence do not reach whoever knows its id. Use this
+    /// overload for a draft a user sends.</summary>
+    public Task<DraftAnalysis> AnalyzeAsync(
+        Guid requestingOwnerId, string? definitionJson, string? inputParametersJson, string? outputParametersJson,
+        CancellationToken cancellationToken) =>
+        AnalyzeAsync((Guid?)requestingOwnerId, definitionJson, inputParametersJson, outputParametersJson, cancellationToken);
+
+    private async Task<DraftAnalysis> AnalyzeAsync(
+        Guid? requestingOwnerId, string? definitionJson, string? inputParametersJson, string? outputParametersJson,
+        CancellationToken cancellationToken)
     {
-        using var call = new CallScope(scopes);
+        using var call = new CallScope(scopes) { Owner = requestingOwnerId };
         var current = CurrentSnapshot();
         var document = StoredWorkflowDocument.Read(definitionJson, out var unreadable);
         var definition = document?.Definition ?? StoredWorkflowDocument.Empty.Definition;
@@ -546,7 +575,14 @@ public sealed class WorkflowCompilationService
         }
 
         var child = await call.Inputs.Workflows.LoadAsync(childId, cancellationToken).ConfigureAwait(false);
-        return child?.CurrentVersion;
+        if (child is null)
+            return null;
+
+        if (await call.OwnerAsync(cancellationToken).ConfigureAwait(false) is { } owner
+            && !await call.Inputs.Authorization.MayReferenceWorkflowAsync(owner, child, cancellationToken).ConfigureAwait(false))
+            return null;
+
+        return child.CurrentVersion;
     }
 
     private static IReadOnlyDictionary<string, WorkflowNodeDefinition> NodesById(WorkflowDefinition canvas)
@@ -613,7 +649,12 @@ public sealed class WorkflowCompilationService
     private readonly record struct CallInputs(
         IWorkflowStore Workflows,
         IWorkflowCompilationStore? Verdicts,
-        IReadOnlyDictionary<string, INodePortResolver> Resolvers);
+        IReadOnlyDictionary<string, INodePortResolver> Resolvers,
+        IWorkflowRunScope Scope)
+    {
+        /// <summary>Read only when a callee is judged, so a scope that authorizes nothing still compiles.</summary>
+        public IWorkflowAuthorization Authorization => Scope.Authorization;
+    }
 
     private sealed class CallScope(IWorkflowRunScopeFactory factory) : IDisposable
     {
@@ -624,6 +665,26 @@ public sealed class WorkflowCompilationService
 
         public IReadOnlyDictionary<Guid, (string? Inputs, string? Outputs)>? ChildParameters { get; init; }
 
+        /// <summary>The principal a callee is judged for, when the caller named one.</summary>
+        public Guid? Owner { get; init; }
+
+        /// <summary>The workflow whose owner a callee is judged for, read once when a callee is first loaded.</summary>
+        public Guid? OwnerWorkflowId { get; init; }
+
+        private Task<Guid?>? ownerRead;
+
+        public Task<Guid?> OwnerAsync(CancellationToken cancellationToken)
+        {
+            if (Owner is { } owner)
+                return Task.FromResult<Guid?>(owner);
+            if (OwnerWorkflowId is not { } workflowId)
+                return Task.FromResult<Guid?>(null);
+            return ownerRead ??= ReadOwnerAsync(workflowId, cancellationToken);
+        }
+
+        private async Task<Guid?> ReadOwnerAsync(Guid workflowId, CancellationToken cancellationToken) =>
+            (await Inputs.Workflows.LoadAsync(workflowId, cancellationToken).ConfigureAwait(false))?.CreatedByUserId;
+
         public void Dispose() => scope?.Dispose();
 
         private CallInputs Open()
@@ -633,7 +694,7 @@ public sealed class WorkflowCompilationService
             {
                 inputs = new CallInputs(
                     opened.Store, opened.Services.GetService(typeof(IWorkflowCompilationStore)) as IWorkflowCompilationStore,
-                    BuildResolverIndex(ResolversIn(opened)));
+                    BuildResolverIndex(ResolversIn(opened)), opened);
             }
             catch
             {

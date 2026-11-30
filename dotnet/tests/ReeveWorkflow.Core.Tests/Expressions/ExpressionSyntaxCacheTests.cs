@@ -26,6 +26,29 @@ public sealed class ExpressionSyntaxCacheTests
     }
 
     [Fact]
+    public void A_source_longer_than_the_expression_limit_is_refused_and_never_cached()
+    {
+        var source = "1" + new string(' ', Abstractions.ExpressionLimits.MaxExpressionLength);
+
+        FluentActions.Invoking(() => ExpressionSyntaxCache.ParseCached(source))
+            .Should().Throw<ExpressionSyntaxException>().WithMessage("*too long*");
+        FluentActions.Invoking(() => ExpressionParser.Parse(source))
+            .Should().Throw<ExpressionSyntaxException>();
+    }
+
+    [Fact]
+    public void The_cache_is_bounded_by_the_characters_it_holds_as_well_as_by_its_entries()
+    {
+        var cache = new ExpressionSyntaxCache.ExpressionParseCache(capacity: 1_000, maxChars: 1_000);
+
+        for (var i = 0; i < 200; i++)
+            cache.GetOrParse($"1 + {i:D40}");
+
+        cache.Chars.Should().BeLessThanOrEqualTo(1_000);
+        cache.Count.Should().BeLessThan(200);
+    }
+
+    [Fact]
     public void A_source_that_does_not_parse_is_refused_every_time_it_is_offered()
     {
         var source = $"1 + + + {Random.Shared.Next()}";

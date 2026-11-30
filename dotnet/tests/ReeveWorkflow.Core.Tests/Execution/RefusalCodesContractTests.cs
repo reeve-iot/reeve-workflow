@@ -62,7 +62,7 @@ public sealed class RefusalCodesContractTests
     public void The_error_codes_are_the_ones_the_library_raises_so_far()
     {
         Rows().Where(r => r.Kind == "_error.code").Select(r => r.Code).Should().BeEquivalentTo(
-            ["block-failed", "block-output-type-mismatch", "config_value_not_allowed", "expression-runtime-error", "json-projection-failed",
+            ["block-failed", "block-output-too-large", "block-output-type-mismatch", "config_value_not_allowed", "expression-runtime-error", "json-projection-failed",
              "required-input-value-absent", "secret-unresolved", "suspend-config-invalid"]);
     }
 

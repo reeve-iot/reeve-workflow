@@ -75,6 +75,8 @@ internal sealed class DurableSleepWorld
 
     public bool ExecutionSuspended { get; set; }
 
+    public bool OwnerMayScript { get; set; } = true;
+
     public Guid AddWorkflow(
         long sleepMs, WorkflowMode mode = WorkflowMode.Single, int maxConcurrentRuns = 1,
         bool passthrough = false, bool holdFirst = false, bool inContainer = false, int secondSleepMs = 0,
@@ -286,7 +288,7 @@ internal sealed class DurableSleepWorld
             public IWorkflowStore Store => world.Store;
             public IWorkflowRunJournal Journal { get; } = new ScopedJournal(world);
             public IWorkflowAuditSink Audit => world.Audit;
-            public IWorkflowAuthorization Authorization { get; } = new Permissive();
+            public IWorkflowAuthorization Authorization { get; } = new Permissive(world);
             public void Dispose() { }
         }
 
@@ -323,10 +325,10 @@ internal sealed class DurableSleepWorld
             public object? GetService(Type serviceType) => null;
         }
 
-        private sealed class Permissive : IWorkflowAuthorization
+        private sealed class Permissive(DurableSleepWorld world) : IWorkflowAuthorization
         {
             public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken) =>
-                Task.FromResult(true);
+                Task.FromResult(capability != WorkflowCapabilities.Scripting || world.OwnerMayScript);
         }
     }
 }
@@ -933,6 +935,10 @@ internal sealed class TestBlocks(Func<IEnumerable<string>> definitions) : IWorkf
     };
 
     public bool ContainsPrivilegedBlock(string? definitionJson) => false;
+
+    public HashSet<string> PrivilegedTypes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    bool IWorkflowBlocks.ContainsPrivilegedBlock(IReadOnlySet<string> blockTypeIds) => blockTypeIds.Overlaps(PrivilegedTypes);
 
     public IReadOnlyCollection<IWorkflowBlockFactory> GetAll() => [.. Named().Select(Find).OfType<IWorkflowBlockFactory>()];
 

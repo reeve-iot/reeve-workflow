@@ -232,6 +232,10 @@ internal sealed class RunLifecycleWorld
     public MemoryWorkflowStore Store { get; }
     public MemoryJournal Journal { get; } = new();
     public RecordingAudit Audit { get; } = new();
+
+    public bool OwnerMayScript { get; set; } = true;
+
+    public HashSet<string> PrivilegedTypes { get; } = new(StringComparer.OrdinalIgnoreCase);
     public MemoryRunState RunState { get; } = new();
     public MemoryRecoveryStore Recovery => recovery ??= new MemoryRecoveryStore(RunState);
     private MemoryRecoveryStore? recovery;
@@ -785,7 +789,7 @@ internal sealed class RunLifecycleWorld
             public IWorkflowStore Store => world.Store;
             public IWorkflowRunJournal Journal => world.Journal;
             public IWorkflowAuditSink Audit => world.Audit;
-            public IWorkflowAuthorization Authorization { get; } = new Everyone();
+            public IWorkflowAuthorization Authorization { get; } = new Everyone(world);
             public void Dispose() { }
         }
     }
@@ -809,10 +813,10 @@ internal sealed class RunLifecycleWorld
         }
     }
 
-    private sealed class Everyone : IWorkflowAuthorization
+    private sealed class Everyone(RunLifecycleWorld world) : IWorkflowAuthorization
     {
         public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken) =>
-            Task.FromResult(true);
+            Task.FromResult(capability != WorkflowCapabilities.Scripting || world.OwnerMayScript);
     }
 
     private sealed class Blocks(RunLifecycleWorld world) : IWorkflowBlocks
@@ -832,6 +836,9 @@ internal sealed class RunLifecycleWorld
         };
 
         public bool ContainsPrivilegedBlock(string? definitionJson) => false;
+
+        bool IWorkflowBlocks.ContainsPrivilegedBlock(IReadOnlySet<string> blockTypeIds) =>
+            blockTypeIds.Overlaps(world.PrivilegedTypes);
 
         public IReadOnlyCollection<IWorkflowBlockFactory> GetAll()
         {

@@ -1,4 +1,5 @@
 using System.Globalization;
+using ReeveWorkflow.Abstractions;
 
 namespace ReeveWorkflow.Core.Expressions;
 
@@ -12,6 +13,7 @@ internal static class ExpressionOperations
     public const string Overflow = "overflow";
     public const string DivisionByZero = "division-by-zero";
     public const string JsonParse = "json-parse";
+    public const string TooLarge = "too-large";
 
     private static ExpressionOperationException Fail(string category, string operation) =>
         new(category, $"'{operation}' failed ({category})");
@@ -30,7 +32,13 @@ internal static class ExpressionOperations
 
     internal static double NumberAdd(double left, double right) => Finite(left + right);
 
-    internal static string Concat(string left, string right) => left + right;
+    internal static string Concat(string left, string right) =>
+        (long)left.Length + right.Length > ExpressionLimits.MaxStringLength
+            ? throw Fail(TooLarge, "+")
+            : left + right;
+
+    internal static string WithinStringLimit(string text, string operation) =>
+        text.Length > ExpressionLimits.MaxStringLength ? throw Fail(TooLarge, operation) : text;
 
     internal static long IntSubtract(long left, long right)
     {

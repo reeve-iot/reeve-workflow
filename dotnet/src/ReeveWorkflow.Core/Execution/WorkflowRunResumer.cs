@@ -60,6 +60,9 @@ public sealed class WorkflowRunResumer(
 
     /// <summary>Re-enters the workflow engine for a resolved suspension: deserialises the per-node output map live
     /// at suspension, injects the wait block's synthetic output (outcome/triggerData/lastEvaluation/resumedAt/suspensionId), and resumes ExecuteGraphAsync from the node after it.</summary>
+    /// <remarks>The scripting gate admission runs is asked again first: a pinned version holding a privileged block
+    /// whose owner no longer holds <see cref="WorkflowCapabilities.Scripting"/> is failed with
+    /// <see cref="WorkflowAbandonmentReasons.ScriptingDenied"/> and answers <see cref="WorkflowResumeOutcome.Abandoned"/>.</remarks>
     public async Task<WorkflowResumeOutcome> ResumeFromSuspensionAsync(
         ResumeContext ctx, CancellationToken cancellationToken)
     {
@@ -80,7 +83,8 @@ public sealed class WorkflowRunResumer(
 
     /// <summary>Re-enters a run whose replica died, at the root block its checkpoint names, under the journal entry it
     /// was writing. The row must be the caller's already: a recovery sweep's claim is what makes it so.</summary>
-    /// <remarks>The block in flight runs again, so the caller has asked whether it may; this only
+    /// <remarks>The scripting gate is asked again here too, as on <see cref="ResumeFromSuspensionAsync"/>.
+    /// The block in flight runs again, so the caller has asked whether it may; this only
     /// takes the row from the name the claim left on it at the node it was at, and walks.</remarks>
     public async Task<WorkflowResumeOutcome> ReenterFromCheckpointAsync(
         WorkflowRunStateRow row, WorkflowSuspensionStatePayload checkpoint, CancellationToken cancellationToken)
@@ -377,6 +381,18 @@ public sealed class WorkflowRunResumer(
             await MarkResumeFailedAsync(ctx, scope.Journal,
                 $"{WorkflowAbandonmentReasons.PinnedVersionUncompilable}: {pinnedVersion.Id}: {string.Join(", ", verdict.Diagnostics.Select(d => d.RuleId).Distinct())}",
                 cancellationToken).ConfigureAwait(false);
+            return WorkflowResumeOutcome.Abandoned;
+        }
+
+        if (!await WorkflowScriptingGate.PermitsAsync(compiler.Blocks, scope.Authorization, scope.Audit, logger, workflow,
+                pinnedVersion, WorkflowScriptingGate.AtResume, ctx.ExecutionLogId, cancellationToken).ConfigureAwait(false))
+        {
+            logger.LogWarning(
+                "execution {ExecutionLogId} of workflow {WorkflowId} is not re-entered: its version holds a privileged block "
+                + "and the owner no longer holds the scripting capability.",
+                ctx.ExecutionLogId, ctx.WorkflowId);
+            await MarkResumeFailedAsync(ctx, scope.Journal,
+                $"{WorkflowAbandonmentReasons.ScriptingDenied}: {pinnedVersion.Id}", cancellationToken).ConfigureAwait(false);
             return WorkflowResumeOutcome.Abandoned;
         }
 

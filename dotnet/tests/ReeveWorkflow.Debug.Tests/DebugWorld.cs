@@ -127,6 +127,22 @@ internal sealed class DebugWorld : IAsyncDisposable
         return new Session(this, sessionId, executionId, run);
     }
 
+    /// <summary>A running journal entry of a workflow other than <see cref="Workflow"/>, owned by someone else.</summary>
+    public async Task<Guid> ForeignRunAsync()
+    {
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var other = new Workflow(Guid.NewGuid(), "someone else's", null, Guid.NewGuid(), now);
+        db.Workflows.Add(other);
+        var version = new WorkflowVersion(Guid.NewGuid(), other.Id, 1, "{}", null, null, Guid.NewGuid(), now);
+        db.WorkflowVersions.Add(version);
+        var log = new WorkflowExecutionLog(Guid.NewGuid(), null, other.Id, version.Id, null, WorkflowExecutionStatus.Running, now);
+        db.WorkflowExecutionLogs.Add(log);
+        await db.SaveChangesAsync();
+        return log.Id;
+    }
+
     public async Task<WorkflowDebugSessionStatus?> StatusAsync(Guid sessionId)
     {
         await using var scope = provider.CreateAsyncScope();

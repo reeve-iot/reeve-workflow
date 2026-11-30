@@ -30,7 +30,7 @@
       "name": "+",
       "parameters": ["String", "String"],
       "result": "String",
-      "failures": [],
+      "failures": ["too-large"],
       "note": "An Int, Number, Boolean or DateTime operand beside a String is converted by an explicit ToText node, formatted invariantly."
     },
     {
@@ -500,7 +500,7 @@
       "name": "toJsonText",
       "parameters": ["$T"],
       "result": "String",
-      "failures": [],
+      "failures": ["too-large"],
       "typeParameters": {
         "T": "JsonSerializable"
       },

@@ -182,6 +182,17 @@ public sealed class ParserGoldenTests
 
         var ex = Assert.Throws<ExpressionSyntaxException>(() => ExpressionParser.Parse(input));
 
+        ex.Message.Should().Contain("too long", "text past the length limit is refused before it is lexed");
+    }
+
+    [Fact]
+    public void Parser_Rejects_A_Flat_Chain_Within_The_Length_Limit_But_Past_The_Node_Limit()
+    {
+        var input = "1" + string.Concat(Enumerable.Repeat("+1", 1_500));
+        input.Length.Should().BeLessThanOrEqualTo(Abstractions.ExpressionLimits.MaxExpressionLength);
+
+        var ex = Assert.Throws<ExpressionSyntaxException>(() => ExpressionParser.Parse(input));
+
         ex.Message.Should().Contain("too large");
     }
 

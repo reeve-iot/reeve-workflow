@@ -42,7 +42,7 @@ internal static class ExpressionSignatures
     [
         new("int-add", ExpressionSignatureKind.Operator, "+", ["Int", "Int"], "Int", ["overflow"]),
         new("number-add", ExpressionSignatureKind.Operator, "+", ["Number", "Number"], "Number", ["overflow"]),
-        new("string-concat", ExpressionSignatureKind.Operator, "+", ["String", "String"], "String", []),
+        new("string-concat", ExpressionSignatureKind.Operator, "+", ["String", "String"], "String", ["too-large"]),
         new("int-sub", ExpressionSignatureKind.Operator, "-", ["Int", "Int"], "Int", ["overflow"]),
         new("number-sub", ExpressionSignatureKind.Operator, "-", ["Number", "Number"], "Number", ["overflow"]),
         new("int-mul", ExpressionSignatureKind.Operator, "*", ["Int", "Int"], "Int", ["overflow"]),
@@ -98,7 +98,7 @@ internal static class ExpressionSignatures
         new("to-string-number", ExpressionSignatureKind.Function, "toString", ["Number"], "String", []),
         new("to-string-string", ExpressionSignatureKind.Function, "toString", ["String"], "String", []),
         new("to-string-datetime", ExpressionSignatureKind.Function, "toString", ["DateTime"], "String", []),
-        new("to-json-text", ExpressionSignatureKind.Function, "toJsonText", ["$T"], "String", [], Capability: "JsonSerializable"),
+        new("to-json-text", ExpressionSignatureKind.Function, "toJsonText", ["$T"], "String", ["too-large"], Capability: "JsonSerializable"),
         new("parse-json", ExpressionSignatureKind.Function, "parseJson", ["String"], "Json?", ["json-parse"]),
         new("json-path", ExpressionSignatureKind.Function, "jsonPath", ["Json?", "String", "String"], "$type", ["value-absent", "narrowing", "too-large"]),
         new("json-path-text", ExpressionSignatureKind.Function, "jsonPathText", ["Json?", "String", "String"], "$type", ["value-absent", "narrowing", "too-large"]),

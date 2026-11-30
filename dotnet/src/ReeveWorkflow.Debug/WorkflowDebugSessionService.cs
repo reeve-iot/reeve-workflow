@@ -164,6 +164,9 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
         return JsonSerializer.Deserialize<WorkflowDebugSnapshotBlob>(bytes, JsonOptions);
     }
 
+    /// <inheritdoc cref="IWorkflowDebugSessionService.ForOwner"/>
+    public WorkflowOwnedDebugSessions ForOwner(Guid ownerUserId) => new(this, ownerUserId);
+
     public async Task<WorkflowDebugSessionResponse> CreateAsync(Guid workflowId, Guid ownerUserId, CancellationToken cancellationToken = default)
     {
         var session = new WorkflowDebugSession(Guid.NewGuid(), workflowId, ownerUserId, _clock.GetUtcNow());
@@ -198,6 +201,21 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
             .FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Debug session {sessionId} not found.");
+
+        var runWorkflowId = await db.WorkflowExecutionLogs
+            .AsNoTracking()
+            .Where(l => l.Id == executionLogId)
+            .Select(l => (Guid?)l.WorkflowId)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (runWorkflowId is { } runs && runs != session.WorkflowId)
+        {
+            _logger.LogWarning(
+                "Debug session {SessionId} of workflow {SessionWorkflowId} was not bound to execution {ExecutionLogId} of workflow {RunWorkflowId}.",
+                sessionId, session.WorkflowId, executionLogId, runs);
+            throw new InvalidOperationException(
+                $"Debug session {sessionId} watches another workflow than the run {executionLogId}; it was not bound.");
+        }
 
         session.BindToExecution(executionLogId, _clock.GetUtcNow());
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

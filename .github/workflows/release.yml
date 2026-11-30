@@ -4,70 +4,136 @@ on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+*']
 
+# Nothing here can mint an OIDC token by default. Only the two publish jobs ask for `id-token: write`, and they
+# run no `npm ci`, no build and no tests: they take the packages the build jobs uploaded and push them, so no
+# dependency's code ever runs where a publishing token can be minted.
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  nuget:
-    needs: npm
+  npm-build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node tools/release/set-version.mjs "$VERSION"
+      - run: npx tsc -b
+      - run: npx vitest run --reporter=dot tools/grammar/release.test.ts
+      - run: npx vitest run --reporter=dot
+      - name: Pack the publishable workspaces
+        run: |
+          mkdir -p artifacts/npm
+          for ws in core mui client adapters; do
+            npm pack --ignore-scripts --workspace "@reeve-iot/workflow-$ws" --pack-destination artifacts/npm
+          done
+          ls -l artifacts/npm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: artifacts/npm/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  npm-publish:
+    needs: npm-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .nvmrc
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: npm-packages
+          path: npm-packages
+      - name: Publish the packed tarballs
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          case "$VERSION" in
+            *-*) NPM_TAG=next ;;
+            *) NPM_TAG=latest ;;
+          esac
+          for ws in core mui client adapters; do
+            tarball="npm-packages/reeve-iot-workflow-$ws-$VERSION.tgz"
+            if [ ! -f "$tarball" ]; then
+              echo "$tarball was not built." >&2
+              exit 1
+            fi
+            if [ -n "$(npm view "@reeve-iot/workflow-$ws@$VERSION" version 2>/dev/null)" ]; then
+              echo "@reeve-iot/workflow-$ws@$VERSION is already on npm."
+              continue
+            fi
+            npm publish "$tarball" --ignore-scripts --tag "$NPM_TAG" --provenance --access public
+          done
+
+  nuget-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
       - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - run: dotnet build dotnet/ReeveWorkflow.slnx -c Release /p:Version=$VERSION
       - run: dotnet test dotnet/ReeveWorkflow.slnx -c Release --no-build --filter "Category!=Docker" -m:1
       - run: dotnet pack dotnet/ReeveWorkflow.slnx -c Release -o artifacts/nupkg /p:Version=$VERSION /p:ContinuousIntegrationBuild=true
-      - uses: NuGet/login@v1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget-packages
+          path: artifacts/nupkg/*.nupkg
+          if-no-files-found: error
+          retention-days: 7
+
+  nuget-publish:
+    needs: [nuget-build, npm-publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: nuget-packages
+          path: nuget-packages
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         id: login
         with:
           user: ${{ vars.NUGET_USER }}
       - run: >
-          dotnet nuget push "artifacts/nupkg/*.nupkg"
+          dotnet nuget push "nuget-packages/*.nupkg"
           --api-key "${{ steps.login.outputs.NUGET_API_KEY }}"
           --source https://api.nuget.org/v3/index.json
           --skip-duplicate
 
-  npm:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          registry-url: https://registry.npmjs.org
-      - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-      - run: npm ci --no-audit --no-fund
-      - run: node tools/release/set-version.mjs "$VERSION"
-      - run: npx tsc -b
-      - run: npx vitest run --reporter=dot tools/grammar/release.test.ts
-      - run: npx vitest run --reporter=dot
-      - run: |
-          case "$VERSION" in
-            *-*) NPM_TAG=next ;;
-            *) NPM_TAG=latest ;;
-          esac
-          for ws in core mui client adapters; do
-            if [ -n "$(npm view "@reeve-iot/workflow-$ws@$VERSION" version 2>/dev/null)" ]; then
-              echo "@reeve-iot/workflow-$ws@$VERSION is already on npm."
-              continue
-            fi
-            npm publish --workspace "@reeve-iot/workflow-$ws" --tag "$NPM_TAG" --provenance --access public
-          done
-
   github-release:
-    needs: [npm, nuget]
+    needs: [npm-publish, nuget-publish]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Create the GitHub Release from the CHANGELOG section
         env:
           GH_TOKEN: ${{ github.token }}

@@ -271,6 +271,12 @@ public static class WorkflowEngineServiceCollectionExtensions
                 "MaxCheckpointBytes must be positive: at zero no checkpoint fits, and every recovery replays from the start.");
         }
 
+        if (options.MaxNodeOutputBytes <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.MaxNodeOutputBytes,
+                "MaxNodeOutputBytes must be positive: at zero every node that outputs anything fails.");
+        }
+
         if (options.Recovery.Enabled && options.Recovery.SweepInterval <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(options), options.Recovery.SweepInterval,
@@ -375,6 +381,7 @@ public static class WorkflowEngineServiceCollectionExtensions
             RunHeartbeatInterval = options.RunHeartbeatInterval,
             RunStateWriteMode = options.RunStateWriteMode,
             MaxCheckpointBytes = options.MaxCheckpointBytes,
+            MaxNodeOutputBytes = options.MaxNodeOutputBytes,
             RestartCancelChannel = (sp.GetService<WorkflowClusterSignalChannels>()
                 ?? new WorkflowClusterSignalChannels()).RestartCancel,
             CoordinatorIdleTimeout = options.CoordinatorIdleTimeout,
@@ -500,6 +507,10 @@ public sealed class WorkflowEngineOptions
     /// replays the run from its start rather than re-entering it without some of its outputs. 256 KB, the cap on a
     /// parked run's payload, by default.</summary>
     public int MaxCheckpointBytes { get; set; } = 256 * 1024;
+
+    /// <summary>The hard cap on what one node may output, in approximate JSON bytes; a node past it fails with
+    /// <c>block-output-too-large</c>. 16 MiB by default. See <see cref="WorkflowGraphExecutorOptions.MaxNodeOutputBytes"/>.</summary>
+    public long MaxNodeOutputBytes { get; set; } = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes;
 
     /// <summary>Whether a run this host stops mid-walk leaves its row <c>Running</c> with no owner, for a sweep to
     /// replay, instead of ending it <c>Cancelled</c>. Null — the default — reads

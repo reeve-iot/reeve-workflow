@@ -32,6 +32,14 @@ public interface IWorkflowCatalog
         string? definitionJson, string? inputParametersJson, string? outputParametersJson,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The same validation for the user importing the document: a <c>SubWorkflow</c> callee that user may not
+    /// reference (<see cref="Hosting.IWorkflowAuthorization.MayReferenceWorkflowAsync"/>) is reported exactly as one that
+    /// is not stored. The default ignores the user, for an implementation written before this overload existed.</summary>
+    Task<WorkflowImportValidationResult> ValidateWorkflowImportAsync(
+        Guid userId, string? definitionJson, string? inputParametersJson, string? outputParametersJson,
+        CancellationToken cancellationToken = default) =>
+        ValidateWorkflowImportAsync(definitionJson, inputParametersJson, outputParametersJson, cancellationToken);
+
     /// <summary>This workflow's runs, unpaged.</summary>
     Task<IReadOnlyCollection<WorkflowExecutionResponse>> GetExecutionsAsync(
         Guid userId, Guid workflowId, bool? hasErrors = null, string? status = null,

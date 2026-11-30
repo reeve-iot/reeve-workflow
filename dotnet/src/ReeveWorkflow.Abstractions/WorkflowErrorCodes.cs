@@ -9,6 +9,10 @@ public static class WorkflowErrorCodes
     /// <c>null</c> on a non-null <c>Json</c> output port.</summary>
     public const string BlockOutputTypeMismatch = "block-output-type-mismatch";
 
+    /// <summary>A node's outputs were larger than the engine's per-node output cap (<c>MaxNodeOutputBytes</c>, 16 MiB by
+    /// default), so they were discarded and the node failed.</summary>
+    public const string BlockOutputTooLarge = "block-output-too-large";
+
     /// <summary>A block's own throw, a timeout, a child that failed: any exception that names no code.</summary>
     public const string BlockFailed = "block-failed";
 

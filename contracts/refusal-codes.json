@@ -25,6 +25,7 @@
     { "code": "origin-not-accepted", "kind": "save refusal", "raisedBy": "WorkflowSaveRefusalCodes" },
     { "code": "revision-mismatch", "kind": "edit conflict", "raisedBy": "WorkflowEditConflictCodes" },
     { "code": "block-output-type-mismatch", "kind": "_error.code", "raisedBy": "WorkflowErrorCodes" },
+    { "code": "block-output-too-large", "kind": "_error.code", "raisedBy": "WorkflowErrorCodes" },
     { "code": "block-failed", "kind": "_error.code", "raisedBy": "WorkflowErrorCodes" },
     { "code": "config_value_not_allowed", "kind": "_error.code", "raisedBy": "WorkflowErrorCodes" },
     { "code": "expression-runtime-error", "kind": "_error.code", "raisedBy": "WorkflowErrorCodes" },
@@ -37,6 +38,7 @@
     { "code": "pinned_version_uncompilable", "kind": "abandonment reason", "raisedBy": "WorkflowAbandonmentReasons" },
     { "code": "resume_value_invalid", "kind": "abandonment reason", "raisedBy": "WorkflowAbandonmentReasons" },
     { "code": "journal_entry_missing", "kind": "abandonment reason", "raisedBy": "WorkflowAbandonmentReasons" },
-    { "code": "run_state_ended", "kind": "abandonment reason", "raisedBy": "WorkflowAbandonmentReasons" }
+    { "code": "run_state_ended", "kind": "abandonment reason", "raisedBy": "WorkflowAbandonmentReasons" },
+    { "code": "scripting_denied", "kind": "abandonment reason", "raisedBy": "WorkflowAbandonmentReasons" }
   ]
 }

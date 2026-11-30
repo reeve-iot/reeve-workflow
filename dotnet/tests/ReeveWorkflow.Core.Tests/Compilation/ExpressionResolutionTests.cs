@@ -467,6 +467,22 @@ public class ExpressionResolutionTests
     }
 
     [Fact]
+    public void An_expression_longer_than_the_length_limit_is_a_syntax_error_at_compile()
+    {
+        var tooLong = "expr:" + string.Join(" + ", Enumerable.Repeat("\"x\"", Abstractions.ExpressionLimits.MaxExpressionLength / 5 + 10));
+        var graph = Graph(
+            [StartNode(), Node("n1", "notify", new { Message = tooLong })],
+            [Edge("e1", "start", "n1")]);
+
+        var result = WorkflowCompiler.Compile(graph, Catalogue(
+            Shape(WorkflowGraphHelpers.WorkflowInputBlockTypeId),
+            Shape("notify", inputs: [("Message", PortValueType.String, true)])), CanvasSignature.Empty);
+
+        result.Diagnostics.Should().ContainSingle().Which.Should().Match<CompilationDiagnostic>(d =>
+            d.RuleId == CompilationRules.ExpressionSyntax && d.Message.Contains("too long"));
+    }
+
+    [Fact]
     public void Only_the_literal_mapping_that_actually_applies_to_an_input_is_checked()
     {
         var body = Graph(

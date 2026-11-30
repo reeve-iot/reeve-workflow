@@ -42,6 +42,40 @@ public sealed class WorkflowDefinitionSecretsSaveTests
     }
 
     [Fact]
+    public async Task A_star_does_not_carry_a_stored_secret_into_a_node_whose_block_type_changed()
+    {
+        var replaced = Headers(new() { ["X-Token"] = Stored("kept") });
+        var retyped = SecretDocs.Doc(SecretDocs.Http("h", new() { ["X-Token"] = "***" }, blockTypeId: "mail"));
+
+        var refusal = await RefusalAsync(replaced, retyped);
+
+        refusal.Code.Should().Be(WorkflowSaveRefusalCodes.SecretValueUnmatched);
+        refusal.Message.Should().NotContain("kept");
+    }
+
+    [Fact]
+    public async Task The_stored_ciphertext_sent_back_is_not_kept_for_a_node_whose_block_type_changed()
+    {
+        var replaced = Headers(new() { ["X-Token"] = Stored("kept") });
+        var retyped = SecretDocs.Doc(SecretDocs.Http("h", new() { ["X-Token"] = Stored("kept") }, blockTypeId: "mail"));
+
+        var refusal = await RefusalAsync(replaced, retyped);
+
+        refusal.Code.Should().Be(WorkflowSaveRefusalCodes.SecretValueUnmatched);
+    }
+
+    [Fact]
+    public async Task A_star_still_keeps_the_entry_when_only_the_case_of_the_block_type_id_changed()
+    {
+        var replaced = Headers(new() { ["X-Token"] = Stored("kept") });
+        var recased = SecretDocs.Doc(SecretDocs.Http("h", new() { ["X-Token"] = "***" }, blockTypeId: "HTTP"));
+
+        var admitted = await AdmitAsync(replaced, recased);
+
+        SecretDocs.Entries(admitted.Definition, "h").Should().Equal(new Dictionary<string, string> { ["X-Token"] = Stored("kept") });
+    }
+
+    [Fact]
     public async Task A_star_keeps_a_plaintext_entry_stored_by_a_host_with_no_codec()
     {
         var replaced = Headers(new() { ["X-Token"] = "stored-in-clear" });

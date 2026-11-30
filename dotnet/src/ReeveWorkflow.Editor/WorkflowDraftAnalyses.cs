@@ -20,7 +20,7 @@ internal sealed class WorkflowDraftAnalyses(
         try
         {
             var analysis = await compiler
-                .AnalyzeAsync(request.DefinitionJson, request.InputParametersJson, request.OutputParametersJson, cancellationToken)
+                .AnalyzeAsync(userId, request.DefinitionJson, request.InputParametersJson, request.OutputParametersJson, cancellationToken)
                 .ConfigureAwait(false);
             return new DraftAnalysisResponse(request.Revision, analysis.RegistryGeneration, analysis.Diagnostics, analysis.Nodes);
         }

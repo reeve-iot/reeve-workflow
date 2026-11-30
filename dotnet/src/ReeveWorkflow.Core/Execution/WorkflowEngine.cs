@@ -742,6 +742,9 @@ public sealed record WorkflowEngineSettings
     /// <summary>The cap on one checkpoint; see <see cref="WorkflowGraphExecutorOptions.MaxCheckpointBytes"/>.</summary>
     public int MaxCheckpointBytes { get; init; } = 256 * 1024;
 
+    /// <summary>The hard cap on what one node may output; see <see cref="WorkflowGraphExecutorOptions.MaxNodeOutputBytes"/>.</summary>
+    public long MaxNodeOutputBytes { get; init; } = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes;
+
     /// <summary>The recovery sweep's cutoff, which a workflow's own checkpoint policy has to stay under: a
     /// checkpoint older than what a peer reads is one a recovery re-enters from blocks behind the run. Carried
     /// here because a run reads a policy and the sweep's own options are the sweep's.</summary>

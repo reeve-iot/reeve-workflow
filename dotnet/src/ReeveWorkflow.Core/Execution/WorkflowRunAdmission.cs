@@ -98,7 +98,7 @@ public sealed class WorkflowRunAdmission(
 
         var pinManifest = request.PinnedVersions ?? await WorkflowVersionManifestBuilder.BuildAsync(
             request.WorkflowId, effectiveVersion.Id, WorkflowVersionDataCache.Get(effectiveVersion),
-            (childId, ct) => store.LoadCurrentVersionOfAsync(childId, ct),
+            (childId, ct) => LoadReferencedCurrentVersionAsync(workflow.CreatedByUserId, childId, ct),
             cancellationToken).ConfigureAwait(false);
 
         var coordinator = coordinatorFor(workflow);
@@ -552,35 +552,25 @@ public sealed class WorkflowRunAdmission(
 
     private static string Cut(string value, int limit) => value.Length > limit ? value[..limit] : value;
 
+    /// <summary>A callee's current version for the manifest, or null — as if it did not exist — when the root workflow's
+    /// owner may not reference it. A callee left out of the manifest is refused by the compile and by the block.</summary>
+    private async Task<(Guid VersionId, string DefinitionJson)?> LoadReferencedCurrentVersionAsync(
+        Guid ownerId, Guid childId, CancellationToken cancellationToken)
+    {
+        var child = await store.LoadAsync(childId, cancellationToken).ConfigureAwait(false);
+        if (child is null
+            || !await authorization.MayReferenceWorkflowAsync(ownerId, child, cancellationToken).ConfigureAwait(false))
+            return null;
+
+        return await store.LoadCurrentVersionOfAsync(childId, cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task EnforceScriptingGateAsync(
         Workflow workflow, WorkflowVersion effectiveVersion, CancellationToken cancellationToken)
     {
-        var cached = WorkflowVersionDataCache.Get(effectiveVersion);
-        var hasPrivilegedBlock = blocks.ContainsPrivilegedBlock(cached.BlockTypes);
-        if (!hasPrivilegedBlock)
-            return;
-
-        var ownerMayScript = await authorization.HasCapabilityAsync(
-            workflow.CreatedByUserId, WorkflowCapabilities.Scripting, cancellationToken).ConfigureAwait(false);
-        if (ownerMayScript)
-            return;
-
-        try
-        {
-            await auditSink.WriteAsync(new WorkflowAuditEvent(
-                Kind: WorkflowAuditEventKinds.ScriptingDenied,
-                ActorId: workflow.CreatedByUserId,
-                SubjectId: workflow.Id,
-                Data: new { Reason = "execution-time" }), cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception auditEx)
-        {
-            logger.LogWarning(auditEx,
-                "Failed to write the scripting-denied audit for workflow {WorkflowId}; the denial itself still stands.",
-                workflow.Id);
-        }
-
-        throw new WorkflowScriptingPermissionException();
+        if (!await WorkflowScriptingGate.PermitsAsync(blocks, authorization, auditSink, logger, workflow, effectiveVersion,
+                WorkflowScriptingGate.AtAdmission, workflow.Id, cancellationToken).ConfigureAwait(false))
+            throw new WorkflowScriptingPermissionException();
     }
 
     private async Task<bool> IsCollapsedDuplicateFireAsync(

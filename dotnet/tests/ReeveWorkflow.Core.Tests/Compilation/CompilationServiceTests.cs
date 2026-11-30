@@ -629,6 +629,76 @@ public class CompilationServiceTests
         check.UnresolvedWorkflowIds.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_draft_analysed_for_an_owner_reads_a_foreign_callee_as_one_that_does_not_exist()
+    {
+        var world = new ServiceWorld(extraShapes: [SubWorkflowShape()]);
+        var (me, someoneElse) = (Guid.NewGuid(), Guid.NewGuid());
+        var foreignId = Guid.NewGuid();
+        var foreign = new Workflow(foreignId, "theirs", null, someoneElse, T0);
+        foreign.SetCurrentVersion(new WorkflowVersion(
+            Guid.NewGuid(), foreignId, 1, "{}", """[{"name":"secretPortName","type":"String"}]""", "[]", Guid.NewGuid(), T0), T0);
+        world.WorkflowStore.AddPublished(foreign);
+        var missingId = Guid.NewGuid();
+        Func<Guid, WorkflowDefinition> calling = id => Graph(
+            [StartNode(), Node("call", WorkflowGraphHelpers.SubWorkflowBlockTypeId, new { WorkflowId = id.ToString() })],
+            [Edge("e1", "start", "call")]);
+
+        var foreignAnalysis = await world.Service.AnalyzeAsync(me, Stored(calling(foreignId)), null, null, CancellationToken.None);
+        var missingAnalysis = await world.Service.AnalyzeAsync(me, Stored(calling(missingId)), null, null, CancellationToken.None);
+
+        var foreignDiagnostic = foreignAnalysis.Diagnostics.Should().ContainSingle(d => d.NodeId == "call").Which;
+        foreignDiagnostic.RuleId.Should().Be(CompilationRules.NodePortsUnresolved);
+        foreignDiagnostic.Message.Should().Be(missingAnalysis.Diagnostics.Single(d => d.NodeId == "call").Message.Replace(
+            missingId.ToString(), foreignId.ToString()), "a foreign callee answers exactly as a missing one");
+        foreignAnalysis.Nodes.SelectMany(n => n.Inputs.Concat(n.Outputs)).Should().NotContain(p => p.Name == "secretPortName");
+
+        var check = await world.Service.CheckAsync(me, Stored(calling(foreignId)), null, null, CancellationToken.None);
+        check.UnresolvedWorkflowIds.Should().Equal(foreignId);
+    }
+
+    [Fact]
+    public async Task A_draft_analysed_for_the_callees_owner_reads_its_parameters()
+    {
+        var world = new ServiceWorld(extraShapes: [SubWorkflowShape()]);
+        var me = Guid.NewGuid();
+        var ownId = Guid.NewGuid();
+        var own = new Workflow(ownId, "mine", null, me, T0);
+        own.SetCurrentVersion(new WorkflowVersion(Guid.NewGuid(), ownId, 1, "{}", "[]", "[]", Guid.NewGuid(), T0), T0);
+        world.WorkflowStore.AddPublished(own);
+        var graph = Graph(
+            [StartNode(), Node("call", WorkflowGraphHelpers.SubWorkflowBlockTypeId, new { WorkflowId = ownId.ToString() })],
+            [Edge("e1", "start", "call")]);
+
+        var analysis = await world.Service.AnalyzeAsync(me, Stored(graph), null, null, CancellationToken.None);
+
+        analysis.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_stored_version_is_compiled_against_callees_its_own_workflows_owner_may_reference()
+    {
+        var world = new ServiceWorld(extraShapes: [SubWorkflowShape()]);
+        var (me, someoneElse) = (Guid.NewGuid(), Guid.NewGuid());
+        var foreignId = Guid.NewGuid();
+        var foreign = new Workflow(foreignId, "theirs", null, someoneElse, T0);
+        foreign.SetCurrentVersion(new WorkflowVersion(Guid.NewGuid(), foreignId, 1, "{}", "[]", "[]", Guid.NewGuid(), T0), T0);
+        world.WorkflowStore.AddPublished(foreign);
+        var callerId = Guid.NewGuid();
+        var graph = Graph(
+            [StartNode(), Node("call", WorkflowGraphHelpers.SubWorkflowBlockTypeId, new { WorkflowId = foreignId.ToString() })],
+            [Edge("e1", "start", "call")]);
+        var caller = new Workflow(callerId, "mine", null, me, T0);
+        var version = Version(graph, workflowId: callerId);
+        caller.SetCurrentVersion(version, T0);
+        world.WorkflowStore.AddPublished(caller);
+
+        var verdict = await world.Service.EnsureAsync(version, null, CancellationToken.None);
+
+        verdict.Diagnostics.Should().Contain(d => d.RuleId == CompilationRules.NodePortsUnresolved && d.NodeId == "call"
+            && d.Message.Contains("has no version to read parameters from"));
+    }
+
     private static void StorePublished(ServiceWorld world, Guid workflowId, WorkflowDefinition definition)
     {
         var workflow = new Workflow(workflowId, "stored", null, Guid.NewGuid(), T0);
@@ -684,7 +754,8 @@ public class CompilationServiceTests
         await world.Service.EnsureAsync(version, null, CancellationToken.None);
 
         world.Store.Saves.Should().Be(1, "the second call is a saved memo hit, so no verdict-store call happens");
-        (world.WorkflowStore.Loads - loadsBefore).Should().Be(1, "the workflow store is still read on re-resolution, even on a saved hit");
+        (world.WorkflowStore.Loads - loadsBefore).Should().Be(2,
+            "the workflow store is still read on re-resolution, even on a saved hit: the callee, and the caller whose owner it is judged for");
     }
 
     [Fact]

@@ -4,7 +4,8 @@ using ReeveWorkflow.Abstractions;
 namespace ReeveWorkflow.Blocks;
 
 /// <summary>Keeps the items of <c>Collection</c> for which <c>Predicate</c>, evaluated with <c>${item}</c> bound to the item,
-/// answers <c>true</c>, in order. A predicate that fails fails the node.</summary>
+/// answers <c>true</c>, in order. A predicate that fails fails the node. The run's cancellation is observed between items, so a
+/// long collection stops when the run is cancelled or times out.</summary>
 public sealed class FilterBlock : IWorkflowBlockPlugin
 {
     public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
@@ -19,6 +20,7 @@ public sealed class FilterBlock : IWorkflowBlockPlugin
         var kept = new List<object?>();
         foreach (var item in collection)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (context.Expressions.Evaluate("Predicate", new Dictionary<string, object?> { ["item"] = item }) is true)
                 kept.Add(item);
         }
