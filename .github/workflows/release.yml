@@ -69,7 +69,8 @@ jobs:
             *) NPM_TAG=latest ;;
           esac
           for ws in core mui client adapters; do
-            tarball="npm-packages/reeve-iot-workflow-$ws-$VERSION.tgz"
+            # A path without ./ is read by npm as a GitHub owner/repo shorthand.
+            tarball="./npm-packages/reeve-iot-workflow-$ws-$VERSION.tgz"
             if [ ! -f "$tarball" ]; then
               echo "$tarball was not built." >&2
               exit 1
