@@ -7,6 +7,10 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-30
+
+Uses Reeve.EntityFrameworkCore.AdvisoryLocks 1.1.0.
+
 Security fixes from an audit of the .NET packages. Public API changes are additive and source-compatible (new
 overloads, new types and default interface methods); several defaults are stricter, listed under **Behaviour changes**.
 
@@ -238,7 +242,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.2.0
 [1.1.2]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.1.2
 [1.1.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.1.1
 [1.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.1.0
