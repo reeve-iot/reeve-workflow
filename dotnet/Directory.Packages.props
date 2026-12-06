@@ -12,7 +12,7 @@
     <PackageVersion Include="Npgsql" Version="11.0.0" />
     <PackageVersion Include="Reeve.EntityFrameworkCore.AdvisoryLocks" Version="1.1.0" />
     <PackageVersion Include="Polly.Core" Version="8.9.1" />
-    <PackageVersion Include="StackExchange.Redis" Version="3.4.35" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.5.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -24,8 +24,8 @@
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
-    <PackageVersion Include="xunit.v3.mtp-off" Version="4.0.3" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <PackageVersion Include="xunit.v3.mtp-off" Version="4.0.4" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.16.0-preview.2" />
   </ItemGroup>
 
