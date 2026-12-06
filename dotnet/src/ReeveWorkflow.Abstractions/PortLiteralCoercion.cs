@@ -188,6 +188,6 @@ public static class PortLiteralCoercion
         if (value is decimal number)
             return Math.Truncate(number) == number && number >= long.MinValue && number <= long.MaxValue;
         var d = DoubleOf(value);
-        return double.IsFinite(d) && Math.Truncate(d) == d && d >= -TwoToThe63 && d < TwoToThe63;
+        return double.IsInteger(d) && d >= -TwoToThe63 && d < TwoToThe63;
     }
 }

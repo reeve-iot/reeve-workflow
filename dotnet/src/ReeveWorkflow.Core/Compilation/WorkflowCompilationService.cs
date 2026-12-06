@@ -114,7 +114,7 @@ public sealed class WorkflowCompilationService
         WorkflowVersion version, IReadOnlyDictionary<Guid, Guid> pinManifest,
         IReadOnlyDictionary<Guid, WorkflowVersion> pinnedVersions, bool needsProgram, CancellationToken cancellationToken)
     {
-        var (verdict, _, program) = await EnsureRecordedAsync(version, pinManifest, cancellationToken, needsProgram, pinnedVersions)
+        var (verdict, _, program) = await EnsureRecordedAsync(version, pinManifest, needsProgram, pinnedVersions, cancellationToken)
             .ConfigureAwait(false);
         return (verdict, program);
     }
@@ -122,7 +122,7 @@ public sealed class WorkflowCompilationService
     internal async Task<(CompilationVerdict Verdict, WorkflowProgram? Program)> EnsureWithProgramAsync(
         WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, CancellationToken cancellationToken)
     {
-        var (verdict, _, program) = await EnsureRecordedAsync(version, pinManifest, cancellationToken, needsProgram: true)
+        var (verdict, _, program) = await EnsureRecordedAsync(version, pinManifest, needsProgram: true, pinnedVersions: null, cancellationToken)
             .ConfigureAwait(false);
         return (verdict, program);
     }
@@ -131,14 +131,14 @@ public sealed class WorkflowCompilationService
         WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, CancellationToken cancellationToken,
         IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions = null)
     {
-        var (verdict, saved, _) = await EnsureRecordedAsync(version, pinManifest, cancellationToken, false, pinnedVersions)
+        var (verdict, saved, _) = await EnsureRecordedAsync(version, pinManifest, false, pinnedVersions, cancellationToken)
             .ConfigureAwait(false);
         return (verdict, saved);
     }
 
     private async Task<(CompilationVerdict Verdict, bool Saved, WorkflowProgram? Program)> EnsureRecordedAsync(
-        WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, CancellationToken cancellationToken,
-        bool needsProgram, IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions = null)
+        WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, bool needsProgram,
+        IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(version);
 
@@ -585,7 +585,7 @@ public sealed class WorkflowCompilationService
         return child.CurrentVersion;
     }
 
-    private static IReadOnlyDictionary<string, WorkflowNodeDefinition> NodesById(WorkflowDefinition canvas)
+    private static Dictionary<string, WorkflowNodeDefinition> NodesById(WorkflowDefinition canvas)
     {
         var byId = new Dictionary<string, WorkflowNodeDefinition>(StringComparer.Ordinal);
         foreach (var node in canvas.Nodes)
@@ -597,7 +597,7 @@ public sealed class WorkflowCompilationService
     private static IEnumerable<INodePortResolver>? ResolversIn(IWorkflowRunScope scope) =>
         scope.Services.GetService(typeof(IEnumerable<INodePortResolver>)) as IEnumerable<INodePortResolver>;
 
-    private static IReadOnlyDictionary<string, INodePortResolver> BuildResolverIndex(IEnumerable<INodePortResolver>? resolvers)
+    private static Dictionary<string, INodePortResolver> BuildResolverIndex(IEnumerable<INodePortResolver>? resolvers)
     {
         var byId = new Dictionary<string, INodePortResolver>(StringComparer.OrdinalIgnoreCase);
         foreach (var resolver in resolvers ?? [])

@@ -122,7 +122,7 @@ public static partial class WorkflowCompiler
             OutputNames = (types.Outputs ?? []).Where(p => p.State == PortState.Typed).Select(p => p.Name).ToHashSet(StringComparer.Ordinal),
             TypeArguments = typeArguments,
             ScopeVariables = types.ScopeVariables.ToDictionary(
-                i => i.Key, i => ClosedTypes(i.Value, vocabulary), StringComparer.Ordinal),
+                i => i.Key, i => (IReadOnlyDictionary<string, ClosedPortType>)ClosedTypes(i.Value, vocabulary), StringComparer.Ordinal),
             Types = new ReadOnlyDictionary<string, ClosedPortType>(view),
             RequiredInputs = [.. types.RequiredInputs.Select(p => p.Name)],
             DroppedOutputs = [.. (types.Outputs ?? []).Where(p => p.State == PortState.Unbound).Select(p => p.Name)],
@@ -156,7 +156,7 @@ public static partial class WorkflowCompiler
     private static ClosedPortType? ClosedTypeOf(PortValueType type, WorkflowTypeVocabulary vocabulary) =>
         TermOf(type) is { } term ? vocabulary.ClosedTypeOf(term) : null;
 
-    private static IReadOnlyDictionary<string, ClosedPortType> ClosedTypes(
+    private static ReadOnlyDictionary<string, ClosedPortType> ClosedTypes(
         IReadOnlyDictionary<string, PortTerm> terms, WorkflowTypeVocabulary vocabulary)
     {
         var types = new Dictionary<string, ClosedPortType>(StringComparer.Ordinal);
@@ -213,7 +213,7 @@ public static partial class WorkflowCompiler
 
     private static CompiledEdge LowerEdge(
         CanvasFrame frame, string sourceId, IReadOnlyList<WorkflowMappingDefinition> mappings, Dictionary<string, PortTerm> inputTerms,
-        IReadOnlyDictionary<string, ClosedPortType> inputTypes, CompilationContext context)
+        ReadOnlyDictionary<string, ClosedPortType> inputTypes, CompilationContext context)
     {
         var vocabulary = context.Options.Vocabulary;
         var conversions = new Dictionary<string, PortConversion>(StringComparer.Ordinal);
@@ -333,8 +333,8 @@ public static partial class WorkflowCompiler
             : throw new InvalidOperationException($"A literal of '{type.Term}' was graded as readable and does not read.");
     }
 
-    private static IReadOnlyDictionary<string, object?>? DefaultOutputs(
-        NodeErrorConfig policy, IReadOnlyDictionary<string, PortTerm> outputTerms, WorkflowTypeVocabulary vocabulary)
+    private static ReadOnlyDictionary<string, object?>? DefaultOutputs(
+        NodeErrorConfig policy, Dictionary<string, PortTerm> outputTerms, WorkflowTypeVocabulary vocabulary)
     {
         if (policy is not { Policy: NodeErrorPolicy.ContinueWithDefault, DefaultOutputJson: var json })
             return null;

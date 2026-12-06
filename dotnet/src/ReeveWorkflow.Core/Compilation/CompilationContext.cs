@@ -6,7 +6,7 @@ internal readonly record struct NodeKey(CanvasPath CanvasPath, string NodeId);
 
 internal sealed class CompilationContext(
     StoredWorkflowDocument document, IBlockShapeSource shapes, CompilationOptions options, NodePortEnvironment environment,
-    CancellationToken cancellation = default, Dictionary<WorkflowNodeDefinition, BlockShape?>? prebound = null)
+    Dictionary<WorkflowNodeDefinition, BlockShape?>? prebound = null, CancellationToken cancellation = default)
 {
     public IReadOnlyDictionary<WorkflowNodeDefinition, BlockShape?> Prebound { get; } =
         prebound ?? new Dictionary<WorkflowNodeDefinition, BlockShape?>(ReferenceEqualityComparer.Instance);

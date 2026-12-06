@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using ReeveWorkflow.Abstractions;
 
 namespace ReeveWorkflow.Core.Catalog;
@@ -26,8 +27,8 @@ public static class WorkflowBlockDescription
                 { AllowedValues = c.AllowedValues?.ToArray() })
                 .ToArray(),
             snapshot.SubCanvasNames.ToArray(),
-            snapshot.SubCanvasNames.ToDictionary(n => n, n => Describe(snapshot.GetSubCanvasInputs(n))),
-            snapshot.SubCanvasNames.ToDictionary(n => n, n => Describe(snapshot.GetSubCanvasOutputs(n))),
+            snapshot.SubCanvasNames.ToDictionary(n => n, n => (IReadOnlyCollection<BlockPortResponse>)Describe(snapshot.GetSubCanvasInputs(n))),
+            snapshot.SubCanvasNames.ToDictionary(n => n, n => (IReadOnlyCollection<BlockPortResponse>)Describe(snapshot.GetSubCanvasOutputs(n))),
             snapshot.HasDynamicPorts,
             snapshot.SupportsDeclaredOutputs)
         {
@@ -41,8 +42,8 @@ public static class WorkflowBlockDescription
 
     private sealed class FactorySnapshot : IWorkflowBlockFactory
     {
-        private readonly IReadOnlyDictionary<string, IReadOnlyCollection<BlockPortDefinition>> inputs;
-        private readonly IReadOnlyDictionary<string, IReadOnlyCollection<BlockPortDefinition>> outputs;
+        private readonly FrozenDictionary<string, IReadOnlyCollection<BlockPortDefinition>> inputs;
+        private readonly FrozenDictionary<string, IReadOnlyCollection<BlockPortDefinition>> outputs;
 
         public FactorySnapshot(IWorkflowBlockFactory factory)
         {
@@ -54,8 +55,8 @@ public static class WorkflowBlockDescription
             Outputs = factory.Outputs.ToArray();
             ConfigurationSchema = factory.ConfigurationSchema.ToArray();
             SubCanvasNames = factory.SubCanvasNames.ToArray();
-            inputs = SubCanvasNames.Distinct(StringComparer.Ordinal).ToDictionary(name => name, name => (IReadOnlyCollection<BlockPortDefinition>)factory.GetSubCanvasInputs(name).ToArray(), StringComparer.Ordinal);
-            outputs = SubCanvasNames.Distinct(StringComparer.Ordinal).ToDictionary(name => name, name => (IReadOnlyCollection<BlockPortDefinition>)factory.GetSubCanvasOutputs(name).ToArray(), StringComparer.Ordinal);
+            inputs = SubCanvasNames.Distinct(StringComparer.Ordinal).ToFrozenDictionary(name => name, name => (IReadOnlyCollection<BlockPortDefinition>)factory.GetSubCanvasInputs(name).ToArray(), StringComparer.Ordinal);
+            outputs = SubCanvasNames.Distinct(StringComparer.Ordinal).ToFrozenDictionary(name => name, name => (IReadOnlyCollection<BlockPortDefinition>)factory.GetSubCanvasOutputs(name).ToArray(), StringComparer.Ordinal);
             HasDynamicPorts = factory.HasDynamicPorts;
             SupportsDeclaredOutputs = factory.SupportsDeclaredOutputs;
             DeclaredOutputsCollect = factory.DeclaredOutputsCollect;
@@ -81,7 +82,7 @@ public static class WorkflowBlockDescription
         public IWorkflowBlockPlugin Create() => throw new NotSupportedException("A catalogue snapshot cannot execute.");
     }
 
-    private static IReadOnlyCollection<BlockPortResponse> Describe(IEnumerable<BlockPortDefinition> ports) =>
+    private static BlockPortResponse[] Describe(IEnumerable<BlockPortDefinition> ports) =>
         ports.Select(p => new BlockPortResponse(
             p.Name, p.DisplayName, p.Type.ToString(), p.IsRequired, p.AllowedValues)
         {

@@ -151,7 +151,7 @@ internal sealed class InlineSubCanvasExecutor(
         return outputs;
     }
 
-    private IReadOnlyDictionary<string, IReadOnlyList<WorkflowCompletedSubCanvasCall>>? Snapshot()
+    private Dictionary<string, IReadOnlyList<WorkflowCompletedSubCanvasCall>>? Snapshot()
     {
         lock (recordGate)
         {

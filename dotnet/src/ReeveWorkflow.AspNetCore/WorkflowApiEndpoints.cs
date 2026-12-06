@@ -2,6 +2,7 @@ using System.Net.Mime;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using ReeveWorkflow.Abstractions;
@@ -375,14 +376,14 @@ public static class WorkflowApiEndpoints
         return Guid.TryParse(value, out userId);
     }
 
-    private static IResult WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
+    private static JsonHttpResult<ProblemDetails> WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
 
-    private static IResult Problem(int statusCode, string detail) =>
+    private static JsonHttpResult<ProblemDetails> Problem(int statusCode, string detail) =>
         TypedResults.Json(
             new ProblemDetails { Status = statusCode, Detail = ScrubParameterSuffix(detail) },
             statusCode: statusCode);
 
-    private static IResult CompilationProblem(string detail, IReadOnlyList<CompilationDiagnostic> diagnostics)
+    private static JsonHttpResult<CompilationProblemDetails> CompilationProblem(string detail, IReadOnlyList<CompilationDiagnostic> diagnostics)
     {
         var defaults = TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest).ProblemDetails;
         return TypedResults.Json(

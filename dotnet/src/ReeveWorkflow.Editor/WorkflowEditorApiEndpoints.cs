@@ -352,7 +352,7 @@ public static class WorkflowEditorApiEndpoints
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
-    private static IResult Unanswered(WorkflowCompilationUnansweredException exception, HttpContext context)
+    private static JsonHttpResult<ProblemDetails> Unanswered(WorkflowCompilationUnansweredException exception, HttpContext context)
     {
         context.Response.Headers.RetryAfter = RetryAfterSeconds;
         return Problem(StatusCodes.Status503ServiceUnavailable, exception.Message);
@@ -371,9 +371,9 @@ public static class WorkflowEditorApiEndpoints
         return Guid.TryParse(value, out userId) && userId != Guid.Empty;
     }
 
-    private static IResult WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
+    private static JsonHttpResult<ProblemDetails> WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
 
-    private static IResult Problem(int statusCode, string detail, string? code = null)
+    private static JsonHttpResult<ProblemDetails> Problem(int statusCode, string detail, string? code = null)
     {
         var problem = new ProblemDetails { Status = statusCode, Detail = ScrubParameterSuffix(detail) };
         if (code is not null)
@@ -381,7 +381,7 @@ public static class WorkflowEditorApiEndpoints
         return TypedResults.Json(problem, statusCode: statusCode);
     }
 
-    private static IResult BadRequest(string detail, IReadOnlyList<CompilationDiagnostic> diagnostics, string? code = null)
+    private static JsonHttpResult<CompilationProblemDetails> BadRequest(string detail, IReadOnlyList<CompilationDiagnostic> diagnostics, string? code = null)
     {
         var (type, title) = ProblemDefaults(StatusCodes.Status400BadRequest);
         return TypedResults.Json(

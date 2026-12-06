@@ -208,7 +208,7 @@ internal sealed partial class TypingRun
             : Operation(row, arguments, node.Position);
     }
 
-    private TypedExpression? ToJsonText(CallNode node, IReadOnlyList<TypedExpression> arguments)
+    private TypedExpression? ToJsonText(CallNode node, List<TypedExpression> arguments)
     {
         if (arguments.Count != 1)
             return Mismatch(ExpressionSignatureKind.Function, node.Name, arguments, node.Position);
@@ -230,7 +230,7 @@ internal sealed partial class TypingRun
     private static TypedOperation Operation(ExpressionSignature row, IReadOnlyList<TypedExpression> operands, int position) =>
         new(row.Id, operands, ExpressionSignatures.ResultOf(row), position);
 
-    private TypedExpression? Mismatch(ExpressionSignatureKind kind, string name, IReadOnlyList<TypedExpression> operands, int position)
+    private TypedExpression? Mismatch(ExpressionSignatureKind kind, string name, List<TypedExpression> operands, int position)
     {
         var what = kind == ExpressionSignatureKind.Function ? $"the function '{name}'" : $"the operator '{name}'";
         var accepted = string.Join("; ", ExpressionSignatures.Candidates(kind, name, operands.Count).Select(s => s.Render()));
