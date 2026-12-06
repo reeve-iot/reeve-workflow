@@ -54,7 +54,7 @@ public sealed class WorkflowGraphExecutorPerDefinitionTests
             ? new WorkflowConnectionDefinition
             {
                 Id = "start-a", SourceNodeId = "start", TargetNodeId = "a",
-                Mappings = JsonDocument.Parse("""{"say":{"type":"literal","literalValue":"from the edge"}}""").RootElement
+                Mappings = JsonElement.Parse("""{"say":{"type":"literal","literalValue":"from the edge"}}""")
             }
             : edge)];
         var outputs = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
@@ -73,7 +73,7 @@ public sealed class WorkflowGraphExecutorPerDefinitionTests
             ? new WorkflowConnectionDefinition
             {
                 Id = "start-a", SourceNodeId = "start", TargetNodeId = "a",
-                Mappings = JsonDocument.Parse("""{"items":{"type":"literal","literalValue":["x","y"]}}""").RootElement
+                Mappings = JsonElement.Parse("""{"items":{"type":"literal","literalValue":["x","y"]}}""")
             }
             : edge)];
         var world = new World(new RecordingLoggerFactory());
@@ -97,7 +97,7 @@ public sealed class WorkflowGraphExecutorPerDefinitionTests
             ? new WorkflowConnectionDefinition
             {
                 Id = "start-a", SourceNodeId = "start", TargetNodeId = "a",
-                Mappings = JsonDocument.Parse("""{"payload":{"type":"literal","literalValue":[{"value":"original"}]}}""").RootElement
+                Mappings = JsonElement.Parse("""{"payload":{"type":"literal","literalValue":[{"value":"original"}]}}""")
             }
             : edge)];
         var world = new World(new RecordingLoggerFactory());

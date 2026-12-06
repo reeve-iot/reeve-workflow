@@ -95,7 +95,7 @@ public sealed class TryCatchBlock : IWorkflowBlockPlugin
         return merged;
     }
 
-    private static Exception ToException(SubCanvasError error) =>
+    private static WorkflowNodeExecutionException ToException(SubCanvasError error) =>
         new WorkflowNodeExecutionException(error.Message, error.FailedNodeId ?? "", error.FailedBlockTypeId ?? "");
 }
 

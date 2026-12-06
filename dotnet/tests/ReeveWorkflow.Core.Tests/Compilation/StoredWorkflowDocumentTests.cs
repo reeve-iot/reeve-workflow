@@ -390,7 +390,7 @@ public class StoredWorkflowDocumentTests
     public void A_model_string_with_an_unpaired_surrogate_is_refused_under_L4_never_written_as_a_replacement()
     {
         var keyed = Node("a", "b");
-        keyed.Config = new() { ["k\udc00"] = JsonDocument.Parse("1").RootElement.Clone() };
+        keyed.Config = new() { ["k\udc00"] = JsonElement.Parse("1") };
         foreach (var graph in new[] { Graph([Node("a\ud800", "b")]), Graph([keyed]) })
         {
             StoredWorkflowDocument.Write(graph, out var failure).Should().BeNull();

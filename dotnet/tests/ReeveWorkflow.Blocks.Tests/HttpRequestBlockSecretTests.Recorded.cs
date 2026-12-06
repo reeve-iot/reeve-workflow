@@ -150,8 +150,8 @@ public sealed partial class HttpRequestBlockSecretTests
         observer.Seen.Should().NotBeEmpty();
         observer.Seen.Where(text => text.Contains(Cipher, StringComparison.Ordinal) || text.Contains(NameRulePlaintext, StringComparison.Ordinal))
             .Should().BeEmpty("an observer is a host-visible surface");
-        observer.Inputs.Should().NotBeEmpty().And.OnlyContain(inputs => ((IReadOnlyDictionary<string, string>)inputs["Headers"])["X-Custom"] == "***"
-            && ((IReadOnlyDictionary<string, string>)inputs["Headers"])["Accept"] == "a");
+        observer.Inputs.Should().NotBeEmpty().And.OnlyContain(inputs => ((IReadOnlyDictionary<string, string>)inputs["Headers"]!)["X-Custom"] == "***"
+            && ((IReadOnlyDictionary<string, string>)inputs["Headers"]!)["Accept"] == "a");
     }
 
     [Theory]
@@ -176,8 +176,8 @@ public sealed partial class HttpRequestBlockSecretTests
         observer.Inputs.Should().HaveCount(2, "the start and the end of the node are both told");
         observer.Seen.Where(text => text.Contains(Cipher, StringComparison.Ordinal) || text.Contains(NameRulePlaintext, StringComparison.Ordinal))
             .Should().BeEmpty("an observer is a host-visible surface");
-        observer.Inputs.Should().OnlyContain(inputs => ((IReadOnlyDictionary<string, string>)inputs["Headers"])["X-Custom"] == "***"
-            && ((IReadOnlyDictionary<string, string>)inputs["Headers"])["Accept"] == "a");
+        observer.Inputs.Should().OnlyContain(inputs => ((IReadOnlyDictionary<string, string>)inputs["Headers"]!)["X-Custom"] == "***"
+            && ((IReadOnlyDictionary<string, string>)inputs["Headers"]!)["Accept"] == "a");
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public sealed partial class HttpRequestBlockSecretTests
         await world.RunAsync(World.Wired(new Dictionary<string, string> { ["X-Note: Bearer abc"] = "v", ["Accept"] = "a" }, emitError: true));
 
         observer.Seen.Where(text => text.Contains("Bearer", StringComparison.Ordinal)).Should().BeEmpty();
-        observer.Inputs.Should().NotBeEmpty().And.OnlyContain(inputs => ((IReadOnlyDictionary<string, string>)inputs["Headers"])["X-Note:***"] == "v");
+        observer.Inputs.Should().NotBeEmpty().And.OnlyContain(inputs => ((IReadOnlyDictionary<string, string>)inputs["Headers"]!)["X-Note:***"] == "v");
     }
 
     [Fact]

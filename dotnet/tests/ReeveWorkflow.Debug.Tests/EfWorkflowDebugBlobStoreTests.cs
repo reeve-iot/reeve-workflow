@@ -35,6 +35,7 @@ public class EfWorkflowDebugBlobStoreTests : IDisposable
     {
         provider.Dispose();
         connection.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     [Fact]

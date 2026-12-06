@@ -14,7 +14,7 @@ namespace ReeveWorkflow.Core.Tests.Compilation;
 public sealed class JsonProjectionContractTests
 {
     private static readonly Lazy<JsonElement> Contract = new(() =>
-        JsonDocument.Parse(File.ReadAllText(RepositoryFiles.JsonProjectionPath())).RootElement.Clone());
+        JsonElement.Parse(File.ReadAllText(RepositoryFiles.JsonProjectionPath())));
 
     public static TheoryData<string> CompileRows() => new(Rows("compile").Select(r => r.GetProperty("name").GetString()!));
 
@@ -66,7 +66,7 @@ public sealed class JsonProjectionContractTests
         var jsonText = row.TryGetProperty("mode", out var mode) && mode.GetString() == "jsonText";
         var projection = new CompiledProjection(JsonPathQuery.Parse(row.GetProperty("path").GetString()!), jsonText, term, null, vocabulary);
         object? source = row.TryGetProperty("sourceNull", out _) ? null
-            : row.TryGetProperty("sourceText", out var text) ? JsonDocument.Parse(text.GetString()!).RootElement.Clone()
+            : row.TryGetProperty("sourceText", out var text) ? JsonElement.Parse(text.GetString()!)
             : row.GetProperty("source").Clone();
         var expect = row.GetProperty("expect");
 
@@ -106,7 +106,7 @@ public sealed class JsonProjectionContractTests
         var term = row.GetProperty("term").GetString()!;
         var jsonText = row.TryGetProperty("mode", out var mode) && mode.GetString() == "jsonText";
         object? source = row.TryGetProperty("sourceNull", out _) ? null
-            : row.TryGetProperty("sourceText", out var text) ? JsonDocument.Parse(text.GetString()!).RootElement.Clone()
+            : row.TryGetProperty("sourceText", out var text) ? JsonElement.Parse(text.GetString()!)
             : row.GetProperty("source").Clone();
         var (typing, evaluation) = ReadScope(vocabulary, source);
 

@@ -321,7 +321,7 @@ public sealed class ExpressionValueDeliveryTests
     private static TriggerEnvelope? Trigger(Namespace ns, object? value) =>
         ns == Namespace.Trigger ? new TriggerEnvelope(Instant, new Dictionary<string, object?> { ["t"] = value }) : null;
 
-    internal static JsonElement Element(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    internal static JsonElement Element(string json) => JsonElement.Parse(json);
 
     public sealed record Point(int X, int Y);
 

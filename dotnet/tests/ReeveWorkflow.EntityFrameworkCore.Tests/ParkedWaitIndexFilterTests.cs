@@ -9,7 +9,11 @@ public class ParkedWaitIndexFilterTests : IDisposable
 {
     private readonly SqliteWorkflowDatabase database = new();
 
-    public void Dispose() => database.Dispose();
+    public void Dispose()
+    {
+        database.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     private string Filter()
     {

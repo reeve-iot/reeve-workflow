@@ -118,7 +118,7 @@ public sealed class PublishGateEndpointTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         var problem = await response.Content.ReadAsStringAsync();
         problem.Should().Contain("changed by another write");
-        JsonDocument.Parse(problem).RootElement.TryGetProperty("code", out _).Should().BeFalse("a changed draft is not a revision mismatch");
+        JsonElement.Parse(problem).TryGetProperty("code", out _).Should().BeFalse("a changed draft is not a revision mismatch");
     }
 
     [Fact]

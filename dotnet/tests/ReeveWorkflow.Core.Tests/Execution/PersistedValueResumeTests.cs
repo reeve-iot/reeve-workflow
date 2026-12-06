@@ -367,7 +367,7 @@ public sealed class PersistedValueResumeTests
         var received = new List<object?>();
         world.Blocks.Extra = id => id switch
         {
-            Stamp => new TypedFactory(id, _ => new Dictionary<string, object?> { ["Doc"] = JsonDocument.Parse(docText).RootElement.Clone() }, outputs: DocOut),
+            Stamp => new TypedFactory(id, _ => new Dictionary<string, object?> { ["Doc"] = JsonElement.Parse(docText) }, outputs: DocOut),
             Probe => new TypedFactory(id, inputs => { probed++; received.Add(inputs["Count"]); return new Dictionary<string, object?>(); }, inputs: DocIn),
             _ => null
         };
@@ -475,7 +475,7 @@ public sealed class PersistedValueResumeTests
         var record = new WorkflowTypeRecord("Seal", typeof(Seal))
         {
             Claims = new HashSet<WorkflowCapability> { WorkflowCapability.JsonSerializable },
-            JsonTypeInfo = new JsonSerializerOptions(JsonSerializerOptions.Default) { Converters = { new SealConverter() } }.GetTypeInfo(typeof(Seal)),
+            JsonTypeInfo = new JsonSerializerOptions(JsonSerializerOptions.Default) { Converters = { new SealConverter() } }.GetTypeInfo<Seal>(),
         };
         var world = new DurableSleepWorld { CompilationOptions = new CompilationOptions { TypeRegistry = new WorkflowTypeRegistry([record]) } };
         world.SuspensionSeam = world.Suspensions;

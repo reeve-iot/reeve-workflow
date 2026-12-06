@@ -358,7 +358,7 @@ public sealed class WorkflowEditorRefusalTests : IAsyncLifetime
         await tenant.StopAsync();
     }
 
-    private async Task<WebApplication> TenantHostAsync(SqliteConnection sqlite)
+    private static async Task<WebApplication> TenantHostAsync(SqliteConnection sqlite)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.SetMinimumLevel(LogLevel.Error);

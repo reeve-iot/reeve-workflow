@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using System.Text.RegularExpressions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
@@ -9,8 +10,11 @@ namespace Dispatch.Host.Tests;
 
 [Collection(TwoInstanceCollection.Name), DropTestDatabases]
 [Trait("Category", "Docker")]
-public sealed class WakerPagePlanTests(ClusterBackends backends)
+public sealed partial class WakerPagePlanTests(ClusterBackends backends)
 {
+    [GeneratedRegex(@"ORDER BY \w+\.suspended_at_utc")]
+    private static partial Regex OrderBySuspendedAt();
+
     private const string PageIndex = "ix_workflow_suspensions_parked_speculative";
 
     [Fact]
@@ -31,7 +35,7 @@ public sealed class WakerPagePlanTests(ClusterBackends backends)
         var scan = await store.ScanAsync(cursor, 50, default);
 
         scan.Candidates.Select(row => row.SuspensionId).Should().Equal(expected);
-        var page = commands.Readers.Should().ContainSingle(command => System.Text.RegularExpressions.Regex.IsMatch(command.Text, @"ORDER BY \w+\.suspended_at_utc"),
+        var page = commands.Readers.Should().ContainSingle(command => OrderBySuspendedAt().IsMatch(command.Text),
             "the speculative page is the one query in order of parking").Subject;
         var plan = await QueryPlans.ExplainAsync(postgres, page);
         plan.Should().Contain($"Index Scan using {PageIndex}", plan)
@@ -57,7 +61,7 @@ public sealed class WakerPagePlanTests(ClusterBackends backends)
         var scan = await store.ScanParkedWaitsAsync(cursor, 50, null, default);
 
         scan.Waits.Select(wait => wait.SuspensionId).Should().Equal(expected);
-        var page = commands.Readers.Should().ContainSingle(command => System.Text.RegularExpressions.Regex.IsMatch(command.Text, @"ORDER BY \w+\.suspended_at_utc"),
+        var page = commands.Readers.Should().ContainSingle(command => OrderBySuspendedAt().IsMatch(command.Text),
             "the index page is the one query in order of parking").Subject;
         var plan = await QueryPlans.ExplainAsync(postgres, page);
         plan.Should().Contain($"Index Scan using {PageIndex}", plan)

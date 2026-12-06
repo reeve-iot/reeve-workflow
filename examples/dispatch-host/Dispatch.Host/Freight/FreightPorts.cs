@@ -10,7 +10,7 @@ public static class FreightPorts
     public static readonly WorkflowTypeRecord ShipmentRecord = new("Shipment", typeof(string))
     {
         Literal = new WorkflowLiteralForm(WorkflowLiteralKind.String),
-        JsonTypeInfo = JsonSerializerOptions.Default.GetTypeInfo(typeof(string)),
+        JsonTypeInfo = JsonSerializerOptions.Default.GetTypeInfo<string>(),
         Claims = new HashSet<WorkflowCapability> { WorkflowCapability.Equatable, WorkflowCapability.JsonSerializable },
     };
 

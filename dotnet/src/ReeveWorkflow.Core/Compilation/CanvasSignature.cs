@@ -52,11 +52,11 @@ public sealed record CanvasSignature
     /// here; a compile grades each term where it reads it, as a stored term or as a resolver's answer.</summary>
     public CanvasSignature(IReadOnlyList<PortShape> inputs, IReadOnlyList<PortShape> outputs)
     {
-        Inputs = inputs;
-        Outputs = outputs;
+        inputsValue = Snapshot(inputs);
+        outputsValue = Snapshot(outputs);
     }
 
-    private static IReadOnlyList<PortShape> Snapshot(IReadOnlyList<PortShape> value)
+    private static ImmutableArray<PortShape> Snapshot(IReadOnlyList<PortShape> value)
     {
         ArgumentNullException.ThrowIfNull(value);
         return value.ToImmutableArray();

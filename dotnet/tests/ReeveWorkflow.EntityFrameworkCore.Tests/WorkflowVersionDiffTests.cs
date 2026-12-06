@@ -11,7 +11,11 @@ public class WorkflowVersionDiffTests : IDisposable
     private readonly SqliteWorkflowDatabase database = new();
     private readonly Guid owner = Guid.NewGuid();
 
-    public void Dispose() => database.Dispose();
+    public void Dispose()
+    {
+        database.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     [Fact]
     public async Task An_error_policy_in_the_configuration_is_a_configuration_change_and_no_policy_change()

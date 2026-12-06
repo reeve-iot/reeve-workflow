@@ -80,7 +80,7 @@ public sealed class HostMetadataEndpointTests : IAsyncLifetime
         using var response = await client.GetAsync(url);
         var text = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.OK, text);
-        return JsonDocument.Parse(text).RootElement.Clone();
+        return JsonElement.Parse(text);
     }
 
     [Fact]

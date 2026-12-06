@@ -66,7 +66,7 @@ public sealed class SecretSaveEndpointTests : IAsyncLifetime
     }
 
     private static async Task<(HttpStatusCode Status, JsonElement Body)> ReadAsync(HttpResponseMessage response) =>
-        (response.StatusCode, JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone());
+        (response.StatusCode, JsonElement.Parse(await response.Content.ReadAsStringAsync()));
 
     [Fact]
     public async Task A_create_with_a_star_and_no_stored_entry_answers_400_with_the_code()

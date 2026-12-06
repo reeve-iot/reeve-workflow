@@ -37,7 +37,7 @@ internal static class AbstractionsJson
     private const string FallbackGuard =
         "Reached only when JsonSerializer.IsReflectionEnabledByDefault holds, which trimmed and NativeAOT publishes turn off by default.";
 
-    internal static JsonTypeInfo<object?> AnyValue { get; } = (JsonTypeInfo<object?>)CreateAnyValueOptions().GetTypeInfo(typeof(object));
+    internal static JsonTypeInfo<object?> AnyValue { get; } = CreateAnyValueOptions().GetTypeInfo<object?>();
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = FallbackGuard)]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = FallbackGuard)]

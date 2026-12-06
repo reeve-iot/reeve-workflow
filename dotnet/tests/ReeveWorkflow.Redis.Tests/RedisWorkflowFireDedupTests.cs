@@ -74,7 +74,7 @@ public class RedisWorkflowFireDedupTests
     [Fact]
     public async Task A_redis_fault_admits_the_fire_rather_than_losing_it()
     {
-        var (dedup, _) = Build(throws: new RedisConnectionException(ConnectionFailureType.SocketFailure, "down"));
+        var (dedup, _) = Build(throws: new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "down", null, CommandStatus.Unknown));
 
         var claimed = await dedup.TryClaimFireAsync("event:9", TimeSpan.FromSeconds(5), CancellationToken.None);
 

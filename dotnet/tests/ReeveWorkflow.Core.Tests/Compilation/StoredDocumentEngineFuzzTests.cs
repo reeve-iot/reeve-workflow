@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -8,8 +9,11 @@ using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 
 namespace ReeveWorkflow.Core.Tests.Compilation;
 
-public class StoredDocumentEngineFuzzTests(ITestOutputHelper output)
+public partial class StoredDocumentEngineFuzzTests(ITestOutputHelper output)
 {
+    [GeneratedRegex("\"(?i:type)\":(\"[^\"]*\"|null)")]
+    private static partial Regex TypeProperty();
+
     private static readonly IBlockShapeSource Catalogue = CompilerTestGraphs.Catalogue(
         Shape(WorkflowGraphHelpers.WorkflowInputBlockTypeId),
         Shape("dyn", hasDynamicPorts: true, source: "plugin:dyn"),
@@ -30,7 +34,7 @@ public class StoredDocumentEngineFuzzTests(ITestOutputHelper output)
             return k;
         }
         static string EscapeFirst(string k) => "\\u" + ((int)k[0]).ToString("x4") + k[1..];
-        string Str(string s) => JsonSerializer.Serialize(s);
+        static string Str(string s) => JsonSerializer.Serialize(s);
         string Num()
         {
             string[] n = ["0", "1", "-0", "1.5", "1e400", "-1e400", "1E+2", "123456789012345678901234567890", "1e-400", "0.0000001", "3"];
@@ -57,7 +61,7 @@ public class StoredDocumentEngineFuzzTests(ITestOutputHelper output)
             return sb.Append(']').ToString();
         }
         void Shuffle(List<string> l) { for (var i = l.Count - 1; i > 0; i--) { var j = r.Next(i + 1); (l[i], l[j]) = (l[j], l[i]); } }
-        string Deep(int levels) => new string('[', levels) + new string(']', levels);
+        static string Deep(int levels) => new string('[', levels) + new string(']', levels);
         string Config()
         {
             var parts = new List<string>();
@@ -200,7 +204,7 @@ public class StoredDocumentEngineFuzzTests(ITestOutputHelper output)
                 sb.Append('(').Append(n.Id).Append('|').Append(n.BlockTypeId).Append('|');
                 foreach (var (k, v) in (n.Config ?? []).Where(c => c.Key != "errorPolicy" && c.Value.ValueKind != JsonValueKind.Null)) sb.Append(k).Append('=').Append(k is "InputPorts" or "OutputPorts" ? "<list>" : v.GetRawText()).Append(';');
                 sb.Append("|op:").Append(maskDeclaredTypes
-                    ? System.Text.RegularExpressions.Regex.Replace(JsonSerializer.Serialize(n.OutputPorts), "\"(?i:type)\":(\"[^\"]*\"|null)", "\"type\":<t>")
+                    ? TypeProperty().Replace(JsonSerializer.Serialize(n.OutputPorts), "\"type\":<t>")
                     : JsonSerializer.Serialize(n.OutputPorts)).Append("|ep:").Append(AuthoredPolicy(n));
                 sb.Append("|pt:").Append(JsonSerializer.Serialize(n.Passthrough));
                 foreach (var (name, sub) in n.SubCanvases ?? []) { sb.Append('[').Append(name).Append(':'); C(sub); sb.Append(']'); }

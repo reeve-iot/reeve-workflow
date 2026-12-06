@@ -162,7 +162,7 @@ public sealed class WorkflowDefinitionSerialisationTests(ITestOutputHelper outpu
             }]
         };
 
-        var node = JsonDocument.Parse(JsonSerializer.Serialize(model, Options(options))).RootElement.GetProperty("nodes")[0];
+        var node = JsonElement.Parse(JsonSerializer.Serialize(model, Options(options))).GetProperty("nodes")[0];
 
         node.GetProperty("position").GetRawText().Should().Be("""{"x":1.5,"y":-2}""");
         node.GetProperty("errorPolicy").GetProperty("policy").GetString().Should().Be("ContinueWithDefault");

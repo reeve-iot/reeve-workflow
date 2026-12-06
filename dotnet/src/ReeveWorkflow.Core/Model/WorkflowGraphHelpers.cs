@@ -127,10 +127,10 @@ public static class WorkflowGraphHelpers
         {
             foreach (var conn in connections)
             {
-                if (graph.ContainsKey(conn.SourceNodeId) && inDegree.ContainsKey(conn.TargetNodeId))
+                if (graph.TryGetValue(conn.SourceNodeId, out var targets) && inDegree.TryGetValue(conn.TargetNodeId, out var degree))
                 {
-                    graph[conn.SourceNodeId].Add(conn.TargetNodeId);
-                    inDegree[conn.TargetNodeId]++;
+                    targets.Add(conn.TargetNodeId);
+                    inDegree[conn.TargetNodeId] = degree + 1;
                 }
             }
         }
@@ -175,10 +175,10 @@ public static class WorkflowGraphHelpers
         {
             foreach (var conn in connections)
             {
-                if (adjacency.ContainsKey(conn.SourceNodeId) && inDegree.ContainsKey(conn.TargetNodeId))
+                if (adjacency.TryGetValue(conn.SourceNodeId, out var targets) && inDegree.TryGetValue(conn.TargetNodeId, out var degree))
                 {
-                    inDegree[conn.TargetNodeId]++;
-                    adjacency[conn.SourceNodeId].Add(conn.TargetNodeId);
+                    inDegree[conn.TargetNodeId] = degree + 1;
+                    targets.Add(conn.TargetNodeId);
                 }
             }
         }

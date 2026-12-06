@@ -14,6 +14,16 @@ namespace ReeveWorkflow.Core.Execution;
 /// <para>Once <c>hostStopping</c> fires a sweep claims nothing more, and a row it holds but did not carry to an
 /// ending is released as a stopping run is: its owner is cleared, so the next sweep on a peer takes it at once
 /// instead of waiting out <see cref="WorkflowRunRecoveryOptions.AbandonedAfter"/>.</para></remarks>
+/// <param name="engine">The engine that resumes or fails each claimed run.</param>
+/// <param name="runState">The store the run states are read from and written to.</param>
+/// <param name="recovery">The store that claims, releases and lists abandoned runs.</param>
+/// <param name="options">How long a run is abandoned before a peer may take it, how many resume at once and how many rows a sweep claims.</param>
+/// <param name="replicaId">The name this replica claims rows under; null for none.</param>
+/// <param name="logger">Receives what the sweep did and what it could not do.</param>
+/// <param name="resumer">Re-enters a run from its checkpoint; null when the sweep cannot.</param>
+/// <param name="metrics">Receives the sweep's counters; null for none.</param>
+/// <param name="audit">Receives the sweep's audit entries; null for none.</param>
+/// <param name="executionGate">Whether execution is suspended on this host; null when it never is.</param>
 /// <param name="hostStopping">The host's stop signal, <c>IHostApplicationLifetime.ApplicationStopping</c>; it fires
 /// before the sweep's own token, while the engine is handing its runs over. <c>AddWorkflowEngine</c> passes it.</param>
 public sealed class WorkflowRunRecoverySweep(

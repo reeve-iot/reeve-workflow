@@ -111,7 +111,7 @@ public sealed class WorkflowSuspensionWakeService(
                 var delay = Task.Delay(delayBeforeNextPass, delayCancellation.Token);
                 signal ??= wakeSignal.WaitAsync(stoppingToken);
                 await Task.WhenAny(delay, signal).ConfigureAwait(false);
-                delayCancellation.Cancel();
+                await delayCancellation.CancelAsync().ConfigureAwait(false);
                 if (stoppingToken.IsCancellationRequested) return;
                 if (signal.IsCompleted) signal = null;
                 var passStartedAt = Stopwatch.GetTimestamp();

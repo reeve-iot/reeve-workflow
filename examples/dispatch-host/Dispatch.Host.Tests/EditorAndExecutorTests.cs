@@ -113,7 +113,7 @@ public sealed class EditorAndExecutorTests(ClusterBackends backends)
         });
         cleared.StatusCode.Should().Be(HttpStatusCode.OK, because: cleared.Body);
         (await ReadAsync()).Should().Be(("null", "null"));
-        (await ScalarHostMetadataIsSqlNullAsync(postgres, workflowId)).Should().BeTrue("an empty map is stored as null, not as {}");
+        (await ScalarHostMetadataIsSqlNullAsync(postgres, workflowId)).Should().BeTrue("an empty map is stored as null, not as {{}}");
     }
 
     private static async Task<bool> ScalarHostMetadataIsSqlNullAsync(string connectionString, Guid workflowId)

@@ -224,7 +224,7 @@ public sealed class ScopeVariableEvaluationTests
             debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
             inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
             cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(compiled.Program));
+            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(compiled.Program!));
     }
 
     private static RegisteredWorkflowBlocks Catalogue(Hooks hooks) => new(

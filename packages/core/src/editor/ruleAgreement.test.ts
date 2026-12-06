@@ -138,113 +138,113 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
   const reach: Record<string, VariableMapping> = {}
   let source = 'src'
   const c: Built = { depth, nodes: [], edges: [], expect: [], compilerOnly: [], later: [] }
-  const expect = (...keys: string[]) => c.expect.push(...keys)
+  const expectRules = (...keys: string[]) => c.expect.push(...keys)
   const compilerOnly = (...keys: string[]) => c.compilerOnly.push(...keys)
   const n1 = node('n1', 'notify', config)
   const later = c.later
   switch (variant) {
     case undefined: case 'configured': case 'declared': break
-    case 'unfed': delete config.Message; expect(`required-input-unfed ${at} n1 Message`); break
-    case 'configured-empty': config.Message = ''; expect(`required-input-unfed ${at} n1 Message`); break
-    case 'configured-number': config.Message = 5; expect(`literal-port-value-invalid ${at} n1 Message`); break
-    case 'configured-bool': config.Message = true; expect(`literal-port-value-invalid ${at} n1 Message`); break
+    case 'unfed': delete config.Message; expectRules(`required-input-unfed ${at} n1 Message`); break
+    case 'configured-empty': config.Message = ''; expectRules(`required-input-unfed ${at} n1 Message`); break
+    case 'configured-number': config.Message = 5; expectRules(`literal-port-value-invalid ${at} n1 Message`); break
+    case 'configured-bool': config.Message = true; expectRules(`literal-port-value-invalid ${at} n1 Message`); break
     case 'literal': delete config.Message; mapping.Message = { type: 'literal', literalValue: 'hello' }; break
-    case 'literal-object': delete config.Message; mapping.Message = { type: 'literal', literalValue: { a: 1 } }; expect(`literal-port-value-invalid ${at} n1 Message`); break
+    case 'literal-object': delete config.Message; mapping.Message = { type: 'literal', literalValue: { a: 1 } }; expectRules(`literal-port-value-invalid ${at} n1 Message`); break
     case 'wired': delete config.Message; mapping.Message = { type: 'direct', sourceOutputName: 'Text' }; break
     case 'wired-whitespace': case 'wired-unnamed':
       delete config.Message
       mapping.Message = variant === 'wired-unnamed' ? { type: 'direct' } : { type: 'direct', sourceOutputName: '  ' }
-      expect(`required-input-unfed ${at} n1 Message`)
+      expectRules(`required-input-unfed ${at} n1 Message`)
       break
     case 'wired-no-break-space': case 'wired-next-line': case 'wired-line-separator': case 'wired-zero-width-space': {
       const name = { 'wired-no-break-space': '\u00a0', 'wired-next-line': '\u0085', 'wired-line-separator': '\u2028', 'wired-zero-width-space': '\u200b' }[variant]
       delete config.Message
       mapping.Message = { type: 'direct', sourceOutputName: name }
-      expect(variant === 'wired-zero-width-space' ? `wire-port-unknown ${at} src ${name}` : `required-input-unfed ${at} n1 Message`)
+      expectRules(variant === 'wired-zero-width-space' ? `wire-port-unknown ${at} src ${name}` : `required-input-unfed ${at} n1 Message`)
       break
     }
     case 'wired-from-another-canvas':
       delete config.Message
       mapping.Message = { type: 'direct', sourceOutputName: 'Text' }
       source = 'away'
-      expect(`edge-endpoint-unknown ${at} ${depth}-feed source`, `required-input-unfed ${at} n1 Message`)
+      expectRules(`edge-endpoint-unknown ${at} ${depth}-feed source`, `required-input-unfed ${at} n1 Message`)
       break
     case 'literal-from-another-canvas': case 'literal-object-from-another-canvas':
       delete config.Message
       mapping.Message = { type: 'literal', literalValue: variant === 'literal-from-another-canvas' ? 'hello' : { a: 1 } }
       source = 'away'
-      expect(`edge-endpoint-unknown ${at} ${depth}-feed source`)
+      expectRules(`edge-endpoint-unknown ${at} ${depth}-feed source`)
       break
-    case 'config-missing': delete config.Channel; expect(`required-config-missing ${at} n1 Channel`); break
-    case 'config-empty': config.Channel = ''; expect(`required-config-missing ${at} n1 Channel`); break
-    case 'shadow': n1.outputPorts = [{ name: 'Text', displayName: 'Text', type: 'String' }]; expect(`declared-output-shadows-static ${at} n1 Text`); break
+    case 'config-missing': delete config.Channel; expectRules(`required-config-missing ${at} n1 Channel`); break
+    case 'config-empty': config.Channel = ''; expectRules(`required-config-missing ${at} n1 Channel`); break
+    case 'shadow': n1.outputPorts = [{ name: 'Text', displayName: 'Text', type: 'String' }]; expectRules(`declared-output-shadows-static ${at} n1 Text`); break
     case 'cycle': case 'cycle-unfed': case 'cycle-wire-unknown': case 'cycle-configured-number':
       if (variant === 'cycle-unfed') delete config.Message
       if (variant === 'cycle-configured-number') config.Message = 5
       if (variant === 'cycle-wire-unknown') mapping.Bogus = { type: 'literal', literalValue: 'x' }
       later.push(() => c.edges.push(wire(`${depth}-back`, 'n1', 'src')))
-      expect(`cycle ${at}`)
+      expectRules(`cycle ${at}`)
       break
     case 'extra-root':
       later.push(() => { c.edges = c.edges.filter((e) => e.targetNodeId !== 'n1') })
-      if (root) expect('extra-root root n1')
+      if (root) expectRules('extra-root root n1')
       break
     case 'extra-root-two':
       later.push(() => { c.edges = c.edges.filter((e) => e.targetNodeId !== 'n1'); c.nodes.push(node('u', 'notify', configured())) })
-      if (root) expect('extra-root root n1', 'extra-root root u')
+      if (root) expectRules('extra-root root n1', 'extra-root root u')
       break
     case 'unreachable':
       later.push(() => {
         c.nodes.push(node('u1', 'notify', configured()), node('u2', 'notify', configured()))
         c.edges.push(wire(`${depth}-u12`, 'u1', 'u2'), wire(`${depth}-u21`, 'u2', 'u1'))
       })
-      expect(`cycle ${at}`)
-      if (root) expect('unreachable root u1', 'unreachable root u2')
+      expectRules(`cycle ${at}`)
+      if (root) expectRules('unreachable root u1', 'unreachable root u2')
       break
     case 'no-start':
       later.push(() => {
         c.nodes = c.nodes.filter((n) => n.id !== INPUT)
         c.edges = c.edges.filter((e) => e.sourceNodeId !== INPUT)
       })
-      if (root) expect('no-start-node root')
+      if (root) expectRules('no-start-node root')
       break
     case 'input-has-incoming':
       later.push(() => {
         c.nodes.push(node('w', 'notify', configured()))
         c.edges.push(wire(`${depth}-w`, 'w', INPUT))
       })
-      if (root) expect('input-has-incoming root')
+      if (root) expectRules('input-has-incoming root')
       break
     case 'duplicate-mapping':
       mapping.Message = { type: 'direct', sourceOutputName: 'Text' }
       reach.Message = { type: 'literal', literalValue: 'L' }
-      expect(`duplicate-input-mapping ${at} n1 Message`)
+      expectRules(`duplicate-input-mapping ${at} n1 Message`)
       break
     case 'duplicate-edge-pair':
       later.push(() => {
         const first = c.edges.find((edge) => edge.sourceNodeId === INPUT && edge.targetNodeId === 'src')
         if (first) c.edges.push({ ...first, id: `${depth}-repeat` })
       })
-      expect(`duplicate-edge-pair ${at}`)
+      expectRules(`duplicate-edge-pair ${at}`)
       break
     case 'duplicate-id-wired-from-another-canvas':
       source = 'away'
       mapping.Message = { type: 'direct', sourceOutputName: 'Text' }
       later.push(() => c.nodes.push(node('src', 'notify', configured())))
-      expect(`duplicate-node-id ${at} src`)
+      expectRules(`duplicate-node-id ${at} src`)
       break
     case 'duplicate-id': case 'duplicate-id-unfed':
       if (variant === 'duplicate-id-unfed') delete config.Message
       later.push(() => c.nodes.push(node('src', 'notify', configured())))
-      expect(`duplicate-node-id ${at} src`)
+      expectRules(`duplicate-node-id ${at} src`)
       break
     case 'duplicate-id-unknown-type':
       later.push(() => c.nodes.push(node('src', 'plugin.gone')))
-      expect(`duplicate-node-id ${at} src`)
+      expectRules(`duplicate-node-id ${at} src`)
       break
     case 'duplicate-id-two-types':
       later.push(() => c.nodes.push(node('src', 'run.ref')))
-      expect(`duplicate-node-id ${at} src`)
+      expectRules(`duplicate-node-id ${at} src`)
       break
     case 'duplicate-id-shared-branch':
       for (let i = 0; i < 2; i++) {
@@ -253,7 +253,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
           nodes: [node(INPUT, 'WorkflowInput'), x], edges: [wire(`${depth}-ext-x`, INPUT, 'x')],
         }))
       }
-      expect(`duplicate-node-id ${at} ext`)
+      expectRules(`duplicate-node-id ${at} ext`)
       break
     case 'uncatalogued-outer-container':
       later.push(() => withBranch(c, 'ext', 'plugin.gone', 'Body', {
@@ -272,8 +272,8 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
       later.push(() => withBranch(c, 'ext', variant === 'undeclared-branch' ? 'loop.for' : 'plugin.gone', branch, {
         nodes: [node(INPUT, 'WorkflowInput'), node('x', 'notify')], edges: [wire(`${depth}-ext-x`, INPUT, 'x')],
       }))
-      if (variant === 'undeclared-branch') expect(`sub-canvas-name-unknown ${at} ext`)
-      expect(`required-config-missing ${below(at, `ext/${branch}`)} x Channel`)
+      if (variant === 'undeclared-branch') expectRules(`sub-canvas-name-unknown ${at} ext`)
+      expectRules(`required-config-missing ${below(at, `ext/${branch}`)} x Channel`)
       break
     }
     case 'reference-mapped': case 'reference-mapped-inactive': case 'reference-missing': case 'reference-empty': case 'reference-configured': {
@@ -281,18 +281,18 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
       const into: Record<string, VariableMapping> = variant === 'reference-mapped' ? { Ref: { type: 'literal', literalValue: 'other' } }
         : variant === 'reference-mapped-inactive' ? { Ref: { type: 'direct' } } : {}
       later.push(() => { c.nodes.push(node('r', 'run.ref', refConfig)); c.edges.push(wire(`${depth}-r`, INPUT, 'r', into)) })
-      if (variant === 'reference-mapped') expect(`reference-input-mapped ${at} r`)
-      if (variant === 'reference-missing' || variant === 'reference-empty') expect(`node-ports-unresolved ${at} r`)
+      if (variant === 'reference-mapped') expectRules(`reference-input-mapped ${at} r`)
+      if (variant === 'reference-missing' || variant === 'reference-empty') expectRules(`node-ports-unresolved ${at} r`)
       break
     }
-    case 'timeout-text': config.timeoutSeconds = '5'; expect(`resilience-config-invalid ${at} n1 timeoutSeconds`); break
-    case 'timeout-empty': config.timeoutSeconds = ''; expect(`resilience-config-invalid ${at} n1 timeoutSeconds`); break
-    case 'timeout-too-long': config.timeoutSeconds = 86401; expect(`resilience-config-invalid ${at} n1 timeoutSeconds`); break
+    case 'timeout-text': config.timeoutSeconds = '5'; expectRules(`resilience-config-invalid ${at} n1 timeoutSeconds`); break
+    case 'timeout-empty': config.timeoutSeconds = ''; expectRules(`resilience-config-invalid ${at} n1 timeoutSeconds`); break
+    case 'timeout-too-long': config.timeoutSeconds = 86401; expectRules(`resilience-config-invalid ${at} n1 timeoutSeconds`); break
     case 'timeout-longest': config.timeoutSeconds = 86400; break
-    case 'retry-fraction': config.retryCount = 1.5; expect(`resilience-config-invalid ${at} n1 retryCount`); break
-    case 'retry-huge': config.retryCount = 3000000000; expect(`resilience-config-invalid ${at} n1 retryCount`); break
-    case 'retry-enabled-text': config.retryEnabled = 'true'; expect(`resilience-config-invalid ${at} n1 retryEnabled`); break
-    case 'backoff-text': config.retryBackoffSeconds = 'x'; expect(`resilience-config-invalid ${at} n1 retryBackoffSeconds`); break
+    case 'retry-fraction': config.retryCount = 1.5; expectRules(`resilience-config-invalid ${at} n1 retryCount`); break
+    case 'retry-huge': config.retryCount = 3000000000; expectRules(`resilience-config-invalid ${at} n1 retryCount`); break
+    case 'retry-enabled-text': config.retryEnabled = 'true'; expectRules(`resilience-config-invalid ${at} n1 retryEnabled`); break
+    case 'backoff-text': config.retryBackoffSeconds = 'x'; expectRules(`resilience-config-invalid ${at} n1 retryBackoffSeconds`); break
     case 'backoff-fraction': Object.assign(config, { retryBackoffSeconds: 0.5, retryCount: 2, retryEnabled: false, timeoutSeconds: 30 }); break
     case 'branch-output-unfed': case 'branch-output-fed': case 'branch-output-config': case 'branch-output-unknown': case 'branch-output-cycle': {
       const inner = below(at, 'req/Body')
@@ -306,15 +306,15 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
           ...(variant === 'branch-output-cycle' ? [wire(`${depth}-req-back`, OUTPUT, 'f')] : []),
         ],
       }))
-      if (variant === 'branch-output-cycle') expect(`cycle ${inner}`)
-      if (variant === 'branch-output-unfed' || variant === 'branch-output-unknown') expect(`required-input-unfed ${inner} ${OUTPUT} Done`)
-      if (variant === 'branch-output-unknown') expect(`wire-port-unknown ${inner} ${OUTPUT} Gone`)
+      if (variant === 'branch-output-cycle') expectRules(`cycle ${inner}`)
+      if (variant === 'branch-output-unfed' || variant === 'branch-output-unknown') expectRules(`required-input-unfed ${inner} ${OUTPUT} Done`)
+      if (variant === 'branch-output-unknown') expectRules(`wire-port-unknown ${inner} ${OUTPUT} Gone`)
       break
     }
     case 'branch-absent': case 'branch-absent-required': {
       const id = variant === 'branch-absent' ? 'ext' : 'req'
       later.push(() => { c.nodes.push(node(id, variant === 'branch-absent' ? 'loop.for' : 'loop.req')); c.edges.push(wire(`${depth}-${id}`, INPUT, id)) })
-      if (variant === 'branch-absent-required') expect(`required-input-unfed ${below(at, 'req/Body')} ${RESERVED.exit} Done`)
+      if (variant === 'branch-absent-required') expectRules(`required-input-unfed ${below(at, 'req/Body')} ${RESERVED.exit} Done`)
       break
     }
     case 'branch-ports':
@@ -334,29 +334,29 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
       break
     case 'malformed-declared':
       n1.outputPorts = [{ name: 'Extra', displayName: 'Extra', type: 'Collection<' }]
-      expect(`port-type-malformed ${at} n1 Extra`)
+      expectRules(`port-type-malformed ${at} n1 Extra`)
       break
     case 'malformed-projection-type':
       delete config.Message
       mapping.Message = { type: 'direct', sourceOutputName: 'Text', projection: { path: '$', type: 'Collection<' } }
-      expect(`port-type-malformed ${at} n1 Message`)
+      expectRules(`port-type-malformed ${at} n1 Message`)
       break
     case 'type-argument-unknown':
       n1.blockTypeId = 'generic'
       n1.typeArguments = { R: 'Int' }
-      expect(`type-argument-unknown ${at} n1 R`)
+      expectRules(`type-argument-unknown ${at} n1 R`)
       break
     case 'type-argument-malformed':
       n1.blockTypeId = 'generic'
       n1.typeArguments = { T: 'Int<' }
-      expect(`port-type-malformed ${at} n1 T`)
+      expectRules(`port-type-malformed ${at} n1 T`)
       break
     case 'type-argument-declared':
       n1.blockTypeId = 'generic'
       n1.typeArguments = { T: 'Int' }
       break
-    case 'wire-unknown-output': mapping.Message = { type: 'direct', sourceOutputName: 'Nope' }; expect(`wire-port-unknown ${at} src Nope`); break
-    case 'wire-unknown-input': mapping.Bogus = { type: 'literal', literalValue: 'x' }; expect(`wire-port-unknown ${at} n1 Bogus`); break
+    case 'wire-unknown-output': mapping.Message = { type: 'direct', sourceOutputName: 'Nope' }; expectRules(`wire-port-unknown ${at} src Nope`); break
+    case 'wire-unknown-input': mapping.Bogus = { type: 'literal', literalValue: 'x' }; expectRules(`wire-port-unknown ${at} n1 Bogus`); break
     case 'wire-declared-output':
       n1.outputPorts = [{ name: 'Extra', displayName: 'Extra', type: 'String' }]
       later.push(() => {
@@ -364,7 +364,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         c.edges.push(wire(`${depth}-n2`, 'n1', 'n2', { Message: { type: 'direct', sourceOutputName: 'Extra' } }))
       })
       break
-    case 'wire-entry-unknown': reach.Message = { type: 'direct', sourceOutputName: 'seed' }; expect(`wire-port-unknown ${at} ${INPUT} seed`); break
+    case 'wire-entry-unknown': reach.Message = { type: 'direct', sourceOutputName: 'seed' }; expectRules(`wire-port-unknown ${at} ${INPUT} seed`); break
     case 'wire-passthrough': case 'wire-passthrough-config-number': case 'wire-passthrough-config-text':
       n1.passthrough = ['Carry']
       mapping.Carry = { type: 'direct', sourceOutputName: 'Text' }
@@ -383,8 +383,8 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         c.nodes.push(node('n2', 'notify', { Channel: 'c' }))
         c.edges.push(wire(`${depth}-n2`, 'n1', 'n2', { Message: { type: 'direct', sourceOutputName: 'Carry' } }))
       })
-      if (variant === 'passthrough-unknown-source') expect(`wire-port-unknown ${at} src Gone`)
-      if (variant === 'passthrough-untraced' || variant === 'passthrough-unknown-source') expect(`wire-port-unknown ${at} n1 Carry`)
+      if (variant === 'passthrough-unknown-source') expectRules(`wire-port-unknown ${at} src Gone`)
+      if (variant === 'passthrough-untraced' || variant === 'passthrough-unknown-source') expectRules(`wire-port-unknown ${at} n1 Carry`)
       break
     }
     case 'passthrough-declared-input': case 'passthrough-dynamic-input': case 'passthrough-last-mapping':
@@ -392,28 +392,28 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
     case 'passthrough-kept-back': case 'passthrough-from-reference': {
       let carrier = 'n1'
       let name = 'Carry'
-      if (variant === 'passthrough-declared-input') { name = 'Message'; delete config.Message; expect(`required-input-unfed ${at} n1 Message`) }
+      if (variant === 'passthrough-declared-input') { name = 'Message'; delete config.Message; expectRules(`required-input-unfed ${at} n1 Message`) }
       if (variant === 'passthrough-dynamic-input') {
         carrier = 'd'
         name = 'P'
         later.push(() => { c.nodes.push({ ...node('d', 'dyn', { InputPorts: DYNAMIC_P }), passthrough: ['P'] }); c.edges.push(wire(`${depth}-d`, INPUT, 'd')) })
-        expect(`required-input-unfed ${at} d P`)
+        expectRules(`required-input-unfed ${at} d P`)
       }
       if (variant === 'passthrough-last-mapping') {
         reach.Carry = { type: 'literal', literalValue: 'x' }
         mapping.Carry = { type: 'direct', sourceOutputName: 'Gone' }
-        expect(`duplicate-input-mapping ${at} n1 Carry`, `wire-port-unknown ${at} src Gone`, `wire-port-unknown ${at} n1 Carry`)
+        expectRules(`duplicate-input-mapping ${at} n1 Carry`, `wire-port-unknown ${at} src Gone`, `wire-port-unknown ${at} n1 Carry`)
       }
       if (variant === 'passthrough-blank-last') { reach.Carry = { type: 'literal', literalValue: 'x' }; mapping.Carry = { type: 'direct', sourceOutputName: ' ' } }
       if (variant === 'passthrough-from-entry-unknown') {
         reach.Carry = { type: 'direct', sourceOutputName: 'seed' }
-        expect(`wire-port-unknown ${at} ${INPUT} seed`, `wire-port-unknown ${at} n1 Carry`)
+        expectRules(`wire-port-unknown ${at} ${INPUT} seed`, `wire-port-unknown ${at} n1 Carry`)
       }
       if (variant === 'passthrough-from-declared-output') {
         mapping.Carry = { type: 'direct', sourceOutputName: 'Extra' }
         later.push(() => { (c.nodes.find((n) => n.id === 'src') as WorkflowNode).outputPorts = [{ name: 'Extra', displayName: 'Extra', type: 'String' }] })
       }
-      if (variant === 'passthrough-kept-back') { name = 'retryCount'; config.retryCount = 2; expect(`wire-port-unknown ${at} n1 retryCount`) }
+      if (variant === 'passthrough-kept-back') { name = 'retryCount'; config.retryCount = 2; expectRules(`wire-port-unknown ${at} n1 retryCount`) }
       if (variant === 'passthrough-from-reference') {
         later.push(() => {
           c.nodes.push(node('r', 'run.ref', { Ref: 'wf' }))
@@ -451,7 +451,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         ],
       }, { passthrough: ['Carry'] }))
       later.push(() => c.edges.push(wire(`${depth}-back`, 'n1', 'src')))
-      expect(`cycle ${at}`)
+      expectRules(`cycle ${at}`)
       break
     case 'passthrough-chain': case 'passthrough-chain-untraced':
       n1.passthrough = ['Carry']
@@ -463,7 +463,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         c.nodes.push(node('n2', 'notify', { Channel: 'c' }))
         c.edges.push(wire(`${depth}-n2`, 'n1', 'n2', { Message: { type: 'direct', sourceOutputName: 'Carry' } }))
       })
-      if (variant === 'passthrough-chain-untraced') expect(`wire-port-unknown ${at} src Carry`, `wire-port-unknown ${at} n1 Carry`)
+      if (variant === 'passthrough-chain-untraced') expectRules(`wire-port-unknown ${at} src Carry`, `wire-port-unknown ${at} n1 Carry`)
       break
     case 'branch-passthrough-untraced': case 'branch-passthrough-config':
       later.push(() => withBranch(c, 'req', 'loop.req', 'Body', {
@@ -475,7 +475,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
           wire(`${depth}-req-gout`, 'g', OUTPUT),
         ],
       }, { passthrough: ['Carry'], configuration: variant === 'branch-passthrough-config' ? { Carry: 'c' } : {} }))
-      if (variant === 'branch-passthrough-untraced') expect(`wire-port-unknown ${below(at, 'req/Body')} ${INPUT} Carry`)
+      if (variant === 'branch-passthrough-untraced') expectRules(`wire-port-unknown ${below(at, 'req/Body')} ${INPUT} Carry`)
       break
     case 'wire-malformed-end':
       n1.outputPorts = [{ name: 'Extra', displayName: 'Extra', type: 'Collection<' }]
@@ -483,7 +483,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         c.nodes.push(node('n2', 'notify', { Channel: 'c' }))
         c.edges.push(wire(`${depth}-n2`, 'n1', 'n2', { Message: { type: 'direct', sourceOutputName: 'Nope' } }))
       })
-      expect(`port-type-malformed ${at} n1 Extra`)
+      expectRules(`port-type-malformed ${at} n1 Extra`)
       break
     case 'wire-unknown-block-end':
       later.push(() => {
@@ -497,10 +497,10 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         c.edges.push(wire(`${depth}-r`, INPUT, 'r'), wire(`${depth}-n2`, 'r', 'n2', { Message: { type: 'direct', sourceOutputName: 'Out' } }))
       })
       break
-    case 'error-policy-in-configuration': config.errorPolicy = { policy: 'Skip' }; expect(`error-policy-in-configuration ${at} n1 errorPolicy`); break
+    case 'error-policy-in-configuration': config.errorPolicy = { policy: 'Skip' }; expectRules(`error-policy-in-configuration ${at} n1 errorPolicy`); break
     case 'error-policy-on-entry':
       later.push(() => { (c.nodes.find((n) => n.id === INPUT) as WorkflowNode).configuration.errorPolicy = { policy: 'Skip' } })
-      expect(`error-policy-in-configuration ${at} ${INPUT} errorPolicy`)
+      expectRules(`error-policy-in-configuration ${at} ${INPUT} errorPolicy`)
       break
     case 'error-policy-in-unknown-block':
       later.push(() => { c.nodes.push(node('g', 'plugin.gone', { errorPolicy: { policy: 'Skip' } })); c.edges.push(wire(`${depth}-g`, INPUT, 'g')) })
@@ -521,7 +521,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
       compilerOnly(onExit ? `error-policy-on-boundary-node ${below(at, 'req/Body')} ${OUTPUT} errorPolicy` : `error-policy-on-boundary-node ${at} ${INPUT} errorPolicy`)
       break
     }
-    case 'error-policy-route': n1.errorPolicy = { policy: 'Skip', routeToErrorPort: true }; expect(`error-policy-route-unread ${at} n1 errorPolicy`); break
+    case 'error-policy-route': n1.errorPolicy = { policy: 'Skip', routeToErrorPort: true }; expectRules(`error-policy-route-unread ${at} n1 errorPolicy`); break
     case 'default-output-text': case 'default-output-number': case 'default-output-null': {
       const value = { 'default-output-text': '"fallback"', 'default-output-number': '5', 'default-output-null': 'null' }[variant]
       n1.errorPolicy = { policy: 'ContinueWithDefault', defaultOutputJson: `{"Text":${value}}` }
@@ -545,7 +545,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
     case 'error-output-as-input':
       n1.errorPolicy = { policy: 'EmitError' }
       mapping._error = { type: 'literal', literalValue: 'x' }
-      expect(`wire-port-unknown ${at} n1 _error`)
+      expectRules(`wire-port-unknown ${at} n1 _error`)
       break
     case 'passthrough-design-time': {
       const name = '__note'
@@ -555,7 +555,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         c.nodes.push(node('n2', 'notify', { Channel: 'c' }))
         c.edges.push(wire(`${depth}-n2`, 'n1', 'n2', { Message: { type: 'direct', sourceOutputName: name } }))
       })
-      expect(`wire-port-unknown ${at} n1 __note`)
+      expectRules(`wire-port-unknown ${at} n1 __note`)
       break
     }
     case 'error-output-wired': case 'error-output-unoffered':
@@ -564,13 +564,13 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         c.nodes.push(node('n2', 'notify', { Channel: 'c' }))
         c.edges.push(wire(`${depth}-n2`, 'n1', 'n2', { Message: { type: 'direct', sourceOutputName: '_error' } }))
       })
-      if (variant === 'error-output-unoffered') expect(`wire-port-unknown ${at} n1 _error`)
+      if (variant === 'error-output-unoffered') expectRules(`wire-port-unknown ${at} n1 _error`)
       break
     case 'error-output-on-entry-node':
       later.push(() => { (c.nodes.find((n) => n.id === INPUT) as WorkflowNode).errorPolicy = { policy: 'EmitError' } })
       reach.Message = { type: 'direct', sourceOutputName: '_error' }
       compilerOnly(`error-policy-on-boundary-node ${at} ${INPUT} errorPolicy`)
-      expect(`wire-port-unknown ${at} ${INPUT} _error`)
+      expectRules(`wire-port-unknown ${at} ${INPUT} _error`)
       break
     case 'error-output-passthrough':
       n1.errorPolicy = { policy: 'EmitError' }
@@ -588,13 +588,13 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         c.nodes.push(node('d', 'dyn', { InputPorts: ports, retryCount: 2, __note: 'n' }))
         c.edges.push(wire(`${depth}-d`, INPUT, 'd'))
       })
-      expect(`required-input-unfed ${at} d retryCount`, `required-input-unfed ${at} d __note`)
+      expectRules(`required-input-unfed ${at} d retryCount`, `required-input-unfed ${at} d __note`)
       break
     }
     case 'port-list-input': case 'port-list-output': {
       const key = variant === 'port-list-input' ? 'InputPorts' : 'OutputPorts'
       later.push(() => { c.nodes.push(node('p', 'plain', { [key]: DYNAMIC_P })); c.edges.push(wire(`${depth}-p`, INPUT, 'p')) })
-      expect(`port-list-without-dynamic-ports ${at} p ${key}`)
+      expectRules(`port-list-without-dynamic-ports ${at} p ${key}`)
       break
     }
     case 'declared-unsupported':
@@ -602,7 +602,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         c.nodes.push({ ...node('p', 'plain'), outputPorts: [{ name: 'Extra', displayName: 'Extra', type: 'String' }] })
         c.edges.push(wire(`${depth}-p`, INPUT, 'p'))
       })
-      expect(`declared-outputs-unsupported ${at} p `)
+      expectRules(`declared-outputs-unsupported ${at} p `)
       break
     case 'port-list-on-entry': case 'declared-on-entry': {
       const entry = () => c.nodes.find((n) => n.id === INPUT) as WorkflowNode
@@ -610,7 +610,7 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         if (variant === 'port-list-on-entry') entry().configuration.InputPorts = DYNAMIC_P
         else entry().outputPorts = [{ name: 'Extra', displayName: 'Extra', type: 'String' }]
       })
-      expect(variant === 'port-list-on-entry' ? `port-list-without-dynamic-ports ${at} ${INPUT} InputPorts` : `declared-outputs-unsupported ${at} ${INPUT} `)
+      expectRules(variant === 'port-list-on-entry' ? `port-list-without-dynamic-ports ${at} ${INPUT} InputPorts` : `declared-outputs-unsupported ${at} ${INPUT} `)
       break
     }
     case 'port-list-on-exit': case 'declared-on-exit': {
@@ -622,21 +622,21 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
         nodes: [node(INPUT, 'WorkflowInput'), node('f', 'notify', configured()), exit],
         edges: [wire(`${depth}-req-f`, INPUT, 'f'), wire(`${depth}-req-out`, 'f', OUTPUT)],
       }))
-      expect(variant === 'port-list-on-exit' ? `port-list-without-dynamic-ports ${inner} ${OUTPUT} OutputPorts` : `declared-outputs-unsupported ${inner} ${OUTPUT} `)
+      expectRules(variant === 'port-list-on-exit' ? `port-list-without-dynamic-ports ${inner} ${OUTPUT} OutputPorts` : `declared-outputs-unsupported ${inner} ${OUTPUT} `)
       break
     }
     case 'declared-source-unknown':
       later.push(() => withBranch(c, 'dec', 'decl', 'Body', { nodes: [node(INPUT, 'WorkflowInput')], edges: [] }, {
         outputPorts: [{ name: 'Total', displayName: 'Total', type: 'String', sources: { Nowhere: 'Sum' } }],
       }))
-      expect(`declared-output-source-unknown ${at} dec Total`)
+      expectRules(`declared-output-source-unknown ${at} dec Total`)
       break
     case 'collect-shadow': case 'collect-json': {
       const [name, type] = variant === 'collect-shadow' ? ['Iterations', 'Int'] : ['Rows', 'Json']
       later.push(() => withBranch(c, 'col', 'loop.collect', 'Body', { nodes: [node(INPUT, 'WorkflowInput')], edges: [] }, {
         outputPorts: [{ name, displayName: name, type, sources: { Body: 'Rows' } }],
       }))
-      if (variant === 'collect-shadow') expect(`declared-output-shadows-static ${at} col Iterations`)
+      if (variant === 'collect-shadow') expectRules(`declared-output-shadows-static ${at} col Iterations`)
       break
     }
     case 'collect-default-array': case 'collect-default-scalar': {
@@ -653,8 +653,8 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
       const into: Record<string, VariableMapping> = variant === 'dynamic-fed' ? { P: { type: 'literal', literalValue: 'p' } }
         : variant === 'dynamic-unknown' ? { Q: { type: 'literal', literalValue: 'q' } } : {}
       later.push(() => { c.nodes.push(node('d', 'dyn', dynConfig)); c.edges.push(wire(`${depth}-d`, INPUT, 'd', into)) })
-      if (variant === 'dynamic-unfed') expect(`required-input-unfed ${at} d P`)
-      if (variant === 'dynamic-unknown') expect(`wire-port-unknown ${at} d Q`)
+      if (variant === 'dynamic-unfed') expectRules(`required-input-unfed ${at} d P`)
+      if (variant === 'dynamic-unknown') expectRules(`wire-port-unknown ${at} d Q`)
       break
     }
   }

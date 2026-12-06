@@ -166,7 +166,7 @@ public sealed class WorkflowSleepRunnerTests
         var outputs = await sleep.WaitAsync(TimeSpan.FromSeconds(10));
 
         outputs["Completed"].Should().Be(true);
-        store.Transitions.First().WaitUntilUtc.Should().BeCloseTo(expectedWake, TimeSpan.FromSeconds(10),
+        store.Transitions[0].WaitUntilUtc.Should().BeCloseTo(expectedWake, TimeSpan.FromSeconds(10),
             "the row's wake-up time is wall-clock time, which a store compares with its own clock, not the fake one");
     }
 

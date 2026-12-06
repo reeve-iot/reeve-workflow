@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
@@ -6,8 +7,11 @@ namespace Dispatch.Host.Tests;
 
 [Collection(TwoInstanceCollection.Name), DropTestDatabases]
 [Trait("Category", "Docker")]
-public sealed class ThreeReplicaRecoveryTests(ClusterBackends backends)
+public sealed partial class ThreeReplicaRecoveryTests(ClusterBackends backends)
 {
+    [GeneratedRegex("on carrier Ostbahn for")]
+    private static partial Regex OnCarrierOstbahn();
+
     private static readonly TimeSpan Dwell = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan AbandonedRunAfter = TimeSpan.FromSeconds(8);
 
@@ -59,7 +63,7 @@ public sealed class ThreeReplicaRecoveryTests(ClusterBackends backends)
             .Which.Status.Should().Be(WorkflowExecutionStatus.Succeeded, "the run is finished under the entry it was writing");
 
         static int Holds(DispatchReplica replica) =>
-            System.Text.RegularExpressions.Regex.Matches(replica.Console, "on carrier Ostbahn for").Count;
+            OnCarrierOstbahn().Count(replica.Console);
         (Holds(first) + Holds(second)).Should().Be(1,
             "exactly one of the two survivors re-entered the run; two would have held the bay twice");
     }

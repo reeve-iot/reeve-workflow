@@ -56,8 +56,8 @@ public class TypedIrTests
         var node = Lowered(graph, Catalogue(Shape(WorkflowGraphHelpers.WorkflowInputBlockTypeId), Numbers, Filter), "f");
 
         node.InputTypes["Collection"].Term.ToString().Should().Be("Collection<Int>");
-        node.OutputTypes["Filtered"].ClrType.Should().Be(typeof(IReadOnlyList<long>));
-        node.TypeArguments["T"].ClrType.Should().Be(typeof(long));
+        node.OutputTypes["Filtered"].ClrType.Should().Be<IReadOnlyList<long>>();
+        node.TypeArguments["T"].ClrType.Should().Be<long>();
         node.Types["$T"].Term.ToString().Should().Be("Int");
         node.Types["Filtered"].Should().BeSameAs(node.OutputTypes["Filtered"]);
         node.Types["Collection"].Should().BeSameAs(node.InputTypes["Collection"]);
@@ -75,7 +75,7 @@ public class TypedIrTests
         var node = Lowered(graph, Catalogue(Shape(WorkflowGraphHelpers.WorkflowInputBlockTypeId), Numbers, ForEach), "loop");
 
         node.Types["Body.Item"].Term.ToString().Should().Be("Int");
-        node.Types["Body.Index"].ClrType.Should().Be(typeof(long));
+        node.Types["Body.Index"].ClrType.Should().Be<long>();
         node.DroppedOutputs.Should().Equal("Results");
         node.OutputTypes.Should().NotContainKey("Results");
         node.TypeArguments.Keys.Should().Equal("T");
@@ -215,7 +215,7 @@ public class TypedIrTests
         numbers.ToJson(new List<double?> { 1.5, null })!.Value.GetRawText().Should().Be("[1.5,null]");
         when.ToJson(new DateTimeOffset(2026, 10, 13, 10, 0, 0, TimeSpan.Zero))!.Value.GetString().Should().Be("2026-10-13T10:00:00+00:00");
         vocabulary.ClosedTypeOf(PortTerm.Atom("Int"))!.ToJson(null).Should().BeNull();
-        vocabulary.ClosedTypeOf(PortTerm.Atom("Json"))!.ToJson(JsonDocument.Parse("null").RootElement).Should().BeNull();
+        vocabulary.ClosedTypeOf(PortTerm.Atom("Json"))!.ToJson(JsonElement.Parse("null")).Should().BeNull();
     }
 
     [Fact]

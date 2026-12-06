@@ -117,7 +117,7 @@ def parse(text, declaration=False):
         return ('?' if question else '') + name + (
             '' if argument is None else '(' + ('' if key is None else key + ',') + shape(argument) + ')')
 
-    return ('ok', shape(root))
+    return ('ok', shape(root), None)
 
 
 def reserved_name(text):
@@ -266,9 +266,9 @@ def check(lines):
         elif kind == 'syntax':
             ok = err(d) == '%s@%s' % (f[2], f[3]) and ('$' in name or c == d)
         elif kind == 'doc':
-            ok = d == ('ok', f[2]) and c == d
+            ok = d == ('ok', f[2], None) and c == d
         elif kind == 'decl':
-            ok = c == ('ok', f[2]) and err(d) == '%s@%s' % (f[3], f[4])
+            ok = c == ('ok', f[2], None) and err(d) == '%s@%s' % (f[3], f[4])
         elif kind == 'refused':
             ok = err(d) == '%s@%s' % (f[2], f[3]) and c == d
         elif kind == 'declrefused':

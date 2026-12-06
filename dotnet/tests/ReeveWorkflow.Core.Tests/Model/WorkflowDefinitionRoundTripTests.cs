@@ -68,7 +68,7 @@ public sealed class WorkflowDefinitionRoundTripTests
             $"case '{caseName}' must mean the same thing after the model has read and rewritten it");
     }
 
-    private static string Canonical(JsonNode node) => Reduce(node).ToJsonString();
+    private static string Canonical(JsonNode node) => Reduce(node)!.ToJsonString();
 
     private static JsonNode? Reduce(JsonNode? node)
     {

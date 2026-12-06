@@ -11,8 +11,11 @@ using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 
 namespace ReeveWorkflow.Core.Tests.Compilation;
 
-public sealed class RuleParityTests
+public sealed partial class RuleParityTests
 {
+    [GeneratedRegex(@"contracts/([\w-]+\.\w+)")]
+    private static partial Regex ContractFile();
+
     private static readonly string[] Paths = ["root", "loop/Body", "loop/Body>loop2/Body"];
     private static readonly IReadOnlyList<JsonElement> Rows = Load(RepositoryFiles.RuleParityPath()).GetProperty("rules").EnumerateArray().ToList();
 
@@ -44,7 +47,7 @@ public sealed class RuleParityTests
             {
                 Text(row, "depth").Should().BeOneOf(["every", "root", "document", "registration"], id);
                 Text(row, "agreement").Should().NotBeEmpty(id);
-                foreach (Match file in Regex.Matches(Text(row, "agreement"), @"contracts/([\w-]+\.\w+)"))
+                foreach (Match file in ContractFile().Matches(Text(row, "agreement")))
                     RepositoryFiles.ContractExists(file.Groups[1].Value).Should().BeTrue($"'{id}' names {file.Value} as its agreement");
             }
             else

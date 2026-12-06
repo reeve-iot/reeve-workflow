@@ -20,7 +20,7 @@ public sealed class DateTimeWithoutOffsetTests
 
     private static ClosedPortType Term(string term) => Vocabulary.ClosedTypeOf(PortTerm.Parse(term, PortTermGrammar.Document))!;
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 
     private static void InZone(string zone, int hours, Action read)
     {

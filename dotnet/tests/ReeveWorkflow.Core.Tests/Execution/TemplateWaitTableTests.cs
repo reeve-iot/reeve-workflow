@@ -60,7 +60,7 @@ public sealed class TemplateWaitTableTests
 
         var row = world.Suspensions.SingleRow;
         row.Status.Should().Be(WorkflowSuspensionStatus.Resumed);
-        var outcome = JsonDocument.Parse(row.OutcomeJson!).RootElement;
+        var outcome = JsonElement.Parse(row.OutcomeJson!);
         outcome.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Satisfied);
         outcome.GetProperty("_resumeReason").GetString().Should().Be("poll");
         outcome.GetProperty("lastEvaluation").GetBoolean().Should().BeTrue();
@@ -84,7 +84,7 @@ public sealed class TemplateWaitTableTests
 
         (await Waker(world, engine).WakeAndWalkAsync()).Should().Be(1);
 
-        var outcome = JsonDocument.Parse(world.Suspensions.SingleRow.OutcomeJson!).RootElement;
+        var outcome = JsonElement.Parse(world.Suspensions.SingleRow.OutcomeJson!);
         outcome.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Satisfied);
         world.Journal.Single(workflowId).Status.Should().Be(WorkflowExecutionStatus.Succeeded);
     }
@@ -146,7 +146,7 @@ public sealed class TemplateWaitTableTests
 
         var row = world.Suspensions.SingleRow;
         row.Status.Should().Be(WorkflowSuspensionStatus.Resumed);
-        var outcome = JsonDocument.Parse(row.OutcomeJson!).RootElement;
+        var outcome = JsonElement.Parse(row.OutcomeJson!);
         outcome.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Faulted);
         outcome.GetProperty("error").GetProperty("code").GetString().Should().Be(WorkflowErrorCodes.ExpressionRuntimeError);
         var log = world.Journal.Single(workflowId);
@@ -177,7 +177,7 @@ public sealed class TemplateWaitTableTests
 
         var row = world.Suspensions.SingleRow;
         row.Status.Should().Be(WorkflowSuspensionStatus.Resumed);
-        var outcome = JsonDocument.Parse(row.OutcomeJson!).RootElement;
+        var outcome = JsonElement.Parse(row.OutcomeJson!);
         outcome.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Unevaluable);
         outcome.GetProperty("reason").GetString().Should().Be(WorkflowAbandonmentReasons.PinnedVersionUncompilable);
         var log = world.Journal.Single(workflowId);
@@ -218,7 +218,7 @@ public sealed class TemplateWaitTableTests
 
         var row = world.Suspensions.SingleRow;
         row.Status.Should().Be(WorkflowSuspensionStatus.TimedOut);
-        JsonDocument.Parse(row.OutcomeJson!).RootElement.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.TimedOut);
+        JsonElement.Parse(row.OutcomeJson!).GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.TimedOut);
         probed().Should().Be(1, "a timed-out wait goes on down its block's own path");
     }
 

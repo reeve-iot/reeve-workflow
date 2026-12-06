@@ -166,7 +166,7 @@ public sealed class AdmissionCompilationGateTests
         var entries = world.Journal.Entries[row.Id];
         entries.Select(e => e.NodeId).Should().Equal(refusal.Diagnostics.Select(d => d.NodeId));
         entries.Should().NotBeEmpty().And.OnlyContain(e => e.Level == LogEntryLevel.Error);
-        entries.Select(e => JsonDocument.Parse(e.DataJson!).RootElement.GetProperty("ruleId").GetString())
+        entries.Select(e => JsonElement.Parse(e.DataJson!).GetProperty("ruleId").GetString())
             .Should().Equal(refusal.Diagnostics.Select(d => d.RuleId));
     }
 
@@ -354,7 +354,7 @@ public sealed class AdmissionCompilationGateTests
 
         var row = world.Journal.Logs.Values.Should().ContainSingle().Which;
         (row.TriggerId, row.AutomationId).Should().Be((fire.TriggerId, fire.AutomationId));
-        var data = JsonDocument.Parse(world.Journal.Entries[row.Id].Should().ContainSingle().Which.DataJson!).RootElement;
+        var data = JsonElement.Parse(world.Journal.Entries[row.Id].Should().ContainSingle().Which.DataJson!);
         (data.GetProperty("workflowId").GetGuid(), data.GetProperty("workflowVersionId").GetGuid()).Should().Be((id, version));
     }
 
@@ -371,7 +371,7 @@ public sealed class AdmissionCompilationGateTests
         row.ErrorMessage!.Length.Should().Be(2000);
 
         var entries = world.Journal.Entries[row.Id];
-        entries.Select(e => JsonDocument.Parse(e.DataJson!).RootElement.GetProperty("ruleId").GetString())
+        entries.Select(e => JsonElement.Parse(e.DataJson!).GetProperty("ruleId").GetString())
             .Should().BeEquivalentTo([CompilationRules.BlockTypeUnknown, CompilationRules.BlockTypeIdTooLong]);
         entries.Should().NotBeEmpty().And.OnlyContain(e => e.Message.Length == 4000);
     }

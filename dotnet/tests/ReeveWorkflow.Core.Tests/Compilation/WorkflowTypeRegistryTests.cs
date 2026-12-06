@@ -255,8 +255,8 @@ public sealed class WorkflowTypeRegistryTests
     {
         var registry = Freight();
 
-        ((Action)(() => registry.Register(owner, [Atom("Beacon")]))).Should().Throw<ArgumentException>().WithParameterName("owner");
-        ((Action)(() => registry.Unregister(owner))).Should().Throw<ArgumentException>().WithParameterName("owner");
+        ((Action)(() => registry.Register(owner, [Atom("Beacon")]))).Should().Throw<ArgumentException>().WithParameterName(nameof(owner));
+        ((Action)(() => registry.Unregister(owner))).Should().Throw<ArgumentException>().WithParameterName(nameof(owner));
         registry.Generation.Should().Be(0);
     }
 

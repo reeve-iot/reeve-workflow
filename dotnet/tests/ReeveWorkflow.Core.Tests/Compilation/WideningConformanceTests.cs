@@ -11,7 +11,7 @@ public sealed partial class WideningConformanceTests
 
     [Fact]
     public void The_editor_builtins_are_read_whole() =>
-        Editor.Should().HaveCount(NameEntry().Matches(BuiltinsText()).Count)
+        Editor.Should().HaveCount(NameEntry().Count(BuiltinsText()))
             .And.Contain(d => d.WidensTo.Count > 0);
 
     [Fact]

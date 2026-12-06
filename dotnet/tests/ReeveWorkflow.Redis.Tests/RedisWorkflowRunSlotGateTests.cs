@@ -84,7 +84,7 @@ public class RedisWorkflowRunSlotGateTests
     [Fact]
     public async Task A_Redis_failure_admits_rather_than_wedging_execution()
     {
-        var (gate, _) = Build(throws: new RedisConnectionException(ConnectionFailureType.UnableToConnect, "down"));
+        var (gate, _) = Build(throws: new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "down", null, CommandStatus.Unknown));
 
         (await gate.TryAcquireAsync(Workflow, "token", 1, CancellationToken.None)).Should().BeTrue();
     }
@@ -94,7 +94,7 @@ public class RedisWorkflowRunSlotGateTests
     {
         var db = Substitute.For<IDatabase>();
         db.SortedSetRemoveAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>())
-            .Returns<Task<bool>>(_ => throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, "down"));
+            .Returns<Task<bool>>(_ => throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "down", null, CommandStatus.Unknown));
         var multiplexer = Substitute.For<IConnectionMultiplexer>();
         multiplexer.GetDatabase(Arg.Any<int>(), Arg.Any<object>()).Returns(db);
         var gate = new RedisWorkflowRunSlotGate(multiplexer, NullLogger<RedisWorkflowRunSlotGate>.Instance);
@@ -151,7 +151,7 @@ public class RedisWorkflowRunSlotGateTests
     [Fact]
     public async Task A_Redis_failure_during_a_renewal_keeps_the_run_rather_than_stopping_it()
     {
-        var (gate, _) = Build(throws: new RedisConnectionException(ConnectionFailureType.UnableToConnect, "down"));
+        var (gate, _) = Build(throws: new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "down", null, CommandStatus.Unknown));
 
         (await gate.RenewAsync(Workflow, "token", CancellationToken.None)).Should().BeTrue();
     }

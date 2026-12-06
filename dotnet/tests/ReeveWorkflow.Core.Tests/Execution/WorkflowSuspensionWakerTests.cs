@@ -238,7 +238,7 @@ public class WorkflowSuspensionWakerTests
         var world = new World(Template("${parameter.threshold} > 5"));
 
         (await world.Waker().WakeOnceAsync(default)).Should().Be(1);
-        JsonDocument.Parse(world.Resumer.Resumed.Should().ContainSingle().Subject.OutcomeJson).RootElement
+        JsonElement.Parse(world.Resumer.Resumed.Should().ContainSingle().Subject.OutcomeJson)
             .GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Satisfied);
     }
 
@@ -571,7 +571,7 @@ public class WorkflowSuspensionWakerTests
 
         (await world.Waker().WakeOnceAsync(default)).Should().Be(1);
         world.Store.Taken.Should().ContainSingle().Which.Status.Should().Be(WorkflowSuspensionStatus.Resumed);
-        var outcome = JsonDocument.Parse(world.Resumer.Resumed.Should().ContainSingle().Subject.OutcomeJson).RootElement;
+        var outcome = JsonElement.Parse(world.Resumer.Resumed.Should().ContainSingle().Subject.OutcomeJson);
         outcome.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Unevaluable);
         outcome.GetProperty("reason").GetString().Should().Be(WorkflowAbandonmentReasons.PinnedVersionUncompilable);
     }
@@ -597,7 +597,7 @@ public class WorkflowSuspensionWakerTests
         (await world.Waker().WakeOnceAsync(default)).Should().Be(1);
 
         world.Store.Taken.Should().ContainSingle().Which.Status.Should().Be(WorkflowSuspensionStatus.Resumed);
-        var outcome = JsonDocument.Parse(world.Resumer.Resumed.Should().ContainSingle().Subject.OutcomeJson).RootElement;
+        var outcome = JsonElement.Parse(world.Resumer.Resumed.Should().ContainSingle().Subject.OutcomeJson);
         outcome.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Unevaluable);
         outcome.GetProperty("reason").GetString().Should().Be(WorkflowAbandonmentReasons.ResumeValueInvalid);
     }
@@ -618,7 +618,7 @@ public class WorkflowSuspensionWakerTests
     }
 
     private static void ShouldBeSatisfied(World world) =>
-        JsonDocument.Parse(world.Resumer.Resumed.Should().ContainSingle().Subject.OutcomeJson).RootElement
+        JsonElement.Parse(world.Resumer.Resumed.Should().ContainSingle().Subject.OutcomeJson)
             .GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Satisfied);
 
     private sealed class KitchenDevices : IExpressionNamespaceResolver

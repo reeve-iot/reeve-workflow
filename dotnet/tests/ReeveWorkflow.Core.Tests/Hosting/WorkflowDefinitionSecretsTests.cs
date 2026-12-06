@@ -56,7 +56,7 @@ public sealed class WorkflowDefinitionSecretsTests
 
         masked.Should().Contain("\"Authorization\":\"***\"").And.Contain("\"Au\\u0074horization-Backup\":\"ref:vault:db#pw\"").And.Contain("\"Accept\":\"a\"");
         masked.Should().NotContain("ain");
-        JsonDocument.Parse(masked).RootElement.GetProperty("edges").GetArrayLength().Should().Be(0);
+        JsonElement.Parse(masked).GetProperty("edges").GetArrayLength().Should().Be(0);
     }
 
     [Fact]

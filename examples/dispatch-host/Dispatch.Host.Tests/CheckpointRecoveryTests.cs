@@ -7,8 +7,11 @@ namespace Dispatch.Host.Tests;
 
 [Collection(TwoInstanceCollection.Name), DropTestDatabases]
 [Trait("Category", "Docker")]
-public sealed class CheckpointRecoveryTests(ClusterBackends backends)
+public sealed partial class CheckpointRecoveryTests(ClusterBackends backends)
 {
+    [GeneratedRegex("Printing the label")]
+    private static partial Regex PrintingTheLabel();
+
     private static readonly TimeSpan AbandonedRunAfter = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan SweepInterval = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan Held = TimeSpan.FromSeconds(6);
@@ -77,7 +80,7 @@ public sealed class CheckpointRecoveryTests(ClusterBackends backends)
         Runs(surviving, "First").Should().Be(0, "each of the first two runs exactly once across both replicas");
         Runs(surviving, "Second").Should().Be(0, "each of the first two runs exactly once across both replicas");
         Runs(surviving, "Third").Should().Be(1, "the block the replica died in is the one block run again");
-        Regex.Matches(surviving.Console, "Printing the label").Count.Should().Be(1);
+        PrintingTheLabel().Count(surviving.Console).Should().Be(1);
     }
 
     private static readonly string[] Carriers = ["First", "Second", "Third"];
@@ -96,7 +99,7 @@ public sealed class CheckpointRecoveryTests(ClusterBackends backends)
     }
 
     private static int Runs(DispatchReplica replica, string carrier) =>
-        Regex.Matches(replica.Console, $"on carrier {carrier} for").Count;
+        Regex.Count(replica.Console, $"on carrier {carrier} for");
 
     private static string Chain(string shipment, TimeSpan dwell, TimeSpan labelDwell, TimeSpan? thirdDwell = null)
     {

@@ -56,7 +56,7 @@ public sealed class InputBinderTests
             Factory("src", [], [("Values", PortValueType.CollectionOf(Int))]),
             Factory("sink", [("In", PortValueType.CollectionOf(Number), true)], [("Out", PortValueType.CollectionOf(Int))])));
 
-        seen.Types["sink"]["In"].ClrType.Should().Be(typeof(IReadOnlyList<double>));
+        seen.Types["sink"]["In"].ClrType.Should().Be<IReadOnlyList<double>>();
         seen.Types["sink"]["Out"].CreateList([3]).Should().BeOfType<List<long>>().Which.Should().Equal(3L);
     }
 

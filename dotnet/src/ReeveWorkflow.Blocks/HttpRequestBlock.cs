@@ -205,7 +205,7 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
             {
                 if (buffer.Length + read > maxBytes)
                     throw BodyTooLarge(maxBytes);
-                buffer.Write(chunk, 0, read);
+                await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
             }
         }
         catch (IOException ex)

@@ -662,7 +662,7 @@ public sealed class WorkflowRunner(
             : coordinators.For(workflow);
 
     private async Task CancelParkedSleepersAsync(
-        IWorkflowParkedSleepStore parkedSleeps, Guid workflowId, CancellationToken cancellationToken)
+        LiveParkedSleeps parkedSleeps, Guid workflowId, CancellationToken cancellationToken)
     {
         IReadOnlyList<WorkflowParkedSleep> sleepers;
         try

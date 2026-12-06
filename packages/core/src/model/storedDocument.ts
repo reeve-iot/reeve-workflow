@@ -246,7 +246,7 @@ class Lexer {
         if (e === 'u') {
           const hex = this.source.slice(this.i + 2, this.i + 6)
           if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw this.syntax('a malformed \\u escape')
-          decoded = parseInt(hex, 16)
+          decoded = Number.parseInt(hex, 16)
           this.i += 6
         } else if (Object.hasOwn(simple, e)) {
           decoded = (simple[e] ?? '').charCodeAt(0)

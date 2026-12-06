@@ -15,7 +15,7 @@ public sealed class StartArgumentAdmissionTests
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 
     private static WorkflowTypeVocabulary Vocabulary => new WorkflowTypeRegistry([]).Current;
 

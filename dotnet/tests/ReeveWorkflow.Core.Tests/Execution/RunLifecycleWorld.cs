@@ -877,7 +877,7 @@ internal sealed class RunLifecycleWorld
             if (world.HoldsAtEntry is { } blocksAt && entry != blocksAt)
                 return new Dictionary<string, object?> { ["entry"] = entry };
             if (world.HoldsAtEntry == entry)
-                world.CapturedLiveCompleted = WorkflowRunFrames.Current.LastOrDefault()?.Completed;
+                world.CapturedLiveCompleted = WorkflowRunFrames.Current is { Count: > 0 } live ? live[live.Count - 1].Completed : null;
             world.Entered.TrySetResult();
             if (entry <= world.FailHoldTimes)
                 throw new InvalidOperationException("The hold block failed.");
@@ -957,7 +957,7 @@ internal sealed class RunLifecycleWorld
             return world.CollectLoopResults
                 ? new Dictionary<string, object?>
                 {
-                    ["Results"] = JsonDocument.Parse(JsonSerializer.Serialize(results)).RootElement.Clone()
+                    ["Results"] = JsonElement.Parse(JsonSerializer.Serialize(results))
                 }
                 : new Dictionary<string, object?> { ["Iterations"] = world.LoopIterations };
         }

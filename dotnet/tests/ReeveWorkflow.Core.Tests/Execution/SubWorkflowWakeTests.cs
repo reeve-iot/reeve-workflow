@@ -65,7 +65,7 @@ public sealed class SubWorkflowWakeTests
 
         answers.Should().ContainSingle();
         answers[0]!.OutputsJson.Should().Be(raw, "the parked SubWorkflow node receives the child's complete unmasked result");
-        JsonDocument.Parse(answers[0]!.OutputsJson!).RootElement.GetProperty("note").GetString().Should().Be(note);
+        JsonElement.Parse(answers[0]!.OutputsJson!).GetProperty("note").GetString().Should().Be(note);
     }
 
     [Fact]

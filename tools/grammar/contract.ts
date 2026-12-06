@@ -22,7 +22,7 @@ export const EDITOR_RULE = 'definition-undrawable'
 
 export const EDITOR_STORE = ['packages', 'core', 'src', 'editor', 'store.ts']
 
-const RULE_ID = /ruleId:\s*(?:[^,\n]*?\?\s*)?'([a-z][a-zA-Z0-9-]*)'(?:\s*:\s*'([a-z][a-zA-Z0-9-]*)')?/g
+const RULE_ID = /ruleId:(?:[^,\n]*\?)?\s*'([a-z][a-zA-Z0-9-]*)'(?:\s*:\s*'([a-z][a-zA-Z0-9-]*)')?/g
 
 function sourcesIn(dir: string, parts: string[] = dir.split('/')): string[][] {
   return readdirSync(repoFile(dir), { withFileTypes: true }).flatMap((entry) => {

@@ -150,7 +150,7 @@ public sealed class WorkflowGraphExecutorReliabilityTests
         {
             MaxPayloadValueBytes = 4096,
             TimeZone = zone,
-            ResolveTimeZone = (_, _) => Task.FromResult<TimeZoneInfo?>(zone),
+            ResolveTimeZone = (_, _) => Task.FromResult(zone),
             DurableSleepBlockTypeIds = ["host.wait"],
             RetryOnlyIdempotentBlocks = false,
             DefaultContainerTimeoutSeconds = 90

@@ -138,6 +138,6 @@ public sealed class ExpressionSyntaxCacheTests
         var act = () => new ExpressionSyntaxCache.ExpressionParseCache(capacity);
 
         act.Should().Throw<ArgumentOutOfRangeException>()
-            .WithParameterName("capacity");
+            .WithParameterName(nameof(capacity));
     }
 }

@@ -18,7 +18,7 @@ namespace ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 /// An <see cref="IReadOnlyDictionary{TKey, TValue}"/> overload takes <c>Workflow.HostMetadata</c> and only deletes or reads,
 /// so a stored value stays one its converter reads back; a <see cref="JsonDocument"/> overload deletes on a
 /// <c>JsonDocument</c> column. PostgreSQL's functions are strict: a null column gives null, so a nullable column gives a nullable result.
-/// <see cref="JsonbObjectField"/>, <see cref="JsonbObjectFieldText"/> and <see cref="NullIfEmptyObject(string)"/> can also return null for
+/// <see cref="JsonbObjectField"/>, <see cref="JsonbObjectFieldText(string, string)"/> and <see cref="NullIfEmptyObject(string)"/> can also return null for
 /// arguments that are not (a missing key, a JSON null, an emptied object), and their results are nullable whatever the column is, so
 /// <c>== null</c> and <c>!= null</c> against them render as <c>IS NULL</c> and <c>IS NOT NULL</c>.
 /// Registered in every model built with <c>UseWorkflowPostgreSqlSchema</c>; a context

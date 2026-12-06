@@ -35,7 +35,7 @@ public sealed class ResumeWaitOutputValueTests
         await executor.ExecuteGraphAsync(
             new Dictionary<string, IReadOnlyDictionary<string, object?>>
             {
-                ["wait"] = new Dictionary<string, object?> { ["TriggerData"] = JsonDocument.Parse("""{"body": {"ok": true}}""").RootElement.Clone() }
+                ["wait"] = new Dictionary<string, object?> { ["TriggerData"] = JsonElement.Parse("""{"body": {"ok": true}}""") }
             },
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new EmptyServices(), [], [], WorkflowTraceMode.None,
             debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
