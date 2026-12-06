@@ -52,9 +52,7 @@ public sealed class HoldUntilBlock : IWorkflowBlockPlugin
         var shipment = LoadingBay.Required(inputs, "shipment");
         var until = ReleaseAt(inputs);
 
-        context.Logger.LogInformation(
-            "Holding shipment {Shipment} until {ReleaseAt:O}; the run parks and the bay is free.",
-            shipment, until);
+        context.Logger.HoldingShipmentUntil(shipment, until);
 
         throw new WorkflowSuspendException(new SuspendResult(
             WorkflowSuspensionKind.WaitTemplate,

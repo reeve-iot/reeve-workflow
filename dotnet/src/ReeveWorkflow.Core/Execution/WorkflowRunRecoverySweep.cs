@@ -112,7 +112,7 @@ public sealed class WorkflowRunRecoverySweep(
         if (claimed.Count == 0)
             return (0, Task.CompletedTask);
 
-        logger.LogInformation("Claimed {Count} run(s) nobody was running.", claimed.Count);
+        logger.ClaimedAbandonedRuns(claimed.Count);
 
         return (claimed.Count, Task.Run(() => CarryOnAsync(claimed, cancellationToken), CancellationToken.None));
     }
@@ -177,9 +177,7 @@ public sealed class WorkflowRunRecoverySweep(
 
             if (row.ParentExecutionId is { } parent)
             {
-                logger.LogInformation(
-                    "Run {ExecutionId} was dispatched by run {ParentExecutionId} and cannot be re-entered, so it "
-                    + "is ended here rather than replayed from the start.", row.ExecutionId, parent);
+                logger.DispatchedRunEndedHere(row.ExecutionId, parent);
                 if (await runState.CompleteIfOwnedAsync(
                         row.ExecutionId, replicaId, WorkflowRunStateStatus.Failed, DispatchedByAnotherRunReason, cancellationToken)
                     .ConfigureAwait(false))
@@ -233,14 +231,10 @@ public sealed class WorkflowRunRecoverySweep(
                     }
                     return;
                 case WorkflowReplayOutcome.NotAdmitted:
-                    logger.LogInformation(
-                        "Abandoned run {ExecutionId} of workflow {WorkflowId} was not admitted; it stays claimed and returns to a later sweep.",
-                        row.ExecutionId, row.WorkflowId);
+                    logger.AbandonedRunNotAdmitted(row.ExecutionId, row.WorkflowId);
                     return;
                 case WorkflowReplayOutcome.Stopped:
-                    logger.LogInformation(
-                        "The replay of run {ExecutionId} was stopped before its end; the row returns to a later sweep.",
-                        row.ExecutionId);
+                    logger.ReplayStoppedBeforeItsEnd(row.ExecutionId);
                     return;
                 case WorkflowReplayOutcome.Finished:
                     if (await CompleteQuietlyAsync(row.ExecutionId, WorkflowRunStateStatus.Completed, ReplayedReason)
@@ -285,7 +279,7 @@ public sealed class WorkflowRunRecoverySweep(
         {
             if (cancellationToken.IsCancellationRequested && !held.WasLost(row.ExecutionId)
                 && await WorkflowRunHandover.ReleaseAsync(runState, row.ExecutionId, replicaId, logger).ConfigureAwait(false))
-                logger.LogInformation("Released run {ExecutionId} for a peer: this replica is stopping.", row.ExecutionId);
+                logger.RunReleasedForPeer(row.ExecutionId);
             held.Done(row.ExecutionId);
         }
     }
@@ -474,8 +468,7 @@ public sealed class WorkflowRunRecoverySweep(
                 "A peer reclaimed run {ExecutionId} while it was being re-entered here; the row is theirs to end.",
                 row.ExecutionId);
         else if (outcome is WorkflowResumeOutcome.Deferred or WorkflowResumeOutcome.HeldElsewhere)
-            logger.LogInformation("Run {ExecutionId} was not re-entered ({Outcome}); it is left as it is.",
-                row.ExecutionId, outcome);
+            logger.RunNotReentered(row.ExecutionId, outcome);
         return true;
     }
 
@@ -492,9 +485,7 @@ public sealed class WorkflowRunRecoverySweep(
                     .ConfigureAwait(false))
                 return true;
 
-            logger.LogInformation(
-                "Run {ExecutionId} was not ended as {Status} after its replay: it is no longer this sweep's.",
-                executionId, status);
+            logger.RunNotEndedAfterReplay(executionId, status);
         }
         catch (Exception ex)
         {

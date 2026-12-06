@@ -45,9 +45,7 @@ public sealed class PrintLabelBlock : IWorkflowBlockPlugin
 
         if (dwell > TimeSpan.Zero)
         {
-            context.Logger.LogInformation(
-                "Printing the label for shipment {Shipment}; the bay is held for {DwellSeconds}s.",
-                shipment, dwell.TotalSeconds);
+            context.Logger.PrintingLabel(shipment, dwell.TotalSeconds);
             await Task.Delay(dwell, cancellationToken).ConfigureAwait(false);
         }
 

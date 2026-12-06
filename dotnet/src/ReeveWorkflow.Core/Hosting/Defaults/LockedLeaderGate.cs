@@ -28,7 +28,7 @@ public sealed class LockedLeaderGate(
         await using var lease = await locks.TryAcquireAsync(key, cancellationToken).ConfigureAwait(false);
         if (lease is null)
         {
-            logger.LogDebug("Not leading {LeaderKey} this tick; another replica holds it.", key);
+            logger.NotLeadingThisTick(key);
             return;
         }
 

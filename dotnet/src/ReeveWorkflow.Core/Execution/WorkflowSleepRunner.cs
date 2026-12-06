@@ -132,9 +132,7 @@ public sealed class WorkflowSleepRunner(
                 var current = await stateStore.GetAsync(row.ExecutionId, cancellationToken).ConfigureAwait(false);
                 if (current?.Status == WorkflowRunStateStatus.Cancelled)
                 {
-                    logger.LogInformation(
-                        "Execution {ExecutionId} was cancelled in the store while sleeping; abandoning the wait.",
-                        row.ExecutionId);
+                    logger.SleepCancelledInStore(row.ExecutionId);
                     throw new OperationCanceledException("Workflow cancelled via the run state store during sleep.");
                 }
 
@@ -201,9 +199,7 @@ public sealed class WorkflowSleepRunner(
 
         if (!renewed)
         {
-            logger.LogInformation(
-                "The sleep heartbeat for execution {ExecutionId} lost its swap — the row is no longer Sleeping and ours; the sleep stops here.",
-                row.ExecutionId);
+            logger.SleepHeartbeatLostItsSwap(row.ExecutionId);
         }
 
         return renewed;

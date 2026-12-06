@@ -36,8 +36,7 @@ public sealed class WorkflowVersionRetentionService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation(
-            "Workflow version retention starting. MaxVersions={MaxVersions}, RetentionDays={RetentionDays}, SweepIntervalHours={IntervalHours}.",
+        logger.VersionRetentionStarting(
             maxVersions,
             retentionDays,
             sweepInterval.TotalHours);
@@ -113,7 +112,7 @@ public sealed class WorkflowVersionRetentionService(
 
             if (totalDeleted > 0)
             {
-                logger.LogInformation("Deleted {Count} old workflow version(s).", totalDeleted);
+                logger.OldVersionsDeleted(totalDeleted);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

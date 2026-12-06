@@ -420,10 +420,10 @@ public sealed class WorkflowSuspensionWaker(
     private WakeAttempt GivenUp(WorkflowSuspensionWake wake, string because, Exception? ex)
     {
         Count(WorkflowSuspensionWakeOutcomes.Dropped);
-        logger.Log(ex is null ? LogLevel.Debug : LogLevel.Warning, ex,
-            "A trigger wake for execution {ExecutionLogId} names no suspension and {Because}, so it is dropped rather "
-            + "than held for whichever wait that run parks on next; a host that wants it held names the suspension.",
-            wake.ExecutionLogId, because);
+        if (ex is null)
+            logger.TriggerWakeWithoutSuspensionDropped(wake.ExecutionLogId, because);
+        else
+            logger.TriggerWakeWithoutSuspensionDroppedAfterFault(ex, wake.ExecutionLogId, because);
         return new WakeAttempt(null, Holdable: false, LastStoreInstant, Read: ex is null);
     }
 
@@ -603,10 +603,7 @@ public sealed class WorkflowSuspensionWaker(
             return;
         }
 
-        logger.LogDebug(
-            "A wake for suspension {SuspensionId} / execution {ExecutionLogId} waited {HoldWakesFor} without its "
-            + "row becoming takeable and is dropped; the page is what looks at that row now.",
-            entry.Wake.SuspensionId, entry.Wake.ExecutionLogId, HoldWakesFor);
+        logger.HeldWakeDropped(entry.Wake.SuspensionId, entry.Wake.ExecutionLogId, HoldWakesFor);
     }
 
     private const int EntryMessageLimit = 4000;
@@ -890,9 +887,7 @@ public sealed class WorkflowSuspensionWaker(
             var context = await store.TryRetakeAsync(abandoned, CancellationToken.None).ConfigureAwait(false);
             if (context is not null)
             {
-                logger.LogDebug(
-                    "Parked run {ExecutionLogId} was taken and looks never re-entered; this replica offers it a resume.",
-                    abandoned.ExecutionLogId);
+                logger.AbandonedTakeOfferedAResume(abandoned.ExecutionLogId);
             }
 
             return (context, false);
@@ -949,7 +944,7 @@ public sealed class WorkflowSuspensionWaker(
         }
         catch (JsonException ex)
         {
-            logger.LogDebug(ex, "The state payload of wait {SuspensionId} could not be read.", candidate.SuspensionId);
+            logger.StatePayloadCouldNotBeRead(ex, candidate.SuspensionId);
             return false;
         }
     }
@@ -1153,7 +1148,7 @@ public sealed class WorkflowSuspensionWaker(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogDebug(ex, "The suspension waker could not look for parked {Kind} rows it leaves out.", kind);
+                logger.WakerCouldNotLookForUnreadKind(ex, kind);
             }
         }
     }
@@ -1240,8 +1235,7 @@ public sealed class WorkflowSuspensionWaker(
             if (!await store.ReleaseAsync(candidate.SuspensionId, takenAs, CancellationToken.None).ConfigureAwait(false))
                 return;
 
-            logger.LogDebug(
-                "Parked run {ExecutionLogId} was put back; a later pass tries it again.", candidate.ExecutionLogId);
+            logger.ParkedRunPutBack(candidate.ExecutionLogId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -26,8 +26,7 @@ public sealed class WorkflowDebugSessionRetentionService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation(
-            "Workflow debug session retention starting. RetentionDays={RetentionDays}, OrphanedTimeoutSeconds={OrphanedTimeoutSeconds}.",
+        logger.RetentionStarting(
             options.Value.SnapshotRetentionDays,
             options.Value.OrphanedSessionTimeoutSeconds);
 
@@ -93,10 +92,7 @@ public sealed class WorkflowDebugSessionRetentionService(
             db.WorkflowDebugSessions.RemoveRange(expired);
             await db.SaveChangesAsync(cancellationToken);
 
-            logger.LogInformation(
-                "Workflow debug session retention: deleted {Count} expired debug session(s) (cutoff={Cutoff:O}).",
-                expired.Count,
-                cutoff);
+            logger.ExpiredSessionsDeleted(expired.Count, cutoff);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
