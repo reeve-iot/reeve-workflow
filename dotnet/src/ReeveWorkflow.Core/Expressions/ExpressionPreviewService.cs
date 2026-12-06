@@ -79,7 +79,7 @@ public sealed class ExpressionPreviewService
 
     private sealed record CachedContext(ExpressionContext Context, DateTimeOffset CachedAt);
 
-    private ExpressionPreviewResult Evaluate(string expression, ExpressionContext ctx, DateTimeOffset localNow,
+    private static ExpressionPreviewResult Evaluate(string expression, ExpressionContext ctx, DateTimeOffset localNow,
         IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer> checks, IReadOnlyDictionary<HelperPath, object?> helpers)
     {
         var sw = Stopwatch.StartNew();
@@ -218,7 +218,7 @@ public sealed class ExpressionPreviewService
                 }
             }
             else helpers = new Dictionary<HelperPath, object?>();
-            return Evaluate(expression, context, localNow, checks, helpers);
+            return Evaluate(body, context, localNow, checks, helpers);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

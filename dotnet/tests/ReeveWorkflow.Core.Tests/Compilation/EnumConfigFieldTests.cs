@@ -75,7 +75,7 @@ public sealed class EnumConfigFieldTests
     [InlineData("\"expr:\\\"Anything\\\"\"", true)]
     public void A_configuration_literal_on_an_enum_field_must_be_one_of_the_names(string json, bool accepted)
     {
-        var value = JsonDocument.Parse(json).RootElement.Clone();
+        var value = JsonElement.Parse(json);
         var graph = Graph([StartNode(), Node("n", "setter", new Dictionary<string, object?> { ["Kind"] = value })], [Edge("e", "start", "n")]);
 
         var result = WorkflowCompiler.Compile(graph, Catalogue(
@@ -83,7 +83,7 @@ public sealed class EnumConfigFieldTests
             Shape("setter", configFields: [("Kind", ConfigFieldType.Enum, false)], enumValues: Names)), CanvasSignature.Empty);
 
         var refused = result.Diagnostics.Where(d => d.RuleId == CompilationRules.LiteralPortValueInvalid).ToList();
-        refused.Any().Should().Be(!accepted, json);
+        (refused.Count > 0).Should().Be(!accepted, json);
         if (!accepted)
         {
             refused.Should().ContainSingle().Which.Message.Should().Contain("'Kind'")
@@ -128,7 +128,7 @@ public sealed class EnumConfigFieldTests
     [InlineData("1", false)]
     public void A_wire_literal_into_a_port_named_like_an_enum_field_must_be_one_of_the_names(string json, bool accepted)
     {
-        var value = JsonDocument.Parse(json).RootElement.Clone();
+        var value = JsonElement.Parse(json);
         var graph = Graph([StartNode(), Node("n", "setter")], [LiteralEdge("e", "start", "n", "Kind", value)]);
 
         var result = WorkflowCompiler.Compile(graph, Catalogue(
@@ -137,7 +137,7 @@ public sealed class EnumConfigFieldTests
             CanvasSignature.Empty);
 
         var refused = result.Diagnostics.Where(d => d.RuleId == CompilationRules.LiteralPortValueInvalid).ToList();
-        refused.Any().Should().Be(!accepted, json);
+        (refused.Count > 0).Should().Be(!accepted, json);
     }
 
     [Fact]

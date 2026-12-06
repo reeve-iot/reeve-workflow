@@ -7,8 +7,11 @@ using Microsoft.AspNetCore.Routing;
 
 namespace ReeveWorkflow.AspNetCore.Tests;
 
-public sealed class WorkflowApiSurfaceTests
+public sealed partial class WorkflowApiSurfaceTests
 {
+    [GeneratedRegex("#([A-Za-z0-9_]+)")]
+    private static partial Regex HashReference();
+
     private const string WorkflowPrefix = "/api/workflows";
 
     private const string BlockPrefix = "/api/workflow-blocks";
@@ -72,7 +75,7 @@ public sealed class WorkflowApiSurfaceTests
                 .Append(e.RequestBody?.Type)
                 .Concat(e.PathParameters.Concat(e.QueryParameters).Select(p => p.Type)))
             .Concat(surface.Types.SelectMany(t => t.Properties.Select(p => p.Type)))
-            .SelectMany(t => Regex.Matches(t ?? string.Empty, "#([A-Za-z0-9_]+)").Select(m => m.Groups[1].Value))
+            .SelectMany(t => HashReference().Matches(t ?? string.Empty).Select(m => m.Groups[1].Value))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToList();

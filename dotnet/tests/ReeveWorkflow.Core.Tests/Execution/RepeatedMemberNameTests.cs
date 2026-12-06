@@ -16,7 +16,7 @@ namespace ReeveWorkflow.Core.Tests.Execution;
 
 public sealed class RepeatedMemberNameTests
 {
-    private static JsonElement Element(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Element(string text) => JsonElement.Parse(text);
 
     private static ClosedPortType Closed(string term) =>
         WorkflowTypeVocabulary.Builtin.ClosedTypeOf(PortTerm.Parse(term, PortTermGrammar.Document))!;
@@ -236,7 +236,7 @@ public sealed class RepeatedMemberNameTests
     [Fact]
     public void A_host_record_read_case_insensitively_refuses_a_value_that_names_a_member_in_two_casings()
     {
-        var info = HostOptions(allowDuplicates: false, ignoreCase: true).GetTypeInfo(typeof(Reading));
+        var info = HostOptions(allowDuplicates: false, ignoreCase: true).GetTypeInfo<Reading>();
         var vocabulary = new WorkflowTypeRegistry([new WorkflowTypeRecord("Reading", typeof(Reading))
         {
             Claims = new HashSet<WorkflowCapability> { WorkflowCapability.JsonSerializable },
@@ -252,7 +252,7 @@ public sealed class RepeatedMemberNameTests
     [Fact]
     public void A_record_whose_JsonTypeInfo_allows_a_repeated_member_is_refused_at_registration_naming_the_type_and_the_change()
     {
-        var lax = HostOptions(allowDuplicates: true, ignoreCase: false).GetTypeInfo(typeof(Reading));
+        var lax = HostOptions(allowDuplicates: true, ignoreCase: false).GetTypeInfo<Reading>();
         var atom = new WorkflowTypeRecord("Reading", typeof(Reading)) { JsonTypeInfo = lax }.Validate();
         var constructor = new WorkflowTypeConstructorRecord("Gauge", typeof(Reading)) { AllowedArguments = ["Boolean"], JsonTypeInfo = lax }.Validate();
 
@@ -270,8 +270,8 @@ public sealed class RepeatedMemberNameTests
     [Fact]
     public void A_record_whose_JsonTypeInfo_refuses_a_repeated_member_registers_and_so_does_a_scalar_from_any_options()
     {
-        var strict = HostOptions(allowDuplicates: false, ignoreCase: true).GetTypeInfo(typeof(Reading));
-        var scalar = JsonSerializerOptions.Default.GetTypeInfo(typeof(string));
+        var strict = HostOptions(allowDuplicates: false, ignoreCase: true).GetTypeInfo<Reading>();
+        var scalar = JsonSerializerOptions.Default.GetTypeInfo<string>();
 
         new WorkflowTypeRecord("Reading", typeof(Reading)) { JsonTypeInfo = strict }.Validate().Should().BeEmpty();
         new WorkflowTypeConstructorRecord("Gauge", typeof(Reading)) { AllowedArguments = ["Boolean"], JsonTypeInfo = strict }.Validate().Should().BeEmpty();

@@ -191,6 +191,7 @@ public sealed record BlockShape
     /// stored term is: a host alias spelling is <c>port-type-alias</c> and a type nobody has registered is
     /// <c>port-type-unregistered</c>. A type registered later, or by a plugin not yet loaded, is unregistered now: the block
     /// is not held. A host declines the plugin's load on any refusal.</summary>
+    /// <param name="factory">The plugin's block factory, whose declaration is checked.</param>
     /// <param name="registry">The registry the plugin's own types were registered in.</param>
     /// <exception cref="ArgumentException">The declaration is refused; the message begins with the rule id.</exception>
     public static BlockShape FromPlugin(IWorkflowBlockFactory factory, IWorkflowTypeRegistry registry)
@@ -205,7 +206,7 @@ public sealed record BlockShape
     internal string? FirstDottedPortName() => Inputs.Select(p => p.Name).Concat(Outputs.Select(p => p.Name))
         .Concat(SubCanvasNames.SelectMany(name => SubCanvasInputs[name].Select(p => p.Name)
             .Concat(SubCanvasOutputs[name].Select(p => p.Name))))
-        .FirstOrDefault(name => name.Contains(".", StringComparison.Ordinal));
+        .FirstOrDefault(name => name.Contains('.'));
 
     internal static BlockShape Snapshot(IWorkflowBlockFactory factory)
     {

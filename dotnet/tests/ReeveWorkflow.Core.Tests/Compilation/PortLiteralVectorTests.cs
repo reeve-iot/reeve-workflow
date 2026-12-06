@@ -25,7 +25,7 @@ public sealed class PortLiteralVectorTests
             var spelledAsText = row.TryGetProperty("text", out var text);
             var hasValue = spelledAsText || row.TryGetProperty("value", out json);
             if (spelledAsText)
-                json = JsonDocument.Parse(text.GetString()!).RootElement;
+                json = JsonElement.Parse(text.GetString()!);
             var clr = hasValue && !spelledAsText ? WorkflowGraphHelpers.JsonToValue(json) : null;
 
             if (!spelledAsText && vocabulary.IsLiteralOf(clr, type) != expected)

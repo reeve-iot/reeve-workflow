@@ -20,6 +20,12 @@ namespace Dispatch.Host.Tests;
 [Trait("Category", "Docker")]
 public sealed partial class PublishGateOnPostgresTests(ClusterBackends backends)
 {
+    [GeneratedRegex(@"\A(\s*--[^\n]*\n)*")]
+    private static partial Regex LeadingSqlComments();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
+
     private const string Valid = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""";
     private const string ValidB = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}},{"id":"b","blockTypeId":"noop","position":{"x":240,"y":0},"configuration":{}}],"edges":[{"id":"e","sourceNodeId":"start","targetNodeId":"b","mappings":{}}]}""";
     private const string ValidC = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}},{"id":"c","blockTypeId":"noop","position":{"x":240,"y":0},"configuration":{}}],"edges":[{"id":"e","sourceNodeId":"start","targetNodeId":"c","mappings":{}}]}""";
@@ -625,7 +631,7 @@ public sealed partial class PublishGateOnPostgresTests(ClusterBackends backends)
     private static bool UpdatesWorkflows(string sql) => sql.StartsWith("UPDATE automation.workflows", StringComparison.Ordinal);
 
     private static string Statement(string sql) =>
-        Regex.Replace(Regex.Replace(sql, @"\A(\s*--[^\n]*\n)*", "").TrimStart(), @"\s+", " ");
+        Whitespace().Replace(LeadingSqlComments().Replace(sql, "").TrimStart(), " ");
 
     private static WorkflowVersion Copy(WorkflowVersion stored, string? definition = null) => new(
         Guid.NewGuid(), stored.WorkflowId, stored.VersionNumber, definition ?? stored.DefinitionJson,

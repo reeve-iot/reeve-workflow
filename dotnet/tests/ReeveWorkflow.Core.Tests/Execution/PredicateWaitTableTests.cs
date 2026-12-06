@@ -34,7 +34,7 @@ public sealed class PredicateWaitTableTests
 
         row = world.Suspensions.SingleRow;
         row.Status.Should().Be(WorkflowSuspensionStatus.Resumed);
-        var outcome = JsonDocument.Parse(row.OutcomeJson!).RootElement;
+        var outcome = JsonElement.Parse(row.OutcomeJson!);
         outcome.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Satisfied);
         outcome.GetProperty("_resumeReason").GetString().Should().Be("poll");
         outcome.GetProperty("value").GetInt64().Should().Be(25, "a variable is written in its term's JSON form");
@@ -78,7 +78,7 @@ public sealed class PredicateWaitTableTests
 
         row = world.Suspensions.SingleRow;
         row.Status.Should().Be(WorkflowSuspensionStatus.Resumed);
-        var outcome = JsonDocument.Parse(row.OutcomeJson!).RootElement;
+        var outcome = JsonElement.Parse(row.OutcomeJson!);
         outcome.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Faulted);
         outcome.GetProperty("error").GetProperty("code").GetString().Should().Be(WorkflowErrorCodes.ExpressionRuntimeError);
         var log = world.Journal.Single(workflowId);
@@ -128,7 +128,7 @@ public sealed class PredicateWaitTableTests
 
         row = world.Suspensions.SingleRow;
         row.Status.Should().Be(WorkflowSuspensionStatus.Resumed);
-        var outcome = JsonDocument.Parse(row.OutcomeJson!).RootElement;
+        var outcome = JsonElement.Parse(row.OutcomeJson!);
         outcome.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Unevaluable);
         outcome.GetProperty("reason").GetString().Should().Be(WorkflowAbandonmentReasons.ResumeValueInvalid);
         var log = world.Journal.Single(workflowId);
@@ -186,7 +186,7 @@ public sealed class PredicateWaitTableTests
         (await WakeAsync(world, engine, row.Id, new() { ["value"] = 25 }, data: new() { ["extra"] = "from the host" }))
             .Should().BeTrue();
 
-        var outcome = JsonDocument.Parse(world.Suspensions.SingleRow.OutcomeJson!).RootElement;
+        var outcome = JsonElement.Parse(world.Suspensions.SingleRow.OutcomeJson!);
         outcome.GetProperty("value").GetInt64().Should().Be(25);
         outcome.TryGetProperty("extra", out _).Should().BeFalse("the wake's Data is not part of a predicate's outcome");
     }
@@ -241,7 +241,7 @@ public sealed class PredicateWaitTableTests
 
         row = world.Suspensions.SingleRow;
         row.Status.Should().Be(WorkflowSuspensionStatus.Resumed, "nothing but a new wake would answer it again");
-        JsonDocument.Parse(row.OutcomeJson!).RootElement.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Satisfied);
+        JsonElement.Parse(row.OutcomeJson!).GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.Satisfied);
         probed().Should().Be(0);
     }
 
@@ -294,7 +294,7 @@ public sealed class PredicateWaitTableTests
 
         var row = world.Suspensions.SingleRow;
         row.Status.Should().Be(WorkflowSuspensionStatus.TimedOut);
-        var outcome = JsonDocument.Parse(row.OutcomeJson!).RootElement;
+        var outcome = JsonElement.Parse(row.OutcomeJson!);
         outcome.GetProperty("outcome").GetString().Should().Be(WorkflowWaitOutcomes.TimedOut);
         outcome.GetProperty("_resumeReason").GetString().Should().Be("timeout");
         world.Journal.Single(workflowId).Status.Should().Be(WorkflowExecutionStatus.Succeeded);

@@ -22,12 +22,12 @@ public sealed class MapValueTests
     {
         var type = Closed("Map<String,Collection<Int?>>?");
 
-        type.ClrType.Should().Be(typeof(IReadOnlyDictionary<string, IReadOnlyList<long?>>));
+        type.ClrType.Should().Be<IReadOnlyDictionary<string, IReadOnlyList<long?>>>();
         type.KeyType!.Term.ToString().Should().Be("String");
         type.ValueType!.Term.ToString().Should().Be("Collection<Int?>");
         type.ElementType.Should().BeNull();
         Closed("Collection<Int>").ValueType.Should().BeNull();
-        Vocabulary.ClrTypeOf(PortTerm.Parse("Map<String,Int>", PortTermGrammar.Document)).Should().Be(typeof(IReadOnlyDictionary<string, long>));
+        Vocabulary.ClrTypeOf(PortTerm.Parse("Map<String,Int>", PortTermGrammar.Document)).Should().Be<IReadOnlyDictionary<string, long>>();
     }
 
     [Fact]

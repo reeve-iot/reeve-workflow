@@ -4,6 +4,12 @@ public interface IWorkflowEngine
 {
     /// <summary>Executes a workflow. Which version it runs and what it records about itself are not arguments — see <see cref="WorkflowRunPinScope"/> and <see cref="WorkflowRunObservationScope"/>, each consumed once at the start of the run.</summary>
     /// <param name="fire">The occurrence that made this run happen — which automation and trigger, when, what the trigger said, and how to collapse the same fire seen by several replicas; null for a run nothing fired, such as a manual invocation, a sub-workflow or a debug session.</param>
+    /// <param name="workflowId">The workflow to run.</param>
+    /// <param name="inputParameters">The values the run starts with, by input name; null for none.</param>
+    /// <param name="parentExecutionId">The execution that called this one as a sub-workflow; null for a top-level run.</param>
+    /// <param name="iterationIndex">The loop iteration that called this one; null when it was not called from a loop.</param>
+    /// <param name="callStackJson">The chain of workflows that led to this call, as JSON; null for a top-level run.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
     Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(Guid workflowId,
         WorkflowFire? fire,
         IReadOnlyDictionary<string, object?>? inputParameters,

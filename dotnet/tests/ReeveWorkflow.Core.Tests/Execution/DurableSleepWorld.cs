@@ -644,7 +644,7 @@ internal sealed class MemorySuspensions(MemoryJournal journal)
     {
         Interlocked.Increment(ref ParkedQueries);
         lock (gate)
-            return Task.FromResult(ParkedSleeps(workflowId).Any());
+            return Task.FromResult(ParkedSleeps(workflowId).Count > 0);
     }
 
     public Task<IReadOnlyList<WorkflowParkedSleep>> ListParkedSleepsAsync(Guid workflowId, CancellationToken cancellationToken)

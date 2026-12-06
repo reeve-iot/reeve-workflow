@@ -89,7 +89,7 @@ public sealed class ProjectionBinderTests
         var wire = ("A", "Int", true, "$.a", (string?)null);
         var fresh = await RunAsync(wire);
         var recorded = PersistedValueCodec.ForDisplay(
-            JsonSerializer.Serialize(new Dictionary<string, object?> { ["src"] = new Dictionary<string, object?> { ["Doc"] = JsonDocument.Parse(Payload).RootElement } }));
+            JsonSerializer.Serialize(new Dictionary<string, object?> { ["src"] = new Dictionary<string, object?> { ["Doc"] = JsonElement.Parse(Payload) } }));
         var seen = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
 
         await RunCoreAsync(null, seen, [wire], recorded["src"]);
@@ -153,7 +153,7 @@ public sealed class ProjectionBinderTests
             debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
             inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
             cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(result.Program));
+            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(result.Program!));
     }
 
     private sealed class TestFactory(
@@ -177,7 +177,7 @@ public sealed class ProjectionBinderTests
         {
             seen[context.NodeId!] = inputs;
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(id == "src"
-                ? new Dictionary<string, object?> { ["Doc"] = JsonDocument.Parse(Payload).RootElement.Clone() }
+                ? new Dictionary<string, object?> { ["Doc"] = JsonElement.Parse(Payload) }
                 : new Dictionary<string, object?>());
         }
     }

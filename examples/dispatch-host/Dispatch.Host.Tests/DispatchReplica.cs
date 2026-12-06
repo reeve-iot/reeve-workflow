@@ -277,7 +277,7 @@ public sealed record DispatchReplicaSettings
 public sealed record EditorResponse(HttpStatusCode StatusCode, string? Location, string Body)
 {
     public System.Text.Json.JsonElement Json =>
-        System.Text.Json.JsonDocument.Parse(Body).RootElement;
+        System.Text.Json.JsonElement.Parse(Body);
 }
 
 public sealed record DispatchResponse(HttpStatusCode Status, IReadOnlyDictionary<string, object?> Outputs);

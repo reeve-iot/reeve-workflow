@@ -4,7 +4,7 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Compilation;
 
-/// <summary>What the binding pass makes of a draft, as <see cref="WorkflowCompilationService.AnalyzeAsync"/> answers it: the
+/// <summary>What the binding pass makes of a draft, as <see cref="WorkflowCompilationService.AnalyzeAsync(string, string, string, CancellationToken)"/> answers it: the
 /// diagnostics a save would report, and the ports of every node the pass typed.</summary>
 /// <param name="RegistryGeneration">The generation of the port-type vocabulary the draft was compiled under, the one
 /// <c>GET {root}/port-types</c> answers.</param>

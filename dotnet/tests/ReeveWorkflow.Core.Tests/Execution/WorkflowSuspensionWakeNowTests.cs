@@ -162,7 +162,7 @@ public class WorkflowSuspensionWakeNowTests
     }
 
     private static Dictionary<string, object?> Outputs(string outcomeJson) =>
-        JsonDocument.Parse(outcomeJson).RootElement.EnumerateObject().ToDictionary(
+        JsonElement.Parse(outcomeJson).EnumerateObject().ToDictionary(
             property => property.Name,
             property => property.Value.ValueKind == JsonValueKind.String ? (object?)property.Value.GetString() : null,
             StringComparer.Ordinal);

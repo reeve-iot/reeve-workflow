@@ -14,7 +14,7 @@ public sealed class ProjectionIntoMapTests
         return new CompiledProjection(JsonPathQuery.Parse(path), false, vocabulary.ClosedTypeOf(PortTerm.Parse(term, PortTermGrammar.Document))!, null, vocabulary);
     }
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 
     [Fact]
     public void A_projected_map_keeps_the_members_in_document_order()

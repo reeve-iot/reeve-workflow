@@ -122,7 +122,7 @@ public sealed class WorkflowGraphExecutorCachingTests
         public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
             IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
         {
-            if (world.FirstTryOf(context.NodeId))
+            if (world.FirstTryOf(context.NodeId!))
                 throw new HttpRequestException("the far end hung up");
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
         }

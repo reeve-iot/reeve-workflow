@@ -40,7 +40,7 @@ public class HostJsonLiteralTests
 
     private static WorkflowDefinition Literal(string json, bool asConfiguration)
     {
-        var value = JsonDocument.Parse(json).RootElement.Clone();
+        var value = JsonElement.Parse(json);
         return asConfiguration
             ? Graph([StartNode(), Node("n", "receiver", new Dictionary<string, object?> { ["Value"] = value })], [Edge("e", "start", "n")])
             : Graph([StartNode(), Node("n", "receiver")], [LiteralEdge("e", "start", "n", "Value", value)]);

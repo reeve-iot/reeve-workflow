@@ -30,7 +30,7 @@ export function ConcurrencySection({ value, onChange }: ConcurrencySectionProps)
   }
 
   const changeNumber = (field: 'maxConcurrentRuns' | 'maxQueuedRuns', min: number) => (event: ChangeEvent<HTMLInputElement>) => {
-    const parsed = parseInt(event.target.value, 10)
+    const parsed = Number.parseInt(event.target.value, 10)
     if (Number.isNaN(parsed) || parsed < min) return
     onChange({ ...value, [field]: parsed })
   }

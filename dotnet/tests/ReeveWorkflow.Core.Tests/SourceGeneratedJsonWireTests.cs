@@ -8,7 +8,7 @@ namespace ReeveWorkflow.Core.Tests;
 public class SourceGeneratedJsonWireTests
 {
     private static readonly JsonElement Document =
-        JsonDocument.Parse("""{"b":1,"a":[true,null,"é<>"],"c":{"d":1.25}}""").RootElement.Clone();
+        JsonElement.Parse("""{"b":1,"a":[true,null,"é<>"],"c":{"d":1.25}}""");
 
     public static TheoryData<Type, object?> LibraryAtomValues() => new()
     {
@@ -44,26 +44,26 @@ public class SourceGeneratedJsonWireTests
     {
         var reflection = ReflectionLibraryAtomOptions();
 
-        JsonSerializer.Deserialize(json, WorkflowDateTimeText.Options.GetTypeInfo(typeof(Nullable<DateTimeOffset>)))
-            .Should().Be(JsonSerializer.Deserialize(json, reflection.GetTypeInfo(typeof(Nullable<DateTimeOffset>))));
+        JsonSerializer.Deserialize(json, WorkflowDateTimeText.Options.GetTypeInfo<Nullable<DateTimeOffset>>())
+            .Should().Be(JsonSerializer.Deserialize(json, reflection.GetTypeInfo<Nullable<DateTimeOffset>>()));
         if (json != "null")
         {
-            JsonSerializer.Deserialize(json, WorkflowDateTimeText.Options.GetTypeInfo(typeof(DateTimeOffset)))
-                .Should().Be(JsonSerializer.Deserialize(json, reflection.GetTypeInfo(typeof(DateTimeOffset))));
+            JsonSerializer.Deserialize(json, WorkflowDateTimeText.Options.GetTypeInfo<DateTimeOffset>())
+                .Should().Be(JsonSerializer.Deserialize(json, reflection.GetTypeInfo<DateTimeOffset>()));
         }
     }
 
     [Fact]
     public void A_date_time_without_an_offset_still_reads_as_utc_through_the_nullable_metadata()
     {
-        var read = JsonSerializer.Deserialize("\"2026-11-09T10:15:30\"", WorkflowDateTimeText.Options.GetTypeInfo(typeof(Nullable<DateTimeOffset>)));
+        var read = JsonSerializer.Deserialize("\"2026-11-09T10:15:30\"", WorkflowDateTimeText.Options.GetTypeInfo<Nullable<DateTimeOffset>>());
 
         read.Should().Be(new DateTimeOffset(2026, 11, 9, 10, 15, 30, TimeSpan.Zero));
     }
 
     public static TheoryData<object?> ListedLiteralValues() => new()
     {
-        null, "text \" é", true, false, (sbyte)-3, (byte)3, (short)-300, (ushort)300, -70000, 70000u, long.MaxValue, ulong.MaxValue,
+        null!, "text \" é", true, false, (sbyte)-3, (byte)3, (short)-300, (ushort)300, -70000, 70000u, long.MaxValue, ulong.MaxValue,
         1.5f, 0.1, 12.345m, Document,
         new Dictionary<string, object?> { ["b"] = 1L, ["a"] = new List<object?> { true, null, "x" }, ["c"] = new Dictionary<string, object?>() },
         new List<object?> { 1L, 2.5, "three", null, new object?[] { false } },
@@ -91,7 +91,7 @@ public class SourceGeneratedJsonWireTests
     [MemberData(nameof(ListedLiteralValues))]
     public void A_literal_of_a_listed_type_is_converted_by_the_generated_metadata_alone(object? value)
     {
-        var element = JsonSerializer.SerializeToElement(value, GeneratedOnly().GetTypeInfo(typeof(object)));
+        var element = JsonSerializer.SerializeToElement(value, GeneratedOnly().GetTypeInfo<object?>());
 
         element.GetRawText().Should().Be(ReflectionSerializeToElement(value).GetRawText());
     }
@@ -100,7 +100,7 @@ public class SourceGeneratedJsonWireTests
     public void Without_reflection_a_literal_of_an_unlisted_type_is_refused()
     {
         var convert = () => JsonSerializer.SerializeToElement(
-            (object)new UnlistedRecord("name", 1, []), GeneratedOnly().GetTypeInfo(typeof(object)));
+            (object)new UnlistedRecord("name", 1, []), GeneratedOnly().GetTypeInfo<object?>());
 
         convert.Should().Throw<NotSupportedException>().WithMessage($"*{nameof(UnlistedRecord)}*");
     }
@@ -108,8 +108,8 @@ public class SourceGeneratedJsonWireTests
     [Fact]
     public void A_library_date_time_that_is_not_one_is_refused_as_reflection_refused_it()
     {
-        var generated = () => JsonSerializer.Deserialize("\"not a date\"", WorkflowDateTimeText.Options.GetTypeInfo(typeof(DateTimeOffset)));
-        var reflection = () => JsonSerializer.Deserialize("\"not a date\"", ReflectionLibraryAtomOptions().GetTypeInfo(typeof(DateTimeOffset)));
+        var generated = () => JsonSerializer.Deserialize("\"not a date\"", WorkflowDateTimeText.Options.GetTypeInfo<DateTimeOffset>());
+        var reflection = () => JsonSerializer.Deserialize("\"not a date\"", ReflectionLibraryAtomOptions().GetTypeInfo<DateTimeOffset>());
 
         generated.Should().Throw<JsonException>().WithMessage("*not a date and time*");
         reflection.Should().Throw<JsonException>().WithMessage("*not a date and time*");

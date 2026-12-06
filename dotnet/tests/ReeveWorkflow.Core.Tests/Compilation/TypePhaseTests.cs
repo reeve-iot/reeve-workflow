@@ -23,7 +23,7 @@ public class TypePhaseTests
             var expected = row.GetProperty("accepted").GetBoolean();
             var spelledAsText = row.TryGetProperty("text", out var text);
             var json = default(JsonElement);
-            var hasValue = spelledAsText ? (json = JsonDocument.Parse(text.GetString()!).RootElement).ValueKind != JsonValueKind.Undefined : row.TryGetProperty("value", out json);
+            var hasValue = spelledAsText ? (json = JsonElement.Parse(text.GetString()!)).ValueKind != JsonValueKind.Undefined : row.TryGetProperty("value", out json);
             var literal = hasValue
                 ? (object)new { type = "literal", literalValue = json }
                 : new { type = "literal" };
@@ -164,7 +164,7 @@ public class TypePhaseTests
     [InlineData("Collection<String>", "[1]", true)]
     public void A_configuration_value_for_a_collection_port_is_graded_as_a_wire_literal_is(string type, string json, bool refused)
     {
-        var value = JsonDocument.Parse(json).RootElement.Clone();
+        var value = JsonElement.Parse(json);
         var graph = Graph([StartNode(), Node("n", "receiver", new Dictionary<string, object?> { ["Items"] = value })],
             [Edge("e", "start", "n")]);
 

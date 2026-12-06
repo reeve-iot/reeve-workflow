@@ -19,6 +19,8 @@ namespace ReeveWorkflow.Editor.Tests;
 
 public sealed class PortTypeVocabularyEndpointTests
 {
+    private static readonly JsonSerializerOptions WebOptions = new(JsonSerializerDefaults.Web);
+
     private static readonly Guid Owner = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
     private static void HostAdditions(WorkflowPortTypeRegistrations types) => types
@@ -28,16 +30,16 @@ public sealed class PortTypeVocabularyEndpointTests
             Aliases = ["store"],
             Literal = new WorkflowLiteralForm(WorkflowLiteralKind.String, WorkflowLiteralFormat.Uuid),
             Claims = new HashSet<WorkflowCapability> { WorkflowCapability.Comparable, WorkflowCapability.Equatable, WorkflowCapability.JsonSerializable },
-            JsonTypeInfo = JsonSerializerOptions.Default.GetTypeInfo(typeof(string)),
+            JsonTypeInfo = JsonSerializerOptions.Default.GetTypeInfo<string>(),
         })
         .Add(new WorkflowTypeRecord("Carrier", typeof(string)))
-        .Add(new WorkflowTypeRecord("Flag", typeof(bool)) { Literal = new WorkflowLiteralForm(WorkflowLiteralKind.Boolean), JsonTypeInfo = JsonSerializerOptions.Default.GetTypeInfo(typeof(bool)), Claims = new HashSet<WorkflowCapability> { WorkflowCapability.Equatable } })
+        .Add(new WorkflowTypeRecord("Flag", typeof(bool)) { Literal = new WorkflowLiteralForm(WorkflowLiteralKind.Boolean), JsonTypeInfo = JsonSerializerOptions.Default.GetTypeInfo<bool>(), Claims = new HashSet<WorkflowCapability> { WorkflowCapability.Equatable } })
         .Add(new WorkflowTypeRecord("Handle", typeof(string)) { WidensTo = ["Gauge<Boolean>"] })
         .Add(new WorkflowTypeConstructorRecord("Gauge", typeof(string))
         {
             AllowedArguments = ["Boolean", "Number"],
             Literal = new WorkflowLiteralForm(WorkflowLiteralKind.Json),
-            JsonTypeInfo = JsonSerializerOptions.Default.GetTypeInfo(typeof(string)),
+            JsonTypeInfo = JsonSerializerOptions.Default.GetTypeInfo<string>(),
             Claims = new HashSet<WorkflowCapability> { WorkflowCapability.Equatable },
         });
 
@@ -282,7 +284,7 @@ public sealed class PortTypeVocabularyEndpointTests
         var (_, body) = await GetAsync(app, "/api/workflows/port-types");
         var own = PortTypeVocabularyResponse.From(app.Services.GetRequiredService<CompilationOptions>().Vocabulary, app.Services);
 
-        JsonNode.DeepEquals(JsonNode.Parse(body), JsonSerializer.SerializeToNode(own, new JsonSerializerOptions(JsonSerializerDefaults.Web)))
+        JsonNode.DeepEquals(JsonNode.Parse(body), JsonSerializer.SerializeToNode(own, WebOptions))
             .Should().BeTrue();
     }
 

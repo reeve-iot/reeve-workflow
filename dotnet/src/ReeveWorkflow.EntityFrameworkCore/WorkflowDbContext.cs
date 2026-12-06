@@ -42,7 +42,7 @@ public class WorkflowDbContext(DbContextOptions<WorkflowDbContext> options) : Db
 
     private const string PostgresStorageParameter = "Npgsql:StorageParameter:";
 
-    private static readonly ValueConverter<IReadOnlyDictionary<string, string>, string> HostMetadataConverter = new(
+    private static readonly ValueConverter<IReadOnlyDictionary<string, string>?, string> HostMetadataConverter = new(
         map => JsonSerializer.Serialize(map, (JsonSerializerOptions?)null),
         json => JsonSerializer.Deserialize<Dictionary<string, string>>(json, (JsonSerializerOptions?)null)!);
 

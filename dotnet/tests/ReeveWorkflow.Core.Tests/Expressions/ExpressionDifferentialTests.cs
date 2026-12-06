@@ -104,8 +104,8 @@ public sealed class ExpressionDifferentialTests
             "int32" => 5,
             "infinity" => double.PositiveInfinity,
             "null" => null,
-            "json-null" => JsonDocument.Parse("null").RootElement.Clone(),
-            _ => JsonDocument.Parse("{}").RootElement.Clone(),
+            "json-null" => JsonElement.Parse("null"),
+            _ => JsonElement.Parse("{}"),
         };
         var parsed = PortTerm.Parse(term, PortTermGrammar.Document);
 

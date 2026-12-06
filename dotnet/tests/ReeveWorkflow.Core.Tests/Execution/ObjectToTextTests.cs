@@ -82,8 +82,8 @@ public sealed class ObjectToTextTests
         {
             "dictionary" => new Dictionary<string, object?> { ["a"] = 1L },
             "list" => new List<object?> { 1L, "two" },
-            "json-object" => JsonDocument.Parse("""{"a":1}""").RootElement.Clone(),
-            _ => JsonDocument.Parse("[1]").RootElement.Clone(),
+            "json-object" => JsonElement.Parse("""{"a":1}"""),
+            _ => JsonElement.Parse("[1]"),
         };
 
         var (outputs, seen) = await RunAsync(Graph("""{"Text":{"type":"direct","sourceOutputName":"Text"}}""", srcPolicy: "EmitError"), written);
@@ -170,7 +170,7 @@ public sealed class ObjectToTextTests
             seen[id] = inputs;
             if (id != "src")
                 return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
-            var written = new Dictionary<string, object?> { ["Doc"] = JsonDocument.Parse(Payload).RootElement.Clone() };
+            var written = new Dictionary<string, object?> { ["Doc"] = JsonElement.Parse(Payload) };
             if (text is not null)
                 written["Text"] = text;
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(written);

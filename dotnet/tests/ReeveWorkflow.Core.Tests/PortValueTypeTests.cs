@@ -7,8 +7,13 @@ using ReeveWorkflow.Abstractions;
 
 namespace ReeveWorkflow.Core.Tests;
 
-public class PortValueTypeTests
+public partial class PortValueTypeTests
 {
+    private static readonly JsonSerializerOptions WebOptions = new(JsonSerializerDefaults.Web);
+
+    [GeneratedRegex(@"\{\s*name:\s*\'(?<name>[^\']+)\'")]
+    private static partial Regex NameEntry();
+
     [Fact]
     public void A_name_the_library_never_seeded_is_a_type_like_any_other()
     {
@@ -98,7 +103,7 @@ public class PortValueTypeTests
     [Fact]
     public void The_library_seeds_exactly_what_the_editor_seeds()
     {
-        var declared = Regex.Matches(File.ReadAllText(BuiltinsPath()), @"\{\s*name:\s*'(?<name>[^']+)'")
+        var declared = NameEntry().Matches(File.ReadAllText(BuiltinsPath()))
             .Select(m => m.Groups["name"].Value)
             .ToArray();
 
@@ -128,7 +133,7 @@ public class PortValueTypeTests
     {
         var port = JsonSerializer.Deserialize<BlockPortDefinition>(
             """{"name":"DeviceId","displayName":"Device","type":"Device","isRequired":true}""",
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            WebOptions);
 
         port!.Type.Should().Be(PortValueType.Of("Device"));
     }
@@ -161,7 +166,7 @@ public class PortValueTypeTests
         var constructed = () => new BlockPortDefinition("p", "p", default, false);
         var copied = () => new BlockPortDefinition("p", "p", PortValueType.Int, false) with { Type = default };
         var read = () => JsonSerializer.Deserialize<BlockPortDefinition>(
-            """{"name":"p","displayName":"p","isRequired":false}""", new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            """{"name":"p","displayName":"p","isRequired":false}""", WebOptions);
 
         constructed.Should().Throw<ArgumentException>().WithParameterName("Type");
         copied.Should().Throw<ArgumentException>().WithParameterName("Type");
@@ -189,7 +194,7 @@ public class PortValueTypeTests
     {
         var json = JsonSerializer.Serialize(
             new BlockPortDefinition("DeviceId", "Device", PortValueType.Of("Device"), true),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            WebOptions);
 
         json.Should().Contain("\"type\":\"Device\"");
     }

@@ -10,7 +10,11 @@ public class WorkflowImportReferenceTests : IDisposable
 {
     private readonly SqliteWorkflowDatabase database = new();
 
-    public void Dispose() => database.Dispose();
+    public void Dispose()
+    {
+        database.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     private const string Shipment = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
     private const string Depot = "5c4d1a2b-0000-4000-8000-0000000000aa";
@@ -211,7 +215,7 @@ public class WorkflowImportReferenceTests : IDisposable
     }
 
     private static readonly System.Text.Json.Serialization.Metadata.JsonTypeInfo StringInfo =
-        System.Text.Json.JsonSerializerOptions.Default.GetTypeInfo(typeof(string));
+        System.Text.Json.JsonSerializerOptions.Default.GetTypeInfo<string>();
 
     private static readonly CompilationOptions HostVocabulary = new()
     {

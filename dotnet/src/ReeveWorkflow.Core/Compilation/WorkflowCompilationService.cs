@@ -498,7 +498,7 @@ public sealed class WorkflowCompilationService
         }
     }
 
-    private async Task<(NodePortResolution? Resolution, Guid? AbsentCallee)> ResolveNodeAsync(
+    private static async Task<(NodePortResolution? Resolution, Guid? AbsentCallee)> ResolveNodeAsync(
         CallScope call, CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape,
         IReadOnlyDictionary<Guid, Guid>? pinManifest, IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions,
         Dictionary<Guid, Task<WorkflowVersion?>> childCache, CancellationToken cancellationToken)

@@ -7,7 +7,7 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Execution;
 
-/// <summary>Per-workflow concurrency arbiter: every mode funnels through <see cref="AcquireAsync"/>, returning a
+/// <summary>Per-workflow concurrency arbiter: every mode funnels through <see cref="AcquireAsync(CancellationToken)"/>, returning a
 /// lease the caller MUST dispose or a skip/drop/error decision. Cluster gating extends the budget fleet-wide.</summary>
 public sealed class WorkflowRunCoordinator : IDisposable
 {
@@ -140,10 +140,8 @@ public sealed class WorkflowRunCoordinator : IDisposable
         IWorkflowRestartGenerations restartGenerations, TimeSpan? restartWatchInterval,
         bool subscribeToClusterSignal)
     {
-        if (maxConcurrentRuns < 1)
-            throw new ArgumentOutOfRangeException(nameof(maxConcurrentRuns));
-        if (maxQueuedRuns < 0)
-            throw new ArgumentOutOfRangeException(nameof(maxQueuedRuns));
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxConcurrentRuns, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxQueuedRuns);
         ArgumentNullException.ThrowIfNull(restartGenerations);
         if (restartWatchInterval is { } watch && watch <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(restartWatchInterval));
@@ -303,7 +301,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
             && await ReadRestartGenerationsQuietlyAsync(cancellationToken).ConfigureAwait(false) is { NewestWaiting: not null })
             return null;
 
-        if (!_semaphore.Wait(0, cancellationToken))
+        if (!await _semaphore.WaitAsync(0, cancellationToken).ConfigureAwait(false))
             return null;
 
         (bool Contended, IWorkflowRunLock? Lock) clusterLock = (false, null);
@@ -371,7 +369,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
     private async Task<WorkflowRunDecision> AcquireSingleAsync(
         IWorkflowParkedSleepStore? parkedSleeps, CancellationToken cancellationToken)
     {
-        if (!_semaphore.Wait(0, cancellationToken))
+        if (!await _semaphore.WaitAsync(0, cancellationToken).ConfigureAwait(false))
         {
             RecordOutcome(WorkflowMode.Single, WorkflowAdmissionOutcomes.Skipped);
             return new WorkflowRunDecision(
@@ -1198,7 +1196,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
         Action? onQueued,
         CancellationToken cancellationToken)
     {
-        if (_semaphore.Wait(0, cancellationToken))
+        if (await _semaphore.WaitAsync(0, cancellationToken).ConfigureAwait(false))
         {
             string? slotToken;
             try
@@ -1373,7 +1371,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
         WorkflowOverflowBehavior overflow,
         CancellationToken cancellationToken)
     {
-        if (_semaphore.Wait(0, cancellationToken))
+        if (await _semaphore.WaitAsync(0, cancellationToken).ConfigureAwait(false))
         {
             string? slotToken;
             try
@@ -1536,10 +1534,8 @@ public sealed class WorkflowRunCoordinator : IDisposable
         int maxQueuedRuns,
         WorkflowOverflowBehavior overflowBehavior)
     {
-        if (maxConcurrentRuns < 1)
-            throw new ArgumentOutOfRangeException(nameof(maxConcurrentRuns));
-        if (maxQueuedRuns < 0)
-            throw new ArgumentOutOfRangeException(nameof(maxQueuedRuns));
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxConcurrentRuns, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxQueuedRuns);
 
         lock (_stateLock)
         {
@@ -1602,7 +1598,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
 /// <summary>One waiting run in a Queued workflow's channel. Public because the queue's element type is part
 /// of what this coordinator is, not a detail a host should have to guess at.</summary>
 
-/// <summary>Decision returned by <see cref="WorkflowRunCoordinator.AcquireAsync"/>. A non-null <see cref="Lease"/>
+/// <summary>Decision returned by <see cref="WorkflowRunCoordinator.AcquireAsync(CancellationToken)"/>. A non-null <see cref="Lease"/>
 /// must be disposed after the run; a null one means the caller MUST NOT execute.</summary>
 public sealed record WorkflowRunDecision(
     WorkflowMode Mode,

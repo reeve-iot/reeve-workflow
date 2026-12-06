@@ -70,9 +70,9 @@ public class CompilerModelFuzzTests(ITestOutputHelper output)
 
         private CanvasSignature Signature() => new(Ports(3), Ports(3));
 
-        private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+        private static JsonElement Json(string text) => JsonElement.Parse(text);
 
-        private string Str(string s) => JsonSerializer.Serialize(s);
+        private static string Str(string s) => JsonSerializer.Serialize(s);
 
         private string Expression()
         {

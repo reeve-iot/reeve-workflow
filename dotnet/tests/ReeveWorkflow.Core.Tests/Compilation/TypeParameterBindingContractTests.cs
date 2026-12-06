@@ -11,7 +11,7 @@ namespace ReeveWorkflow.Core.Tests.Compilation;
 public sealed class TypeParameterBindingContractTests
 {
     private static readonly JsonElement Contract =
-        JsonDocument.Parse(File.ReadAllText(RepositoryFiles.TypeParameterBindingPath())).RootElement;
+        JsonElement.Parse(File.ReadAllText(RepositoryFiles.TypeParameterBindingPath()));
 
     private static readonly Lazy<WorkflowTypeRegistry> Registry = new(BuildRegistry);
 

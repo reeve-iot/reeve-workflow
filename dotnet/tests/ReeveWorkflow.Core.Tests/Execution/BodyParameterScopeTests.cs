@@ -84,7 +84,7 @@ public sealed class BodyParameterScopeTests
                     SubCanvases = new Dictionary<string, WorkflowDefinition> { ["Body"] = body }
                 }
             ],
-            Edges = [new WorkflowConnectionDefinition { Id = "entry", SourceNodeId = "start", TargetNodeId = "box", Mappings = JsonDocument.Parse("{}").RootElement }]
+            Edges = [new WorkflowConnectionDefinition { Id = "entry", SourceNodeId = "start", TargetNodeId = "box", Mappings = JsonElement.Parse("{}") }]
         };
         var signature = new CanvasSignature([], []);
         var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks), signature);

@@ -151,7 +151,7 @@ public class RedisWorkflowClusterSignalTests
     [Fact]
     public async Task A_publish_that_fails_does_not_reach_the_caller()
     {
-        var replica = Build(publishThrows: new RedisConnectionException(ConnectionFailureType.SocketFailure, "down"));
+        var replica = Build(publishThrows: new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "down", null, CommandStatus.Unknown));
 
         var publishing = async () => await replica.Signal.PublishAsync(Channel, Subject);
 
@@ -196,7 +196,7 @@ public class RedisWorkflowClusterSignalTests
     [Fact]
     public void A_subscribe_that_cannot_reach_redis_does_not_reach_the_caller()
     {
-        var replica = Build(subscribeThrows: new RedisConnectionException(ConnectionFailureType.SocketFailure, "down"));
+        var replica = Build(subscribeThrows: new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "down", null, CommandStatus.Unknown));
 
         var subscribing = () => replica.Signal.Subscribe(Channel, (_, _, _) => Task.CompletedTask);
 
@@ -206,7 +206,7 @@ public class RedisWorkflowClusterSignalTests
     [Fact]
     public void A_subscription_that_never_reached_redis_can_still_be_disposed()
     {
-        var replica = Build(subscribeThrows: new RedisConnectionException(ConnectionFailureType.SocketFailure, "down"));
+        var replica = Build(subscribeThrows: new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "down", null, CommandStatus.Unknown));
 
         var subscription = replica.Signal.Subscribe(Channel, (_, _, _) => Task.CompletedTask);
         subscription.Dispose();

@@ -25,7 +25,7 @@ public sealed class RecordedValueOnPostgresTests(ClusterBackends backends)
         ["list"] = new List<object?> { new Dictionary<string, object?> { ["k"] = "v" }, 2 },
     };
 
-    private static JsonElement Element() => JsonDocument.Parse(Nested).RootElement.Clone();
+    private static JsonElement Element() => JsonElement.Parse(Nested);
 
     [Fact]
     public async Task An_object_a_run_records_in_every_namespace_comes_back_from_jsonb_as_the_same_json()

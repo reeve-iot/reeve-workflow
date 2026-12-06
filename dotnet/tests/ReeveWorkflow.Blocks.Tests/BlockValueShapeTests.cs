@@ -255,7 +255,7 @@ public sealed class BlockValueShapeTests
         return expando;
     }
 
-    private static JsonElement Element(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Element(string json) => JsonElement.Parse(json);
 
     private static JsonElement Json<T>(T value) => JsonSerializer.SerializeToElement(value);
 

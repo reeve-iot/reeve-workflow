@@ -163,7 +163,7 @@ public sealed class LoopWaitParkTests : IDisposable
         parkedScope.TriggerId.Should().Be(triggerId);
         parkedScope.TriggerEnvelope.Should().NotBeNull();
         parkedScope.TriggerEnvelope!.FiredAtUtc.Should().Be(firedAt);
-        parkedScope.TriggerEnvelope.Payload["sample"].ToString().Should().Be("envelope");
+        parkedScope.TriggerEnvelope.Payload["sample"]!.ToString().Should().Be("envelope");
     }
 
     private static async Task WalkEveryParkAsync(

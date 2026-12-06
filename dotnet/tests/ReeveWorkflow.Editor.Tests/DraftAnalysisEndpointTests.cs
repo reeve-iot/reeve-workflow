@@ -25,7 +25,7 @@ public sealed class DraftAnalysisEndpointTests : IAsyncLifetime
     private const string Root = "/api/workflows";
 
     private static readonly Lazy<JsonElement> Contract = new(() =>
-        JsonDocument.Parse(File.ReadAllText(ContractPath())).RootElement.Clone());
+        JsonElement.Parse(File.ReadAllText(ContractPath())));
 
     private SqliteConnection keepAlive = null!;
     private WebApplication app = null!;

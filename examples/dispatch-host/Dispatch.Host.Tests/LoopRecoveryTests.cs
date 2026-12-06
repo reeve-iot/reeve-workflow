@@ -56,7 +56,7 @@ public sealed class LoopRecoveryTests(ClusterBackends backends)
     }
 
     private static int Ran(DispatchReplica replica) =>
-        Regex.Matches(replica.Console, $"on carrier {Carrier} for").Count;
+        Regex.Count(replica.Console, $"on carrier {Carrier} for");
 
     private static string Loop(string shipment)
     {

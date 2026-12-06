@@ -7,6 +7,17 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- The warning the waker logs for a parked kind its `Kinds` leave out no longer repeats the kind name: "A parked Sleep
+  is waiting, and this waker's Kinds leave it out ...".
+- `WorkflowRunCoordinator` throws the `ArgumentOutOfRangeException` for a non-positive `maxConcurrentRuns` or a
+  negative `maxQueuedRuns` through the framework's `ThrowIf` helpers; the parameter name is unchanged and the message
+  now carries the rejected value.
+- Added the missing `<param>` documentation on `IWorkflowEngine.ExecuteAsync`, `BlockShape.FromPlugin`,
+  `WorkflowTypeVocabulary.Implements`, `WorkflowRunRecoverySweep`, `WorkflowSuspensionWaker` and
+  `WorkflowVersionManifestBuilder.BuildAsync`, and qualified the ambiguous `cref` attributes.
+
 ## [1.2.0] - 2026-11-30
 
 Uses Reeve.EntityFrameworkCore.AdvisoryLocks 1.1.0.

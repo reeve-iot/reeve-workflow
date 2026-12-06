@@ -7,8 +7,11 @@ using ReeveWorkflow.Core.Tests.TestSupport;
 
 namespace ReeveWorkflow.Core.Tests.Compilation;
 
-public sealed class StoredDocumentGrammarTests
+public sealed partial class StoredDocumentGrammarTests
 {
+    [GeneratedRegex("\"L[1-9]\"")]
+    private static partial Regex RuleLiteral();
+
     private static readonly JsonElement Contract = Load(RepositoryFiles.StoredDocumentGrammarPath());
 
     private static readonly string[] WorkflowRowFields =
@@ -65,7 +68,7 @@ public sealed class StoredDocumentGrammarTests
     {
         var faults = Directory.EnumerateFiles(RepositoryFiles.ReaderSourceDirectory(), "*.cs")
             .Where(path => Path.GetFileName(path) != "StoredDocumentRules.cs")
-            .Where(path => Regex.IsMatch(File.ReadAllText(path), "\"L[1-9]\""))
+            .Where(path => RuleLiteral().IsMatch(File.ReadAllText(path)))
             .Select(Path.GetFileName);
 
         faults.Should().BeEmpty("every fault site names a StoredDocumentRules const");

@@ -7,7 +7,7 @@ using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Dispatch.Host.TestHooks;
 
-public static class FaultHooks
+public static partial class FaultHooks
 {
     public const string StallAfterTakingAWait = "DISPATCH_TEST_STALL_AFTER_TAKING_A_WAIT";
 
@@ -44,14 +44,15 @@ public static class FaultHooks
         }
     }
 
-    private sealed class ForgettingTheWorkflow(IWorkflowFireDedup inner) : IWorkflowFireDedup
+    private sealed partial class ForgettingTheWorkflow(IWorkflowFireDedup inner) : IWorkflowFireDedup
     {
         public Task<bool> TryClaimFireAsync(string fireKey, TimeSpan window, CancellationToken cancellationToken) =>
-            inner.TryClaimFireAsync(WorkflowInKey.Replace(fireKey, DepotFeed.FireKeyPrefix), window, cancellationToken);
+            inner.TryClaimFireAsync(WorkflowInKey().Replace(fireKey, DepotFeed.FireKeyPrefix), window, cancellationToken);
 
         public string Fingerprint(string fireKey) => inner.Fingerprint(fireKey);
 
-        private static readonly Regex WorkflowInKey = new("depot-event:[0-9a-f]{32}:", RegexOptions.CultureInvariant);
+        [GeneratedRegex("depot-event:[0-9a-f]{32}:", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+        private static partial Regex WorkflowInKey();
     }
 
     private sealed class StallingAfterTheTake(IWorkflowSuspensionResumeStore inner) : IWorkflowSuspensionResumeStore

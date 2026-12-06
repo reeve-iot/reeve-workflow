@@ -12,6 +12,15 @@ namespace ReeveWorkflow.Core.Execution;
 
 /// <summary>What moves a parked run again: one pass over the rows that are ready, taking each exactly once.
 /// Safe on every replica at the same time — two that see one row both try it and exactly one wins.</summary>
+/// <param name="store">The store that lists parked rows and claims them.</param>
+/// <param name="resumer">Resumes a run once its row is claimed.</param>
+/// <param name="logger">Receives what the pass did and what it could not do.</param>
+/// <param name="compiler">Compiles the definitions whose templates are evaluated.</param>
+/// <param name="options">How the waker polls and settles, which kinds it moves and how many rows it works at once; null for the defaults.</param>
+/// <param name="helperResolver">Resolves the helper paths a parked template reads; null for none.</param>
+/// <param name="scopes">Opens the service scope a pass evaluates and wakes rows in; null for none.</param>
+/// <param name="metrics">Receives the pass's counters; null for none.</param>
+/// <param name="audit">Receives the pass's audit entries; null for none.</param>
 /// <param name="timeProvider">Leave unset to use the system clock; pass a test clock to control settling waits.</param>
 /// <remarks>A row is ready when its timeout has passed, or when it parked on a template this pass can
 /// evaluate to true. A row parked on a trigger is nobody's here: the host that fires the trigger satisfies it.</remarks>
@@ -363,7 +372,7 @@ public sealed class WorkflowSuspensionWaker(
             return Look.Settle(new WakeAttempt(null, Holdable: true, read.AsOfUtc, HoldAs: Pinned(wake, candidate),
                 ExecutionId: candidate.ExecutionLogId), settling);
 
-        if (!wakeWorkers.Wait(0))
+        if (!await wakeWorkers.WaitAsync(0).ConfigureAwait(false))
         {
             logger.LogDebug("Every wake worker on this replica is busy; this wake is held for a pass to try again.");
             return Look.Answer(new WakeAttempt(null, Holdable: true, read.AsOfUtc, HoldAs: Pinned(wake, candidate),
@@ -737,7 +746,7 @@ public sealed class WorkflowSuspensionWaker(
                 if (options.Kinds is { } kinds && !kinds.Contains(candidate.Kind))
                     continue;
 
-                if (!workers.Wait(0))
+                if (!await workers.WaitAsync(0).ConfigureAwait(false))
                 {
                     logger.LogDebug("Every resume worker on this replica is busy; the rest of this pass waits for the next.");
                     return started;
@@ -773,7 +782,7 @@ public sealed class WorkflowSuspensionWaker(
                     if (options.Kinds is { } retakeKinds && !retakeKinds.Contains(abandoned.Kind))
                         continue;
 
-                    if (!workers.Wait(0))
+                    if (!await workers.WaitAsync(0).ConfigureAwait(false))
                     {
                         abandonedCursor = rereadFrom ?? abandonedCursor;
                         return started;
@@ -1137,9 +1146,9 @@ public sealed class WorkflowSuspensionWaker(
                 if (scan.Candidates.Any(candidate => candidate.Kind == kind))
                 {
                     logger.LogWarning(
-                        "A parked {Kind} is waiting, and this waker's Kinds leave out {Kind}, so nothing here moves it. "
-                        + "Add {Kind} to Waker.Kinds until no {Kind} rows remain; see 'Turning parking on and off' in "
-                        + "docs/operations/parking.md.", kind, kind, kind, kind);
+                        "A parked {Kind} is waiting, and this waker's Kinds leave it out, so nothing here moves it. "
+                        + "Add it to Waker.Kinds until no such rows remain; see 'Turning parking on and off' in "
+                        + "docs/operations/parking.md.", kind);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1436,7 +1445,7 @@ public sealed class WorkflowSuspensionWaker(
 
     private static readonly IReadOnlyDictionary<string, ClosedPortType> NoTerms = new Dictionary<string, ClosedPortType>();
 
-    private string Faulted(WorkflowFailureCode failure, string message, WorkflowSuspensionWake? wake)
+    private static string Faulted(WorkflowFailureCode failure, string message, WorkflowSuspensionWake? wake)
     {
         var error = new Dictionary<string, object?> { ["code"] = failure.Code, ["message"] = message };
         if (failure.Category is { } category)

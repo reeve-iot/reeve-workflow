@@ -144,7 +144,7 @@ public sealed class HttpRequestBlockTests
         "{\"X-Key\":\"k\"}",
         new List<string> { "X-Key: k" },
         new Dictionary<string, object?> { ["X-Key"] = "k" },
-        System.Text.Json.JsonDocument.Parse("{\"X-Key\":\"k\"}").RootElement.Clone(),
+        System.Text.Json.JsonElement.Parse("{\"X-Key\":\"k\"}"),
     };
 
     [Theory]
@@ -529,8 +529,8 @@ public sealed class HttpRequestBlockTests
 
     public static TheoryData<object?> UnreadableThrowOnFailure => new()
     {
-        1, 0.5, null, System.Text.Json.JsonDocument.Parse("null").RootElement.Clone(), new Dictionary<string, object?> { ["on"] = true },
-        System.Text.Json.JsonDocument.Parse("{\"on\":true}").RootElement.Clone(),
+        1, 0.5, null!, System.Text.Json.JsonElement.Parse("null"), new Dictionary<string, object?> { ["on"] = true },
+        System.Text.Json.JsonElement.Parse("{\"on\":true}"),
         "true", " FALSE ", "1", "",
     };
 
@@ -600,7 +600,7 @@ public sealed class HttpRequestBlockTests
         if (wireProducesNull) wired["ThrowOnFailure"] = null;
         var config = new Dictionary<string, System.Text.Json.JsonElement>
         {
-            ["ThrowOnFailure"] = System.Text.Json.JsonDocument.Parse("true").RootElement.Clone(),
+            ["ThrowOnFailure"] = System.Text.Json.JsonElement.Parse("true"),
         };
         var node = new ReeveWorkflow.Core.Compilation.CompiledNode(
             "http", null!, new Dictionary<string, object?> { ["ThrowOnFailure"] = true },
@@ -711,7 +711,7 @@ public sealed class HttpRequestBlockTests
     [MemberData(nameof(HeadersConfigurationValues))]
     public void A_configuration_value_on_Headers_compiles_only_as_an_object_of_text(string stored, bool refused)
     {
-        var definition = OneRequest(JsonDocument.Parse(stored).RootElement.Clone());
+        var definition = OneRequest(JsonElement.Parse(stored));
 
         var diagnostics = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(Standard()), CanvasSignature.Empty).Diagnostics
             .Select(d => $"{d.RuleId}@{d.NodeId}.{d.PortName}");
@@ -801,7 +801,7 @@ public sealed class HttpRequestBlockTests
     {
         var sent = 0;
         var blocks = Standard(new CapturingFactory(_ => { sent++; return Respond(HttpStatusCode.OK, ""); }));
-        var definition = OneRequest(JsonDocument.Parse("""{"Accept":"a","accept":"b"}""").RootElement.Clone());
+        var definition = OneRequest(JsonElement.Parse("""{"Accept":"a","accept":"b"}"""));
 
         var act = async () => await RunAsync(definition, blocks);
 

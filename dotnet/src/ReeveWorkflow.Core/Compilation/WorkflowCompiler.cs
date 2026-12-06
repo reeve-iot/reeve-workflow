@@ -162,7 +162,7 @@ public static partial class WorkflowCompiler
         catch (Exception exception) when (CompilationFault.Catches(exception))
         {
             var faulted = new CompilationContext(
-                document, shapes, options ?? new CompilationOptions(), environment ?? NodePortEnvironment.Empty, cancellation);
+                document, shapes, options, environment ?? NodePortEnvironment.Empty, cancellation);
             faulted.Diagnostics.Add(CompilationFault.Diagnostic(BindPhase, CanvasPath.Root, exception, out var cause));
             faulted.Fault = cause;
             return faulted;
@@ -170,7 +170,7 @@ public static partial class WorkflowCompiler
 
         document = document.WithDeclaredBranches(node => Declared(bound, node), (of, copy) => bound[copy] = bound[of]);
         var context = new CompilationContext(
-            document, shapes, options ?? new CompilationOptions(), environment ?? NodePortEnvironment.Empty, cancellation, bound);
+            document, shapes, options, environment ?? NodePortEnvironment.Empty, cancellation, bound);
 
         context.Signatures[CanvasPath.Root] = signature;
 
@@ -313,7 +313,7 @@ public static partial class WorkflowCompiler
             if (EffectivePorts.TrustworthyResolution(
                     frame, node, shape, context.Environment, context.NodesById(frame.Canvas)) is { } resolvedSignature
                 && resolvedSignature.Inputs.Select(p => p.Name).Concat(resolvedSignature.Outputs.Select(p => p.Name))
-                    .FirstOrDefault(name => name.Contains(".", StringComparison.Ordinal)) is { } dottedPort)
+                    .FirstOrDefault(name => name.Contains('.')) is { } dottedPort)
             {
                 context.Diagnostics.Add(new CompilationDiagnostic(
                     CompilationRules.DottedName,

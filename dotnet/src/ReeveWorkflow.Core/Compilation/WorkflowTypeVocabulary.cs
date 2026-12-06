@@ -177,7 +177,7 @@ public sealed class WorkflowTypeVocabulary : IPortTermVocabulary, ICapabilityCla
     }
 
     /// <summary>Whether <paramref name="value"/> is a literal of <paramref name="type"/> in this vocabulary: the one
-    /// decision <see cref="PortLiteralCoercion.IsLiteralOf"/> makes over the forms its atoms and constructors declare, and then the
+    /// decision <see cref="PortLiteralCoercion.IsLiteralOf(object, PortValueType, Func{string, WorkflowLiteralForm})"/> makes over the forms its atoms and constructors declare, and then the
     /// record's own read of the literal.
     /// A type that names a type parameter answers true: the binding pass grades it once the parameter is bound.</summary>
     /// <param name="value">The literal as the stored-document reader makes it; a JSON null and an absent value are the same.</param>
@@ -376,6 +376,7 @@ public sealed class WorkflowTypeVocabulary : IPortTermVocabulary, ICapabilityCla
     /// <c>Map&lt;String,V&gt;</c> is Equatable or JsonSerializable when <c>V</c> is, and never Iterable;
     /// <c>T?</c> is JsonSerializable when <c>T</c> is and nothing else.</summary>
     /// <param name="term">A closed term; aliases and case variants are read as the names they spell.</param>
+    /// <param name="capability">The capability asked about.</param>
     /// <exception cref="ArgumentException">The term holds a type parameter, or names something this vocabulary does not
     /// register (see <see cref="RefusalOf"/>): membership is not answered for it, so a caller grades registration with <see cref="RefusalOf"/> first.</exception>
     public bool Implements(PortTerm term, WorkflowCapability capability)

@@ -56,7 +56,7 @@ public sealed class WorkflowRunResultProjectionTests
         var world = new RunLifecycleWorld(definitionJson: Graph, inputParametersJson: "[]",
             outputParametersJson: """[{"name":"name","type":"String"}]""");
         world.AdditionalBlocks = id => id == "test.produce"
-            ? new WorkflowRunOutputSanitizationTests.ProducingFactory([("doc", JsonDocument.Parse("{}").RootElement.Clone())])
+            ? new WorkflowRunOutputSanitizationTests.ProducingFactory([("doc", JsonElement.Parse("{}"))])
             : null;
         return world;
     }

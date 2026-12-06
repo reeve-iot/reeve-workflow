@@ -1116,7 +1116,7 @@ public sealed class WorkflowRunResumer(
         try
         {
             using var readBack = new CancellationTokenSource(options.StateRowTimeout);
-            row = await stateStore.GetAsync(stateExecutionId, readBack.Token).ConfigureAwait(false);
+            row = await stateStore!.GetAsync(stateExecutionId, readBack.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

@@ -116,7 +116,7 @@ Two checks warn about this instead of leaving rows parked silently. Neither stop
   parked Sleep is overdue, and Waker.Enabled is false ...") unless the host wakes `Sleep` rows itself.
 - A running waker whose `Kinds` leave out `Sleep`, `SubWorkflow` or `Predicate` looks, at most once a minute, for
   a waiting row of each missing kind and logs a warning ("A parked Sleep is waiting, and this waker's Kinds leave
-  out Sleep ...") when it finds one.
+  it out ...") when it finds one.
 
 ### What differs from a sleep in the process
 

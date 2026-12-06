@@ -105,7 +105,7 @@ public sealed class WorkflowHandoverRegistrationTests : IDisposable
         await resume.WaitAsync(Patience);
     }
 
-    private async Task AssertABeatRenewsTheRowAsync(IServiceProvider provider, TimerClock clock)
+    private static async Task AssertABeatRenewsTheRowAsync(IServiceProvider provider, TimerClock clock)
     {
         var before = StateRows(provider).Single().Version;
         var armed = clock.Armed;

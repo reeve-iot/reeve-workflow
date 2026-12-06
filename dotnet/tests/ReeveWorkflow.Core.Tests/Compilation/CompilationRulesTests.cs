@@ -7,8 +7,11 @@ using ReeveWorkflow.Core.Tests.TestSupport;
 
 namespace ReeveWorkflow.Core.Tests.Compilation;
 
-public class CompilationRulesTests
+public partial class CompilationRulesTests
 {
+    [GeneratedRegex("^[a-z]+(-[a-z]+)*$")]
+    private static partial Regex KebabId();
+
     [Fact]
     public void Every_rule_the_corpus_grades_has_a_matching_constant()
     {
@@ -26,7 +29,7 @@ public class CompilationRulesTests
     {
         var values = RuleValues().ToList();
 
-        values.Should().NotBeEmpty().And.OnlyContain(id => Regex.IsMatch(id, "^[a-z]+(-[a-z]+)*$"));
+        values.Should().NotBeEmpty().And.OnlyContain(id => KebabId().IsMatch(id));
         values.Should().OnlyHaveUniqueItems();
     }
 

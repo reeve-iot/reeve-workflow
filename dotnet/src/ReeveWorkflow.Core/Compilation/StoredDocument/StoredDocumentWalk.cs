@@ -217,7 +217,7 @@ internal sealed class StoredDocumentWalk(PortTypeNameSite listSite)
                     if (((kind.Role is StoredRole.Node or StoredRole.DeclaredOutput or StoredRole.PortEntry or StoredRole.Parameter)
                             && field.Key == (kind.Role == StoredRole.Node ? "id" : "name"))
                         && property.Value.ValueKind == JsonValueKind.String
-                        && property.Value.GetString()!.Contains(".", StringComparison.Ordinal))
+                        && property.Value.GetString()!.Contains('.'))
                     {
                         return Fail(StoredDocumentRules.DottedName, propertyAt,
                             $"name '{property.Value.GetString()}' contains a dot");
@@ -227,7 +227,7 @@ internal sealed class StoredDocumentWalk(PortTypeNameSite listSite)
                         var nameIndex = 0;
                         foreach (var name in property.Value.EnumerateArray())
                         {
-                            if (name.ValueKind == JsonValueKind.String && name.GetString()!.Contains(".", StringComparison.Ordinal))
+                            if (name.ValueKind == JsonValueKind.String && name.GetString()!.Contains('.'))
                                 return Fail(StoredDocumentRules.DottedName, JsonPointer.Append(propertyAt, nameIndex),
                                     $"name '{name.GetString()}' contains a dot");
                             nameIndex++;

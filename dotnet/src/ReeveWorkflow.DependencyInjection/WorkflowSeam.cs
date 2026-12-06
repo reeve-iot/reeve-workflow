@@ -86,7 +86,7 @@ public sealed class WorkflowSeam<TService> where TService : class
     public WorkflowSeam<TService> UseInstance(TService instance)
     {
         ArgumentNullException.ThrowIfNull(instance);
-        chosen = ServiceDescriptor.Singleton(typeof(TService), instance);
+        chosen = ServiceDescriptor.Singleton<TService>(instance);
         return this;
     }
 

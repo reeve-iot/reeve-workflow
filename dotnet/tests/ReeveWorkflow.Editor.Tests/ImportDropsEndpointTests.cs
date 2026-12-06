@@ -93,7 +93,7 @@ public sealed class ImportDropsEndpointTests : IAsyncLifetime
 
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.OK, body);
-        var dropped = JsonDocument.Parse(body).RootElement.GetProperty("droppedSecrets").EnumerateArray()
+        var dropped = JsonElement.Parse(body).GetProperty("droppedSecrets").EnumerateArray()
             .Select(d => (d.GetProperty("nodeId").GetString(), d.GetProperty("input").GetString(), d.GetProperty("key").GetString(), d.GetProperty("reason").GetString()))
             .ToList();
         dropped.Should().Equal(("h", "Headers", "X-Star", "masked"), ("h", "Headers", "X-Foreign", "foreign-protected"));
@@ -108,7 +108,7 @@ public sealed class ImportDropsEndpointTests : IAsyncLifetime
 
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.OK, body);
-        JsonDocument.Parse(body).RootElement.GetProperty("droppedSecrets").GetArrayLength().Should().Be(0);
+        JsonElement.Parse(body).GetProperty("droppedSecrets").GetArrayLength().Should().Be(0);
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class ImportDropsEndpointTests : IAsyncLifetime
 
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().Should().Be(WorkflowSaveRefusalCodes.OriginNotAccepted);
+        JsonElement.Parse(body).GetProperty("code").GetString().Should().Be(WorkflowSaveRefusalCodes.OriginNotAccepted);
         (await ListedWorkflowCountAsync()).Should().Be(0);
     }
 
@@ -135,7 +135,7 @@ public sealed class ImportDropsEndpointTests : IAsyncLifetime
 
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().Should().Be(WorkflowSaveRefusalCodes.SecretValueUnmatched);
+        JsonElement.Parse(body).GetProperty("code").GetString().Should().Be(WorkflowSaveRefusalCodes.SecretValueUnmatched);
     }
 
     [Fact]
@@ -171,14 +171,14 @@ public sealed class ImportDropsEndpointTests : IAsyncLifetime
     public async Task An_HTTP_update_that_sends_an_origin_is_refused_as_an_unknown_member_because_an_update_has_none()
     {
         using var created = await Post(Create(SecretDocs.Flow(new() { ["Accept"] = "a" }), "null"));
-        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
+        var id = JsonElement.Parse(await created.Content.ReadAsStringAsync()).GetProperty("id").GetString();
 
         using var response = await client.PutAsync($"/api/workflows/{id}", new StringContent(
             $"{{\"name\":\"Ship\",\"definitionJson\":{JsonSerializer.Serialize(SecretDocs.Flow(new() { ["Accept"] = "a" }))},\"origin\":\"Imported\"}}", Encoding.UTF8, "application/json"));
 
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        JsonDocument.Parse(body).RootElement.TryGetProperty("code", out _).Should().BeFalse(body);
+        JsonElement.Parse(body).TryGetProperty("code", out _).Should().BeFalse(body);
         body.Should().Contain("origin");
     }
 
@@ -200,7 +200,7 @@ public sealed class ImportDropsEndpointTests : IAsyncLifetime
 
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, origin + " " + body);
-        JsonDocument.Parse(body).RootElement.TryGetProperty("code", out _).Should().BeFalse(origin + " " + body);
+        JsonElement.Parse(body).TryGetProperty("code", out _).Should().BeFalse(origin + " " + body);
         await host.StopAsync();
     }
 

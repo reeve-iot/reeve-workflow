@@ -40,7 +40,7 @@ public sealed class RunStateSwapOnPostgresTests(ClusterBackends backends)
         var after = await world.RowAsync(run);
         after.Status.Should().Be("Sleeping");
         after.CurrentBlockPath.Should().Be("assign-3");
-        JsonDocument.Parse(after.VariablesJson).RootElement.GetProperty("attempt").GetInt32().Should().Be(2);
+        JsonElement.Parse(after.VariablesJson).GetProperty("attempt").GetInt32().Should().Be(2);
         after.VariablesType.Should().Be("object", "the variables are stored as JSON, not as a string of it");
         after.WaitUntilUtc.Should().BeNull();
         after.WaitForEventKey.Should().BeNull();

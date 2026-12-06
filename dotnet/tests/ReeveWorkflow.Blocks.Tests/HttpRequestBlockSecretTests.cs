@@ -537,7 +537,7 @@ public sealed partial class HttpRequestBlockSecretTests
         public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
             IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<string, object?>>(
-                new Dictionary<string, object?> { ["Doc"] = JsonDocument.Parse(document).RootElement.Clone() });
+                new Dictionary<string, object?> { ["Doc"] = JsonElement.Parse(document) });
     }
 
     private sealed class ProbeFactory(Func<Func<IReadOnlyDictionary<string, object?>, WorkflowBlockContext, Task>> probe)

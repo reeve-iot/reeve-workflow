@@ -23,7 +23,7 @@ public sealed class JsonNullRefusalTests
     private static PortConversion ToJson(string target)
     {
         var options = new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver(), Converters = { new WritesNull() } };
-        var dud = new ClosedPortType(PortTerm.Atom("Dud"), typeof(Dud), null, options.GetTypeInfo(typeof(Dud)));
+        var dud = new ClosedPortType(PortTerm.Atom("Dud"), typeof(Dud), null, options.GetTypeInfo<Dud>());
         return PortConversion.Between(
             PortTerm.Atom("Dud"), PortTerm.Parse(target, PortTermGrammar.Document), _ => false, term => term.Name == "Dud" ? dud : null);
     }

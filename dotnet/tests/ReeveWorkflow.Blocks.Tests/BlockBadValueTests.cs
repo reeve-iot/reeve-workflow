@@ -64,7 +64,7 @@ public sealed class BlockBadValueTests
     [MemberData(nameof(BadValues))]
     public async Task A_null_that_is_present_is_not_an_absent_input_and_fails_the_block_naming_the_port(string blockTypeId, string port)
     {
-        foreach (var nothing in new object?[] { null, JsonDocument.Parse("null").RootElement.Clone() })
+        foreach (var nothing in new object?[] { null, JsonElement.Parse("null") })
         {
             var act = async () => await Run(Create(blockTypeId), port, nothing);
 
@@ -83,7 +83,7 @@ public sealed class BlockBadValueTests
     [MemberData(nameof(StringPorts))]
     public async Task A_string_input_that_is_present_and_null_fails_the_block_naming_the_port(string blockTypeId, string port)
     {
-        foreach (var value in new object?[] { null, JsonDocument.Parse("null").RootElement.Clone() })
+        foreach (var value in new object?[] { null, JsonElement.Parse("null") })
         {
             var act = async () => await Run(Create(blockTypeId), port, value);
 
@@ -112,7 +112,7 @@ public sealed class BlockBadValueTests
 
         foreach (var (blockTypeId, port) in new[] { ("HttpRequest", "Url"), ("HttpRequest", "Method"), ("HttpRequest", "Body") })
         {
-            var parsed = JsonDocument.Parse(json).RootElement.Clone();
+            var parsed = JsonElement.Parse(json);
             foreach (var (value, valueKind) in new (object?, string)[] { (parsed, kind), (Clr(), kind) })
             {
                 var act = async () => await Run(Create(blockTypeId), port, value);
@@ -123,7 +123,7 @@ public sealed class BlockBadValueTests
         }
     }
 
-    private static JsonElement JsonText(string text) => JsonDocument.Parse(JsonSerializer.Serialize(text)).RootElement.Clone();
+    private static JsonElement JsonText(string text) => JsonElement.Parse(JsonSerializer.Serialize(text));
 
     [Fact]
     public async Task A_json_string_is_text_for_every_standard_block_that_reads_one()

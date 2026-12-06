@@ -57,7 +57,7 @@ public sealed class WorkflowRunCheckpointOutputsTests(ITestOutputHelper output)
                 ["colour"] = Colour.Blue, ["span"] = TimeSpan.FromMinutes(90), ["flag"] = true, ["none"] = null
             })),
         ["json-elements"] = () => Outputs(
-            ("j", new() { ["body"] = JsonDocument.Parse("""{"z":1,"a":[1,2,{"y":"é","b":null}],"m":"<x>"}""").RootElement.Clone() })),
+            ("j", new() { ["body"] = JsonElement.Parse("""{"z":1,"a":[1,2,{"y":"é","b":null}],"m":"<x>"}""") })),
         ["large-strings"] = () => Outputs(
             ("big1", new() { ["blob"] = new string('x', 100_000) }),
             ("big2", new() { ["blob"] = string.Concat(Enumerable.Repeat("<é\"\\>", 20_000)) })),
@@ -372,7 +372,7 @@ public sealed class WorkflowRunCheckpointOutputsTests(ITestOutputHelper output)
             node => (IReadOnlyDictionary<string, object?>)node.Value.ToDictionary(
                 value => value.Key, value => value.Value is CountedValue counted ? counted.Id : value.Value));
 
-    private long Allocated(int blocks, bool previousRelease, out long checkpointBytes)
+    private static long Allocated(int blocks, bool previousRelease, out long checkpointBytes)
     {
         var nodes = Enumerable.Range(0, blocks)
             .Select(index => new Dictionary<string, object?> { ["value"] = new string((char)('a' + index % 26), 1000) })

@@ -9,6 +9,9 @@ namespace ReeveWorkflow.Core.Execution;
 public static class WorkflowVersionManifestBuilder
 {
     /// <summary>Builds a root-start snapshot of the root and every reachable published sub-workflow version.</summary>
+    /// <param name="rootWorkflowId">The workflow the run starts.</param>
+    /// <param name="rootVersionId">The version of the root the run pins.</param>
+    /// <param name="rootDefinitionJson">The root version's stored definition.</param>
     /// <param name="fetchCurrent">Resolves a child's current published version, or null when it has none.</param>
     /// <param name="cancellationToken">Cancels traversal and child lookups.</param>
     /// <remarks>An unbindable definition pins nothing below it; admission's compile then refuses it.</remarks>

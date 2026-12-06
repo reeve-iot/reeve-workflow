@@ -194,13 +194,13 @@ public sealed class SecretReadMaskingEndpointTests : IAsyncLifetime
         var node = diff.RootElement.GetProperty("modifiedNodes").EnumerateArray().Should().ContainSingle(n => n.GetProperty("id").GetString() == "h").Subject;
         var change = node.GetProperty("configChanges").GetProperty("Headers");
         foreach (var side in new[] { "from", "to" })
-            EntriesOf(JsonDocument.Parse(change.GetProperty(side).GetString()!).RootElement).Should().Contain("X-Custom", "***");
+            EntriesOf(JsonElement.Parse(change.GetProperty(side).GetString()!)).Should().Contain("X-Custom", "***");
         var edges = diff.RootElement.GetProperty("addedEdges").EnumerateArray().Concat(diff.RootElement.GetProperty("removedEdges").EnumerateArray())
             .Where(e => e.GetProperty("targetNodeId").GetString() == "e").ToList();
         edges.Should().HaveCount(2, "a changed protected entry on an edge literal is a removed edge and an added one");
         foreach (var edge in edges)
         {
-            var literal = JsonDocument.Parse(edge.GetProperty("mappingsJson").GetString()!).RootElement.GetProperty("Headers").GetProperty("literalValue");
+            var literal = JsonElement.Parse(edge.GetProperty("mappingsJson").GetString()!).GetProperty("Headers").GetProperty("literalValue");
             EntriesOf(literal).Should().Contain("X-Custom", "***");
         }
     }
@@ -218,7 +218,7 @@ public sealed class SecretReadMaskingEndpointTests : IAsyncLifetime
         var body = await response.Content.ReadAsStringAsync();
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, body);
-        var answered = EntriesOf(JsonDocument.Parse(WorkflowDefinitionOf(body)).RootElement.GetProperty("nodes").EnumerateArray()
+        var answered = EntriesOf(JsonElement.Parse(WorkflowDefinitionOf(body)).GetProperty("nodes").EnumerateArray()
             .Single(n => n.GetProperty("id").GetString() == "h").GetProperty("configuration").GetProperty("Headers"));
         answered["Authorization"].Should().Be(Plaintext);
         answered["X-Custom"].Should().Be(CipherOne);
@@ -238,7 +238,7 @@ public sealed class SecretReadMaskingEndpointTests : IAsyncLifetime
         var node = diff.RootElement.GetProperty("modifiedNodes").EnumerateArray().Should().ContainSingle(n => n.GetProperty("id").GetString() == "n").Subject;
         var change = node.GetProperty("configChanges").GetProperty("Headers");
         foreach (var side in new[] { "from", "to" })
-            EntriesOf(JsonDocument.Parse(change.GetProperty(side).GetString()!).RootElement).Should().Contain("X-Custom", "***");
+            EntriesOf(JsonElement.Parse(change.GetProperty(side).GetString()!)).Should().Contain("X-Custom", "***");
     }
 
     private async Task ProveRecordedInputs(bool replay)
@@ -260,11 +260,11 @@ public sealed class SecretReadMaskingEndpointTests : IAsyncLifetime
         foreach (var nodeId in new[] { "h", "e" })
         {
             var step = steps.EnumerateArray().Should().ContainSingle(s => s.GetProperty("nodeId").GetString() == nodeId).Subject;
-            AssertEntries(EntriesOf(JsonDocument.Parse(step.GetProperty("inputsJson").GetString()!).RootElement.GetProperty("Headers")), withCipher: true);
+            AssertEntries(EntriesOf(JsonElement.Parse(step.GetProperty("inputsJson").GetString()!).GetProperty("Headers")), withCipher: true);
         }
     }
 
-    private static string WorkflowDefinitionOf(string body) => JsonDocument.Parse(body).RootElement.GetProperty("definitionJson").GetString()!;
+    private static string WorkflowDefinitionOf(string body) => JsonElement.Parse(body).GetProperty("definitionJson").GetString()!;
 
     private static void AssertNoneOf(string body) =>
         new[] { Plaintext, CipherOne, CipherTwo }.Where(secret => body.Contains(secret, StringComparison.Ordinal))

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
@@ -6,8 +7,11 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Tests.Execution;
 
-public sealed class WorkflowRunCallDepthTests
+public sealed partial class WorkflowRunCallDepthTests
 {
+    [GeneratedRegex(",?\"callDepth\":3", RegexOptions.IgnoreCase)]
+    private static partial Regex CallDepthMember();
+
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     [Fact]
@@ -80,8 +84,7 @@ public sealed class WorkflowRunCallDepthTests
         var world = new RunLifecycleWorld();
         world.Release.SetResult();
         var parked = world.Parked(callDepth: 3);
-        var oldPayload = System.Text.RegularExpressions.Regex.Replace(
-            parked.StatePayloadJson, ",?\"callDepth\":3", string.Empty, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var oldPayload = CallDepthMember().Replace(parked.StatePayloadJson, string.Empty);
         oldPayload.Should().NotContainEquivalentOf("callDepth");
         parked = new ResumeContext
         {

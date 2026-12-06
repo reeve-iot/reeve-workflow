@@ -11,7 +11,11 @@ public class EfWorkflowSuspensionStoreTests : IDisposable
 {
     private readonly SqliteWorkflowDatabase database = new();
 
-    public void Dispose() => database.Dispose();
+    public void Dispose()
+    {
+        database.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     [Fact]
     public async Task Two_replicas_that_both_take_one_parked_run_move_it_exactly_once()
