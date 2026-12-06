@@ -376,7 +376,7 @@ public static class WorkflowApiEndpoints
         return Guid.TryParse(value, out userId);
     }
 
-    private static IResult WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
+    private static JsonHttpResult<ProblemDetails> WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
 
     private static JsonHttpResult<ProblemDetails> Problem(int statusCode, string detail) =>
         TypedResults.Json(

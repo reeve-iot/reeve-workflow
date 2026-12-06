@@ -352,7 +352,7 @@ public static class WorkflowEditorApiEndpoints
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
-    private static IResult Unanswered(WorkflowCompilationUnansweredException exception, HttpContext context)
+    private static JsonHttpResult<ProblemDetails> Unanswered(WorkflowCompilationUnansweredException exception, HttpContext context)
     {
         context.Response.Headers.RetryAfter = RetryAfterSeconds;
         return Problem(StatusCodes.Status503ServiceUnavailable, exception.Message);
@@ -371,7 +371,7 @@ public static class WorkflowEditorApiEndpoints
         return Guid.TryParse(value, out userId) && userId != Guid.Empty;
     }
 
-    private static IResult WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
+    private static JsonHttpResult<ProblemDetails> WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
 
     private static JsonHttpResult<ProblemDetails> Problem(int statusCode, string detail, string? code = null)
     {

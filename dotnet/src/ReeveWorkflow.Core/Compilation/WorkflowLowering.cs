@@ -213,7 +213,7 @@ public static partial class WorkflowCompiler
 
     private static CompiledEdge LowerEdge(
         CanvasFrame frame, string sourceId, IReadOnlyList<WorkflowMappingDefinition> mappings, Dictionary<string, PortTerm> inputTerms,
-        IReadOnlyDictionary<string, ClosedPortType> inputTypes, CompilationContext context)
+        ReadOnlyDictionary<string, ClosedPortType> inputTypes, CompilationContext context)
     {
         var vocabulary = context.Options.Vocabulary;
         var conversions = new Dictionary<string, PortConversion>(StringComparer.Ordinal);
