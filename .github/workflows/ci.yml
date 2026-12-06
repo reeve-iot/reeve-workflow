@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -38,14 +39,47 @@ jobs:
   dotnet:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        run: dotnet tool restore
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        run: >
+          dotnet sonarscanner begin
+          /k:"reeve-iot_reeve-workflow"
+          /o:"reeve-iot"
+          /d:sonar.host.url="https://sonarcloud.io"
+          /d:sonar.token="$SONAR_TOKEN"
+          /d:sonar.exclusions="dotnet/src/**/Migrations/**"
+          /d:sonar.coverage.exclusions="dotnet/tests/**,**/*.test.ts,**/*.test.tsx"
+          /d:sonar.cs.opencover.reportsPaths="**/TestResults/**/coverage.opencover.xml"
+          /d:sonar.javascript.lcov.reportsPaths="coverage/lcov.info"
       - run: dotnet build dotnet/ReeveWorkflow.slnx -c Release
       - run: dotnet pack dotnet/ReeveWorkflow.slnx -c Release --no-build -o artifacts/nupkg
-      - run: dotnet test dotnet/ReeveWorkflow.slnx -c Release --no-build --filter "Category!=Docker" -m:1
+      - run: dotnet test dotnet/ReeveWorkflow.slnx -c Release --no-build --filter "Category!=Docker" -m:1 --collect "XPlat Code Coverage;Format=opencover"
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - if: ${{ env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        run: npx vitest run --coverage --reporter=dot
+      - if: ${{ success() && env.SONAR_TOKEN != '' && github.ref_type != 'tag' }}
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
   dotnet-docker:
     runs-on: ubuntu-latest
