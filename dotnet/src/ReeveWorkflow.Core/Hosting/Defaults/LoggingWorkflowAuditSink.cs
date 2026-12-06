@@ -18,12 +18,14 @@ public sealed class LoggingWorkflowAuditSink(ILogger<LoggingWorkflowAuditSink> l
     {
         ArgumentNullException.ThrowIfNull(auditEvent);
 
-        logger.LogInformation(
-            "Workflow audit {Kind}: subject {SubjectId}, actor {ActorId}, data {Data}",
-            auditEvent.Kind,
-            auditEvent.SubjectId,
-            auditEvent.ActorId,
-            Describe(auditEvent.Data));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.WorkflowAudit(
+                auditEvent.Kind,
+                auditEvent.SubjectId,
+                auditEvent.ActorId,
+                Describe(auditEvent.Data));
+        }
 
         return Task.CompletedTask;
     }

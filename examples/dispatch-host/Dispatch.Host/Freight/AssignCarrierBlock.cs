@@ -47,9 +47,7 @@ public sealed class AssignCarrierBlock : IWorkflowBlockPlugin
 
         if (dwell > TimeSpan.Zero)
         {
-            context.Logger.LogInformation(
-                "Holding a bay for shipment {Shipment} on carrier {Carrier} for {DwellSeconds}s.",
-                shipment, carrier, dwell.TotalSeconds);
+            context.Logger.HoldingBay(shipment, carrier, dwell.TotalSeconds);
             await Task.Delay(dwell, cancellationToken).ConfigureAwait(false);
         }
 

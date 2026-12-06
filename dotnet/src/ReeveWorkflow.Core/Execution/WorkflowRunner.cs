@@ -126,8 +126,7 @@ public sealed class WorkflowRunner(
 
         if (executionGate.IsExecutionSuspended)
         {
-            logger.LogInformation(
-                "Workflow {WorkflowId} execution skipped because safe mode is active.", workflowId);
+            logger.ExecutionSkippedBecauseOfSafeMode(workflowId);
             admissionSignal.Refused(WorkflowAdmissionOutcomes.Skipped, "execution_suspended");
             reportTo?.ReportRefused(RefusalText(WorkflowAdmissionOutcomes.Skipped, "execution_suspended"));
             return WorkflowRunResult.Refused;
@@ -725,9 +724,7 @@ public sealed class WorkflowRunner(
             }
         }
 
-        logger.LogInformation(
-            "Workflow {WorkflowId}: a Restart ended {Count} of {Total} run(s) parked on a sleep.",
-            workflowId, ended, sleepers.Count);
+        logger.RestartEndedParkedSleepers(workflowId, ended, sleepers.Count);
     }
 
     private static Task SaveRunDetailsAsync(

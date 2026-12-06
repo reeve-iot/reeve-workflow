@@ -82,8 +82,7 @@ internal static class WorkflowRunParking
             try
             {
                 request.Suspensions!.RegisterForResumption(persisted);
-                logger.LogInformation(
-                    "workflow {WorkflowId} execution {ExecutionId} suspended at block {BlockId} kind={Kind} timeout={TimeoutAtUtc}.",
+                logger.RunSuspendedAtBlock(
                     request.WorkflowId, request.ExecutionLogId, suspEx.BlockId, suspEx.SuspendResult.Kind,
                     suspEx.SuspendResult.TimeoutAtUtc);
             }

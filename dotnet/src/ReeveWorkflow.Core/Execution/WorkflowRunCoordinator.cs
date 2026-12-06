@@ -624,7 +624,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
             {
                 await keepalive.CancelAsync().ConfigureAwait(false);
                 try { await keeping.ConfigureAwait(false); }
-                catch (Exception ex) { _logger?.LogDebug(ex, "Workflow {WorkflowId}: a Restart keepalive ended with an error.", _workflowId); }
+                catch (Exception ex) { _logger?.RestartKeepaliveEndedWithError(ex, _workflowId); }
             }
 
             if (live)
@@ -680,7 +680,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
                     if (landed.IsCompletedSuccessfully)
                         return RetireRestartGenerationQuietlyAsync(landed.Result);
                     var failure = landed.Exception;
-                    _logger?.LogDebug(failure, "Workflow {WorkflowId}: a Restart generation nobody waited for was not issued.", _workflowId);
+                    _logger?.RestartGenerationNotIssued(failure, _workflowId);
                     return Task.CompletedTask;
                 },
                 CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
@@ -932,7 +932,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _logger?.LogDebug(ex, "Workflow {WorkflowId}: the Restart watch could not read the generations.", _workflowId);
+                    _logger?.RestartWatchCouldNotReadGenerations(ex, _workflowId);
                     continue;
                 }
 
@@ -949,9 +949,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
                 try
                 {
                     await runCts.CancelAsync().ConfigureAwait(false);
-                    _logger?.LogInformation(
-                        "Workflow {WorkflowId}: stopped a Restart run of generation {Generation}; a newer trigger is waiting or started.",
-                        _workflowId, generation);
+                    _logger?.RestartRunStopped(_workflowId, generation);
                 }
                 catch (ObjectDisposedException)
                 {
@@ -1144,9 +1142,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
 
         if (cancelled > 0)
         {
-            _logger?.LogInformation(
-                "Workflow {WorkflowId}: cancelled {Count} local run(s) on a peer's Restart-supersession signal.",
-                _workflowId, cancelled);
+            _logger?.LocalRunsCancelledOnPeerRestart(_workflowId, cancelled);
         }
 
         return cancelled;

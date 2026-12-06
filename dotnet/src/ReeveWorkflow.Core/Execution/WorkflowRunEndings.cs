@@ -32,8 +32,7 @@ internal static class WorkflowRunEndings
                 catch (Exception ex) when (write < EndingWrites)
                 {
                     threw = true;
-                    logger.LogDebug(ex, "Ending run state row {StateExecutionId} as {Status} failed; writing it again.",
-                        id, ending.RowStatus);
+                    logger.EndingRunStateRowFailed(ex, id, ending.RowStatus);
                     await Task.Delay(TimeSpan.FromMilliseconds(100 * write)).ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -73,9 +72,7 @@ internal static class WorkflowRunEndings
                 }
                 : ending with { TryAgain = false };
 
-        logger.LogInformation(
-            "Run state row {StateExecutionId} was not ended {Phase}: it is no longer this replica's, so the run is the peer's.",
-            id, ending.Phase);
+        logger.RunStateRowNotEnded(id, ending.Phase);
         return ending.RowRefused();
     }
 
@@ -130,7 +127,7 @@ internal static class WorkflowRunEndings
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Run state row {StateExecutionId} could not be read back after its ending.", id);
+            logger.RunStateRowCouldNotBeReadBack(ex, id);
             return ReadBack.Unreadable;
         }
 

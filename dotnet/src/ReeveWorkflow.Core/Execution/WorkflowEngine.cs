@@ -183,8 +183,7 @@ public sealed class WorkflowEngine : IWorkflowEngine, IWorkflowRunReentry, IDisp
         {
             var pin = await ReadPinAsync(executionId, workflowId, cancellationToken).ConfigureAwait(false);
 
-            logger.LogInformation(
-                "Replaying workflow {WorkflowId} from abandoned run {ExecutionId}.", workflowId, executionId);
+            logger.ReplayingAbandonedRun(workflowId, executionId);
 
             using var pinScope = WorkflowRunPinScope.Push(pin);
             result = await RunnerFor(handOverOnStop: false, replaysAdmittedRun: true).RunAsync(
@@ -217,8 +216,7 @@ public sealed class WorkflowEngine : IWorkflowEngine, IWorkflowRunReentry, IDisp
     {
         var pin = await ReadPinAsync(executionId, workflowId, cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "Resuming workflow {WorkflowId} from abandoned run {ExecutionId}.", workflowId, executionId);
+        logger.ResumingAbandonedRun(workflowId, executionId);
 
         using var pinScope = WorkflowRunPinScope.Push(pin);
         var outcome = await RunnerFor(handOverOnStop: false, replaysAdmittedRun: true).ExecuteWithOutcomeAsync(

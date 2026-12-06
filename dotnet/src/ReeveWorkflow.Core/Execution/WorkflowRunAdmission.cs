@@ -65,8 +65,7 @@ public sealed class WorkflowRunAdmission(
 
         if (executionGate.IsExecutionSuspended)
         {
-            logger.LogInformation(
-                "Workflow {WorkflowId} execution skipped because execution is suspended.", request.WorkflowId);
+            logger.ExecutionSkippedBecauseSuspended(request.WorkflowId);
             return WorkflowAdmissionResult.Refused(WorkflowAdmissionOutcomes.Skipped, "execution_suspended");
         }
 
@@ -154,9 +153,7 @@ public sealed class WorkflowRunAdmission(
             await WriteAdmissionAuditAsync(workflow, auditKind, decision.Outcome,
                 decision.Reason ?? decision.Outcome, cancellationToken).ConfigureAwait(false);
 
-            logger.LogInformation(
-                "Workflow {WorkflowId} run not started: mode={Mode} outcome={Outcome} reason={Reason}",
-                request.WorkflowId, decision.Mode, decision.Outcome, decision.Reason);
+            logger.RunNotStarted(request.WorkflowId, decision.Mode, decision.Outcome, decision.Reason);
             return WorkflowAdmissionResult.Refused(decision.Outcome, decision.Reason);
         }
 
@@ -233,8 +230,7 @@ public sealed class WorkflowRunAdmission(
         if (decision.IsAdmitted)
             return;
 
-        logger.LogInformation("Workflow {WorkflowId} start ({Kind}) refused by the host: {Code}.",
-            request.WorkflowId, kind, decision.Code);
+        logger.StartRefusedByHost(request.WorkflowId, kind, decision.Code);
         throw new WorkflowStartRefusedException(request.WorkflowId, decision.Code!, decision.Message!);
     }
 
@@ -524,9 +520,8 @@ public sealed class WorkflowRunAdmission(
             return true;
         }
 
-        logger.LogInformation(
-            "Workflow {WorkflowId} run refused; its row for this key is another start's, on this replica or another (keyFingerprint={FireKeyFingerprint}).",
-            request.WorkflowId, fireDedup.Fingerprint(request.FireDedupKey!));
+        if (logger.IsEnabled(LogLevel.Information))
+            logger.RunRefusedRowIsAnotherStarts(request.WorkflowId, fireDedup.Fingerprint(request.FireDedupKey!));
         return false;
     }
 
@@ -583,9 +578,8 @@ public sealed class WorkflowRunAdmission(
         if (await fireDedup.TryClaimFireAsync(FireClaim(request.FireDedupKey), window, cancellationToken).ConfigureAwait(false))
             return false;
 
-        logger.LogInformation(
-            "Workflow {WorkflowId} fire collapsed by fire-dedup (keyFingerprint={FireKeyFingerprint}); a sibling replica is running this physical event.",
-            request.WorkflowId, fireDedup.Fingerprint(request.FireDedupKey));
+        if (logger.IsEnabled(LogLevel.Information))
+            logger.FireCollapsedByFireDedup(request.WorkflowId, fireDedup.Fingerprint(request.FireDedupKey));
         return true;
     }
 

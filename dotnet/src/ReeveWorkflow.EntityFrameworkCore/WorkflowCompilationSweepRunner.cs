@@ -125,7 +125,8 @@ public sealed class WorkflowCompilationSweepRunner
             reached(report);
             var deleted = await sweeper.DeleteStaleAsync(report, cancellationToken).ConfigureAwait(false);
 
-            logger.LogInformation("The compilation sweep ran: {Counts}.", Counts(report, deleted));
+            if (logger.IsEnabled(LogLevel.Information))
+                logger.CompilationSweepRan(Counts(report, deleted));
             LogVersions(report);
             return (WorkflowCompilationSweepOutcome.Swept, new WorkflowCompilationSweepRun(report, deleted));
         }

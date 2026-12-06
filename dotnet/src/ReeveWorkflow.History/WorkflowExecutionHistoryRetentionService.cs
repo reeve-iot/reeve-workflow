@@ -40,8 +40,7 @@ public sealed class WorkflowExecutionHistoryRetentionService(
     {
         var interval = TimeSpan.FromHours(Math.Clamp(retention.SweepIntervalHours, 1, 168));
 
-        logger.LogInformation(
-            "Workflow execution history retention starting. RetentionDays={RetentionDays}, SweepIntervalHours={IntervalHours}, MaxSweepSeconds={SweepSeconds}.",
+        logger.ExecutionHistoryRetentionStarting(
             retention.RetentionDays,
             interval.TotalHours,
             sweepBudget.TotalSeconds);
@@ -88,12 +87,11 @@ public sealed class WorkflowExecutionHistoryRetentionService(
 
             if (logsDeleted == 0 && statesDeleted == 0)
             {
-                logger.LogDebug("Workflow execution history retention: nothing expired (cutoff={Cutoff:O}).", cutoff);
+                logger.ExecutionHistoryNothingExpired(cutoff);
                 return;
             }
 
-            logger.LogInformation(
-                "Workflow execution history retention: deleted {LogCount} execution log(s) and {StateCount} terminal state row(s) (cutoff={Cutoff:O}); more expired: {BacklogLeft}.",
+            logger.ExecutionHistoryDeleted(
                 logsDeleted,
                 statesDeleted,
                 cutoff,

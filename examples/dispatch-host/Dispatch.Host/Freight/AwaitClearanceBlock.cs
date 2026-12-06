@@ -53,15 +53,11 @@ public sealed class AwaitClearanceBlock(ClearanceDesk desk) : IWorkflowBlockPlug
 
         if (await desk.IsGrantedAsync(shipment).ConfigureAwait(false))
         {
-            context.Logger.LogInformation(
-                "Shipment {Shipment} was cleared before it was lodged; the run walks on without parking.",
-                shipment);
+            context.Logger.ShipmentClearedBeforeLodged(shipment);
             return new Dictionary<string, object?> { ["outcome"] = WorkflowWaitOutcomes.Satisfied };
         }
 
-        context.Logger.LogInformation(
-            "Shipment {Shipment} waits for customs; the run parks and the desk will say when to look.",
-            shipment);
+        context.Logger.ShipmentWaitsForCustoms(shipment);
 
         throw new WorkflowSuspendException(new SuspendResult(
             WorkflowSuspensionKind.WaitTemplate,

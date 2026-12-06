@@ -68,9 +68,7 @@ public sealed class WorkflowRunResumer(
     {
         if (executionGate.IsExecutionSuspended)
         {
-            logger.LogInformation(
-                "execution {ExecutionLogId} left parked because safe mode is active.",
-                ctx.ExecutionLogId);
+            logger.ExecutionLeftParkedBySafeMode(ctx.ExecutionLogId);
             return WorkflowResumeOutcome.Deferred;
         }
 
@@ -96,8 +94,7 @@ public sealed class WorkflowRunResumer(
 
         if (executionGate.IsExecutionSuspended)
         {
-            logger.LogInformation(
-                "execution {ExecutionLogId} left for a later sweep because safe mode is active.", checkpoint.JournalExecutionId);
+            logger.ExecutionLeftForLaterSweepBySafeMode(checkpoint.JournalExecutionId.Value);
             return WorkflowResumeOutcome.Deferred;
         }
 
@@ -180,9 +177,7 @@ public sealed class WorkflowRunResumer(
         }
         catch (OperationCanceledException) when (!taken.Value)
         {
-            logger.LogInformation(
-                "execution {ExecutionLogId} was not re-entered because the host is stopping; it stays parked.",
-                ctx.ExecutionLogId);
+            logger.ExecutionNotReenteredHostStopping(ctx.ExecutionLogId);
             return WorkflowResumeOutcome.Deferred;
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !taken.Value)
@@ -212,10 +207,7 @@ public sealed class WorkflowRunResumer(
     private async Task<WorkflowResumeOutcome> ResumeCoreAsync(
         Entry ctx, StrongBox<bool> taken, CancellationToken cancellationToken)
     {
-        logger.LogInformation(
-            "re-entering workflow {WorkflowId} execution {ExecutionLogId} " +
-            "at block {BlockId} suspension {SuspensionId} kind={Kind}.",
-            ctx.WorkflowId, ctx.ExecutionLogId, ctx.BlockId, ctx.SuspensionId, ctx.Kind);
+        logger.ReenteringWorkflow(ctx.WorkflowId, ctx.ExecutionLogId, ctx.BlockId, ctx.SuspensionId, ctx.Kind);
 
         using var scope = scopeFactory.CreateScope();
 
@@ -249,9 +241,7 @@ public sealed class WorkflowRunResumer(
 
         if (executionLog.Status != WorkflowExecutionStatus.Running)
         {
-            logger.LogInformation(
-                "execution {ExecutionLogId} is {Status} rather than running; its wait is not resumed.",
-                ctx.ExecutionLogId, executionLog.Status);
+            logger.ExecutionNotRunning(ctx.ExecutionLogId, executionLog.Status);
 
             if (await TerminalizeAsync(WorkflowDurableSleep.StateExecutionIdOf(ctx.StatePayloadJson),
                     WorkflowRunStateStatus.Cancelled, null).ConfigureAwait(false)
@@ -553,9 +543,7 @@ public sealed class WorkflowRunResumer(
 
             if (coordinators is not null && lease is null)
             {
-                logger.LogDebug(
-                    "execution {ExecutionLogId} left parked: workflow {WorkflowId} has no free place in its {Mode} budget.",
-                    ctx.ExecutionLogId, ctx.WorkflowId, workflow.Mode);
+                logger.ExecutionLeftParkedWithoutFreePlace(ctx.ExecutionLogId, ctx.WorkflowId, workflow.Mode);
                 return WorkflowResumeOutcome.Deferred;
             }
 
@@ -760,8 +748,7 @@ public sealed class WorkflowRunResumer(
 
                     if (park.Parked)
                     {
-                        logger.LogInformation(
-                            "workflow {WorkflowId} re-suspended at block {BlockId} after resume.", ctx.WorkflowId, suspEx.BlockId);
+                        logger.WorkflowResuspendedAfterResume(ctx.WorkflowId, suspEx.BlockId);
                         reparkedKind = suspEx.SuspendResult.Kind;
                         metricsResult = WorkflowRunStatusLabels.Succeeded;
                         CountTheSegment();
@@ -985,18 +972,14 @@ public sealed class WorkflowRunResumer(
 
         if (row.Status == WorkflowRunStateStatus.Running && row.CurrentBlockPath == ctx.BlockId)
         {
-            logger.LogInformation(
-                "execution {ExecutionLogId} is not resumed yet: its state row is still Running at wait {Wait} in the name "
-                + "of {Owner}, a park landing or a resume starting.", ctx.ExecutionLogId, ctx.BlockId,
-                row.OwnedByReplicaId ?? "no replica");
+            logger.ExecutionNotResumedYetRowStillRunning(
+                ctx.ExecutionLogId, ctx.BlockId, row.OwnedByReplicaId ?? "no replica");
             return mayDefer ? WorkflowResumeOutcome.Deferred : WorkflowResumeOutcome.HeldElsewhere;
         }
 
         if (row.Status is WorkflowRunStateStatus.Completed or WorkflowRunStateStatus.Failed or WorkflowRunStateStatus.Cancelled)
         {
-            logger.LogInformation(
-                "execution {ExecutionLogId} is not resumed: its state row ended {Status}, so its entry and its waits are closed.",
-                ctx.ExecutionLogId, row.Status);
+            logger.ExecutionNotResumedRowEnded(ctx.ExecutionLogId, row.Status);
             await WorkflowRunEndings.CloseWaitsAsync(suspensions, ctx.ExecutionLogId, logger).ConfigureAwait(false);
             if (row.Status == WorkflowRunStateStatus.Completed && row.FailureReason is null)
             {
@@ -1015,19 +998,15 @@ public sealed class WorkflowRunResumer(
             return WorkflowResumeOutcome.HeldElsewhere;
         }
 
-        logger.LogInformation(
-            "execution {ExecutionLogId} is not resumed: its state row is {Status} at {Block} in the name of {Owner}, not "
-            + "parked at {Wait}.", ctx.ExecutionLogId, row.Status, row.CurrentBlockPath, row.OwnedByReplicaId ?? "no replica",
-            ctx.BlockId);
+        logger.ExecutionNotResumedRowNotParkedAtWait(
+            ctx.ExecutionLogId, row.Status, row.CurrentBlockPath, row.OwnedByReplicaId ?? "no replica", ctx.BlockId);
         return WorkflowResumeOutcome.HeldElsewhere;
     }
 
     private async Task AbandonSupersededRunAsync(Entry ctx, IWorkflowRunScope scope, WorkflowExecutionLog executionLog)
     {
         const string Superseded = "Superseded by a newer run in Restart mode while parked on a sleep.";
-        logger.LogInformation(
-            "execution {ExecutionLogId} was superseded by a newer Restart run while its sleep was being taken; it is not resumed.",
-            ctx.ExecutionLogId);
+        logger.ExecutionSupersededByRestart(ctx.ExecutionLogId);
 
         var stateExecutionId = WorkflowDurableSleep.StateExecutionIdOf(ctx.StatePayloadJson);
         if (await TerminalizeAsync(stateExecutionId, WorkflowRunStateStatus.Cancelled, null).ConfigureAwait(false)
@@ -1147,8 +1126,7 @@ public sealed class WorkflowRunResumer(
             && row.CurrentBlockPath == ctx.BlockId
             && (row.WaitForEventKey == parkToken || swapUnknown && row.WaitForEventKey is null))
         {
-            logger.LogInformation(
-                "execution {ExecutionLogId} stays parked: its state row is still parked on this take{Why}.",
+            logger.ExecutionStaysParkedOnThisTake(
                 ctx.ExecutionLogId, swapUnknown ? " and the swap's answer was lost" : string.Empty);
             return WorkflowResumeOutcome.Deferred;
         }
@@ -1167,9 +1145,8 @@ public sealed class WorkflowRunResumer(
             return await FenceUnfencedAsync(stateExecutionId, ctx, variablesJson).ConfigureAwait(false);
         }
 
-        logger.LogInformation(
-            "execution {ExecutionLogId} is not resumed: its state row is {Status} in the name of {Owner}, so "
-            + "somebody else has the run.", ctx.ExecutionLogId, row.Status, row.OwnedByReplicaId ?? "no replica");
+        logger.ExecutionNotResumedRunIsSomebodyElses(
+            ctx.ExecutionLogId, row.Status, row.OwnedByReplicaId ?? "no replica");
         return WorkflowResumeOutcome.HeldElsewhere;
     }
 
@@ -1290,9 +1267,7 @@ public sealed class WorkflowRunResumer(
             if (moved)
                 return null;
 
-            logger.LogInformation(
-                "execution {ExecutionLogId} is not re-entered: its state row is no longer this replica's at {Block}.",
-                ctx.ExecutionLogId, claimed.CurrentBlockPath);
+            logger.ExecutionNotReenteredRowIsNoLongerThisReplicas(ctx.ExecutionLogId, claimed.CurrentBlockPath);
             return WorkflowResumeOutcome.HeldElsewhere;
         }
         catch (Exception ex)
