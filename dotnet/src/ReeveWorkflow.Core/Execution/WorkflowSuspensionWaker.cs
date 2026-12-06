@@ -466,7 +466,7 @@ public sealed class WorkflowSuspensionWaker(
     }
 
     private async Task ReplayHeldWakesAsync(
-        List<Task<bool>> started, DateTimeOffset now, CancellationToken cancellationToken, SweepResolutionCache resolutions)
+        List<Task<bool>> started, DateTimeOffset now, SweepResolutionCache resolutions, CancellationToken cancellationToken)
     {
         HeldWake[] due;
         lock (heldGate)
@@ -697,7 +697,7 @@ public sealed class WorkflowSuspensionWaker(
                     : options.PollInterval;
                 Interlocked.Exchange(ref nextPassDelayTicks,
                     Math.Clamp(untilDue.Ticks, 1, options.PollInterval.Ticks));
-                await ReplayHeldWakesAsync(started, probe.AsOfUtc, cancellationToken, resolutions).ConfigureAwait(false);
+                await ReplayHeldWakesAsync(started, probe.AsOfUtc, resolutions, cancellationToken).ConfigureAwait(false);
                 await WarnOfUnwokenSleepsAsync(cancellationToken).ConfigureAwait(false);
                 return started;
             }
@@ -727,7 +727,7 @@ public sealed class WorkflowSuspensionWaker(
 
         try
         {
-            await ReplayHeldWakesAsync(started, now, cancellationToken, resolutions).ConfigureAwait(false);
+            await ReplayHeldWakesAsync(started, now, resolutions, cancellationToken).ConfigureAwait(false);
 
             foreach (var candidate in scan.Candidates)
             {

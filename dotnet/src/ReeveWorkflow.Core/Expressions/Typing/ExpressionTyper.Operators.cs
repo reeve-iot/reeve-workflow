@@ -208,7 +208,7 @@ internal sealed partial class TypingRun
             : Operation(row, arguments, node.Position);
     }
 
-    private TypedExpression? ToJsonText(CallNode node, IReadOnlyList<TypedExpression> arguments)
+    private TypedExpression? ToJsonText(CallNode node, List<TypedExpression> arguments)
     {
         if (arguments.Count != 1)
             return Mismatch(ExpressionSignatureKind.Function, node.Name, arguments, node.Position);

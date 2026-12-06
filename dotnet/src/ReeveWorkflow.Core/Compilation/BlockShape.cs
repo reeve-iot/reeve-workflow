@@ -303,7 +303,7 @@ public sealed record BlockShape
         return map.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<PortShape>> SubCanvasPortMap(
+    private static Dictionary<string, IReadOnlyList<PortShape>> SubCanvasPortMap(
         string blockTypeId, IReadOnlyList<string> names, Func<string, IReadOnlyCollection<BlockPortDefinition>> ports)
     {
         var map = new Dictionary<string, IReadOnlyList<PortShape>>();

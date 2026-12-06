@@ -335,9 +335,9 @@ public sealed class WorkflowRunCoordinator : IDisposable
         }
 
         if (mode is WorkflowMode.Single)
-            return CreateLeaseLocked(cancellationToken, mode, clusterLock.Lock);
+            return CreateLeaseLocked(mode, cancellationToken, clusterLock.Lock);
         if (mode is not WorkflowMode.Restart)
-            return CreateLeaseLocked(cancellationToken, mode, slotToken: slotToken);
+            return CreateLeaseLocked(mode, cancellationToken, slotToken: slotToken);
 
         WorkflowRestartGenerationState? placed;
         try
@@ -361,7 +361,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
         }
 
         var startedBeforeResume = placed?.Started;
-        var lease = CreateLeaseLocked(cancellationToken, mode, clusterLock.Lock, restartGeneration: 0);
+        var lease = CreateLeaseLocked(mode, cancellationToken, clusterLock.Lock, restartGeneration: 0);
         WatchRestartRun(lease.RunId, 0, lease.RunCancellationSource, startedBeforeResume);
         return lease;
     }
@@ -427,7 +427,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
                 Reason: "single_mode_parked_sleep");
         }
 
-        var lease = CreateLeaseLocked(cancellationToken, WorkflowMode.Single, clusterLock.Lock);
+        var lease = CreateLeaseLocked(WorkflowMode.Single, cancellationToken, clusterLock.Lock);
         return await RecordStartedAsync(new WorkflowRunDecision(
             WorkflowMode.Single,
             WorkflowAdmissionOutcomes.Started,
@@ -1004,7 +1004,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
                 Reason: "restart_mode_already_running_on_another_replica");
         }
 
-        var lease = CreateLeaseLocked(cancellationToken, WorkflowMode.Restart, clusterLock.Lock, restartGeneration: 0);
+        var lease = CreateLeaseLocked(WorkflowMode.Restart, cancellationToken, clusterLock.Lock, restartGeneration: 0);
         WatchRestartRun(lease.RunId, 0, lease.RunCancellationSource, startedMark: null, waitingAbove: issuedAfterFailure);
         return await RecordStartedAsync(new WorkflowRunDecision(
             WorkflowMode.Restart,
@@ -1216,7 +1216,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
                 throw;
             }
 
-            var lease = CreateLeaseLocked(cancellationToken, WorkflowMode.Queued, slotToken: slotToken);
+            var lease = CreateLeaseLocked(WorkflowMode.Queued, cancellationToken, slotToken: slotToken);
             return await RecordStartedAsync(new WorkflowRunDecision(
                 WorkflowMode.Queued,
                 WorkflowAdmissionOutcomes.Started,
@@ -1282,7 +1282,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
             return new WorkflowRunDecision(
                 WorkflowMode.Queued,
                 WorkflowAdmissionOutcomes.Queued,
-                CreateLeaseLocked(cancellationToken, promotedMode, clusterLock.Lock),
+                CreateLeaseLocked(promotedMode, cancellationToken, clusterLock.Lock),
                 Reason: null);
         }
 
@@ -1304,7 +1304,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
             throw;
         }
 
-        var lease2 = CreateLeaseLocked(cancellationToken, WorkflowMode.Queued, slotToken: promotedSlotToken);
+        var lease2 = CreateLeaseLocked(WorkflowMode.Queued, cancellationToken, slotToken: promotedSlotToken);
         return new WorkflowRunDecision(
             WorkflowMode.Queued,
             WorkflowAdmissionOutcomes.Queued,
@@ -1391,7 +1391,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
                 throw;
             }
 
-            var lease = CreateLeaseLocked(cancellationToken, WorkflowMode.Parallel, slotToken: slotToken);
+            var lease = CreateLeaseLocked(WorkflowMode.Parallel, cancellationToken, slotToken: slotToken);
             return await RecordStartedAsync(new WorkflowRunDecision(
                 WorkflowMode.Parallel,
                 WorkflowAdmissionOutcomes.Started,
@@ -1445,8 +1445,8 @@ public sealed class WorkflowRunCoordinator : IDisposable
 
 
     private WorkflowRunLease CreateLeaseLocked(
-        CancellationToken externalToken,
         WorkflowMode mode,
+        CancellationToken externalToken,
         IWorkflowRunLock? clusterLock = null,
         string? slotToken = null,
         long? restartGeneration = null)

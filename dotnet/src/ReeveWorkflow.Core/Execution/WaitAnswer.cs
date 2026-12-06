@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json;
 using ReeveWorkflow.Core.Model;
 
@@ -5,10 +6,10 @@ namespace ReeveWorkflow.Core.Execution;
 
 internal sealed record WaitAnswer(IReadOnlyDictionary<string, object?> Audited, WorkflowResumedFaultException? Fault, string? Unevaluable)
 {
-    private static readonly IReadOnlySet<string> UnevaluableReasons = new HashSet<string>(StringComparer.Ordinal)
+    private static readonly FrozenSet<string> UnevaluableReasons = new[]
     {
         WorkflowAbandonmentReasons.PinnedVersionUncompilable, WorkflowAbandonmentReasons.ResumeValueInvalid,
-    };
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     public static WaitAnswer Read(string outcomeJson)
     {

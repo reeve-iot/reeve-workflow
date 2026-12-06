@@ -373,7 +373,7 @@ public static class WorkflowEditorApiEndpoints
 
     private static IResult WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
 
-    private static IResult Problem(int statusCode, string detail, string? code = null)
+    private static JsonHttpResult<ProblemDetails> Problem(int statusCode, string detail, string? code = null)
     {
         var problem = new ProblemDetails { Status = statusCode, Detail = ScrubParameterSuffix(detail) };
         if (code is not null)
@@ -381,7 +381,7 @@ public static class WorkflowEditorApiEndpoints
         return TypedResults.Json(problem, statusCode: statusCode);
     }
 
-    private static IResult BadRequest(string detail, IReadOnlyList<CompilationDiagnostic> diagnostics, string? code = null)
+    private static JsonHttpResult<CompilationProblemDetails> BadRequest(string detail, IReadOnlyList<CompilationDiagnostic> diagnostics, string? code = null)
     {
         var (type, title) = ProblemDefaults(StatusCodes.Status400BadRequest);
         return TypedResults.Json(

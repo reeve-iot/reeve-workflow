@@ -249,7 +249,7 @@ internal sealed class StoredWorkflowDocument
     }
 
     private static Dictionary<WorkflowNodeDefinition, IReadOnlyList<StoredPortTypeSite>> Zip(
-        WorkflowDefinition definition, IReadOnlyList<StoredDocumentWalk.ReadFrame> frames)
+        WorkflowDefinition definition, List<StoredDocumentWalk.ReadFrame> frames)
     {
         var byNode = new Dictionary<WorkflowNodeDefinition, IReadOnlyList<StoredPortTypeSite>>(ReferenceEqualityComparer.Instance);
         var index = 0;

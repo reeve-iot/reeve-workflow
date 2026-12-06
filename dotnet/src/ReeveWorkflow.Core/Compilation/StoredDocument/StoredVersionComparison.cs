@@ -250,7 +250,7 @@ internal static class StoredVersionComparison
             PortTypeKind => PortType(present),
             AnyKind => present is { } any ? EngineValue(WorkflowGraphHelpers.JsonToValue(any)) : "null",
             ConfigKind => Configuration(present, null!, null, reading),
-            ArrayKind array => "[" + string.Join(",", Ordered(Elements(present).ToList(), array, reading)) + "]",
+            ArrayKind array => "[" + string.Join(",", Ordered(Elements(present), array, reading)) + "]",
             MapKind map => "{" + string.Join(",", Entries(present).Select(p => Quote(p.Name) + ":" + ByKind(p.Value, map.Value, reading))) + "}",
             ObjectKind obj => "{" + string.Join(",", obj.Fields.Select(f => Quote(f.Key) + ":" + ReadField(obj, f, present, reading))) + "}",
             _ => present?.GetRawText() ?? "null",
@@ -515,7 +515,7 @@ internal static class StoredVersionComparison
         read.Canvases.Add(PathKey(steps), here);
 
         using var models = model.Nodes.GetEnumerator();
-        var shownNodes = Elements(Property(shownCanvas, NodesKey)).ToList();
+        var shownNodes = Elements(Property(shownCanvas, NodesKey));
         var nodeIndex = 0;
         foreach (var node in Elements(Property(canvas, NodesKey)))
         {
@@ -529,7 +529,7 @@ internal static class StoredVersionComparison
             here.Nodes.Add(nodeRead);
         }
 
-        var shownEdges = Elements(Property(shownCanvas, EdgesKey)).ToList();
+        var shownEdges = Elements(Property(shownCanvas, EdgesKey));
         var edgeIndex = 0;
         foreach (var edge in Elements(Property(canvas, EdgesKey)))
         {
@@ -645,8 +645,8 @@ internal static class StoredVersionComparison
     private static JsonElement? Property(JsonElement? element, string key) =>
         element is { ValueKind: JsonValueKind.Object } obj && obj.TryGetProperty(key, out var value) ? value : null;
 
-    private static IEnumerable<JsonElement> Elements(JsonElement? value) =>
-        value is { ValueKind: JsonValueKind.Array } array ? array.EnumerateArray() : [];
+    private static List<JsonElement> Elements(JsonElement? value) =>
+        value is { ValueKind: JsonValueKind.Array } array ? [.. array.EnumerateArray()] : [];
 
     private static IEnumerable<JsonProperty> Entries(JsonElement? value) =>
         value is { ValueKind: JsonValueKind.Object } obj ? obj.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal) : [];

@@ -6,7 +6,7 @@ namespace ReeveWorkflow.Core.Expressions;
 
 internal sealed partial class TypingRun
 {
-    private TypedExpression? Projection(CallNode node, IReadOnlyList<TypedExpression> arguments)
+    private TypedExpression? Projection(CallNode node, List<TypedExpression> arguments)
     {
         if (arguments.Count != 3 || !Terms.IsJson(arguments[0].Term) || !arguments[1].Term.Equals(Terms.String) || !arguments[2].Term.Equals(Terms.String))
             return Mismatch(ExpressionSignatureKind.Function, node.Name, arguments, node.Position);

@@ -68,7 +68,7 @@ public partial class ExecutorBenchmarks
         targetCompiled = CompiledWalk.Root(compiled.Program!).Required(TargetNode);
 
         var inputs = ResolveBindAndEvaluate();
-        Require(Num(inputs, "A") == 3 && Num(inputs, "B") == 110 && Num(inputs, "C") == 10 && Num(inputs, "Calc") == 130
+        Require(Near(Num(inputs, "A"), 3) && Near(Num(inputs, "B"), 110) && Near(Num(inputs, "C"), 10) && Near(Num(inputs, "Calc"), 130)
             && Equals(inputs["Label"], "relay"),
             $"resolved inputs A={Num(inputs, "A")} B={Num(inputs, "B")} C={Num(inputs, "C")} Calc={Num(inputs, "Calc")} "
             + $"Label={inputs["Label"]}");
@@ -80,7 +80,7 @@ public partial class ExecutorBenchmarks
             "before expression evaluation Calc must still be the expr: text");
 
         var full = ResolveFullPipeline();
-        Require(Num(full, "Calc") == 130 && full.Count == 5, "the full pipeline must give the same five inputs");
+        Require(Near(Num(full, "Calc"), 130) && full.Count == 5, "the full pipeline must give the same five inputs");
     }
 
     private Dictionary<string, object?> ResolveAndBind()

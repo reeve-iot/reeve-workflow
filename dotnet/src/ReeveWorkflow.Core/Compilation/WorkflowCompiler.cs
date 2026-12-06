@@ -77,8 +77,8 @@ public static partial class WorkflowCompiler
         NodePortEnvironment? environment = null,
         IReadOnlyList<CompilerPhase>? phases = null,
         Func<CanvasFrame, CompilationContext, CompiledCanvas>? lower = null,
-        CancellationToken cancellationToken = default,
-        Action<CompilationContext>? inspect = null)
+        Action<CompilationContext>? inspect = null,
+        CancellationToken cancellationToken = default)
     {
         var context = Run(document, shapes, signature, options, environment, phases, cancellationToken);
         inspect?.Invoke(context);
@@ -162,7 +162,7 @@ public static partial class WorkflowCompiler
         catch (Exception exception) when (CompilationFault.Catches(exception))
         {
             var faulted = new CompilationContext(
-                document, shapes, options, environment ?? NodePortEnvironment.Empty, cancellation);
+                document, shapes, options, environment ?? NodePortEnvironment.Empty, cancellation: cancellation);
             faulted.Diagnostics.Add(CompilationFault.Diagnostic(BindPhase, CanvasPath.Root, exception, out var cause));
             faulted.Fault = cause;
             return faulted;
@@ -170,7 +170,7 @@ public static partial class WorkflowCompiler
 
         document = document.WithDeclaredBranches(node => Declared(bound, node), (of, copy) => bound[copy] = bound[of]);
         var context = new CompilationContext(
-            document, shapes, options, environment ?? NodePortEnvironment.Empty, cancellation, bound);
+            document, shapes, options, environment ?? NodePortEnvironment.Empty, bound, cancellation);
 
         context.Signatures[CanvasPath.Root] = signature;
 
@@ -754,7 +754,7 @@ public static partial class WorkflowCompiler
         _ => CompilationRules.Structure,
     };
 
-    private static IReadOnlyDictionary<string, BlockShape> DistinctByBlockType(IEnumerable<BlockShape> shapes)
+    private static Dictionary<string, BlockShape> DistinctByBlockType(IEnumerable<BlockShape> shapes)
     {
         var byId = new Dictionary<string, BlockShape>(StringComparer.OrdinalIgnoreCase);
         foreach (var shape in shapes)

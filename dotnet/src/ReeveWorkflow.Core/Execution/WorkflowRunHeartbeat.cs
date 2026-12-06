@@ -123,5 +123,6 @@ internal sealed class WorkflowRunHeartbeat : IAsyncDisposable
     {
         await StopAsync().ConfigureAwait(false);
         stop.Dispose();
+        lost.Dispose();
     }
 }

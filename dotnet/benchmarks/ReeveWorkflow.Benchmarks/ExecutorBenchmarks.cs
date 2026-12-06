@@ -71,19 +71,19 @@ public partial class ExecutorBenchmarks
         relayWiredChainId = world.AddWorkflow(RelayChain(ChainLength, wired: true));
 
         var (count, sum, _) = RunRecording(iterateConstantId, "V");
-        Require(count == LoopItems && sum == 2.0 * LoopItems, $"constant loop: {count} bodies, V summed to {sum}");
+        Require(count == LoopItems && Near(sum, 2.0 * LoopItems), $"constant loop: {count} bodies, V summed to {sum}");
         (count, sum, _) = RunRecording(iterateExpressionId, "V");
-        Require(count == LoopItems && sum == 2.0 * (LoopItems * (LoopItems - 1) / 2),
+        Require(count == LoopItems && Near(sum, 2.0 * (LoopItems * (LoopItems - 1) / 2)),
             $"expression loop: {count} bodies, V summed to {sum}");
 
         var last = $"n{ChainLength - 1}";
         (count, _, var seen) = RunRecording(relayLiteralChainId, "A", last);
-        Require(count == ChainLength && Num(seen, "A") == 0 && Num(seen, "Calc") == 1,
+        Require(count == ChainLength && Near(Num(seen, "A"), 0) && Near(Num(seen, "Calc"), 1),
             $"literal chain: {count} nodes, last saw A={Num(seen, "A")} Calc={Num(seen, "Calc")}");
 
         (count, _, seen) = RunRecording(relayWiredChainId, "A", last);
-        Require(count == ChainLength && Num(seen, "A") == ChainLength - 1 && Num(seen, "B") == ChainLength - 1
-            && Num(seen, "C") == ChainLength - 1 && Num(seen, "Calc") == 1 && Equals(seen["Label"], "relay"),
+        Require(count == ChainLength && Near(Num(seen, "A"), ChainLength - 1) && Near(Num(seen, "B"), ChainLength - 1)
+            && Near(Num(seen, "C"), ChainLength - 1) && Near(Num(seen, "Calc"), 1) && Equals(seen["Label"], "relay"),
             $"wired chain: {count} nodes, last saw A={Num(seen, "A")} B={Num(seen, "B")} C={Num(seen, "C")} "
             + $"Calc={Num(seen, "Calc")} Label={seen["Label"]}");
 
@@ -116,6 +116,8 @@ public partial class ExecutorBenchmarks
 
     private static double Num(IReadOnlyDictionary<string, object?> inputs, string name) =>
         inputs.TryGetValue(name, out var value) && value is not null ? Convert.ToDouble(value) : double.NaN;
+
+    private static bool Near(double actual, double expected) => Math.Abs(actual - expected) < 1e-9;
 
     private static void Require(bool condition, string message)
     {

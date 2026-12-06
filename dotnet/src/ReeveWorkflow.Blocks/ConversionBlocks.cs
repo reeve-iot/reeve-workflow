@@ -57,7 +57,7 @@ public sealed class IntToStringBlock : IWorkflowBlockPlugin
         {
             int i => i.ToString(),
             long l => l.ToString(),
-            double d when d == Math.Floor(d) => ((long)d).ToString(),
+            double d when double.IsInteger(d) => ((long)d).ToString(),
             double d => d.ToString(System.Globalization.CultureInfo.InvariantCulture),
             _ => throw new InvalidOperationException($"Cannot convert '{raw.GetType().Name}' to string as integer.")
         };

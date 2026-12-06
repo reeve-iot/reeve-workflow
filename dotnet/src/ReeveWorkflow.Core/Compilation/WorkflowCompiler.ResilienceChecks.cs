@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
@@ -6,13 +7,13 @@ namespace ReeveWorkflow.Core.Compilation;
 
 public static partial class WorkflowCompiler
 {
-    private static readonly IReadOnlyDictionary<string, bool> ResilienceNumberKeyIsInteger =
+    private static readonly FrozenDictionary<string, bool> ResilienceNumberKeyIsInteger =
         new Dictionary<string, bool>(StringComparer.Ordinal)
         {
             [WorkflowGraphExecutor.ConfigTimeoutSeconds] = true,
             [WorkflowGraphExecutor.ConfigRetryCount] = true,
             [WorkflowGraphExecutor.ConfigRetryBackoffSeconds] = false,
-        };
+        }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private static void CheckResilienceConfig(
         CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)

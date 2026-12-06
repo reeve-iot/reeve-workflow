@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace ReeveWorkflow.Core.Model;
 
 /// <summary>Transitions: Idle -> Bound -> Running -> Paused (repeatable) -> Completed | Failed | Cancelled; a Bound or Paused
@@ -30,8 +32,8 @@ public enum WorkflowDebugCommand
 /// live in IObjectStorage core:workflow-debug under key {Id}.</summary>
 public sealed class WorkflowDebugSession
 {
-    private static readonly IReadOnlySet<(WorkflowDebugSessionStatus From, WorkflowDebugSessionStatus To)> AllowedTransitions =
-        new HashSet<(WorkflowDebugSessionStatus, WorkflowDebugSessionStatus)>
+    private static readonly FrozenSet<(WorkflowDebugSessionStatus From, WorkflowDebugSessionStatus To)> AllowedTransitions =
+        new[]
         {
             (WorkflowDebugSessionStatus.Idle, WorkflowDebugSessionStatus.Bound),
             (WorkflowDebugSessionStatus.Bound, WorkflowDebugSessionStatus.Running),
@@ -45,7 +47,7 @@ public sealed class WorkflowDebugSession
             (WorkflowDebugSessionStatus.Bound, WorkflowDebugSessionStatus.Failed),
             (WorkflowDebugSessionStatus.Bound, WorkflowDebugSessionStatus.Cancelled),
             (WorkflowDebugSessionStatus.Idle, WorkflowDebugSessionStatus.Cancelled),
-        };
+        }.ToFrozenSet();
 
     private WorkflowDebugSession()
     {
