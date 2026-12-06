@@ -372,7 +372,7 @@ public sealed class WorkflowSuspensionWaker(
             return Look.Settle(new WakeAttempt(null, Holdable: true, read.AsOfUtc, HoldAs: Pinned(wake, candidate),
                 ExecutionId: candidate.ExecutionLogId), settling);
 
-        if (!await wakeWorkers.WaitAsync(0).ConfigureAwait(false))
+        if (!await wakeWorkers.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
         {
             logger.LogDebug("Every wake worker on this replica is busy; this wake is held for a pass to try again.");
             return Look.Answer(new WakeAttempt(null, Holdable: true, read.AsOfUtc, HoldAs: Pinned(wake, candidate),
@@ -746,7 +746,7 @@ public sealed class WorkflowSuspensionWaker(
                 if (options.Kinds is { } kinds && !kinds.Contains(candidate.Kind))
                     continue;
 
-                if (!await workers.WaitAsync(0).ConfigureAwait(false))
+                if (!await workers.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
                 {
                     logger.LogDebug("Every resume worker on this replica is busy; the rest of this pass waits for the next.");
                     return started;
@@ -782,7 +782,7 @@ public sealed class WorkflowSuspensionWaker(
                     if (options.Kinds is { } retakeKinds && !retakeKinds.Contains(abandoned.Kind))
                         continue;
 
-                    if (!await workers.WaitAsync(0).ConfigureAwait(false))
+                    if (!await workers.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
                     {
                         abandonedCursor = rereadFrom ?? abandonedCursor;
                         return started;
