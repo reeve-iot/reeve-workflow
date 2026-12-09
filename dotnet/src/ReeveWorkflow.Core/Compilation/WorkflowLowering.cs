@@ -227,7 +227,7 @@ public static partial class WorkflowCompiler
             if (mapping.IsLiteral)
             {
                 if (inputTypes.ContainsKey(mapping.TargetInput) && !IsExpressionText(mapping.LiteralValue as string)
-                    && Coerced(JsonSerializer.SerializeToElement(mapping.LiteralValue), target, vocabulary) is { } value)
+                    && Coerced(JsonSerializer.SerializeToElement(mapping.LiteralValue, CoreJson.PlainAny), target, vocabulary) is { } value)
                     literals[mapping.TargetInput] = value.Value;
                 continue;
             }

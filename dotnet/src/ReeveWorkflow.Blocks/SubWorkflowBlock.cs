@@ -33,7 +33,7 @@ public class SubWorkflowBlock : IWorkflowBlockPlugin
             + "Said once for the life of this process.");
     }
 
-    private sealed record SubWorkflowWait(Guid ChildExecutionLogId);
+    internal sealed record SubWorkflowWait(Guid ChildExecutionLogId);
 
     /// <summary>Called once the node's workflow id is known and before anything of it runs. Throw to refuse.</summary>
     /// <remarks>The id is block configuration rather than something the caller chose, so a host whose runs
@@ -79,7 +79,7 @@ public class SubWorkflowBlock : IWorkflowBlockPlugin
     {
         try
         {
-            return JsonSerializer.Deserialize(JsonSerializer.SerializeToElement(value), info);
+            return JsonSerializer.Deserialize(JsonSerializer.SerializeToElement(value, CoreJson.PlainAny), info);
         }
         catch (JsonException)
         {
@@ -160,7 +160,7 @@ public class SubWorkflowBlock : IWorkflowBlockPlugin
             {
                 throw new WorkflowSuspendException(new SuspendResult(
                     WorkflowSuspensionKind.SubWorkflow,
-                    JsonSerializer.Serialize(new SubWorkflowWait(childOutcome.ExecutionLogId)),
+                    JsonSerializer.Serialize(new SubWorkflowWait(childOutcome.ExecutionLogId), BlocksJsonContext.Default.SubWorkflowWait),
                     DateTimeOffset.MaxValue));
             }
 

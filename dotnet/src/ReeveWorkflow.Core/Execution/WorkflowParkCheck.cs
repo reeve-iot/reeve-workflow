@@ -25,8 +25,8 @@ internal static class WorkflowParkCheck
         WorkflowWaitTemplateConfig? config;
         try
         {
-            config = JsonSerializer.Deserialize<WorkflowWaitTemplateConfig>(
-                park.SuspendResult.ConfigJson, JsonMembers.Refusing(WorkflowGraphHelpers.JsonOptions));
+            config = JsonSerializer.Deserialize(
+                park.SuspendResult.ConfigJson, CoreJson.Refusing<WorkflowWaitTemplateConfig>(WorkflowGraphHelpers.JsonOptions));
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
@@ -38,7 +38,7 @@ internal static class WorkflowParkCheck
         var expression = ConditionOf(node, config.Input);
         var stored = new WorkflowStoredTemplateConfig(config.Input, config.PollIntervalSecondsOverride, expression.Text);
         return new WorkflowSuspendException(new SuspendResult(
-            park.SuspendResult.Kind, JsonSerializer.Serialize(stored, WorkflowGraphHelpers.JsonOptions), park.SuspendResult.TimeoutAtUtc));
+            park.SuspendResult.Kind, JsonSerializer.Serialize(stored, CoreJson.Info<WorkflowStoredTemplateConfig>()), park.SuspendResult.TimeoutAtUtc));
     }
 
     private static WorkflowSuspendException CheckedPredicate(CompiledNode node, IWorkflowBlockPlugin plugin, WorkflowSuspendException park)
@@ -48,8 +48,8 @@ internal static class WorkflowParkCheck
         WorkflowPredicateWaitConfig? config;
         try
         {
-            config = JsonSerializer.Deserialize<WorkflowPredicateWaitConfig>(
-                park.SuspendResult.ConfigJson, JsonMembers.Refusing(WorkflowGraphHelpers.JsonOptions));
+            config = JsonSerializer.Deserialize(
+                park.SuspendResult.ConfigJson, CoreJson.Refusing<WorkflowPredicateWaitConfig>(WorkflowGraphHelpers.JsonOptions));
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
@@ -60,7 +60,7 @@ internal static class WorkflowParkCheck
             throw new WorkflowSuspendConfigInvalidException(node.NodeId, "the predicate config is null");
         ConditionOf(node, config.Input);
         return new WorkflowSuspendException(new SuspendResult(
-            park.SuspendResult.Kind, JsonSerializer.Serialize(config, WorkflowGraphHelpers.JsonOptions), park.SuspendResult.TimeoutAtUtc));
+            park.SuspendResult.Kind, JsonSerializer.Serialize(config, CoreJson.Info<WorkflowPredicateWaitConfig>()), park.SuspendResult.TimeoutAtUtc));
     }
 
     public static CompiledExpression ConditionOf(CompiledNode node, string input)

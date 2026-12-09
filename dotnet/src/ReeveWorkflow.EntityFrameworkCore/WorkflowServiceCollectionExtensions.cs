@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -20,6 +21,10 @@ public static class WorkflowServiceCollectionExtensions
 {
     /// <summary>Registers the workflow context and returns the builder the add-on packages extend. Options are
     /// composed when the container builds it, so an AddX() written after this call still reaches it.</summary>
+    /// <remarks>The context runs on EF Core, whose queries the workflow packages do not precompile, so this needs a
+    /// process that can generate code at run time.</remarks>
+    [RequiresUnreferencedCode(WorkflowPersistenceRequirements.Reason)]
+    [RequiresDynamicCode(WorkflowPersistenceRequirements.Reason)]
     public static IWorkflowBuilder AddWorkflows(
         this IServiceCollection services, Action<WorkflowPersistenceOptions> configure)
     {

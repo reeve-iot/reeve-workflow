@@ -473,7 +473,7 @@ public sealed class WorkflowGraphExecutor
 
                 throw new SuspendedWorkflowException(
                     new SuspendResult(WorkflowSuspensionKind.Sleep,
-                        JsonSerializer.Serialize(sleep.Config, JsonOptions), sleep.Config.WakeAtUtc),
+                        JsonSerializer.Serialize(sleep.Config, CoreJson.Info<WorkflowSleepConfig>()), sleep.Config.WakeAtUtc),
                     node.NodeId, executionId, workflowId, sleep.StatePayloadJson)
                 {
                     RecordedStep = StepAddedSince(executionSteps, stepsBeforePark)
@@ -711,17 +711,10 @@ public sealed class WorkflowGraphExecutor
 
                 _metrics.RecordNodeError(node.Shape.BlockTypeId, errorPolicy.Policy.ToString(), caught, ex.GetType().Name);
 
-                var errorJsonObj = new
-                {
-                    type = ex.GetType().Name,
-                    message = errorMessage,
-                    blockTypeId = node.Shape.BlockTypeId,
-                    nodeId = node.NodeId,
-                    caughtBy = caughtBy,
-                    policy = errorPolicy.Policy.ToString(),
-                    timestampUtc = endedAt
-                };
-                var errorJson = JsonSerializer.Serialize(errorJsonObj, JsonOptions);
+                var errorJson = JsonSerializer.Serialize(
+                    new WorkflowNodeErrorNote(ex.GetType().Name, errorMessage, node.Shape.BlockTypeId, node.NodeId, caughtBy,
+                        errorPolicy.Policy.ToString(), endedAt),
+                    CoreJson.Info<WorkflowNodeErrorNote>());
 
                 var stackTrace = ex.StackTrace;
                 if (stackTrace != null && stackTrace.Length > 8000)
@@ -1093,7 +1086,7 @@ public sealed class WorkflowGraphExecutor
                     JsonValueKind.True => true,
                     JsonValueKind.False => false,
                     JsonValueKind.Null => null,
-                    JsonValueKind.Object => prop.Value.Deserialize<Dictionary<string, object?>>(JsonOptions),
+                    JsonValueKind.Object => prop.Value.Deserialize(CoreJson.Info<Dictionary<string, object?>>()),
                     _ => prop.Value.Clone()
                 };
                 defaultOutputs[prop.Name] = value;

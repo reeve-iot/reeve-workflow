@@ -80,8 +80,8 @@ internal static class WorkflowContinuation
             return [];
         try
         {
-            var frames = JsonSerializer.Deserialize<List<WorkflowContinuationFrame>>(
-                continuationJson, WorkflowGraphHelpers.JsonOptions);
+            var frames = JsonSerializer.Deserialize(
+                continuationJson, CoreJson.Info<List<WorkflowContinuationFrame>>());
             return frames is null || frames.Any(frame => frame is null or { SubCanvas: null } or { NodeInFlight: null }
                     or { PreviousOutputsJson: null } or { CompletedBySubCanvas: null })
                 ? []
@@ -94,7 +94,7 @@ internal static class WorkflowContinuation
     }
 
     public static string? Write(IReadOnlyList<WorkflowContinuationFrame> frames) =>
-        frames.Count == 0 ? null : JsonSerializer.Serialize(frames, WorkflowGraphHelpers.JsonOptions);
+        frames.Count == 0 ? null : JsonSerializer.Serialize(frames, CoreJson.Info<IReadOnlyList<WorkflowContinuationFrame>>());
 
     public static IReadOnlyList<WorkflowContinuationFrame> WithResumedNode(
         IReadOnlyList<WorkflowContinuationFrame> frames, CompiledNode node, IReadOnlyDictionary<string, object?> outputs)

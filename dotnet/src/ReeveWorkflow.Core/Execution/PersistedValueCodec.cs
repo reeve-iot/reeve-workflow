@@ -104,13 +104,13 @@ internal static class PersistedValueCodec
             if (triggerId.HasValue)
             {
                 writer.WritePropertyName(TriggerEnvelope.TriggerIdKey);
-                JsonSerializer.Serialize(writer, triggerId.Value, WorkflowGraphHelpers.JsonOptions);
+                JsonSerializer.Serialize(writer, triggerId.Value, CoreJson.Info<Guid>());
             }
 
             if (envelope is not null)
             {
                 writer.WritePropertyName(TriggerEnvelope.FiredAtKey);
-                JsonSerializer.Serialize(writer, envelope.FiredAtUtc, WorkflowGraphHelpers.JsonOptions);
+                JsonSerializer.Serialize(writer, envelope.FiredAtUtc, CoreJson.Info<DateTimeOffset>());
                 if (envelope.Payload.Count > 0)
                 {
                     writer.WritePropertyName(TriggerEnvelope.PayloadKey);
@@ -138,7 +138,7 @@ internal static class PersistedValueCodec
         if (type is not null && (value is null || !type.IsJsonSerializable || type.ClrType.IsInstanceOfType(type.Normalised(value))))
             type.WriteTo(writer, value);
         else
-            JsonSerializer.Serialize(writer, value, WorkflowGraphHelpers.JsonOptions);
+            JsonSerializer.Serialize(writer, value, CoreJson.Any);
     }
 
     internal static Dictionary<string, IReadOnlyDictionary<string, object?>> ReadNodeOutputs(

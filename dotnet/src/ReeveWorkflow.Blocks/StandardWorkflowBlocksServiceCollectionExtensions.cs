@@ -58,14 +58,15 @@ public static class StandardWorkflowBlocksServiceCollectionExtensions
         return services;
     }
 
-    private static IWorkflowBlockFactory Build(IServiceProvider services, Type replacement, string blockTypeId)
+    private static IWorkflowBlockFactory Build(
+        IServiceProvider services, (Type Type, Func<IServiceProvider, IWorkflowBlockFactory> Create) replacement, string blockTypeId)
     {
-        var factory = (IWorkflowBlockFactory)ActivatorUtilities.CreateInstance(services, replacement);
+        var factory = replacement.Create(services);
 
         if (!string.Equals(factory.BlockTypeId, blockTypeId, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                $"'{replacement.FullName}' was registered as the replacement for block type id '{blockTypeId}', "
+                $"'{replacement.Type.FullName}' was registered as the replacement for block type id '{blockTypeId}', "
                 + $"but it declares BlockTypeId '{factory.BlockTypeId}'. Taking its own id would add a block "
                 + $"nothing references and leave '{blockTypeId}' with none.");
         }

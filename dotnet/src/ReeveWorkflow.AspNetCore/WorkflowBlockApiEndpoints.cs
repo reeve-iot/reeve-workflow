@@ -34,7 +34,7 @@ public static class WorkflowBlockApiEndpoints
         return group;
     }
 
-    private static Ok<IReadOnlyCollection<WorkflowBlockTypeResponse>> GetBlockTypes(
+    private static HttpJsonResult<IReadOnlyCollection<WorkflowBlockTypeResponse>> GetBlockTypes(
         [FromServices] IWorkflowBlocks blocks) =>
-        TypedResults.Ok(WorkflowBlockDescription.Describe(blocks.GetAll()));
+        HttpJson.Ok(WorkflowBlockDescription.Describe(blocks.GetAll()));
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -9,6 +10,9 @@ using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.Core.Hosting;
 
 namespace ReeveWorkflow.History;
+
+[JsonSerializable(typeof(Dictionary<Guid, Guid>))]
+internal sealed partial class HistoryJsonContext : JsonSerializerContext;
 
 /// <summary>Deletes superseded workflow versions. A version goes only if no run that has not ended pins it in its
 /// manifest when the sweep reads the pins, and if, in the statement that deletes it, no workflow names it current or
@@ -173,7 +177,7 @@ public sealed class WorkflowVersionRetentionService(
         var pinned = new HashSet<Guid>();
         foreach (var manifest in manifests)
         {
-            if (JsonSerializer.Deserialize<Dictionary<Guid, Guid>>(manifest) is { } read)
+            if (JsonSerializer.Deserialize(manifest, HistoryJsonContext.Default.DictionaryGuidGuid) is { } read)
                 pinned.UnionWith(read.Values);
         }
 

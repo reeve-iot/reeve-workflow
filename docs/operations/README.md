@@ -11,6 +11,7 @@ references and a schema the library owns in the host's database.
 | [clustering.md](clustering.md) | Running several replicas: the cluster seams, Redis and PostgreSQL backends, failure behaviour, handover. |
 | [parking.md](parking.md) | Durable sleep and parked waits: when a sleep leaves the process, turning parking on and off. |
 | [upgrading.md](upgrading.md) | Versioning, schema migrations, rolling upgrades, the compilation sweep. |
+| [native-aot.md](native-aot.md) | Which packages run in a NativeAOT or trimmed host, registering value-type port types, JSON metadata. |
 | [../faq.md](../faq.md) | Known problems (symptom, cause, fix) and common questions. |
 
 [../architecture/README.md](../architecture/README.md) gives an overview of how the engine runs a workflow
@@ -21,7 +22,7 @@ real PostgreSQL and Redis, is in [../../examples/dispatch-host/README.md](../../
 
 | Component | Requirement |
 | --- | --- |
-| NuGet packages | .NET 11. Each package carries `lib/net11.0` only, so the host targets `net11.0` or later and runs on the .NET 11 runtime (ASP.NET Core for `ReeveWorkflow.AspNetCore` and `ReeveWorkflow.Editor`). The packages are built against EF Core 11 and Npgsql 11, so the host's own EF Core and Npgsql references are 11.x too. |
+| NuGet packages | .NET 11. Each package carries `lib/net11.0` only and is marked AOT-compatible (the EF Core persistence still needs dynamic code; see [native-aot.md](native-aot.md)), so the host targets `net11.0` or later and runs on the .NET 11 runtime (ASP.NET Core for `ReeveWorkflow.AspNetCore` and `ReeveWorkflow.Editor`). The packages are built against EF Core 11 and Npgsql 11, so the host's own EF Core and Npgsql references are 11.x too. |
 | `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | PostgreSQL with the TimescaleDB extension available (the test suites run PostgreSQL 18 with TimescaleDB). The library's migration runs `CREATE EXTENSION` for TimescaleDB and makes the execution-step table a hypertable, so the migrating role must be allowed to create the extension. A server without TimescaleDB fails the first migration. |
 | `ReeveWorkflow.Npgsql` | PostgreSQL (advisory locks), reachable on a connection of its own. Depends on `Reeve.EntityFrameworkCore.AdvisoryLocks`, which comes from nuget.org. |
 | `ReeveWorkflow.Redis` | A Redis server (the test suites run Redis 7) and an `IConnectionMultiplexer` (StackExchange.Redis 3.x) registered by the host. |

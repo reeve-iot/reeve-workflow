@@ -145,7 +145,7 @@ public static class WorkflowRunCheckpoint
         try
         {
             using var writer = new Utf8JsonWriter(buffer);
-            JsonSerializer.Serialize(writer, payload, WorkflowGraphHelpers.JsonOptions);
+            JsonSerializer.Serialize(writer, payload, CoreJson.Info<WorkflowSuspensionStatePayload>());
             writer.Flush();
             return buffer;
         }
@@ -218,7 +218,7 @@ public static class WorkflowRunCheckpoint
             return null;
         try
         {
-            var payload = JsonSerializer.Deserialize<WorkflowSuspensionStatePayload>(checkpointJson, WorkflowGraphHelpers.JsonOptions);
+            var payload = JsonSerializer.Deserialize(checkpointJson, CoreJson.Info<WorkflowSuspensionStatePayload>());
             return payload is { CheckpointFormat: Format, NodeInFlight: not null, JournalExecutionId: not null, PreviousOutputsJson: not null }
                 ? payload
                 : null;
@@ -260,5 +260,5 @@ public static class WorkflowRunCheckpoint
         };
 
     private static string Serialize(WorkflowSuspensionStatePayload payload) =>
-        JsonSerializer.Serialize(payload, WorkflowGraphHelpers.JsonOptions);
+        JsonSerializer.Serialize(payload, CoreJson.Info<WorkflowSuspensionStatePayload>());
 }

@@ -133,7 +133,7 @@ internal static class WorkflowStartArguments
         {
             try
             {
-                return Read(JsonSerializer.SerializeToElement(field, field.GetType(), WorkflowGraphHelpers.JsonOptions), type, vocabulary,
+                return Read(JsonSerializer.SerializeToElement(field, CoreJson.Any), type, vocabulary,
                     out value, out received);
             }
             catch (Exception ex) when (ex is NotSupportedException or JsonException or InvalidOperationException)

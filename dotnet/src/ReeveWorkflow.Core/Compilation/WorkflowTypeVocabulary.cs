@@ -234,39 +234,43 @@ public sealed class WorkflowTypeVocabulary : IPortTermVocabulary, ICapabilityCla
         {
             var node = chain[i];
             var core = node.IsNullable ? node.WithoutNullable() : node;
-            Type? clr;
+            PortClrShape? shape;
             System.Text.Json.Serialization.Metadata.JsonTypeInfo? info = null;
             if (node.IsCollection)
             {
-                clr = built is null ? null : typeof(IReadOnlyList<>).MakeGenericType(built.ClrType);
+                shape = built?.Shape.Collection;
             }
             else if (node.IsMap)
             {
-                clr = built is null ? null : typeof(IReadOnlyDictionary<,>).MakeGenericType(typeof(string), built.ClrType);
+                shape = built?.Shape.Map;
             }
             else
             {
-                clr = node.Kind == PortTermKind.Atom ? atomTypes.GetValueOrDefault(node.Name)
-                    : Table.TryGetConstructor(node.Name, out var head) ? head.Erasure : null;
-                if (clr is not null && Implements(core, WorkflowCapability.JsonSerializable))
+                shape = HeadShapeOf(node);
+                if (shape is not null && Implements(core, WorkflowCapability.JsonSerializable))
                 {
-                    var lifted = node.IsNullable && clr.IsValueType && Nullable.GetUnderlyingType(clr) is null ? typeof(Nullable<>).MakeGenericType(clr) : clr;
-                    info = owners.GetValueOrDefault(core.Name) == Library ? WorkflowDateTimeText.Options.GetTypeInfo(lifted)
+                    info = owners.GetValueOrDefault(core.Name) == Library
+                        ? WorkflowDateTimeText.Options.GetTypeInfo((node.IsNullable ? shape.Lifted : shape).Type)
                         : JsonTypeInfos.GetValueOrDefault(core.Name);
                 }
             }
 
-            if (clr is null)
+            if (shape is null)
                 return null;
-            var type = node.IsNullable && clr.IsValueType && Nullable.GetUnderlyingType(clr) is null
-                ? typeof(Nullable<>).MakeGenericType(clr)
-                : clr;
+            var type = node.IsNullable ? shape.Lifted : shape;
             built = node.IsMap
                 ? new ClosedPortType(node, type, null, null, built, ClosedTypeOf(PortTerm.Atom("String")))
                 : new ClosedPortType(node, type, node.IsCollection ? built : null, info);
         }
 
         return built;
+    }
+
+    private PortClrShape? HeadShapeOf(PortTerm node)
+    {
+        var clr = node.Kind == PortTermKind.Atom ? atomTypes.GetValueOrDefault(node.Name)
+            : Table.TryGetConstructor(node.Name, out var head) ? head.Erasure : null;
+        return clr is null ? null : PortClrShape.Of(clr);
     }
 
     internal PortConversion? ConversionOf(PortTerm from, PortTerm to)
@@ -291,27 +295,19 @@ public sealed class WorkflowTypeVocabulary : IPortTermVocabulary, ICapabilityCla
         for (var node = canonical; node is not null; node = node.LastArgument)
             chain.Add(node);
 
-        Type? built = null;
+        PortClrShape? built = null;
         for (var i = chain.Count - 1; i >= 0; i--)
         {
             var node = chain[i];
-            Type? clr;
-            if (node.Kind == PortTermKind.Atom)
-                clr = atomTypes.GetValueOrDefault(node.Name);
-            else if (node.IsCollection)
-                clr = built is null ? null : typeof(IReadOnlyList<>).MakeGenericType(built);
-            else if (node.IsMap)
-                clr = built is null ? null : typeof(IReadOnlyDictionary<,>).MakeGenericType(typeof(string), built);
-            else
-                clr = Table.TryGetConstructor(node.Name, out var head) ? head.Erasure : null;
-            if (clr is null)
+            var shape = node.IsCollection ? built?.Collection
+                : node.IsMap ? built?.Map
+                : HeadShapeOf(node);
+            if (shape is null)
                 return null;
-            built = node.IsNullable && clr.IsValueType && Nullable.GetUnderlyingType(clr) is null
-                ? typeof(Nullable<>).MakeGenericType(clr)
-                : clr;
+            built = node.IsNullable ? shape.Lifted : shape;
         }
 
-        return built;
+        return built?.Type;
     }
 
     /// <summary>Why <paramref name="term"/> is not made of registered types, or null when it is; see

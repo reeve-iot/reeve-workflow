@@ -1,17 +1,13 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace ReeveWorkflow.Http;
 
 internal static class JsonRequestBody
 {
-    private static readonly ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> Strict = new();
-
     internal static async Task<(T? Body, IResult? Refusal)> ReadAsync<T>(
         HttpContext context, bool optional, Func<string, IResult> refuse, CancellationToken cancellationToken)
         where T : class
@@ -25,7 +21,7 @@ internal static class JsonRequestBody
 
         try
         {
-            var body = await request.ReadFromJsonAsync<T>(Refusing(context), cancellationToken).ConfigureAwait(false);
+            var body = await request.ReadFromJsonAsync(HttpJson.Info<T>(context), cancellationToken).ConfigureAwait(false);
             return body is null && !optional ? (null, refuse("A request body is required.")) : (body, null);
         }
         catch (JsonException exception)
@@ -45,12 +41,6 @@ internal static class JsonRequestBody
             return (null, refuse("The request body could not be read."));
         }
     }
-
-    private static JsonSerializerOptions Refusing(HttpContext context) =>
-        Strict.GetValue(
-            context.RequestServices.GetService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>()?.Value.SerializerOptions
-                ?? JsonSerializerOptions.Web,
-            source => new JsonSerializerOptions(source) { AllowDuplicateProperties = false });
 
     private static string Detail(JsonException exception)
     {

@@ -6,6 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>ReeveWorkflow.Blocks</PackageId>
     <Description>The blocks every workflow host ends up writing: branches, loops, Try/Catch, conversions, arithmetic, JSON and an HTTP call. Opt-in, and any one of them is replaceable by name.</Description>
   </PropertyGroup>

@@ -109,7 +109,7 @@ internal static class WorkflowRunParking
 
         try
         {
-            var payload = JsonSerializer.Deserialize<WorkflowSuspensionStatePayload>(statePayloadJson, WorkflowGraphHelpers.JsonOptions);
+            var payload = JsonSerializer.Deserialize(statePayloadJson, CoreJson.Info<WorkflowSuspensionStatePayload>());
             if (payload is null)
                 return (statePayloadJson, variablesJson, nested);
 
@@ -121,7 +121,7 @@ internal static class WorkflowRunParking
 
             statePayloadJson = JsonSerializer.Serialize(
                 payload.Relinked(request.StateExecutionId ?? payload.ExecutionStateId, request.ParentExecutionId ?? payload.ParentExecutionId),
-                WorkflowGraphHelpers.JsonOptions);
+                CoreJson.Info<WorkflowSuspensionStatePayload>());
         }
         catch (Exception relinkEx)
         {

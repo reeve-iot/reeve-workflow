@@ -37,11 +37,11 @@ public static class WorkflowDurableSleep
 
         try
         {
-            var payload = JsonSerializer.Deserialize<WorkflowSuspensionStatePayload>(statePayloadJson, JsonOptions);
+            var payload = JsonSerializer.Deserialize(statePayloadJson, CoreJson.Info<WorkflowSuspensionStatePayload>());
             if (payload == null)
                 return (statePayloadJson, variablesJson);
 
-            return (JsonSerializer.Serialize(payload.WithExecutionStateId(stateExecutionId.Value), JsonOptions),
+            return (JsonSerializer.Serialize(payload.WithExecutionStateId(stateExecutionId.Value), CoreJson.Info<WorkflowSuspensionStatePayload>()),
                 string.IsNullOrWhiteSpace(payload.VariablesJson) ? "{}" : payload.VariablesJson);
         }
         catch (Exception ex)
@@ -275,7 +275,7 @@ public static class WorkflowDurableSleep
             [WorkflowResumeDecisions.OutcomeKey] = WorkflowWaitOutcomes.Satisfied,
             [WorkflowResumeDecisions.ResumeReasonKey] = ResumeReason,
             [DurationKey] = durationMs
-        }, JsonOptions);
+        }, CoreJson.Info<Dictionary<string, object?>>());
     }
 
     /// <summary>The outputs the woken sleep node reports: the same keys and value types the block reports when it
@@ -308,7 +308,7 @@ public static class WorkflowDurableSleep
     {
         try
         {
-            return JsonSerializer.Deserialize<WorkflowSleepConfig>(configJson, JsonOptions)?.DurationMs;
+            return JsonSerializer.Deserialize(configJson, CoreJson.Info<WorkflowSleepConfig>())?.DurationMs;
         }
         catch (JsonException)
         {

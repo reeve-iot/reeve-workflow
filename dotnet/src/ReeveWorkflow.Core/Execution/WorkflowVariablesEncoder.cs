@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Execution;
 
@@ -10,12 +11,6 @@ namespace ReeveWorkflow.Core.Execution;
 public static class WorkflowVariablesEncoder
 {
     private static readonly JsonWriterOptions WriterOptions = new() { Indented = false };
-
-    private static readonly JsonSerializerOptions SerialiserOptions = new()
-    {
-        PropertyNamingPolicy = null,
-        WriteIndented = false
-    };
 
     /// <summary>Serialises <paramref name="variables"/> to canonical JSON; <c>{}</c> for null/empty.</summary>
     public static string Encode(IReadOnlyDictionary<string, object?>? variables)
@@ -108,7 +103,7 @@ public static class WorkflowVariablesEncoder
                 WriteJsonElement(writer, element);
                 break;
             default:
-                JsonSerializer.Serialize(writer, value, value.GetType(), SerialiserOptions);
+                JsonSerializer.Serialize(writer, value, CoreJson.PlainAny);
                 break;
         }
     }

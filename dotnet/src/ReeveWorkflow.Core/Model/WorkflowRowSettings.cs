@@ -94,7 +94,7 @@ public static class WorkflowRowSettings
             WorkflowRetryPolicy? policy;
             try
             {
-                policy = document.RootElement.Deserialize<WorkflowRetryPolicy>(JsonMembers.Refusing(WorkflowGraphHelpers.JsonOptions));
+                policy = document.RootElement.Deserialize(CoreJson.Refusing<WorkflowRetryPolicy>(WorkflowGraphHelpers.JsonOptions));
             }
             catch (JsonException exception)
             {

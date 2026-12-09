@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Execution;
 
@@ -11,7 +12,8 @@ public static class PayloadSanitizer
     private const int MaxSanitizeDepth = 64;
     private const int MaxJsonParseDepth = 128;
     private const string DepthLimitMarker = "[unserializable]";
-    private static readonly JsonSerializerOptions SanitizerJsonOptions = new() { MaxDepth = MaxJsonParseDepth };
+    private static readonly System.Text.Json.Serialization.Metadata.JsonTypeInfo<object?> SanitizerJson =
+        CoreJson.PlainAnyWith(new JsonSerializerOptions { MaxDepth = MaxJsonParseDepth });
     private const string MaskedValue = "***";
 
     public static string? SerializeAndSanitize(IReadOnlyDictionary<string, object?> data, int maxValueBytes)
@@ -59,7 +61,7 @@ public static class PayloadSanitizer
 
         try
         {
-            var json = JsonSerializer.SerializeToNode(value, SanitizerJsonOptions);
+            var json = JsonSerializer.SerializeToNode(value, SanitizerJson);
             if (json is not null)
                 WalkAndMask(json, 0);
             if (json is JsonValue jv && jv.TryGetValue<string>(out var str))

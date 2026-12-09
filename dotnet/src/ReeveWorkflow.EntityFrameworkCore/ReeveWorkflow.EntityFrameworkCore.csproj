@@ -6,6 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>ReeveWorkflow.EntityFrameworkCore</PackageId>
     <Description>Entity Framework Core persistence for the workflow engine: the nine tables it owns. Takes no dependency on TimescaleDB; running without it is supported.</Description>
   </PropertyGroup>

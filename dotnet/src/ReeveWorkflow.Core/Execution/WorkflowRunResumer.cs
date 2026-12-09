@@ -283,7 +283,7 @@ public sealed class WorkflowRunResumer(
         WorkflowSuspensionStatePayload payload;
         try
         {
-            payload = JsonSerializer.Deserialize<WorkflowSuspensionStatePayload>(ctx.StatePayloadJson, JsonOptions)
+            payload = JsonSerializer.Deserialize(ctx.StatePayloadJson, CoreJson.Info<WorkflowSuspensionStatePayload>())
                 ?? throw new InvalidOperationException("State payload deserialized to null.");
             manifestJson = payload.PinnedVersionsJson;
             stateExecutionId = payload.ExecutionStateId;

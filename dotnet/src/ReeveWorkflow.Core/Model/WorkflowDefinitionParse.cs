@@ -8,7 +8,7 @@ internal static class WorkflowDefinitionParse
     {
         try
         {
-            return JsonSerializer.Deserialize<WorkflowDefinition>(text, WorkflowGraphHelpers.JsonOptions);
+            return JsonSerializer.Deserialize(text, CoreJson.Info<WorkflowDefinition>());
         }
         catch (WorkflowValidationException ex)
         {
@@ -20,7 +20,7 @@ internal static class WorkflowDefinitionParse
     {
         try
         {
-            return element.Deserialize<WorkflowDefinition>(WorkflowGraphHelpers.JsonOptions);
+            return element.Deserialize(CoreJson.Info<WorkflowDefinition>());
         }
         catch (WorkflowValidationException ex)
         {

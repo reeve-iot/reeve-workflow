@@ -6,6 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>ReeveWorkflow.EntityFrameworkCore.PostgreSql</PackageId>
     <Description>The workflow engine's PostgreSQL schema: the library's own EF Core migrations, the history table that records them, and the TimescaleDB hypertable for the execution-step table. One call, AddPostgreSqlSchema(), after AddWorkflows; the host writes no migrations of its own. TimescaleDB is required.</Description>
   </PropertyGroup>

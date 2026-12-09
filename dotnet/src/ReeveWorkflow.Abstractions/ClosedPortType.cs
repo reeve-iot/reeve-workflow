@@ -10,24 +10,28 @@ namespace ReeveWorkflow.Abstractions;
 /// of it is built and written. A block reads these from <see cref="WorkflowBlockContext.Types"/> to build each output in
 /// its term's CLR type: a collection through <see cref="CreateList"/>, a <c>Json</c> output through <see cref="ToJson"/>.</summary>
 /// <remarks>Built by the library once per closed term when a node compiles, so a run builds values with no reflection.
-/// Its CLR type is composed at run time, so only the workflow engine, which runs JIT-compiled, builds one; a block that is
-/// handed one uses it without a trim or AOT warning.</remarks>
-[RequiresUnreferencedCode("A closed port type reads the runtime shape of the values it is handed, a map by the dictionary interface its type implements, and builds JSON metadata for its CLR type by reflection.")]
-[RequiresDynamicCode("A closed term's CLR type is composed when a node compiles, so its lists, maps and JSON metadata are instantiated over it at run time.")]
+/// A collection or map type is composed over reference types only, so it is built the same way under NativeAOT.</remarks>
 public sealed class ClosedPortType
 {
     private readonly JsonTypeInfo? ownInfo;
     private readonly ClosedPortType leaf;
-    private IListFactory? lists;
-    private IMapFactory? maps;
     private JsonTypeInfo? written;
 
     internal ClosedPortType(
         PortTerm term, Type clrType, ClosedPortType? elementType, JsonTypeInfo? jsonTypeInfo,
         ClosedPortType? valueType = null, ClosedPortType? keyType = null)
+        : this(term, PortClrShape.Of(clrType) ?? throw new ArgumentException(
+            $"The CLR type '{clrType.Name}' is a value type this process cannot compose collections of without generating code.", nameof(clrType)),
+            elementType, jsonTypeInfo, valueType, keyType)
+    {
+    }
+
+    internal ClosedPortType(
+        PortTerm term, PortClrShape shape, ClosedPortType? elementType, JsonTypeInfo? jsonTypeInfo,
+        ClosedPortType? valueType = null, ClosedPortType? keyType = null)
     {
         Term = term;
-        ClrType = clrType;
+        Shape = shape;
         ElementType = elementType;
         ValueType = valueType;
         KeyType = keyType;
@@ -42,10 +46,12 @@ public sealed class ClosedPortType
     /// <summary>The CLR type a value of <see cref="Term"/> has: <c>long</c> for <c>Int</c>, <c>IReadOnlyList&lt;long&gt;</c> for
     /// <c>Collection&lt;Int&gt;</c>, <c>IReadOnlyDictionary&lt;string, long&gt;</c> for <c>Map&lt;String,Int&gt;</c>,
     /// <c>Nullable&lt;long&gt;</c> for <c>Int?</c>, a host atom's registered type.</summary>
-    public Type ClrType { get; }
+    public Type ClrType => Shape.Type;
+
+    internal PortClrShape Shape { get; }
 
     /// <summary>Writes a value of <see cref="ClrType"/> as JSON; null when <see cref="Term"/> is not JsonSerializable.</summary>
-    public JsonTypeInfo? JsonTypeInfo => leaf.ownInfo is null ? null : !IsContainer ? ownInfo : written ??= WrittenBy(ClrType, this);
+    public JsonTypeInfo? JsonTypeInfo => leaf.ownInfo is null ? null : !IsContainer ? ownInfo : written ??= Shape.WrittenBy(this, WorkflowDateTimeText.Options);
 
     internal bool IsJsonSerializable => leaf.ownInfo is not null;
 
@@ -73,8 +79,7 @@ public sealed class ClosedPortType
         ArgumentNullException.ThrowIfNull(items);
         if (ElementType is null)
             throw new InvalidOperationException($"The term '{Term}' is not a collection.");
-        lists ??= (IListFactory)Activator.CreateInstance(typeof(ListFactory<>).MakeGenericType(ElementType.ClrType))!;
-        var list = lists.Create();
+        var list = ElementType.Shape.NewList();
         var index = 0;
         foreach (var item in items)
         {
@@ -97,7 +102,6 @@ public sealed class ClosedPortType
         ArgumentNullException.ThrowIfNull(entries);
         if (ValueType is null)
             throw new InvalidOperationException($"The term '{Term}' is not a map.");
-        maps ??= (IMapFactory)Activator.CreateInstance(typeof(MapFactory<>).MakeGenericType(ValueType.ClrType))!;
         var admitted = new List<KeyValuePair<string, object?>>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (key, value) in entries)
@@ -109,7 +113,7 @@ public sealed class ClosedPortType
             admitted.Add(new(key, ValueType.Admit(value, 0, key)));
         }
 
-        return maps.Create(admitted);
+        return ValueType.Shape.NewMap(admitted);
     }
 
     /// <summary>The value written as JSON with <see cref="JsonTypeInfo"/>, a collection element by element; null for a null
@@ -338,8 +342,8 @@ public sealed class ClosedPortType
 
     private static IEnumerator<KeyValuePair<string?, object?>>? Members(ClosedPortType type, object value)
     {
-        if (type.ValueType is not null)
-            return PortMaps.TryEntries(value, out var entries) ? Keyed(entries) : null;
+        if (type.ValueType is { } valueType)
+            return PortMaps.TryEntries(value, valueType, out var entries) ? Keyed(entries) : null;
         return value is IEnumerable and not string && !PortMaps.IsMap(value) ? Unkeyed((IEnumerable)value) : null;
     }
 
@@ -496,65 +500,5 @@ public sealed class ClosedPortType
         if (!ClrType.IsInstanceOfType(normalised))
             throw new ArgumentException($"A {value.GetType().Name} is not a value of '{Term}'.");
         JsonSerializer.Serialize(writer, normalised, ownInfo!);
-    }
-
-    private static JsonTypeInfo WrittenBy(Type clrType, ClosedPortType owner)
-    {
-        var converter = (JsonConverter)Activator.CreateInstance(typeof(TermConverter<>).MakeGenericType(clrType), owner)!;
-        var options = new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
-        options.Converters.Add(converter);
-        return options.GetTypeInfo(clrType);
-    }
-
-    private interface IListFactory
-    {
-        IList Create();
-    }
-
-    private sealed class ListFactory<T> : IListFactory
-    {
-        public IList Create() => new List<T>();
-    }
-
-    private interface IMapFactory
-    {
-        System.Collections.IEnumerable Create(List<KeyValuePair<string, object?>> entries);
-    }
-
-    private sealed class MapFactory<T> : IMapFactory
-    {
-        public System.Collections.IEnumerable Create(List<KeyValuePair<string, object?>> entries)
-        {
-            var built = new KeyValuePair<string, T>[entries.Count];
-            var positions = new Dictionary<string, int>(entries.Count, StringComparer.Ordinal);
-            for (var i = 0; i < built.Length; i++)
-            {
-                built[i] = new(entries[i].Key, (T)entries[i].Value!);
-                positions[entries[i].Key] = i;
-            }
-
-            return new MapValue<T>(built, positions);
-        }
-    }
-
-    private sealed class TermConverter<T>(ClosedPortType owner) : JsonConverter<T>
-    {
-        public override bool HandleNull => true;
-
-        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            using var document = JsonDocument.ParseValue(ref reader);
-            return owner.TryFromJson(document.RootElement, out var value, out var reason)
-                ? (T)value!
-                : throw new JsonException($"A persisted value does not read as '{owner.Term}': {reason}.");
-        }
-
-        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
-        {
-            if (value is null)
-                writer.WriteNullValue();
-            else
-                owner.Write(writer, value);
-        }
     }
 }

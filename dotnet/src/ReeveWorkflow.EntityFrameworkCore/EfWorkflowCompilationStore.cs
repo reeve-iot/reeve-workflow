@@ -218,8 +218,8 @@ public sealed class EfWorkflowCompilationStore(
     private static void Apply(WorkflowCompilation row, CompilationVerdict verdict)
     {
         row.IsValid = verdict.IsValid;
-        row.DiagnosticsJson = ToJson(verdict.Diagnostics);
-        row.BlockSourcesJson = ToJson(verdict.BlockSources);
+        row.DiagnosticsJson = JsonSerializer.Serialize(verdict.Diagnostics, CoreJson.Info<IReadOnlyList<CompilationDiagnostic>>());
+        row.BlockSourcesJson = JsonSerializer.Serialize(verdict.BlockSources, CoreJson.Info<IReadOnlyList<string>>());
         row.CompilerVersion = verdict.CompilerVersion;
         row.CompiledAtUtc = verdict.CompiledAtUtc;
     }
@@ -235,8 +235,6 @@ public sealed class EfWorkflowCompilationStore(
         Apply(row, verdict);
         return row;
     }
-
-    private static string ToJson<T>(T value) => JsonSerializer.Serialize(value, WorkflowGraphHelpers.JsonOptions);
 
     private static IEnumerable<(string Site, string? Text)> StringsOf(CompilationVerdict verdict)
     {
@@ -280,8 +278,8 @@ public sealed class EfWorkflowCompilationStore(
         row.DefinitionDigest,
         row.DependencyHash,
         row.IsValid,
-        JsonSerializer.Deserialize<IReadOnlyList<CompilationDiagnostic>>(row.DiagnosticsJson, WorkflowGraphHelpers.JsonOptions) ?? [],
-        JsonSerializer.Deserialize<IReadOnlyList<string>>(row.BlockSourcesJson, WorkflowGraphHelpers.JsonOptions) ?? [],
+        JsonSerializer.Deserialize(row.DiagnosticsJson, CoreJson.Info<IReadOnlyList<CompilationDiagnostic>>()) ?? [],
+        JsonSerializer.Deserialize(row.BlockSourcesJson, CoreJson.Info<IReadOnlyList<string>>()) ?? [],
         row.CompilerVersion,
         row.CompiledAtUtc);
 }

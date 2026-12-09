@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.DependencyInjection;
 using ReeveWorkflow.Abstractions;
 
 namespace ReeveWorkflow.Blocks;
@@ -7,7 +9,7 @@ namespace ReeveWorkflow.Blocks;
 public sealed class StandardWorkflowBlockOptions
 {
     private readonly IReadOnlySet<string> knownBlockTypeIds;
-    private readonly Dictionary<string, Type> replacements = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (Type Type, Func<IServiceProvider, IWorkflowBlockFactory> Create)> replacements = new(StringComparer.OrdinalIgnoreCase);
 
     internal StandardWorkflowBlockOptions(IReadOnlySet<string> knownBlockTypeIds) =>
         this.knownBlockTypeIds = knownBlockTypeIds;
@@ -17,7 +19,7 @@ public sealed class StandardWorkflowBlockOptions
     /// <param name="blockTypeId">An id this package carries. One it does not carry throws here, at the call:
     /// a mistyped id must not leave the standard block quietly in place beside a replacement nothing reaches.</param>
     /// <exception cref="ArgumentException">The id is not one of the standard blocks.</exception>
-    public StandardWorkflowBlockOptions Override<TFactory>(string blockTypeId)
+    public StandardWorkflowBlockOptions Override<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TFactory>(string blockTypeId)
         where TFactory : class, IWorkflowBlockFactory
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(blockTypeId);
@@ -30,10 +32,10 @@ public sealed class StandardWorkflowBlockOptions
                 nameof(blockTypeId));
         }
 
-        replacements[blockTypeId] = typeof(TFactory);
+        replacements[blockTypeId] = (typeof(TFactory), services => ActivatorUtilities.CreateInstance<TFactory>(services));
         return this;
     }
 
-    internal bool TryGetReplacement(string blockTypeId, out Type replacement) =>
+    internal bool TryGetReplacement(string blockTypeId, out (Type Type, Func<IServiceProvider, IWorkflowBlockFactory> Create) replacement) =>
         replacements.TryGetValue(blockTypeId, out replacement!);
 }

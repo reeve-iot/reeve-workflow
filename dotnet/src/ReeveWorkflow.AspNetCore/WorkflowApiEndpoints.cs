@@ -105,7 +105,7 @@ public static class WorkflowApiEndpoints
         if (!TryGetUserId(user, out var userId))
             return TypedResults.Unauthorized();
 
-        return TypedResults.Ok(await catalog.GetWorkflowsAsync(userId, cancellationToken));
+        return HttpJson.Ok(await catalog.GetWorkflowsAsync(userId, cancellationToken));
     }
 
     private static async Task<IResult> GetWorkflowAsync(
@@ -116,7 +116,7 @@ public static class WorkflowApiEndpoints
 
         try
         {
-            return TypedResults.Ok(await catalog.GetWorkflowAsync(userId, id, cancellationToken));
+            return HttpJson.Ok(await catalog.GetWorkflowAsync(userId, id, cancellationToken));
         }
         catch (WorkflowNotFoundException)
         {
@@ -139,7 +139,7 @@ public static class WorkflowApiEndpoints
 
         try
         {
-            return TypedResults.Ok(
+            return HttpJson.Ok(
                 await catalog.GetExecutionsPagedAsync(userId, id, skip, take, hasErrors, status, cancellationToken));
         }
         catch (WorkflowNotFoundException)
@@ -156,7 +156,7 @@ public static class WorkflowApiEndpoints
 
         try
         {
-            return TypedResults.Ok(await catalog.GetExecutionAsync(userId, id, executionId, cancellationToken));
+            return HttpJson.Ok(await catalog.GetExecutionAsync(userId, id, executionId, cancellationToken));
         }
         catch (WorkflowNotFoundException)
         {
@@ -176,7 +176,7 @@ public static class WorkflowApiEndpoints
 
         try
         {
-            return TypedResults.Ok(await catalog.GetExecutionReplayAsync(userId, id, executionId, cancellationToken));
+            return HttpJson.Ok(await catalog.GetExecutionReplayAsync(userId, id, executionId, cancellationToken));
         }
         catch (WorkflowNotFoundException)
         {
@@ -201,7 +201,7 @@ public static class WorkflowApiEndpoints
 
         try
         {
-            return TypedResults.Ok(await catalog.GetWorkflowVersionsAsync(userId, id, page, pageSize, cancellationToken));
+            return HttpJson.Ok(await catalog.GetWorkflowVersionsAsync(userId, id, page, pageSize, cancellationToken));
         }
         catch (WorkflowNotFoundException)
         {
@@ -217,7 +217,7 @@ public static class WorkflowApiEndpoints
 
         try
         {
-            return TypedResults.Ok(await catalog.GetWorkflowVersionAsync(userId, id, versionNumber, cancellationToken));
+            return HttpJson.Ok(await catalog.GetWorkflowVersionAsync(userId, id, versionNumber, cancellationToken));
         }
         catch (WorkflowNotFoundException)
         {
@@ -238,7 +238,7 @@ public static class WorkflowApiEndpoints
 
         try
         {
-            return TypedResults.Ok(await catalog.DiffVersionsAsync(userId, id, versionA, versionB, cancellationToken));
+            return HttpJson.Ok(await catalog.DiffVersionsAsync(userId, id, versionA, versionB, cancellationToken));
         }
         catch (WorkflowNotFoundException)
         {
@@ -271,7 +271,7 @@ public static class WorkflowApiEndpoints
 
         try
         {
-            return TypedResults.Ok(await catalog.ValidateWorkflowImportAsync(
+            return HttpJson.Ok(await catalog.ValidateWorkflowImportAsync(
                 userId, dto.DefinitionJson, dto.InputParametersJson, dto.OutputParametersJson, cancellationToken));
         }
         catch (WorkflowDoesNotCompileException exception)
@@ -308,7 +308,7 @@ public static class WorkflowApiEndpoints
                 inputParameters: request?.InputParameters,
                 cancellationToken: cancellationToken);
 
-            return TypedResults.Ok(outputs);
+            return HttpJson.Ok(outputs);
         }
         catch (WorkflowNotFoundException)
         {
@@ -329,14 +329,14 @@ public static class WorkflowApiEndpoints
         }
         catch (WorkflowStartRefusedException exception)
         {
-            return TypedResults.Json(
+            return HttpJson.Json(
                 new ProblemDetails
                 {
                     Status = StatusCodes.Status403Forbidden,
                     Detail = exception.Message,
                     Extensions = { [WorkflowStartRefusedException.ProblemExtension] = exception.Code }
                 },
-                statusCode: StatusCodes.Status403Forbidden);
+                StatusCodes.Status403Forbidden);
         }
         catch (WorkflowDoesNotCompileException exception)
         {
@@ -355,14 +355,14 @@ public static class WorkflowApiEndpoints
             exception is WorkflowNodeExecutionException ||
             exception is SubCanvasRethrowException)
         {
-            return TypedResults.Ok((IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>());
+            return HttpJson.Ok((IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>());
         }
         catch (WorkflowConcurrencyException exception)
         {
-            return TypedResults.Json(
+            return HttpJson.Json(
                 new WorkflowConcurrencyConflictResponse(
                     exception.WorkflowId, exception.Mode, exception.Outcome, exception.Message),
-                statusCode: StatusCodes.Status409Conflict);
+                StatusCodes.Status409Conflict);
         }
         catch (WorkflowSupersededException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -376,19 +376,17 @@ public static class WorkflowApiEndpoints
         return Guid.TryParse(value, out userId);
     }
 
-    private static JsonHttpResult<ProblemDetails> WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
+    private static HttpJsonResult<ProblemDetails> WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
 
-    private static JsonHttpResult<ProblemDetails> Problem(int statusCode, string detail) =>
-        TypedResults.Json(
-            new ProblemDetails { Status = statusCode, Detail = ScrubParameterSuffix(detail) },
-            statusCode: statusCode);
+    private static HttpJsonResult<ProblemDetails> Problem(int statusCode, string detail) =>
+        HttpJson.Json(new ProblemDetails { Status = statusCode, Detail = ScrubParameterSuffix(detail) }, statusCode);
 
-    private static JsonHttpResult<CompilationProblemDetails> CompilationProblem(string detail, IReadOnlyList<CompilationDiagnostic> diagnostics)
+    private static HttpJsonResult<CompilationProblemDetails> CompilationProblem(string detail, IReadOnlyList<CompilationDiagnostic> diagnostics)
     {
         var defaults = TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest).ProblemDetails;
-        return TypedResults.Json(
+        return HttpJson.Json(
             new CompilationProblemDetails(defaults.Type!, defaults.Title!, StatusCodes.Status400BadRequest, detail, diagnostics),
-            statusCode: StatusCodes.Status400BadRequest);
+            StatusCodes.Status400BadRequest);
     }
 
     private static string ScrubParameterSuffix(string detail)

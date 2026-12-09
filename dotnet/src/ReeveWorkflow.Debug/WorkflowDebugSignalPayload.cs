@@ -28,7 +28,7 @@ public static class WorkflowDebugSignalPayload
     public static string Write(IReadOnlyList<string> nodeIds)
     {
         ArgumentNullException.ThrowIfNull(nodeIds);
-        return JsonSerializer.Serialize(nodeIds);
+        return JsonSerializer.Serialize(nodeIds, DebugJsonContext.Default.IReadOnlyListString);
     }
 
     /// <summary>Reads a breakpoint set back. False for anything that is not a JSON array of non-null strings —
@@ -42,7 +42,7 @@ public static class WorkflowDebugSignalPayload
 
         try
         {
-            var parsed = JsonSerializer.Deserialize<string?[]>(payload);
+            var parsed = JsonSerializer.Deserialize(payload, DebugJsonContext.Default.StringArray);
             if (parsed is null || Array.Exists(parsed, id => id is null))
                 return false;
 

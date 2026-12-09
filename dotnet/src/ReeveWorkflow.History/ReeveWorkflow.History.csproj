@@ -6,6 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>ReeveWorkflow.History</PackageId>
     <Description>Retention sweeps for run history and superseded versions. In a cluster they run on one replica at a time, through the leader gate derived from the run lock.</Description>
   </PropertyGroup>

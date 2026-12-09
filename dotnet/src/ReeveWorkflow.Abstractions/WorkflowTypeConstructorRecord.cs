@@ -46,6 +46,18 @@ public sealed record WorkflowTypeConstructorRecord(
     [param: DynamicallyAccessedMembers(WorkflowCapabilityClaims.ClaimedMembers)]
     Type Erasure) : WorkflowTypeRegistrationRecord
 {
+    /// <summary>A record for a constructor whose values erase to the value type <typeparamref name="TErasure"/>, equal to
+    /// <c>new WorkflowTypeConstructorRecord(name, typeof(TErasure))</c>; see <see cref="WorkflowTypeRecord.For{T}(string)"/>
+    /// for why a NativeAOT host builds a value-type record this way.</summary>
+    /// <typeparam name="TErasure">The CLR type a value of any <c>Name&lt;T&gt;</c> has.</typeparam>
+    /// <param name="name">The constructor's name; the rules are those of the constructor's <c>Name</c>.</param>
+    public static WorkflowTypeConstructorRecord For<[DynamicallyAccessedMembers(WorkflowCapabilityClaims.ClaimedMembers)] TErasure>(string name)
+        where TErasure : struct
+    {
+        PortClrShape.Know<TErasure>();
+        return new WorkflowTypeConstructorRecord(name, typeof(TErasure));
+    }
+
     /// <summary>The arguments the constructor admits, each a closed document term, nullable or not
     /// (<c>Boolean</c>, <c>Int?</c>, <c>Collection&lt;Int&gt;</c>). An argument is admitted when it is exactly one
     /// of these terms, so <c>Boolean</c> does not admit <c>Boolean?</c>. At least one is required, and none may
@@ -98,6 +110,8 @@ public sealed record WorkflowTypeConstructorRecord(
             Refuse("it names no erasure type");
         else if (WorkflowTypeRegistrationRecordRules.HasUniversalClrType(Erasure))
             Refuse($"CLR erasure '{Erasure.Name}' admits every value");
+        else if (WorkflowTypeRegistrationRecordRules.UncomposedValueType(Erasure, "WorkflowTypeConstructorRecord", Name) is { } uncomposed)
+            Refuse(uncomposed);
 
         if (Literal?.Refusal() is { } literalRefusal)
             Refuse(literalRefusal);

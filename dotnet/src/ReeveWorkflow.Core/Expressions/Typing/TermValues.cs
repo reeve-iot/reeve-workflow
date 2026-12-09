@@ -37,9 +37,9 @@ internal static class TermValues
             return (double)(long)value;
         if (source.IsCollection && target.IsCollection)
         {
-            var elementClr = vocabulary.ClrTypeOf(target.Arguments[0])
+            var element = vocabulary.ClosedTypeOf(target)?.ElementType
                 ?? throw new InvalidOperationException($"The term '{target}' has no CLR type.");
-            var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(elementClr))!;
+            var list = element.Shape.NewList();
             foreach (var item in (IEnumerable)value)
                 list.Add(Convert(item, source.Arguments[0], target.Arguments[0], vocabulary));
             return list;
@@ -48,7 +48,9 @@ internal static class TermValues
         if (source.IsMap && target.IsMap)
         {
             var type = vocabulary.ClosedTypeOf(target) ?? throw new InvalidOperationException($"The term '{target}' has no CLR type.");
-            var entries = PortMaps.TryEntries(value, out var read)
+            var entries = (vocabulary.ClosedTypeOf(source)?.ValueType is { } sourceValue
+                    ? PortMaps.TryEntries(value, sourceValue, out var read)
+                    : PortMaps.TryEntries(value, out read))
                 ? read
                 : throw new InvalidOperationException($"A value of '{from}' is not a map.");
             return type.CreateMap(entries.Select(e => new KeyValuePair<string, object?>(

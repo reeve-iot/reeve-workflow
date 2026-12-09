@@ -62,7 +62,7 @@ internal static class WorkflowNodeValidation
                 }
 
                 literals[mapping.TargetInput] = new WorkflowNodeLiteral(
-                    JsonSerializer.SerializeToElement(mapping.LiteralValue), type.Term.ToString());
+                    JsonSerializer.SerializeToElement(mapping.LiteralValue, CoreJson.PlainAny), type.Term.ToString());
             }
         }
 

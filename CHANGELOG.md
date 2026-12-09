@@ -7,6 +7,47 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-09
+
+NativeAOT readiness for the NuGet packages. Public API changes are additive; nothing stored or sent over the wire
+changes. The behaviour changes below matter to a host that publishes trimmed or with NativeAOT, or that relies on the
+two narrower rules listed.
+
+### Added
+
+- **NativeAOT.** Every NuGet package sets `IsAotCompatible`. The engine, the compiler, the standard blocks, the
+  ASP.NET Core endpoints, `ReeveWorkflow.Npgsql` and `ReeveWorkflow.Redis` run in a NativeAOT process; the EF Core
+  persistence, and with it the Editor, History and Debug packages, still needs dynamic code. See
+  [docs/operations/native-aot.md](docs/operations/native-aot.md).
+- `WorkflowTypeRecord.For<T>(name)` and `WorkflowTypeConstructorRecord.For<TErasure>(name)` build the record for a
+  value type so that its collection, map and nullable forms need no code generated at run time.
+- The library's own types are serialized through source-generated `System.Text.Json` contexts. Stored documents are
+  written byte for byte as before.
+- The ASP.NET Core and Editor endpoints are compiled by the Request Delegate Generator.
+
+### Behaviour changes
+
+- `AddWorkflows`, the `WorkflowDbContext` constructor and `WorkflowDesignTimeDbContextFactory` carry
+  `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]`. A host that publishes trimmed or with NativeAOT gets a
+  warning at those calls; a JIT host sees nothing.
+- `EnsureWorkflowsDatabaseAsync` (any mode but `None`), `IWorkflowSchemaMigrator.MigrateAsync` and the compilation
+  sweep's schema check throw `WorkflowDatabaseNotReadyException` in a process without dynamic code. Apply the
+  migrations from a JIT process.
+- In a NativeAOT process a value-type port-type record built with the constructor is refused as
+  `port-type-registration-invalid`; build it with `For<T>`. A JIT process accepts both.
+- The endpoints read and write JSON with the host's `Microsoft.AspNetCore.Http.Json.JsonOptions` plus the library's
+  own metadata, so they answer when the host's resolver knows none of the library's types. They used to require
+  reflection for those types.
+- `WorkflowGraphHelpers.JsonOptions` is read-only. Configure a copy (`new JsonSerializerOptions(JsonOptions)`)
+  instead of changing it.
+- Where the library does not know a value's port type, it recognises a map only as a map it built, an
+  `IReadOnlyDictionary<string, object?>`, an `IDictionary<string, object?>` or a non-generic `IDictionary` with
+  string keys. `Dictionary<,>`, `ReadOnlyDictionary<,>` and the immutable and frozen dictionaries all qualify; a host
+  class that implements only `IReadOnlyDictionary<string, T>` is no longer read as a map in those places. Where the
+  port type is known, nothing changes.
+- `StandardWorkflowBlockOptions.Override<TFactory>` declares that it needs the factory's public constructors
+  (`DynamicallyAccessedMembers`). A caller with a concrete type argument is unaffected.
+
 ### Changed
 
 - The warning the waker logs for a parked kind its `Kinds` leave out no longer repeats the kind name: "A parked Sleep
@@ -17,6 +58,16 @@ version number. Removing or renaming a public member is a major change.
 - Added the missing `<param>` documentation on `IWorkflowEngine.ExecuteAsync`, `BlockShape.FromPlugin`,
   `WorkflowTypeVocabulary.Implements`, `WorkflowRunRecoverySweep`, `WorkflowSuspensionWaker` and
   `WorkflowVersionManifestBuilder.BuildAsync`, and qualified the ambiguous `cref` attributes.
+
+### Upgrading
+
+- A JIT host: no code changes. If it changes `WorkflowGraphHelpers.JsonOptions`, configure a copy instead. If it hands
+  the library a map class that implements only `IReadOnlyDictionary<string, T>`, hand over a `Dictionary<string, T>`
+  (or another dictionary listed above) instead.
+- A host published with NativeAOT or trimming: build value-type port-type records with `For<T>`, give every host port
+  type a `JsonTypeInfo`, add the host's own source-generated context to the HTTP JSON options, and keep the EF Core
+  persistence (`AddWorkflows`, migrations, the Editor, History and Debug) in a JIT process. See
+  [docs/operations/native-aot.md](docs/operations/native-aot.md).
 
 ## [1.2.0] - 2026-11-30
 
@@ -253,7 +304,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.3.0
 [1.2.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.2.0
 [1.1.2]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.1.2
 [1.1.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.1.1

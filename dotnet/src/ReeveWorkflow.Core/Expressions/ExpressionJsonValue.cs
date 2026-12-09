@@ -45,7 +45,7 @@ internal sealed class ExpressionJsonValue
 
     internal static JsonElement Recorded(object value) => value is JsonElement element
         ? element
-        : JsonSerializer.SerializeToElement(value, value.GetType(), WorkflowGraphHelpers.JsonOptions);
+        : JsonSerializer.SerializeToElement(value, CoreJson.Any);
 
     internal static string Canonical(JsonElement element)
     {

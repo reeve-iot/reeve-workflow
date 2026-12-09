@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -39,6 +41,11 @@ public static class WorkflowDatabaseExtensions
             return;
         }
 
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            throw new WorkflowDatabaseNotReadyException(WorkflowPersistenceRequirements.NoMigrationsWithoutDynamicCode);
+        }
+
         await using var scope = services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
 
@@ -54,6 +61,11 @@ public static class WorkflowDatabaseExtensions
 
     internal static async Task RefuseUnlessReadyToSweepAsync(WorkflowDbContext dbContext, CancellationToken cancellationToken)
     {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            throw new WorkflowDatabaseNotReadyException(WorkflowPersistenceRequirements.NoMigrationsWithoutDynamicCode);
+        }
+
         if (dbContext.Database.GetMigrations().Any())
         {
             RefuseModelChangesNoMigrationCovers(dbContext);
@@ -61,6 +73,7 @@ public static class WorkflowDatabaseExtensions
         }
     }
 
+    [RequiresDynamicCode(WorkflowPersistenceRequirements.NoMigrationsWithoutDynamicCode)]
     private static void RefuseModelChangesNoMigrationCovers(WorkflowDbContext dbContext)
     {
         if (dbContext.Database.HasPendingModelChanges())
@@ -71,6 +84,7 @@ public static class WorkflowDatabaseExtensions
         }
     }
 
+    [RequiresDynamicCode(WorkflowPersistenceRequirements.NoMigrationsWithoutDynamicCode)]
     private static async Task RefuseUnappliedMigrationsAsync(WorkflowDbContext dbContext, CancellationToken cancellationToken)
     {
         var pending = (await dbContext.Database.GetPendingMigrationsAsync(cancellationToken)).ToArray();

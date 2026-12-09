@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -8,6 +9,11 @@ internal sealed class EfWorkflowSchemaMigrator(WorkflowDbContext dbContext, ILog
 {
     public async Task MigrateAsync(CancellationToken cancellationToken = default)
     {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            throw new WorkflowDatabaseNotReadyException(WorkflowPersistenceRequirements.NoMigrationsWithoutDynamicCode);
+        }
+
         if (dbContext.Database.HasPendingModelChanges())
         {
             throw new WorkflowDatabaseNotReadyException(
