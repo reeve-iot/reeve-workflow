@@ -46,6 +46,14 @@ internal static class ExpressionSignatures
     private const string TooLarge = "too-large";
     private const string ToStringName = "toString";
 
+    private static ExpressionSignature[] Comparison(string id, string symbol) =>
+    [
+        new($"{id}-int", ExpressionSignatureKind.Operator, symbol, ["Int", "Int"], BooleanType, []),
+        new($"{id}-number", ExpressionSignatureKind.Operator, symbol, [NumberType, NumberType], BooleanType, []),
+        new($"{id}-string", ExpressionSignatureKind.Operator, symbol, [StringType, StringType], BooleanType, []),
+        new($"{id}-datetime", ExpressionSignatureKind.Operator, symbol, [DateTimeType, DateTimeType], BooleanType, []),
+    ];
+
     public static IReadOnlyList<ExpressionSignature> All { get; } =
     [
         new("int-add", ExpressionSignatureKind.Operator, "+", ["Int", "Int"], "Int", [Overflow]),
@@ -60,22 +68,10 @@ internal static class ExpressionSignatures
         new("number-div", ExpressionSignatureKind.Operator, "/", [NumberType, NumberType], NumberType, ["division-by-zero", Overflow]),
         new("int-neg", ExpressionSignatureKind.Operator, "-", ["Int"], "Int", [Overflow]),
         new("number-neg", ExpressionSignatureKind.Operator, "-", [NumberType], NumberType, []),
-        new("lt-int", ExpressionSignatureKind.Operator, "<", ["Int", "Int"], BooleanType, []),
-        new("lt-number", ExpressionSignatureKind.Operator, "<", [NumberType, NumberType], BooleanType, []),
-        new("lt-string", ExpressionSignatureKind.Operator, "<", [StringType, StringType], BooleanType, []),
-        new("lt-datetime", ExpressionSignatureKind.Operator, "<", [DateTimeType, DateTimeType], BooleanType, []),
-        new("le-int", ExpressionSignatureKind.Operator, "<=", ["Int", "Int"], BooleanType, []),
-        new("le-number", ExpressionSignatureKind.Operator, "<=", [NumberType, NumberType], BooleanType, []),
-        new("le-string", ExpressionSignatureKind.Operator, "<=", [StringType, StringType], BooleanType, []),
-        new("le-datetime", ExpressionSignatureKind.Operator, "<=", [DateTimeType, DateTimeType], BooleanType, []),
-        new("gt-int", ExpressionSignatureKind.Operator, ">", ["Int", "Int"], BooleanType, []),
-        new("gt-number", ExpressionSignatureKind.Operator, ">", [NumberType, NumberType], BooleanType, []),
-        new("gt-string", ExpressionSignatureKind.Operator, ">", [StringType, StringType], BooleanType, []),
-        new("gt-datetime", ExpressionSignatureKind.Operator, ">", [DateTimeType, DateTimeType], BooleanType, []),
-        new("ge-int", ExpressionSignatureKind.Operator, ">=", ["Int", "Int"], BooleanType, []),
-        new("ge-number", ExpressionSignatureKind.Operator, ">=", [NumberType, NumberType], BooleanType, []),
-        new("ge-string", ExpressionSignatureKind.Operator, ">=", [StringType, StringType], BooleanType, []),
-        new("ge-datetime", ExpressionSignatureKind.Operator, ">=", [DateTimeType, DateTimeType], BooleanType, []),
+        .. Comparison("lt", "<"),
+        .. Comparison("le", "<="),
+        .. Comparison("gt", ">"),
+        .. Comparison("ge", ">="),
         new("equal", ExpressionSignatureKind.Operator, "==", ["$T", "$T"], BooleanType, [], Capability: "Equatable"),
         new("not-equal", ExpressionSignatureKind.Operator, "!=", ["$T", "$T"], BooleanType, [], Capability: "Equatable"),
         new("and", ExpressionSignatureKind.Operator, "&&", [BooleanType, BooleanType], BooleanType, []),
