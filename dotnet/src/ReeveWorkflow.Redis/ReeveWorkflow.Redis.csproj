@@ -6,6 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>ReeveWorkflow.Redis</PackageId>
     <Description>The Redis half of a workflow cluster: the cluster-wide run budget, fire de-duplication, and the pub/sub transport every cross-replica signal travels on. Three seams, one connection, no schema.</Description>
   </PropertyGroup>

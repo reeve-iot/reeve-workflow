@@ -13,7 +13,7 @@ public static class WorkflowVersionPinScope
 
     /// <summary>Serialised current manifest, or null when no run scope is active.</summary>
     public static string? CurrentJson()
-        => _current.Value == null ? null : JsonSerializer.Serialize(_current.Value, WorkflowGraphHelpers.JsonOptions);
+        => _current.Value == null ? null : JsonSerializer.Serialize(_current.Value, CoreJson.Info<IReadOnlyDictionary<Guid, Guid>>());
 
     /// <summary>Push a manifest for the current async flow; dispose restores the previous value.</summary>
     public static IDisposable Push(IReadOnlyDictionary<Guid, Guid> manifest)

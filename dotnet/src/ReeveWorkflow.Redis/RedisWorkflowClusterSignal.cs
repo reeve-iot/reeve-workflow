@@ -1,9 +1,13 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using ReeveWorkflow.Core.Hosting;
 using StackExchange.Redis;
 
 namespace ReeveWorkflow.Redis;
+
+[JsonSerializable(typeof(RedisWorkflowClusterSignal.Envelope))]
+internal sealed partial class RedisJsonContext : JsonSerializerContext;
 
 /// <summary>Every cross-replica signal the library sends, over Redis pub/sub: one channel per kind, one message
 /// per event, and the publishing replica's id in every message so nobody acts on an echo of itself.</summary>
@@ -53,7 +57,7 @@ public sealed class RedisWorkflowClusterSignal : IWorkflowClusterSignal
 
         try
         {
-            var body = JsonSerializer.Serialize(new Envelope(origin, id.ToString("N"), payload));
+            var body = JsonSerializer.Serialize(new Envelope(origin, id.ToString("N"), payload), RedisJsonContext.Default.Envelope);
             await redis.GetSubscriber()
                 .PublishAsync(RedisChannel.Literal(channel), body)
                 .ConfigureAwait(false);
@@ -130,7 +134,7 @@ public sealed class RedisWorkflowClusterSignal : IWorkflowClusterSignal
         Envelope? envelope;
         try
         {
-            envelope = JsonSerializer.Deserialize<Envelope>(text);
+            envelope = JsonSerializer.Deserialize(text, RedisJsonContext.Default.Envelope);
         }
         catch (JsonException)
         {
@@ -145,7 +149,7 @@ public sealed class RedisWorkflowClusterSignal : IWorkflowClusterSignal
         return true;
     }
 
-    private sealed record Envelope(string Origin, string Id, string? Payload);
+    internal sealed record Envelope(string Origin, string Id, string? Payload);
 
     private sealed class Unsubscribe(Func<Task> unsubscribe) : IDisposable
     {

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -60,16 +61,20 @@ public sealed record WorkflowValidationFinding
 internal static class WorkflowLibraryCodes
 {
     private static readonly HashSet<string> Codes = new(
-        new[]
-        {
-            typeof(WorkflowFailureReasons), typeof(WorkflowStartRefusalCodes), typeof(WorkflowStartArgumentCodes),
-            typeof(WorkflowEditorFindingCodes), typeof(WorkflowSaveRefusalCodes), typeof(WorkflowEditConflictCodes),
-            typeof(WorkflowErrorCodes), typeof(WorkflowRegistrationCodes), typeof(EnumFieldRules),
-            typeof(WorkflowWaitOutcomes), typeof(WorkflowAbandonmentReasons), typeof(CompilationRules),
-        }.SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(field => field is { IsLiteral: true } && field.FieldType == typeof(string))
-            .Select(field => (string)field.GetRawConstantValue()!)),
+        [
+            .. Constants(typeof(WorkflowFailureReasons)), .. Constants(typeof(WorkflowStartRefusalCodes)),
+            .. Constants(typeof(WorkflowStartArgumentCodes)), .. Constants(typeof(WorkflowEditorFindingCodes)),
+            .. Constants(typeof(WorkflowSaveRefusalCodes)), .. Constants(typeof(WorkflowEditConflictCodes)),
+            .. Constants(typeof(WorkflowErrorCodes)), .. Constants(typeof(WorkflowRegistrationCodes)),
+            .. Constants(typeof(EnumFieldRules)), .. Constants(typeof(WorkflowWaitOutcomes)),
+            .. Constants(typeof(WorkflowAbandonmentReasons)), .. Constants(typeof(CompilationRules)),
+        ],
         StringComparer.Ordinal);
+
+    private static IEnumerable<string> Constants([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] Type type) =>
+        type.GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(field => field is { IsLiteral: true } && field.FieldType == typeof(string))
+            .Select(field => (string)field.GetRawConstantValue()!);
 
     internal static bool IsLibraryCode(string code) => Codes.Contains(code);
 }

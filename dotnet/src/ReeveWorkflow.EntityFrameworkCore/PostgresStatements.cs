@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -10,9 +11,15 @@ internal static class PostgresStatements
 {
     private const string NpgsqlProviderName = "Npgsql.EntityFrameworkCore.PostgreSQL";
 
+    private const DynamicallyAccessedMemberTypes Entities =
+        DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors
+        | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields
+        | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
+        | DynamicallyAccessedMemberTypes.Interfaces;
+
     public static bool Applies(DatabaseFacade database) => database.ProviderName == NpgsqlProviderName;
 
-    public static MappedTable Table<TEntity>(IModel model)
+    public static MappedTable Table<[DynamicallyAccessedMembers(Entities)] TEntity>(IModel model)
     {
         var entity = model.FindEntityType(typeof(TEntity))
             ?? throw new InvalidOperationException($"The workflow model does not map {typeof(TEntity).Name}.");

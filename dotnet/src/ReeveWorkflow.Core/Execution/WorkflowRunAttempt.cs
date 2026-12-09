@@ -100,7 +100,7 @@ public static class WorkflowRunAttempt
 
         try
         {
-            return JsonSerializer.Deserialize<WorkflowRetryPolicy>(retryPolicyJson, JsonMembers.Refusing(jsonOptions));
+            return JsonSerializer.Deserialize(retryPolicyJson, CoreJson.Refusing<WorkflowRetryPolicy>(jsonOptions));
         }
         catch (Exception ex)
         {

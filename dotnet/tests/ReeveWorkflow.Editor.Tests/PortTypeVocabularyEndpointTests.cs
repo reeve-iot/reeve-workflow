@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -44,11 +45,14 @@ public sealed class PortTypeVocabularyEndpointTests
         });
 
     private static async Task<WebApplication> StartAsync(
-        Action<WorkflowPortTypeRegistrations>? additions, bool signedIn = true, IWorkflowSecretCodec? codec = null)
+        Action<WorkflowPortTypeRegistrations>? additions, bool signedIn = true, IWorkflowSecretCodec? codec = null,
+        Action<Microsoft.AspNetCore.Http.Json.JsonOptions>? json = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         if (codec is not null)
             builder.Services.AddSingleton(codec);
+        if (json is not null)
+            builder.Services.ConfigureHttpJsonOptions(json);
         builder.Logging.SetMinimumLevel(LogLevel.Critical);
         builder.WebHost.UseSetting("urls", "http://127.0.0.1:0");
         builder.Services.AddWorkflows(options =>
@@ -259,6 +263,28 @@ public sealed class PortTypeVocabularyEndpointTests
         (atStartup, registered, unregistered).Should().Be((0L, 1L, 2L));
         using var loaded = JsonDocument.Parse(whileLoaded);
         Entry(loaded, "Beacon").GetProperty("owner").GetString().Should().Be("plugin:bt");
+    }
+
+    [Fact]
+    public async Task A_host_whose_json_knows_none_of_the_editor_types_is_answered_as_a_reflecting_host_is()
+    {
+        await using var reflecting = await StartAsync(additions: null);
+        await using var generatedOnly = await StartAsync(additions: null,
+            json: options => options.SerializerOptions.TypeInfoResolver = JsonTypeInfoResolver.Combine());
+
+        foreach (var app in new[] { reflecting, generatedOnly })
+            (await GetAsync(app, "/api/workflows/port-types")).Status.Should().Be(HttpStatusCode.OK);
+        (await GetAsync(generatedOnly, "/api/workflows/port-types")).Should().Be(await GetAsync(reflecting, "/api/workflows/port-types"));
+        (await PostAsync(generatedOnly, "/api/workflows", """{"name":"x","name":"y"}"""))
+            .Should().Be(await PostAsync(reflecting, "/api/workflows", """{"name":"x","name":"y"}"""));
+        (await PostAsync(generatedOnly, "/api/workflows", """{"name":"x","name":"y"}""")).Status.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    private static async Task<(HttpStatusCode Status, string? ContentType, string Body)> PostAsync(WebApplication app, string path, string body)
+    {
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+        using var response = await client.PostAsync(path, new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+        return (response.StatusCode, response.Content.Headers.ContentType?.ToString(), await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

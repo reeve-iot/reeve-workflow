@@ -17,6 +17,20 @@ public sealed record WorkflowTypeRecord(
     [param: DynamicallyAccessedMembers(WorkflowCapabilityClaims.ClaimedMembers)]
     Type ClrType) : WorkflowTypeRegistrationRecord
 {
+    /// <summary>A record for an atom whose values are the value type <typeparamref name="T"/>, equal to
+    /// <c>new WorkflowTypeRecord(name, typeof(T))</c>. Built this way, the library knows the collection, map and nullable
+    /// forms of <typeparamref name="T"/> without generating code at run time, which a NativeAOT process cannot do: there a
+    /// value-type atom built with the constructor is refused as <c>port-type-registration-invalid</c>. A reference type needs
+    /// no such record; use the constructor.</summary>
+    /// <typeparam name="T">The CLR type a value of the atom has.</typeparam>
+    /// <param name="name">The atom's name; the rules are those of the constructor's <c>Name</c>.</param>
+    public static WorkflowTypeRecord For<[DynamicallyAccessedMembers(WorkflowCapabilityClaims.ClaimedMembers)] T>(string name)
+        where T : struct
+    {
+        PortClrShape.Know<T>();
+        return new WorkflowTypeRecord(name, typeof(T));
+    }
+
     /// <summary>Further spellings that read as this atom in a stored name, each a plain identifier, none equal to
     /// <see cref="Name"/> in any case. A stored document must spell the type as <see cref="Name"/>: the compiler refuses
     /// an alias there as <c>port-type-alias</c> and names the canonical spelling, and nothing rewrites the document.</summary>
@@ -74,6 +88,8 @@ public sealed record WorkflowTypeRecord(
             Refuse("it names no CLR type");
         else if (WorkflowTypeRegistrationRecordRules.HasUniversalClrType(ClrType))
             Refuse($"CLR type '{ClrType.Name}' admits every value");
+        else if (WorkflowTypeRegistrationRecordRules.UncomposedValueType(ClrType, "WorkflowTypeRecord", Name) is { } uncomposed)
+            Refuse(uncomposed);
 
         if (Literal?.Refusal() is { } literalRefusal)
             Refuse(literalRefusal);
@@ -139,6 +155,12 @@ public sealed record WorkflowTypeRecord(
 internal static class WorkflowTypeRegistrationRecordRules
 {
     internal static bool HasUniversalClrType(Type? type) => type == typeof(object) || type == typeof(ValueType);
+
+    internal static string? UncomposedValueType(Type type, string record, string? name) =>
+        PortClrShape.CanCompose(type)
+            ? null
+            : $"its CLR type '{type.Name}' is a value type, and this process cannot generate code at run time (NativeAOT) to "
+                + $"build its collections, maps and nullable form; build the record with {record}.For<{type.Name}>(\"{name}\")";
 
     internal static string? JsonTypeInfoRefusal(JsonTypeInfo? info, Type? clrType)
     {

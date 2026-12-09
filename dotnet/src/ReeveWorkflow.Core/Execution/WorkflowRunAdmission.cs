@@ -183,7 +183,7 @@ public sealed class WorkflowRunAdmission(
 
             return WorkflowAdmissionResult.Admitted(
                 workflow, effectiveVersion, decision, pinManifest,
-                JsonSerializer.Serialize(pinManifest, WorkflowGraphHelpers.JsonOptions), program, started);
+                JsonSerializer.Serialize(pinManifest, CoreJson.Info<IReadOnlyDictionary<Guid, Guid>>()), program, started);
         }
         catch
         {
@@ -379,11 +379,10 @@ public sealed class WorkflowRunAdmission(
     private static WorkflowExecutionLogEntry Entry(Guid row, WorkflowValidationFinding finding, Guid workflowId, Guid versionId) =>
         new(Guid.NewGuid(), row, finding.NodeId ?? string.Empty, string.Empty, LogEntryLevel.Error,
             Cut($"{finding.Code}: {finding.Message}", EntryMessageLimit),
-            JsonSerializer.Serialize(new
-            {
-                RuleId = finding.Code, finding.NodeId, PortName = finding.Port, finding.Parameter,
-                CanvasPath = finding.CanvasPath?.Segments ?? [], WorkflowId = workflowId, WorkflowVersionId = versionId
-            }, JsonSerializerOptions.Web),
+            JsonSerializer.Serialize(
+                new WorkflowFindingLogData(finding.Code, finding.NodeId, finding.Port, finding.Parameter,
+                    finding.CanvasPath?.Segments ?? [], workflowId, versionId),
+                CoreJson.Web<WorkflowFindingLogData>()),
             null, null, DateTimeOffset.UtcNow);
 
     private async Task<WorkflowProgram> EnsureCompilesAsync(
@@ -538,11 +537,10 @@ public sealed class WorkflowRunAdmission(
     private static WorkflowExecutionLogEntry Entry(Guid row, CompilationDiagnostic diagnostic, Guid workflowId, Guid versionId) =>
         new(Guid.NewGuid(), row, diagnostic.NodeId ?? string.Empty, string.Empty, LogEntryLevel.Error,
             Cut($"{diagnostic.RuleId}: {diagnostic.Message}", EntryMessageLimit),
-            JsonSerializer.Serialize(new
-            {
-                diagnostic.RuleId, diagnostic.NodeId, diagnostic.PortName, diagnostic.CanvasPath, diagnostic.BlockSource,
-                WorkflowId = workflowId, WorkflowVersionId = versionId
-            }, JsonSerializerOptions.Web),
+            JsonSerializer.Serialize(
+                new WorkflowDiagnosticLogData(diagnostic.RuleId, diagnostic.NodeId, diagnostic.PortName, diagnostic.CanvasPath,
+                    diagnostic.BlockSource, workflowId, versionId),
+                CoreJson.Web<WorkflowDiagnosticLogData>()),
             null, null, DateTimeOffset.UtcNow);
 
     private static string Cut(string value, int limit) => value.Length > limit ? value[..limit] : value;

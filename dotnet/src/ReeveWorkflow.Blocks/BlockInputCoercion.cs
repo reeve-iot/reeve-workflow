@@ -60,11 +60,8 @@ internal static class BlockInputCoercion
         bool => "a Boolean",
         sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal => "a Number",
         System.Collections.IDictionary => "an Object",
-        System.Collections.IEnumerable when IsReadOnlyMap(value.GetType()) => "an Object",
+        System.Collections.IEnumerable when PortMaps.IsMap(value) => "an Object",
         System.Collections.IEnumerable => "an Array",
         _ => $"something else ({value.GetType().Name})",
     };
-
-    private static bool IsReadOnlyMap(Type type) => type.GetInterfaces()
-        .Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>));
 }

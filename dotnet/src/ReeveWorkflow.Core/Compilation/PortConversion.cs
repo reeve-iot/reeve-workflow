@@ -230,9 +230,9 @@ public sealed class PortConversion
 
     private IEnumerator<KeyValuePair<string?, object?>> Items(object value)
     {
-        if (Closed().ValueType is not null)
+        if (Closed().ValueType is { } valueType)
         {
-            return PortMaps.TryEntries(value, out var entries)
+            return PortMaps.TryEntries(value, valueType, out var entries)
                 ? entries.Select(e => new KeyValuePair<string?, object?>(e.Key, e.Value)).GetEnumerator()
                 : throw new PortConversionException($"A {value.GetType().Name} is not a value of '{Closed().Term}', so it cannot be rebuilt.");
         }

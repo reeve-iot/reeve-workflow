@@ -211,6 +211,11 @@ that lists the refusals, and then applies none of the records.
 `WorkflowTypeConstructorRecord` has `Name`, `Erasure` (the one CLR type every `Name<T>` has), `AllowedArguments`,
 `Claims`, `JsonTypeInfo` and `Literal`.
 
+`WorkflowTypeRecord.For<T>(name)` and `WorkflowTypeConstructorRecord.For<TErasure>(name)` build the same records for a
+value type. A NativeAOT process needs them: there a value-type record built with the constructor is refused with
+`port-type-registration-invalid`, because the library cannot build its collection, map and nullable forms without
+generating code. See [../operations/native-aot.md](../operations/native-aot.md).
+
 A name or alias is refused with `port-type-registration-invalid` when it is not a plain identifier, starts with
 `collection` in any case, or is `Map`, `Any`, `Float` or `Expression` in any case, and when an alias is the name
 itself in any case (`Shipment` with the alias `shipment`). It is refused with `port-type-name-clash` when a

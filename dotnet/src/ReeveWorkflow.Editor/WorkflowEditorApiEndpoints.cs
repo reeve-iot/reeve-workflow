@@ -128,7 +128,7 @@ public static class WorkflowEditorApiEndpoints
         {
             var result = await editor.CreateAsync(userId, request, cancellationToken).ConfigureAwait(false);
             return PublishUnfinished(result, publishAsked: true, context)
-                ?? TypedResults.Created(LocationOf(context, result.Workflow.Id), result.Workflow);
+                ?? HttpJson.Created(LocationOf(context, result.Workflow.Id), result.Workflow);
         }
         catch (Exception exception) when (IsBadRequest(exception))
         {
@@ -165,7 +165,7 @@ public static class WorkflowEditorApiEndpoints
         try
         {
             var result = await editor.UpdateAsync(userId, id, request, cancellationToken).ConfigureAwait(false);
-            return PublishUnfinished(result, request.AutoPublish, context) ?? TypedResults.Ok(result.Workflow);
+            return PublishUnfinished(result, request.AutoPublish, context) ?? HttpJson.Ok(result.Workflow);
         }
         catch (WorkflowNotFoundException)
         {
@@ -216,7 +216,7 @@ public static class WorkflowEditorApiEndpoints
         try
         {
             var result = await editor.PublishAsync(userId, id, cancellationToken).ConfigureAwait(false);
-            return TypedResults.Ok(result.Workflow);
+            return HttpJson.Ok(result.Workflow);
         }
         catch (WorkflowNotFoundException)
         {
@@ -250,7 +250,7 @@ public static class WorkflowEditorApiEndpoints
                 return BadRequest(refused.Message, refused.Diagnostics);
             }
 
-            return TypedResults.Ok(result.Workflow);
+            return HttpJson.Ok(result.Workflow);
         }
         catch (Exception exception) when (
             exception is WorkflowNotFoundException or WorkflowVersionNotFoundException)
@@ -276,7 +276,7 @@ public static class WorkflowEditorApiEndpoints
         if (!TryGetUserId(user, out var userId))
             return TypedResults.Unauthorized();
 
-        return TypedResults.Ok(await reads.InvalidAsync(userId, skip, take, cancellationToken).ConfigureAwait(false));
+        return HttpJson.Ok(await reads.InvalidAsync(userId, skip, take, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<IResult> GetVersionCompilationAsync(
@@ -289,7 +289,7 @@ public static class WorkflowEditorApiEndpoints
         try
         {
             return await reads.VerdictAsync(userId, versionId, cancellationToken).ConfigureAwait(false) is { } verdict
-                ? TypedResults.Ok(verdict)
+                ? HttpJson.Ok(verdict)
                 : Problem(StatusCodes.Status404NotFound, "Workflow version not found");
         }
         catch (WorkflowCompilationUnansweredException exception)
@@ -298,8 +298,8 @@ public static class WorkflowEditorApiEndpoints
         }
     }
 
-    private static Ok<PortTypeVocabularyResponse> GetPortTypes([FromServices] CompilationOptions options, [FromServices] IServiceProvider services) =>
-        TypedResults.Ok(PortTypeVocabularyResponse.From(options.Vocabulary, services));
+    private static HttpJsonResult<PortTypeVocabularyResponse> GetPortTypes([FromServices] CompilationOptions options, [FromServices] IServiceProvider services) =>
+        HttpJson.Ok(PortTypeVocabularyResponse.From(options.Vocabulary, services));
 
     private static async Task<IResult> AnalyzeDraftAsync(
         ClaimsPrincipal user, [FromServices] WorkflowDraftAnalyses analyses, HttpContext context, CancellationToken cancellationToken)
@@ -314,7 +314,7 @@ public static class WorkflowEditorApiEndpoints
 
         try
         {
-            return TypedResults.Ok(await analyses.AnalyzeAsync(userId, request, cancellationToken).ConfigureAwait(false));
+            return HttpJson.Ok(await analyses.AnalyzeAsync(userId, request, cancellationToken).ConfigureAwait(false));
         }
         catch (WorkflowNotFoundException)
         {
@@ -343,16 +343,16 @@ public static class WorkflowEditorApiEndpoints
 
         context.Response.Headers.RetryAfter = RetryAfterSeconds;
         var (type, title) = ProblemDefaults(StatusCodes.Status503ServiceUnavailable);
-        return TypedResults.Json(
+        return HttpJson.Json(
             new WorkflowSaveUnpublishedProblemDetails(
                 type, title, StatusCodes.Status503ServiceUnavailable,
                 $"The save is stored as the draft of workflow '{result.Workflow.Id}', and publishing it could not be "
                 + "finished. Publish the draft again later.",
                 result.Workflow, result.VersionId!.Value, result.VersionNumber!.Value),
-            statusCode: StatusCodes.Status503ServiceUnavailable);
+            StatusCodes.Status503ServiceUnavailable);
     }
 
-    private static JsonHttpResult<ProblemDetails> Unanswered(WorkflowCompilationUnansweredException exception, HttpContext context)
+    private static HttpJsonResult<ProblemDetails> Unanswered(WorkflowCompilationUnansweredException exception, HttpContext context)
     {
         context.Response.Headers.RetryAfter = RetryAfterSeconds;
         return Problem(StatusCodes.Status503ServiceUnavailable, exception.Message);
@@ -371,22 +371,22 @@ public static class WorkflowEditorApiEndpoints
         return Guid.TryParse(value, out userId) && userId != Guid.Empty;
     }
 
-    private static JsonHttpResult<ProblemDetails> WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
+    private static HttpJsonResult<ProblemDetails> WorkflowNotFound() => Problem(StatusCodes.Status404NotFound, "Workflow not found");
 
-    private static JsonHttpResult<ProblemDetails> Problem(int statusCode, string detail, string? code = null)
+    private static HttpJsonResult<ProblemDetails> Problem(int statusCode, string detail, string? code = null)
     {
         var problem = new ProblemDetails { Status = statusCode, Detail = ScrubParameterSuffix(detail) };
         if (code is not null)
             problem.Extensions[Core.Execution.WorkflowStartRefusedException.ProblemExtension] = code;
-        return TypedResults.Json(problem, statusCode: statusCode);
+        return HttpJson.Json(problem, statusCode);
     }
 
-    private static JsonHttpResult<CompilationProblemDetails> BadRequest(string detail, IReadOnlyList<CompilationDiagnostic> diagnostics, string? code = null)
+    private static HttpJsonResult<CompilationProblemDetails> BadRequest(string detail, IReadOnlyList<CompilationDiagnostic> diagnostics, string? code = null)
     {
         var (type, title) = ProblemDefaults(StatusCodes.Status400BadRequest);
-        return TypedResults.Json(
+        return HttpJson.Json(
             new CompilationProblemDetails(type, title, StatusCodes.Status400BadRequest, ScrubParameterSuffix(detail), diagnostics, code),
-            statusCode: StatusCodes.Status400BadRequest);
+            StatusCodes.Status400BadRequest);
     }
 
     private static (string Type, string Title) ProblemDefaults(int statusCode)

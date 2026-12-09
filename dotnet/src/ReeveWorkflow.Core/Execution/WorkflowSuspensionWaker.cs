@@ -190,11 +190,11 @@ public sealed class WorkflowSuspensionWaker(
             switch (kind)
             {
                 case WorkflowSuspensionKind.WaitTemplate:
-                    var template = JsonSerializer.Deserialize<WorkflowStoredTemplateConfig>(configJson, jsonOptions);
+                    var template = JsonSerializer.Deserialize(configJson, CoreJson.Info<WorkflowStoredTemplateConfig>(jsonOptions));
                     return template?.Expression is not { } text ? Nothing : walker.DependenciesFromSource(text);
 
                 case WorkflowSuspensionKind.WaitForTrigger:
-                    var trigger = JsonSerializer.Deserialize<WorkflowWaitForTriggerConfig>(configJson, jsonOptions);
+                    var trigger = JsonSerializer.Deserialize(configJson, CoreJson.Info<WorkflowWaitForTriggerConfig>(jsonOptions));
                     if (trigger?.TriggerIds is not { Count: > 0 } ids)
                         return Nothing;
 
@@ -204,7 +204,7 @@ public sealed class WorkflowSuspensionWaker(
                         .ToHashSet(StringComparer.Ordinal);
 
                 case WorkflowSuspensionKind.Predicate:
-                    var predicate = JsonSerializer.Deserialize<WorkflowPredicateWaitConfig>(configJson, jsonOptions);
+                    var predicate = JsonSerializer.Deserialize(configJson, CoreJson.Info<WorkflowPredicateWaitConfig>(jsonOptions));
                     return predicate is null
                         ? Nothing
                         : predicate.Keys.Select(key => WorkflowDependencyKeys.PredicatePrefix + key).ToHashSet(StringComparer.Ordinal);
@@ -624,7 +624,7 @@ public sealed class WorkflowSuspensionWaker(
 
         var note = new WorkflowExecutionLogEntry(
             Guid.NewGuid(), runId, string.Empty, string.Empty, level, Cut(message, EntryMessageLimit),
-            JsonSerializer.Serialize(new { entry.Wake.SuspensionId, entry.Wake.Reason, entry.Cause }, JsonOptions),
+            JsonSerializer.Serialize(new WorkflowWakeDropNote(entry.Wake.SuspensionId, entry.Wake.Reason, entry.Cause), CoreJson.Info<WorkflowWakeDropNote>()),
             null, null, DateTimeOffset.UtcNow);
 
         try
@@ -939,7 +939,7 @@ public sealed class WorkflowSuspensionWaker(
     {
         try
         {
-            return JsonSerializer.Deserialize<WorkflowSuspensionStatePayload>(candidate.StatePayloadJson, JsonOptions)
+            return JsonSerializer.Deserialize(candidate.StatePayloadJson, CoreJson.Info<WorkflowSuspensionStatePayload>())
                 ?.ExecutionStateId is not null;
         }
         catch (JsonException ex)
@@ -1265,8 +1265,8 @@ public sealed class WorkflowSuspensionWaker(
         try
         {
             input = predicate
-                ? JsonSerializer.Deserialize<WorkflowPredicateWaitConfig>(candidate.ConfigJson, JsonOptions)?.Input
-                : JsonSerializer.Deserialize<WorkflowStoredTemplateConfig>(candidate.ConfigJson, JsonOptions)?.Input;
+                ? JsonSerializer.Deserialize(candidate.ConfigJson, CoreJson.Info<WorkflowPredicateWaitConfig>())?.Input
+                : JsonSerializer.Deserialize(candidate.ConfigJson, CoreJson.Info<WorkflowStoredTemplateConfig>())?.Input;
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
@@ -1283,7 +1283,7 @@ public sealed class WorkflowSuspensionWaker(
         WorkflowSuspensionStatePayload payload;
         try
         {
-            payload = JsonSerializer.Deserialize<WorkflowSuspensionStatePayload>(candidate.StatePayloadJson, JsonOptions)
+            payload = JsonSerializer.Deserialize(candidate.StatePayloadJson, CoreJson.Info<WorkflowSuspensionStatePayload>())
                 ?? throw new JsonException("The state payload is null.");
         }
         catch (JsonException ex)
@@ -1514,7 +1514,7 @@ public sealed class WorkflowSuspensionWaker(
         foreach (var (key, value) in extra ?? [])
             payload[key] = value;
 
-        return JsonSerializer.Serialize(payload, JsonOptions);
+        return JsonSerializer.Serialize(payload, CoreJson.Info<Dictionary<string, object?>>());
     }
 }
 

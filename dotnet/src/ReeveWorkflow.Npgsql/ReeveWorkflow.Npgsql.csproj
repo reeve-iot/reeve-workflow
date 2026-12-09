@@ -6,6 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>ReeveWorkflow.Npgsql</PackageId>
     <Description>The PostgreSQL half of a workflow cluster: the one-permit run lock over advisory locks, and the leader gate derived from it. One session per process, no schema, no migration.</Description>
   </PropertyGroup>

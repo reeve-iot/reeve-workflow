@@ -43,7 +43,7 @@ public static class WorkflowExpressionApiEndpoints
     {
         var (request, refusal) = await JsonRequestBody.ReadAsync<ExpressionPreviewRequest>(
             httpContext, optional: false,
-            detail => TypedResults.Problem(detail, statusCode: StatusCodes.Status400BadRequest), cancellationToken);
+            detail => HttpJson.Problem(detail, StatusCodes.Status400BadRequest), cancellationToken);
         if (request is null)
             return refusal!;
 
@@ -51,27 +51,27 @@ public static class WorkflowExpressionApiEndpoints
             ?? services.GetKeyedService<ExpressionPreviewService>(ExpressionPreviewService.LibraryServiceKey);
 
         if (previews is null)
-            return TypedResults.Problem(
+            return HttpJson.Problem(
                 "No ExpressionPreviewService is registered. Call AddWorkflows, or register one of your own.",
-                statusCode: StatusCodes.Status500InternalServerError);
+                StatusCodes.Status500InternalServerError);
 
         if (request.Expression is null)
-            return TypedResults.Problem("Expression body is required", statusCode: StatusCodes.Status400BadRequest);
+            return HttpJson.Problem("Expression body is required", StatusCodes.Status400BadRequest);
 
         if (request.Expression.Length > ExpressionLimits.MaxExpressionLength)
-            return TypedResults.Problem(
+            return HttpJson.Problem(
                 $"Expression exceeds the maximum length of {ExpressionLimits.MaxExpressionLength} characters",
-                statusCode: StatusCodes.Status400BadRequest);
+                StatusCodes.Status400BadRequest);
 
         if (request.ContextScope?.Length > ExpressionLimits.MaxContextScopeLength)
-            return TypedResults.Problem(
+            return HttpJson.Problem(
                 $"Context scope exceeds the maximum length of {ExpressionLimits.MaxContextScopeLength} characters",
-                statusCode: StatusCodes.Status400BadRequest);
+                StatusCodes.Status400BadRequest);
 
         var result = await previews.PreviewAsync(request.Expression, request.ContextScope ?? "global", services, cancellationToken)
             .ConfigureAwait(false);
 
-        return TypedResults.Ok(new ExpressionPreviewResponse(
+        return HttpJson.Ok(new ExpressionPreviewResponse(
             Ok: result.Ok,
             Value: result.Value,
             Type: result.Type,

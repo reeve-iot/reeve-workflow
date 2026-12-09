@@ -458,7 +458,7 @@ public sealed class WorkflowEngine : IWorkflowEngine, IWorkflowRunReentry, IDisp
         if (string.IsNullOrWhiteSpace(row?.PinnedVersionsJson))
             return new WorkflowRunPin();
 
-        var manifest = JsonSerializer.Deserialize<Dictionary<Guid, Guid>>(row.PinnedVersionsJson, JsonOptions);
+        var manifest = JsonSerializer.Deserialize(row.PinnedVersionsJson, CoreJson.Info<Dictionary<Guid, Guid>>());
         if (manifest is null)
             return new WorkflowRunPin();
 

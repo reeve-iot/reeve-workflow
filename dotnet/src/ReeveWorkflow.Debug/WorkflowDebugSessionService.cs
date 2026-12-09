@@ -49,11 +49,6 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
     private IDisposable? _ackSubscription;
     private IDisposable? _breakpointSubscription;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true
-    };
-
     private const int MaxSnapshotBytes = 1024 * 1024;
 
     public WorkflowDebugSessionService(
@@ -122,7 +117,7 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
         CancellationToken ct)
     {
         var blob = new WorkflowDebugSessionBlob(breakpointsJson, currentPauseNodeId);
-        var json = JsonSerializer.Serialize(blob, JsonOptions);
+        var json = JsonSerializer.Serialize(blob, DebugJsonContext.Default.WorkflowDebugSessionBlob);
         var bytes = Encoding.UTF8.GetBytes(json);
         await storage.PutBytesAsync(SessionBlobKey(sessionId), bytes, ct).ConfigureAwait(false);
     }
@@ -134,7 +129,7 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
     {
         var bytes = await storage.GetBytesAsync(SessionBlobKey(sessionId), ct).ConfigureAwait(false);
         if (bytes is null) return null;
-        return JsonSerializer.Deserialize<WorkflowDebugSessionBlob>(bytes, JsonOptions);
+        return JsonSerializer.Deserialize(bytes, DebugJsonContext.Default.WorkflowDebugSessionBlob);
     }
 
     private static async Task WriteSnapshotBlobAsync(
@@ -147,7 +142,7 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
         CancellationToken ct)
     {
         var blob = new WorkflowDebugSnapshotBlob(inputsJson, outputsJson, variablesJson, expressionEvalsJson);
-        var json = JsonSerializer.Serialize(blob, JsonOptions);
+        var json = JsonSerializer.Serialize(blob, DebugJsonContext.Default.WorkflowDebugSnapshotBlob);
         var bytes = Encoding.UTF8.GetBytes(json);
         await storage.PutBytesAsync(SnapshotBlobKey(snapshot.DebugSessionId, snapshot.Id), bytes, ct)
             .ConfigureAwait(false);
@@ -161,7 +156,7 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
     {
         var bytes = await storage.GetBytesAsync(SnapshotBlobKey(sessionId, snapshotId), ct).ConfigureAwait(false);
         if (bytes is null) return null;
-        return JsonSerializer.Deserialize<WorkflowDebugSnapshotBlob>(bytes, JsonOptions);
+        return JsonSerializer.Deserialize(bytes, DebugJsonContext.Default.WorkflowDebugSnapshotBlob);
     }
 
     /// <inheritdoc cref="IWorkflowDebugSessionService.ForOwner"/>
@@ -260,7 +255,7 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
 
         var storage = _blobs;
         var existingBlob = await ReadSessionBlobAsync(storage, sessionId, cancellationToken).ConfigureAwait(false);
-        var json = JsonSerializer.Serialize(nodeIds, JsonOptions);
+        var json = JsonSerializer.Serialize(nodeIds, DebugJsonContext.Default.IReadOnlyListString);
         await WriteSessionBlobAsync(storage, sessionId, json, existingBlob?.CurrentPauseNodeId, cancellationToken)
             .ConfigureAwait(false);
 
@@ -865,7 +860,7 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
     {
         try
         {
-            var nodeIds = JsonSerializer.Deserialize<List<string>>(json, JsonOptions);
+            var nodeIds = JsonSerializer.Deserialize(json, DebugJsonContext.Default.ListString);
             return nodeIds is not null ? [.. nodeIds] : [];
         }
         catch
@@ -1024,7 +1019,7 @@ public sealed class WorkflowDebugHook : IWorkflowDebugHook
             await _service.UpdateSessionStateAsync(_sessionId, WorkflowDebugSessionStatus.Paused, nodeId).ConfigureAwait(false);
 
             var snapshotResponse = WorkflowDebugSessionMapper.ToResponse(snapshot, new WorkflowDebugSnapshotBlob(inputsJson, null, variablesJson, "{}"));
-            var snapshotJson = JsonSerializer.Serialize(snapshotResponse);
+            var snapshotJson = JsonSerializer.Serialize(snapshotResponse, DebugJsonContext.Default.WorkflowDebugSnapshotResponse);
             await _notifier.NotifyPausedAsync(_sessionId, snapshotJson, cancellationToken).ConfigureAwait(false);
 
             _singleStep = false;

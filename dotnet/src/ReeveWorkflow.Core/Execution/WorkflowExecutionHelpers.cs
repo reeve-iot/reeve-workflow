@@ -193,7 +193,7 @@ public static class WorkflowExecutionHelpers
         var payload = new WorkflowSuspensionStatePayload
         {
             VariablesJson = System.Text.Json.JsonSerializer.Serialize(
-                BuildVariablesSnapshot(executedOutputs), WorkflowGraphHelpers.JsonOptions),
+                BuildVariablesSnapshot(executedOutputs), CoreJson.Info<IReadOnlyDictionary<string, object?>>()),
             PreviousOutputsJson = PersistedValueCodec.WriteNodeOutputs(executedOutputs, walk),
             TriggerEnvelopeJson = PersistedValueCodec.WriteTriggerEnvelope(triggerId, triggerEnvelope),
             ExecutionStateId = null,
@@ -203,7 +203,7 @@ public static class WorkflowExecutionHelpers
             ContinuationJson = continuationJson,
             NodeInFlight = rootNodeInFlight
         };
-        return System.Text.Json.JsonSerializer.Serialize(payload, WorkflowGraphHelpers.JsonOptions);
+        return System.Text.Json.JsonSerializer.Serialize(payload, CoreJson.Info<WorkflowSuspensionStatePayload>());
     }
 
     /// <summary>A resumed wait node's outputs in their terms' types: <c>Outcome</c>, <c>TriggerData</c> and <c>LastEvaluation</c>,

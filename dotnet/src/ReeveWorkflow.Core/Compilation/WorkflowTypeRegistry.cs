@@ -282,6 +282,8 @@ public sealed class WorkflowTypeRegistry : IWorkflowTypeRegistry
                 serializers[constructor.Name] = info;
         }
 
+        foreach (var info in serializers.Values)
+            HostJsonTypes.Add(info);
         return new WorkflowTypeVocabulary(generation, table, owners, atomTypes, termRows, registeredClr, claims, literals) { JsonTypeInfos = serializers };
     }
 

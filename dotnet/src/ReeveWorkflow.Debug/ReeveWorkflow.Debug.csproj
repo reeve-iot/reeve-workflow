@@ -6,6 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>ReeveWorkflow.Debug</PackageId>
     <Description>Stepping a workflow run: sessions, breakpoints and snapshots. The machinery only — how a client reaches it, and how a paused run reaches a client, are the host's transport to choose.</Description>
   </PropertyGroup>

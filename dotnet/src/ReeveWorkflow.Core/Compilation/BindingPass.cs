@@ -521,7 +521,7 @@ internal sealed class BindingPass(CompilationContext context, HashSet<CanvasPath
 
     private static (string Key, int Row)? InvalidKeyRow(object? value)
     {
-        var element = value as JsonElement? ?? JsonSerializer.SerializeToElement(value);
+        var element = value as JsonElement? ?? JsonSerializer.SerializeToElement(value, CoreJson.PlainAny);
         if (element.ValueKind != JsonValueKind.Object)
             return null;
 

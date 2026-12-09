@@ -29,7 +29,7 @@ A pull request that adds a domain concept to `packages/core` will be declined. T
 | `packages/*` | The four npm packages. Tests sit beside the code as `*.test.ts(x)`. |
 | `dotnet/src`, `dotnet/tests` | The twelve NuGet packages and their test projects. |
 | `dotnet/benchmarks` | The executor benchmarks. |
-| `examples/*` | Private example projects that use the packages from outside: `adopter`, `dispatch`, `dispatch-host`, `playground`. |
+| `examples/*` | Private example projects that use the packages from outside: `adopter`, `aot-consumer`, `dispatch`, `dispatch-host`, `playground`. |
 | `contracts/` | Data files the C# and TypeScript tests read, so the two halves agree on validation, port types and expressions. |
 | `tools/` | The stored-document grammar checks, the release scripts and an ESLint rule for the end-to-end suite. |
 
@@ -71,6 +71,19 @@ npx vitest run
 
 Tests assert what the code decides, not that a constant equals itself. A test for a refusal pins the specific
 failure (a refusal code, `toThrow(/Duplicate/)`), not just that something threw.
+
+### NativeAOT
+
+Every package builds with the trim and AOT analyzer warnings as errors, so `dotnet build` catches a new warning. A
+change to JSON, reflection, generic instantiation over value types, the endpoints or the persistence seams also needs
+the native publish, which `dotnet build` does not run:
+
+```bash
+examples/aot-consumer/check.sh
+```
+
+It needs Docker and the NativeAOT prerequisites, takes a few minutes and is not a CI job.
+[docs/operations/native-aot.md](docs/operations/native-aot.md) says what a NativeAOT host can use.
 
 ### Contract files
 

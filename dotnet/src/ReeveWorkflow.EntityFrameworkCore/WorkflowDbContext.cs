@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -8,8 +9,19 @@ namespace ReeveWorkflow.EntityFrameworkCore;
 
 /// <summary>The workflow tables, mapped by the library rather than by its host. Same schema, same table and
 /// column names as the host's own context; the two map the same rows and neither knows about the other.</summary>
-public class WorkflowDbContext(DbContextOptions<WorkflowDbContext> options) : DbContext(options)
+public class WorkflowDbContext : DbContext
 {
+    /// <summary>Creates the context over the options the host composed.</summary>
+    /// <remarks>EF Core runs a context under NativeAOT only with a compiled model and precompiled queries, which are
+    /// bound to one provider. The workflow queries ship in provider-agnostic packages, so they are not precompiled:
+    /// run the workflow persistence in a process that can generate code at run time.</remarks>
+    [RequiresUnreferencedCode(WorkflowPersistenceRequirements.Reason)]
+    [RequiresDynamicCode(WorkflowPersistenceRequirements.Reason)]
+    public WorkflowDbContext(DbContextOptions<WorkflowDbContext> options)
+        : base(options)
+    {
+    }
+
     public DbSet<Workflow> Workflows => Set<Workflow>();
 
     public DbSet<WorkflowVersion> WorkflowVersions => Set<WorkflowVersion>();
@@ -43,8 +55,8 @@ public class WorkflowDbContext(DbContextOptions<WorkflowDbContext> options) : Db
     private const string PostgresStorageParameter = "Npgsql:StorageParameter:";
 
     private static readonly ValueConverter<IReadOnlyDictionary<string, string>?, string> HostMetadataConverter = new(
-        map => JsonSerializer.Serialize(map, (JsonSerializerOptions?)null),
-        json => JsonSerializer.Deserialize<Dictionary<string, string>>(json, (JsonSerializerOptions?)null)!);
+        map => JsonSerializer.Serialize(map, PersistenceJsonContext.Default.IReadOnlyDictionaryStringString),
+        json => JsonSerializer.Deserialize(json, PersistenceJsonContext.Default.DictionaryStringString)!);
 
     private static readonly ValueComparer<IReadOnlyDictionary<string, string>> HostMetadataComparer = new(
         (left, right) => SameMetadata(left, right),

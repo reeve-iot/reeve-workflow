@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Hosting.Defaults;
 
@@ -36,7 +37,7 @@ public sealed class LoggingWorkflowAuditSink(ILogger<LoggingWorkflowAuditSink> l
 
         try
         {
-            return JsonSerializer.Serialize(data);
+            return JsonSerializer.Serialize(data, CoreJson.PlainAny);
         }
         catch (NotSupportedException)
         {

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Execution;
 
@@ -33,7 +34,7 @@ public sealed class WorkflowCheckpointPolicy
         WorkflowCheckpointPolicy? policy;
         try
         {
-            policy = JsonSerializer.Deserialize<WorkflowCheckpointPolicy>(policyJson, JsonMembers.Refusing(jsonOptions));
+            policy = JsonSerializer.Deserialize(policyJson, CoreJson.Refusing<WorkflowCheckpointPolicy>(jsonOptions));
         }
         catch (JsonException ex)
         {

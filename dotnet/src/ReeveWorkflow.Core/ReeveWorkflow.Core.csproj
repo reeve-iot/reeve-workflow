@@ -6,6 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>ReeveWorkflow.Core</PackageId>
     <Description>The workflow engine: the expression language a definition is written in, and the machinery that evaluates it. Depends on no dependency-injection container.</Description>
   </PropertyGroup>

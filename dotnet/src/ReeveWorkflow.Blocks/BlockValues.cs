@@ -17,7 +17,7 @@ internal static class BlockValues
             JsonElement { ValueKind: JsonValueKind.Array } array => (IEnumerable)WorkflowGraphHelpers.JsonToValue(array)!,
             JsonElement { ValueKind: JsonValueKind.Object } or IDictionary =>
                 throw new ArgumentException($"Input '{input}' must be a collection, not an object."),
-            not null when IsStringKeyedMap(raw) =>
+            not null when PortMaps.IsMap(raw) =>
                 throw new ArgumentException($"Input '{input}' must be a collection, not an object."),
             IEnumerable collection => collection,
             _ => throw new ArgumentException($"Input '{input}' is required and must be an IEnumerable."),
@@ -50,9 +50,4 @@ internal static class BlockValues
 
     public static IList Collection(WorkflowBlockContext context, string output, IEnumerable<object?> items) =>
         TypeOf(context, output).CreateList(items);
-
-    private static bool IsStringKeyedMap(object value) =>
-        value.GetType().GetInterfaces().Any(i => i.IsGenericType
-            && (i.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>) || i.GetGenericTypeDefinition() == typeof(IDictionary<,>))
-            && i.GetGenericArguments()[0] == typeof(string));
 }

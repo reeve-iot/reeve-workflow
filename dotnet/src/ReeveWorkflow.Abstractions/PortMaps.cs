@@ -1,59 +1,53 @@
-using System.Collections.Concurrent;
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 
 namespace ReeveWorkflow.Abstractions;
 
 internal static class PortMaps
 {
-    internal const string ReadsRuntimeShape =
-        "A map is recognised by the IReadOnlyDictionary<string, T> its runtime type implements, which trimming may remove.";
-
-    internal const string InstantiatesRuntimeShape =
-        "A map's entries are read through a generic method instantiated over its runtime value type.";
-
-    private static readonly ConcurrentDictionary<Type, Func<object, IEnumerable<KeyValuePair<string, object?>>>?> Readers = new();
-
-    private static readonly MethodInfo EntriesMethod =
-        typeof(PortMaps).GetMethod(nameof(EntriesOf), BindingFlags.NonPublic | BindingFlags.Static)!;
-
-    [RequiresUnreferencedCode(ReadsRuntimeShape)]
-    [RequiresDynamicCode(InstantiatesRuntimeShape)]
     internal static bool TryEntries(object? value, [NotNullWhen(true)] out IEnumerable<KeyValuePair<string, object?>>? entries)
     {
-        entries = null;
-        if (value is null or string)
-            return false;
-        var reader = Readers.GetOrAdd(value.GetType(), ReaderOf);
-        entries = reader?.Invoke(value);
+        entries = value switch
+        {
+            null or string => null,
+            IPortMap map => map.Entries,
+            IReadOnlyDictionary<string, object?> members => members,
+            IDictionary<string, object?> members => members,
+            IDictionary members when KeysAreText(members) => Entries(members),
+            _ => null,
+        };
         return entries is not null;
     }
 
-    [RequiresUnreferencedCode(ReadsRuntimeShape)]
-    [RequiresDynamicCode(InstantiatesRuntimeShape)]
-    internal static bool IsMap(object? value) => value is not (null or string) && Readers.GetOrAdd(value.GetType(), ReaderOf) is not null;
-
-    [RequiresUnreferencedCode(ReadsRuntimeShape)]
-    [RequiresDynamicCode(InstantiatesRuntimeShape)]
-    private static Func<object, IEnumerable<KeyValuePair<string, object?>>>? ReaderOf(Type type)
+    internal static bool TryEntries(
+        object? value, ClosedPortType valueType, [NotNullWhen(true)] out IEnumerable<KeyValuePair<string, object?>>? entries)
     {
-        var dictionary = (type.IsInterface ? type.GetInterfaces().Prepend(type) : type.GetInterfaces()).FirstOrDefault(i =>
-            i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>) && i.GetGenericArguments()[0] == typeof(string));
-        return dictionary is null
-            ? null
-            : (Func<object, IEnumerable<KeyValuePair<string, object?>>>)Delegate.CreateDelegate(
-                typeof(Func<object, IEnumerable<KeyValuePair<string, object?>>>),
-                EntriesMethod.MakeGenericMethod(dictionary.GetGenericArguments()[1]));
+        entries = null;
+        return value is not (null or string) && (valueType.Shape.TryEntries(value, out entries) || TryEntries(value, out entries));
     }
 
-    private static IEnumerable<KeyValuePair<string, object?>> EntriesOf<T>(object map)
+    internal static bool IsMap(object? value) => TryEntries(value, out _);
+
+    private static bool KeysAreText(IDictionary members)
     {
-        foreach (var entry in (IReadOnlyDictionary<string, T>)map)
-            yield return new KeyValuePair<string, object?>(entry.Key, entry.Value);
+        foreach (var key in members.Keys)
+        {
+            if (key is not string)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static IEnumerable<KeyValuePair<string, object?>> Entries(IDictionary members)
+    {
+        var entry = members.GetEnumerator();
+        while (entry.MoveNext())
+            yield return new KeyValuePair<string, object?>((string)entry.Key, entry.Value);
     }
 }
 
-internal sealed class MapValue<T> : IReadOnlyDictionary<string, T>
+internal sealed class MapValue<T> : IReadOnlyDictionary<string, T>, IPortMap
 {
     private readonly KeyValuePair<string, T>[] entries;
     private readonly Dictionary<string, int> positions;
@@ -85,6 +79,8 @@ internal sealed class MapValue<T> : IReadOnlyDictionary<string, T>
         value = default;
         return false;
     }
+
+    public IEnumerable<KeyValuePair<string, object?>> Entries => entries.Select(e => new KeyValuePair<string, object?>(e.Key, e.Value));
 
     public IEnumerator<KeyValuePair<string, T>> GetEnumerator() => ((IEnumerable<KeyValuePair<string, T>>)entries).GetEnumerator();
 

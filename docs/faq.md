@@ -68,6 +68,14 @@ context options name.
 **Fix.** Run the migrating job first, or start with `WorkflowDatabaseMode.MigrateThenVerify`. See
 [operations/upgrading.md](operations/upgrading.md#applying-migrations).
 
+### `WorkflowDatabaseNotReadyException: This process cannot generate code at run time (NativeAOT)`
+
+**Cause.** `EnsureWorkflowsDatabaseAsync`, the schema migrator or the compilation sweep ran in a NativeAOT process.
+EF Core cannot read or apply migrations without dynamic code, and the library's persistence needs it anyway.
+
+**Fix.** Run the workflow persistence in a JIT process. Apply the migrations from one, with an EF migrations bundle
+or the SQL script. See [operations/native-aot.md](operations/native-aot.md).
+
 ### The first migration fails on `CREATE EXTENSION` or `CREATE TABLE`
 
 **Cause.** The server has no TimescaleDB, the migrating role may not create the extension, or the database was

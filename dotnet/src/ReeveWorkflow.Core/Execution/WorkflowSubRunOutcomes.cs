@@ -28,7 +28,7 @@ public static class WorkflowSubRunOutcomes
             return null;
         try
         {
-            var wait = JsonSerializer.Deserialize<Wait>(configJson, WorkflowGraphHelpers.JsonOptions);
+            var wait = JsonSerializer.Deserialize(configJson, CoreJson.Info<Wait>());
             return wait is null || wait.ChildExecutionLogId == Guid.Empty ? null : wait.ChildExecutionLogId;
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
@@ -47,7 +47,7 @@ public static class WorkflowSubRunOutcomes
                 OutputsJson = outputsJson,
                 Error = error
             },
-            WorkflowGraphHelpers.JsonOptions);
+            CoreJson.Info<Outcome>());
 
     /// <summary>The answer for <paramref name="nodeId"/>, or null when this outcome is not one of these.</summary>
     public static WorkflowSubRunAnswer? Read(string? nodeId, string? outcomeJson)
@@ -56,7 +56,7 @@ public static class WorkflowSubRunOutcomes
             return null;
         try
         {
-            var outcome = JsonSerializer.Deserialize<Outcome>(outcomeJson, WorkflowGraphHelpers.JsonOptions);
+            var outcome = JsonSerializer.Deserialize(outcomeJson, CoreJson.Info<Outcome>());
             return outcome is null || outcome.ChildExecutionLogId == Guid.Empty
                 ? null
                 : new WorkflowSubRunAnswer(nodeId, outcome.ChildExecutionLogId,
@@ -79,7 +79,7 @@ public static class WorkflowSubRunOutcomes
     /// answered, and what it was answered with is a failure.</summary>
     public const string Failed = "failed";
 
-    private sealed class Outcome
+    internal sealed class Outcome
     {
         [JsonPropertyName("outcome")]
         public string? Outcome1 { get; init; }

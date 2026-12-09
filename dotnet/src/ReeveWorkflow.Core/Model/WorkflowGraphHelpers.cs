@@ -21,11 +21,10 @@ public static class WorkflowGraphHelpers
     /// than storing one whose step write fails on the day it is outgrown.</summary>
     public const int NodeLogTextLimit = 100;
 
-    public static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter() }
-    };
+    /// <summary>The options the library reads and writes its own JSON with: member names matched in any case, enums
+    /// by name. Read-only; its metadata comes from the library's source-generated context, and, where reflection-based
+    /// serialization is enabled, from reflection for any other type.</summary>
+    public static readonly JsonSerializerOptions JsonOptions = CoreJson.Options;
 
     public static IEnumerable<WorkflowMappingDefinition> ReadMappings(JsonElement mappings)
     {

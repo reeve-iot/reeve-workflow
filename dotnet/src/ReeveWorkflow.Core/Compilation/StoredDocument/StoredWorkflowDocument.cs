@@ -21,7 +21,7 @@ internal sealed class StoredWorkflowDocument
     {
         Converters = { new WellFormedString() },
         MaxDepth = StoredDocumentLexer.MaxNesting + 1,
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { WriteAsTheKindTableReads } },
+        TypeInfoResolver = StoredDocumentJsonContext.Default.WithAddedModifier(WriteAsTheKindTableReads),
     };
 
     private readonly Dictionary<WorkflowNodeDefinition, IReadOnlyList<StoredPortTypeSite>> sitesByNode;
@@ -169,7 +169,7 @@ internal sealed class StoredWorkflowDocument
         try
         {
             failure = null;
-            return JsonSerializer.Serialize(definition, WriterOptions);
+            return JsonSerializer.Serialize(definition, (JsonTypeInfo<WorkflowDefinition>)WriterOptions.GetTypeInfo(typeof(WorkflowDefinition)));
         }
         catch (UnpairedSurrogateException ex)
         {

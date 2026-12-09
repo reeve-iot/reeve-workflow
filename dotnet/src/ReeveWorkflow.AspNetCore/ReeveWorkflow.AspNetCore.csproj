@@ -6,6 +6,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
     <PackageId>ReeveWorkflow.AspNetCore</PackageId>
     <Description>The workflow HTTP surface as a minimal-API extension: MapWorkflowApi returns a RouteGroupBuilder the host mounts under its own policy. Separate from the engine so a host that runs workflows without exposing them takes no ASP.NET dependency.</Description>
   </PropertyGroup>
@@ -24,6 +26,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\AuthorizationIntent.cs" Link="Shared\AuthorizationIntent.cs" />
+    <Compile Include="..\Shared\HttpJson.cs" Link="Shared\HttpJson.cs" />
     <Compile Include="..\Shared\JsonRequestBody.cs" Link="Shared\JsonRequestBody.cs" />
   </ItemGroup>
 

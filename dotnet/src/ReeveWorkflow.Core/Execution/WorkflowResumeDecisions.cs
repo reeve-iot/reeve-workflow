@@ -68,7 +68,7 @@ public static class WorkflowResumeDecisions
         {
             try
             {
-                var parsed = JsonSerializer.Deserialize<Dictionary<Guid, Guid>>(manifestJson, jsonOptions);
+                var parsed = JsonSerializer.Deserialize(manifestJson, CoreJson.Info<Dictionary<Guid, Guid>>(jsonOptions));
                 if (parsed != null)
                     return parsed;
             }

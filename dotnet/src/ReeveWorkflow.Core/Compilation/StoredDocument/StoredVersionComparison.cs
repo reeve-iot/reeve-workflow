@@ -655,7 +655,7 @@ internal static class StoredVersionComparison
 
     private static string? RawValue(JsonElement? configuration, string key) => Property(configuration, key)?.GetRawText();
 
-    private static string Quote(string text) => JsonSerializer.Serialize(text);
+    private static string Quote(string text) => JsonSerializer.Serialize(text, ReeveWorkflow.Abstractions.AbstractionsJsonContext.Default.String);
 
     private static string PathKey(IReadOnlyList<WorkflowDiffCanvasStep> steps) =>
         string.Join("/", steps.Select(s => Quote(s.NodeId) + ":" + Quote(s.SubCanvas)));
