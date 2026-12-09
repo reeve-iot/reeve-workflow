@@ -24,7 +24,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
 
     private readonly IWorkflowClusterSignal? _clusterSignal;
     private readonly string _restartChannel;
-    private IDisposable? _restartCancelSubscription;
+    private readonly IDisposable? _restartCancelSubscription;
 
     private readonly IWorkflowRestartGenerations _restartGenerations;
 

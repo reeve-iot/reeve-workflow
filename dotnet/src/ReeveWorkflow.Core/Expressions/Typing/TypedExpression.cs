@@ -55,9 +55,27 @@ public abstract record TypedExpression
         switch (node)
         {
             case TypedRead { Namespace: "helper" } read: yield return new HelperPath(read.Key); break;
-            case TypedConversion conversion: foreach (var path in Collect(conversion.Operand)) yield return path; break;
-            case TypedOperation operation: foreach (var child in operation.Operands) foreach (var path in Collect(child)) yield return path; break;
-            case TypedProjection projection: foreach (var path in Collect(projection.Subject)) yield return path; break;
+            case TypedConversion conversion:
+                foreach (var path in Collect(conversion.Operand))
+                {
+                    yield return path;
+                }
+
+                break;
+            case TypedOperation operation:
+                foreach (var path in operation.Operands.SelectMany(Collect))
+                {
+                    yield return path;
+                }
+
+                break;
+            case TypedProjection projection:
+                foreach (var path in Collect(projection.Subject))
+                {
+                    yield return path;
+                }
+
+                break;
         }
     }
 }

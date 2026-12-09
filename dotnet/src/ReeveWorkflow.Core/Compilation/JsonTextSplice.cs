@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using ReeveWorkflow.Core.Model;
 
@@ -7,8 +6,6 @@ namespace ReeveWorkflow.Core.Compilation;
 
 internal static class JsonTextSplice
 {
-    private static readonly JsonSerializerOptions Relaxed = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
     public static string Encode(string value) => JsonSerializer.Serialize(value, CoreJson.Relaxed.GetTypeInfo<string>());
 
     public static string Apply(string text, IReadOnlyDictionary<string, string> renames, IReadOnlyDictionary<string, string> strings)

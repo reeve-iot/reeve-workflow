@@ -9,7 +9,7 @@ internal sealed class ExpressionJsonValue
 {
     private static readonly JsonWriterOptions Writer = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private string? text;
     private string? failure;
 

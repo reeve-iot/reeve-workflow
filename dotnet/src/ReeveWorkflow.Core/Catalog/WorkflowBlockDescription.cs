@@ -77,8 +77,8 @@ public static class WorkflowBlockDescription
         public bool DeclaredOutputsCollect { get; }
         public string? RunsWorkflowFrom { get; }
         public IReadOnlyList<WorkflowTypeParameter> TypeParameters { get; }
-        public IReadOnlyCollection<BlockPortDefinition> GetSubCanvasInputs(string name) => inputs[name];
-        public IReadOnlyCollection<BlockPortDefinition> GetSubCanvasOutputs(string name) => outputs[name];
+        public IReadOnlyCollection<BlockPortDefinition> GetSubCanvasInputs(string subCanvasName) => inputs[subCanvasName];
+        public IReadOnlyCollection<BlockPortDefinition> GetSubCanvasOutputs(string subCanvasName) => outputs[subCanvasName];
         public IWorkflowBlockPlugin Create() => throw new NotSupportedException("A catalogue snapshot cannot execute.");
     }
 

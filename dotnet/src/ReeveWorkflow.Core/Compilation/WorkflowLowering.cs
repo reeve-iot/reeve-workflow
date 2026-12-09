@@ -259,9 +259,9 @@ public static partial class WorkflowCompiler
         PortTerm? term = target;
         if (stored.Type is not null && !PortTerm.TryParse(stored.Type, PortTermGrammar.Document, out term, out _))
             return null;
-        if (vocabulary.ClosedTypeOf(term!) is not { } closed)
+        if (vocabulary.ClosedTypeOf(term) is not { } closed)
             return null;
-        var conversion = vocabulary.ConversionOf(term!, target);
+        var conversion = vocabulary.ConversionOf(term, target);
         return new CompiledProjection(query, stored.Mode == WorkflowProjection.JsonTextMode, closed, conversion, vocabulary);
     }
 

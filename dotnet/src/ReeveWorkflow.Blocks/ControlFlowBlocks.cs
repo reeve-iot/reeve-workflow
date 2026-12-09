@@ -86,9 +86,6 @@ public sealed class WhileLoopBlock : IWorkflowBlockPlugin
 
         return new Dictionary<string, object?> { ["Iterations"] = iteration };
     }
-
-    private static long ResolveInt(IReadOnlyDictionary<string, object?> inputs, string key, long defaultValue) =>
-        BlockInputCoercion.Int(inputs, key) ?? defaultValue;
 }
 
 public sealed class WhileLoopBlockFactory : IWorkflowBlockFactory
@@ -294,9 +291,6 @@ public sealed class IterateOverBlock : IWorkflowBlockPlugin
     }
 
     internal const int DefaultMaxItems = 10_000;
-
-    private static long ResolveInt(IReadOnlyDictionary<string, object?> inputs, string key, long defaultValue) =>
-        BlockInputCoercion.Int(inputs, key) ?? defaultValue;
 }
 
 public sealed class IterateOverBlockFactory : IWorkflowBlockFactory

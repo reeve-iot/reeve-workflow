@@ -14,6 +14,14 @@ public static class WorkflowDebugSignalPayload
     /// numbers that are also persisted in rows — two reasons to change one, and neither of them the wire's.</summary>
     public static string Write(WorkflowDebugCommand command) => command.ToString();
 
+    /// <summary>Writes a breakpoint set as a JSON array. Node ids are arbitrary strings, so a separator
+    /// character would be a bug waiting for the first id that contains it.</summary>
+    public static string Write(IReadOnlyList<string> nodeIds)
+    {
+        ArgumentNullException.ThrowIfNull(nodeIds);
+        return JsonSerializer.Serialize(nodeIds, DebugJsonContext.Default.IReadOnlyListString);
+    }
+
     /// <summary>Reads a command back. False for anything else, including a name from a newer version — a
     /// command this replica cannot perform is dropped rather than guessed at.</summary>
     /// <remarks>The written name has to come back, which is what refuses a number: <c>Enum.TryParse</c>
@@ -22,14 +30,6 @@ public static class WorkflowDebugSignalPayload
         Enum.TryParse(payload, ignoreCase: false, out command)
         && Enum.IsDefined(command)
         && string.Equals(Write(command), payload, StringComparison.Ordinal);
-
-    /// <summary>Writes a breakpoint set as a JSON array. Node ids are arbitrary strings, so a separator
-    /// character would be a bug waiting for the first id that contains it.</summary>
-    public static string Write(IReadOnlyList<string> nodeIds)
-    {
-        ArgumentNullException.ThrowIfNull(nodeIds);
-        return JsonSerializer.Serialize(nodeIds, DebugJsonContext.Default.IReadOnlyListString);
-    }
 
     /// <summary>Reads a breakpoint set back. False for anything that is not a JSON array of non-null strings —
     /// a null element would reach the run as a node id nothing matches; an empty array is a legitimate set and
@@ -46,7 +46,7 @@ public static class WorkflowDebugSignalPayload
             if (parsed is null || Array.Exists(parsed, id => id is null))
                 return false;
 
-            nodeIds = parsed!;
+            nodeIds = parsed;
             return true;
         }
         catch (JsonException)

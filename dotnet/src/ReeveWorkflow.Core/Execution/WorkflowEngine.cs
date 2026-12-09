@@ -15,8 +15,6 @@ namespace ReeveWorkflow.Core.Execution;
 /// wants a different engine fills a slot rather than replacing this class.</remarks>
 public sealed class WorkflowEngine : IWorkflowEngine, IWorkflowRunReentry, IDisposable
 {
-    private static readonly JsonSerializerOptions JsonOptions = WorkflowGraphHelpers.JsonOptions;
-
     private readonly WorkflowEngineSeams seams;
     private readonly IWorkflowRestartGenerations restartGenerations;
     private readonly WorkflowEngineSettings settings;
@@ -29,7 +27,7 @@ public sealed class WorkflowEngine : IWorkflowEngine, IWorkflowRunReentry, IDisp
 
     private readonly ConcurrentDictionary<Guid, WorkflowRunCoordinator> coordinators = new();
     private readonly Dictionary<Guid, DateTimeOffset> coordinatorLastUsed = new();
-    private readonly object coordinatorLock = new();
+    private readonly Lock coordinatorLock = new();
     private readonly CoordinatorPool pool;
     private readonly IDisposable? restartCancelSubscription;
     private readonly ITimer coordinatorCleanupTimer;
@@ -56,7 +54,7 @@ public sealed class WorkflowEngine : IWorkflowEngine, IWorkflowRunReentry, IDisp
         restartGenerations = seams.RestartGenerations ?? new InProcessRestartGenerations();
         clock = settings.TimeProvider ?? TimeProvider.System;
         if (settings.CoordinatorIdleTimeout < TimeSpan.FromSeconds(1))
-            throw new ArgumentOutOfRangeException(nameof(settings.CoordinatorIdleTimeout),
+            throw new ArgumentOutOfRangeException(nameof(settings),
                 "CoordinatorIdleTimeout must be at least one second.");
 
         logger = loggerFactory.CreateLogger(settings.LoggerCategory);

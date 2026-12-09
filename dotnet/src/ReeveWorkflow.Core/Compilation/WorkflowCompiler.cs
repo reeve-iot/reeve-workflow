@@ -311,7 +311,7 @@ public static partial class WorkflowCompiler
                             node.Id, name, frame.Path.Segments, shape.Source));
 
             if (EffectivePorts.TrustworthyResolution(
-                    frame, node, shape, context.Environment, context.NodesById(frame.Canvas)) is { } resolvedSignature
+                    frame, node, shape, context.Environment) is { } resolvedSignature
                 && resolvedSignature.Inputs.Select(p => p.Name).Concat(resolvedSignature.Outputs.Select(p => p.Name))
                     .FirstOrDefault(name => name.Contains('.')) is { } dottedPort)
             {
@@ -461,8 +461,6 @@ public static partial class WorkflowCompiler
 
     private static void CheckNodes(CanvasFrame frame, CompilationContext context)
     {
-        var nodesById = context.NodesById(frame.Canvas);
-
         foreach (var node in frame.Canvas.Nodes)
         {
             context.Cancellation.ThrowIfCancellationRequested();
@@ -485,12 +483,12 @@ public static partial class WorkflowCompiler
                         node.Id, CanvasPath: frame.Path.Segments, BlockSource: shape.Source));
                     context.PortsUnresolved.Add(nodeKey);
                 }
-                else if (RefuseUnresolvedPorts(frame, node, shape, context, nodesById) is { } unresolved)
+                else if (RefuseUnresolvedPorts(frame, node, shape, context) is { } unresolved)
                 {
                     context.Diagnostics.Add(unresolved);
                     context.PortsUnresolved.Add(nodeKey);
                 }
-                else if (RefuseAnsweredTerms(frame, node, shape, context, nodesById))
+                else if (RefuseAnsweredTerms(frame, node, shape, context))
                 {
                     context.PortsUnresolved.Add(nodeKey);
                 }
@@ -629,10 +627,9 @@ public static partial class WorkflowCompiler
     }
 
     private static CompilationDiagnostic? RefuseUnresolvedPorts(
-        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context,
-        IReadOnlyDictionary<string, WorkflowNodeDefinition> nodesById)
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)
     {
-        var reason = EffectivePorts.UnresolvedReason(frame, node, shape, context.Environment, nodesById);
+        var reason = EffectivePorts.UnresolvedReason(frame, node, shape, context.Environment);
         var message = (reason, shape.RunsWorkflowFrom) switch
         {
             (null, _) => null,
@@ -649,10 +646,9 @@ public static partial class WorkflowCompiler
     }
 
     private static bool RefuseAnsweredTerms(
-        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context,
-        IReadOnlyDictionary<string, WorkflowNodeDefinition> nodesById)
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)
     {
-        if (EffectivePorts.TrustworthyResolution(frame, node, shape, context.Environment, nodesById) is not { } answer)
+        if (EffectivePorts.TrustworthyResolution(frame, node, shape, context.Environment) is not { } answer)
             return false;
         var refused = false;
         foreach (var (ports, position, side) in ((IReadOnlyList<PortShape>, TermPosition, string)[])

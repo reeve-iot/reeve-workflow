@@ -489,7 +489,7 @@ internal sealed class BindingPass(CompilationContext context, HashSet<CanvasPath
     private CanvasSignature? Resolution(CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape) =>
         context.PortsUnresolved.Contains(new NodeKey(frame.Path, node.Id))
             ? null
-            : EffectivePorts.TrustworthyResolution(frame, node, shape, context.Environment, context.NodesById(frame.Canvas));
+            : EffectivePorts.TrustworthyResolution(frame, node, shape, context.Environment);
 
     private EffectivePort? SourcePort(
         CanvasFrame frame, string sourceId, string output, IReadOnlyDictionary<string, WorkflowNodeDefinition> nodesById)
@@ -577,14 +577,14 @@ internal sealed class BindingPass(CompilationContext context, HashSet<CanvasPath
         if (!JsonPathQuery.TryParse(stored.Path, out var query, out var error))
         {
             if (checks)
-                RefuseProjection(frame, node, shape, input, error!.IsProjectionRestriction
+                RefuseProjection(frame, node, shape, input, error.IsProjectionRestriction
                     ? error.Message
                     : $"{wire} has the path '{stored.Path}', which is not an RFC 9535 query: {error.Message}");
             return null;
         }
 
         if (stored.Type is null)
-            return new ProjectionSite(query!, stored.Mode is not null, null, isOutputNode);
+            return new ProjectionSite(query, stored.Mode is not null, null, isOutputNode);
         if (decls.FirstOrDefault(d => d.Name == input) is { } decl && (decl.Declared ?? decl.Deferred) is { } declared
             && !declared.ContainsParameter)
         {
@@ -594,7 +594,7 @@ internal sealed class BindingPass(CompilationContext context, HashSet<CanvasPath
         }
 
         return Read(stored.Type, TermSeam.Stored, TermPosition.Input) is { } type
-            ? new ProjectionSite(query!, stored.Mode is not null, type, isOutputNode)
+            ? new ProjectionSite(query, stored.Mode is not null, type, isOutputNode)
             : null;
     }
 

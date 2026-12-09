@@ -55,8 +55,6 @@ internal static class WorkflowOutputSize
             Used += bytes;
             return Used <= limit;
         }
-
-        public long Left => Math.Max(0, limit - Used);
     }
 
     private static bool Measure(object? value, Budget budget, int depth)

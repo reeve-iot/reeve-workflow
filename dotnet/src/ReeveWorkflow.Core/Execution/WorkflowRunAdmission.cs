@@ -88,7 +88,7 @@ public sealed class WorkflowRunAdmission(
                 "Workflow cannot be executed because it has import references this host could not resolve. " +
                 "Edit the workflow to fix the references, or re-import with the correct mappings.");
 
-        var effectiveVersion = workflow.CurrentVersion!;
+        var effectiveVersion = workflow.CurrentVersion;
         if (request.PinnedVersionId.HasValue && request.PinnedVersionId.Value != effectiveVersion.Id)
         {
             effectiveVersion = await store.LoadVersionAsync(request.PinnedVersionId.Value, cancellationToken).ConfigureAwait(false)
@@ -385,6 +385,15 @@ public sealed class WorkflowRunAdmission(
                 CoreJson.Web<WorkflowFindingLogData>()),
             null, null, DateTimeOffset.UtcNow);
 
+    private static WorkflowExecutionLogEntry Entry(Guid row, CompilationDiagnostic diagnostic, Guid workflowId, Guid versionId) =>
+        new(Guid.NewGuid(), row, diagnostic.NodeId ?? string.Empty, string.Empty, LogEntryLevel.Error,
+            Cut($"{diagnostic.RuleId}: {diagnostic.Message}", EntryMessageLimit),
+            JsonSerializer.Serialize(
+                new WorkflowDiagnosticLogData(diagnostic.RuleId, diagnostic.NodeId, diagnostic.PortName, diagnostic.CanvasPath,
+                    diagnostic.BlockSource, workflowId, versionId),
+                CoreJson.Web<WorkflowDiagnosticLogData>()),
+            null, null, DateTimeOffset.UtcNow);
+
     private async Task<WorkflowProgram> EnsureCompilesAsync(
         WorkflowAdmissionRequest request, string? rowClaim, WorkflowVersion runVersion,
         IReadOnlyDictionary<Guid, Guid> pinManifest, List<(WorkflowVersion Version, WorkflowProgram Program)> programs,
@@ -533,15 +542,6 @@ public sealed class WorkflowRunAdmission(
         fireDedup != null && request.IsMultiReplica && request.FireDedupKey != null && mode == WorkflowMode.Single
             ? ReservedKeyPrefix + "refused-row:" + request.WorkflowId.ToString("N") + ":" + request.FireDedupKey
             : null;
-
-    private static WorkflowExecutionLogEntry Entry(Guid row, CompilationDiagnostic diagnostic, Guid workflowId, Guid versionId) =>
-        new(Guid.NewGuid(), row, diagnostic.NodeId ?? string.Empty, string.Empty, LogEntryLevel.Error,
-            Cut($"{diagnostic.RuleId}: {diagnostic.Message}", EntryMessageLimit),
-            JsonSerializer.Serialize(
-                new WorkflowDiagnosticLogData(diagnostic.RuleId, diagnostic.NodeId, diagnostic.PortName, diagnostic.CanvasPath,
-                    diagnostic.BlockSource, workflowId, versionId),
-                CoreJson.Web<WorkflowDiagnosticLogData>()),
-            null, null, DateTimeOffset.UtcNow);
 
     private static string Cut(string value, int limit) => value.Length > limit ? value[..limit] : value;
 

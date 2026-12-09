@@ -110,7 +110,7 @@ internal sealed class CompilationContext(
 
     private string VisibleName(WorkflowNodeDefinition node)
     {
-        var shape = Prebound.TryGetValue(node, out var prebound) ? prebound : Shapes.Find(node.BlockTypeId);
+        var shape = Prebound.TryGetValue(node, out var declared) ? declared : Shapes.Find(node.BlockTypeId);
         return shape?.DisplayName is { Length: > 0 } displayName ? displayName : node.BlockTypeId;
     }
 }

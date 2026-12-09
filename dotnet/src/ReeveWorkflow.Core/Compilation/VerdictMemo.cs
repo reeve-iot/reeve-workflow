@@ -2,7 +2,7 @@ namespace ReeveWorkflow.Core.Compilation;
 
 internal sealed class VerdictMemo
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly Dictionary<Guid, MemoEntry> entries = [];
     private readonly Queue<Guid> installOrder = new();
     private readonly int capacity;

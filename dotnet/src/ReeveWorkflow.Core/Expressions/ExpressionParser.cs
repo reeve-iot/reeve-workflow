@@ -47,14 +47,12 @@ public sealed class ExpressionParser
 
     private Token Peek() => _tokens[_pos];
 
-    private Token Consume()
+    private void Consume()
     {
-        var t = _tokens[_pos];
-        if (t.Kind != TokenKind.Eof) _pos++;
-        return t;
+        if (_tokens[_pos].Kind != TokenKind.Eof) _pos++;
     }
 
-    private Token Expect(TokenKind kind, string label)
+    private void Expect(TokenKind kind, string label)
     {
         var t = Peek();
         if (t.Kind != kind)
@@ -62,7 +60,7 @@ public sealed class ExpressionParser
             var what = t.Kind == TokenKind.Eof ? "end of input" : $"'{t.Text}'";
             throw new ExpressionSyntaxException($"expected {label} but found {what}", t.Position);
         }
-        return Consume();
+        Consume();
     }
 
     /// <summary>Pratt loop: returns when the next token's left binding power is less than
@@ -177,10 +175,10 @@ public sealed class ExpressionParser
                 return inner;
             case TokenKind.Minus:
                 Consume();
-                return new UnaryNode("-", ParseUnaryOperand(t.Position), t.Position);
+                return new UnaryNode("-", ParseUnaryOperand(), t.Position);
             case TokenKind.Bang:
                 Consume();
-                return new UnaryNode("!", ParseUnaryOperand(t.Position), t.Position);
+                return new UnaryNode("!", ParseUnaryOperand(), t.Position);
             case TokenKind.Eof:
                 throw new ExpressionSyntaxException("unexpected end of input", t.Position);
             default:
@@ -189,7 +187,7 @@ public sealed class ExpressionParser
         }
     }
 
-    private ExpressionNode ParseUnaryOperand(int position)
+    private ExpressionNode ParseUnaryOperand()
     {
         EnterDepth();
         try

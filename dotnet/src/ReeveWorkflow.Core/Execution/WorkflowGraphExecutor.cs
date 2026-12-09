@@ -20,8 +20,6 @@ namespace ReeveWorkflow.Core.Execution;
 /// things — the zone, the sandbox, the breadcrumb and the durable sleep — none of which implies the others.</summary>
 public sealed class WorkflowGraphExecutor
 {
-    private static readonly JsonSerializerOptions JsonOptions = WorkflowGraphHelpers.JsonOptions;
-
     private const string WorkflowInputBlockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId;
     private const string WorkflowOutputBlockTypeId = WorkflowGraphHelpers.WorkflowOutputBlockTypeId;
     private const int MaxCallDepth = 10;
@@ -394,7 +392,7 @@ public sealed class WorkflowGraphExecutor
                 var mustLand = (depth == 0 || carriesAPosition) && !repeatsNothing && runWrites.Recoverable
                     && WriteMode.Kind != RunStateWriteModeKind.Heartbeat;
                 var preBlock = new WorkflowPreBlockState(
-                    stateExecutionId!.Value, workflowId, node.NodeId, node.Shape.BlockTypeId,
+                    stateExecutionId.Value, workflowId, node.NodeId, node.Shape.BlockTypeId,
                     checkpoint is null ? WorkflowExecutionHelpers.BuildVariablesSnapshot(executedOutputs) : NoVariables)
                 {
                     CheckpointJson = checkpoint
@@ -407,9 +405,9 @@ public sealed class WorkflowGraphExecutor
                 }
 
                 if (written == PreBlockWrite.Lost)
-                    throw new WorkflowRunOwnershipLostException(stateExecutionId!.Value, node.NodeId,
+                    throw new WorkflowRunOwnershipLostException(stateExecutionId.Value, node.NodeId,
                         await _transitions.ExplainLossAsync(
-                            stateExecutionId!.Value, WorkflowRunStateStatus.Running, cancellationToken).ConfigureAwait(false));
+                            stateExecutionId.Value, WorkflowRunStateStatus.Running, cancellationToken).ConfigureAwait(false));
 
                 if (written == PreBlockWrite.Written)
                 {
@@ -417,7 +415,7 @@ public sealed class WorkflowGraphExecutor
                 }
                 else if (mustLand)
                 {
-                    throw new WorkflowCheckpointNotWrittenException(stateExecutionId!.Value, node.NodeId);
+                    throw new WorkflowCheckpointNotWrittenException(stateExecutionId.Value, node.NodeId);
                 }
             }
 

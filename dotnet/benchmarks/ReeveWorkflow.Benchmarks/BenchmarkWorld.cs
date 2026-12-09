@@ -220,12 +220,12 @@ internal sealed class BenchmarkWorld
 
     private sealed class NoAudit : IWorkflowAuditSink
     {
-        public Task WriteAsync(WorkflowAuditEvent auditEvent, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task WriteAsync(WorkflowAuditEvent auditEvent, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class Everyone : IWorkflowAuthorization
     {
-        public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken) =>
+        public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken = default) =>
             Task.FromResult(true);
     }
 

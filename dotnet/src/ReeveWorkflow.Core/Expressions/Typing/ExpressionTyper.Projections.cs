@@ -19,7 +19,7 @@ internal sealed partial class TypingRun
         if (!JsonPathQuery.TryParse(path, out var query, out var error))
         {
             return Refuse(CompilationRules.JsonProjectionInvalid,
-                error!.IsProjectionRestriction
+                error.IsProjectionRestriction
                     ? error.Message
                     : $"the path '{path}' of {node.Name} is not an RFC 9535 query: {error.Message}", node.Position);
         }

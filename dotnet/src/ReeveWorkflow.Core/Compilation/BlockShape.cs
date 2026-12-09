@@ -164,7 +164,7 @@ public sealed record BlockShape
                 $"Block type '{BlockTypeId}' gives a non-empty SubCanvasInputs or SubCanvasOutputs but no "
                 + "SubCanvasNames; an order nobody declared cannot be derived from either map.",
                 nameof(SubCanvasNames)),
-            { } names => ValidateSubCanvasNames(names, BlockTypeId),
+            { } names => ValidateSubCanvasNames(names, BlockTypeId, nameof(SubCanvasNames)),
         };
         this.SubCanvasInputs = ValidateAndSnapshotPortMap(
             SubCanvasInputs, this.SubCanvasNames, nameof(SubCanvasInputs), BlockTypeId);
@@ -179,9 +179,9 @@ public sealed record BlockShape
         var shape = Snapshot(factory);
         if (shape.FirstDottedPortName() is { } dotted)
             throw new ArgumentException($"Block type '{shape.BlockTypeId}' declares name '{dotted}' containing a dot (rule dotted-name).", nameof(factory));
-        BlockDeclarationRules.Refuse(shape);
+        BlockDeclarationRules.Refuse(shape, nameof(factory));
         foreach (var field in factory.ConfigurationSchema)
-            EnumFieldRules.Refuse(shape.BlockTypeId, field);
+            EnumFieldRules.Refuse(shape.BlockTypeId, field, nameof(factory));
         return shape;
     }
 
@@ -197,9 +197,9 @@ public sealed record BlockShape
     public static BlockShape FromPlugin(IWorkflowBlockFactory factory, IWorkflowTypeRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
-        BlockDeclarationRules.RefuseReservedNames(Snapshot(factory));
+        BlockDeclarationRules.RefuseReservedNames(Snapshot(factory), nameof(factory));
         var shape = From(factory);
-        BlockDeclarationRules.RefuseVocabulary(shape, registry.Current.Table);
+        BlockDeclarationRules.RefuseVocabulary(shape, registry.Current.Table, nameof(factory));
         return shape;
     }
 
@@ -244,7 +244,7 @@ public sealed record BlockShape
     private static PortShape Shape(BlockPortDefinition port) =>
         new(port.Name, port.Type, port.IsRequired) { ScopeVariables = port.ScopeVariables, SecretValues = port.SecretValues };
 
-    private static ImmutableArray<string> ValidateSubCanvasNames(IReadOnlyList<string> names, string blockTypeId)
+    private static ImmutableArray<string> ValidateSubCanvasNames(IReadOnlyList<string> names, string blockTypeId, string parameterName)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var name in names)
@@ -252,7 +252,7 @@ public sealed record BlockShape
             if (name is null)
             {
                 throw new ArgumentException(
-                    $"Block type '{blockTypeId}' has a null entry in SubCanvasNames.", "SubCanvasNames");
+                    $"Block type '{blockTypeId}' has a null entry in SubCanvasNames.", parameterName);
             }
 
             if (!seen.Add(name))
@@ -260,7 +260,7 @@ public sealed record BlockShape
                 throw new ArgumentException(
                     $"Block type '{blockTypeId}' declares the sub-canvas name '{name}' more than once in "
                     + "SubCanvasNames.",
-                    "SubCanvasNames");
+                    parameterName);
             }
         }
 
@@ -333,30 +333,30 @@ public static class EnumFieldRules
     public const string ValuesOnNonEnum = "enum-values-on-non-enum-field";
     public const string DefaultNotAllowed = "enum-field-default-not-allowed";
 
-    internal static void Refuse(string blockTypeId, BlockConfigFieldDefinition field)
+    internal static void Refuse(string blockTypeId, BlockConfigFieldDefinition field, string parameterName)
     {
         var where = $"Block type '{blockTypeId}' configuration field '{field.Name}'";
         if (field.Type != ConfigFieldType.Enum)
         {
             if (field.AllowedValues is not null)
-                throw new ArgumentException($"{where} is not an Enum field and declares AllowedValues (rule {ValuesOnNonEnum}).", "factory");
+                throw new ArgumentException($"{where} is not an Enum field and declares AllowedValues (rule {ValuesOnNonEnum}).", parameterName);
             return;
         }
 
         if (field.AllowedValues is not { Count: > 0 } names)
-            throw new ArgumentException($"{where} is an Enum field and declares no AllowedValues (rule {NoValues}).", "factory");
+            throw new ArgumentException($"{where} is an Enum field and declares no AllowedValues (rule {NoValues}).", parameterName);
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var name in names)
         {
             if (string.IsNullOrWhiteSpace(name))
-                throw new ArgumentException($"{where} declares an empty or whitespace-only allowed value (rule {BlankValue}).", "factory");
+                throw new ArgumentException($"{where} declares an empty or whitespace-only allowed value (rule {BlankValue}).", parameterName);
             if (!seen.Add(name))
-                throw new ArgumentException($"{where} declares the allowed value '{name}' more than once, compared ordinally (rule {DuplicateValue}).", "factory");
+                throw new ArgumentException($"{where} declares the allowed value '{name}' more than once, compared ordinally (rule {DuplicateValue}).", parameterName);
         }
 
         if (field.DefaultValue is not null && !seen.Contains(field.DefaultValue))
             throw new ArgumentException(
-                $"{where} has the default '{field.DefaultValue}', which is not one of its AllowedValues (rule {DefaultNotAllowed}).", "factory");
+                $"{where} has the default '{field.DefaultValue}', which is not one of its AllowedValues (rule {DefaultNotAllowed}).", parameterName);
     }
 }

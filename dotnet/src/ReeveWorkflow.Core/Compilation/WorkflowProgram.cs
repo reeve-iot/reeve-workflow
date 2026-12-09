@@ -62,7 +62,7 @@ public sealed record CompiledNode(
     private sealed class HelperPathCache(IReadOnlyDictionary<string, CompiledExpression> source,
         IReadOnlyCollection<ReeveWorkflow.Core.Expressions.HelperPath> paths)
     {
-        private readonly object gate = new();
+        private readonly Lock gate = new();
         private IReadOnlyDictionary<string, CompiledExpression> source = source;
         private IReadOnlyCollection<ReeveWorkflow.Core.Expressions.HelperPath> paths = paths;
         public IReadOnlyCollection<ReeveWorkflow.Core.Expressions.HelperPath> Get(IReadOnlyDictionary<string, CompiledExpression> current)

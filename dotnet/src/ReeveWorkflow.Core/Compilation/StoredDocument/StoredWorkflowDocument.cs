@@ -236,12 +236,18 @@ internal sealed class StoredWorkflowDocument
 
         private static string Checked(string value)
         {
-            for (var i = 0; i < value.Length; i++)
+            var i = 0;
+            while (i < value.Length)
             {
                 if (char.IsHighSurrogate(value[i]) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
-                    i++;
-                else if (char.IsSurrogate(value[i]))
+                {
+                    i += 2;
+                    continue;
+                }
+
+                if (char.IsSurrogate(value[i]))
                     throw new UnpairedSurrogateException($"a string with an unpaired surrogate at character {i}");
+                i++;
             }
 
             return value;

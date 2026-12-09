@@ -22,7 +22,7 @@ public sealed class CompilationOptions
             KeyShapes = ExpressionKeyShapes.For(namespaceRegistrations);
             RenderedNamespaces = [.. namespaceRegistrations.Select(r => $"{r.Namespace.Length}:{r.Namespace}:{r.KeySegments}:{r.AnswerVersion}")];
             PinnedNamespaceChecks = namespaceRegistrations
-                .Select(registration => (registration.Namespace, (IExpressionNamespaceStaticCheck)registration.StaticCheck))
+                .Select(registration => (registration.Namespace, registration.StaticCheck))
                 .ToArray();
         }
     }

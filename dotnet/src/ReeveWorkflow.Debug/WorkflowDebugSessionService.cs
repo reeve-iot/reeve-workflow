@@ -45,9 +45,9 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
     private readonly string _commandChannel;
     private readonly string _breakpointChannel;
     private readonly string _ackChannel;
-    private IDisposable? _controlSubscription;
-    private IDisposable? _ackSubscription;
-    private IDisposable? _breakpointSubscription;
+    private readonly IDisposable? _controlSubscription;
+    private readonly IDisposable? _ackSubscription;
+    private readonly IDisposable? _breakpointSubscription;
 
     private const int MaxSnapshotBytes = 1024 * 1024;
 
@@ -887,7 +887,7 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
 
     private sealed class AckWaiters
     {
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private readonly Dictionary<(Guid, WorkflowDebugCommand), List<TaskCompletionSource>> _waiting = [];
 
         public TaskCompletionSource Register(Guid sessionId, WorkflowDebugCommand command)

@@ -40,14 +40,14 @@ public static class WorkflowPostgreSqlSchema
         return optionsBuilder;
     }
 
+    /// <inheritdoc cref="UseWorkflowPostgreSqlSchema(DbContextOptionsBuilder)"/>
+    public static DbContextOptionsBuilder<TContext> UseWorkflowPostgreSqlSchema<TContext>(
+        this DbContextOptionsBuilder<TContext> optionsBuilder) where TContext : DbContext =>
+        (DbContextOptionsBuilder<TContext>)UseWorkflowPostgreSqlSchema((DbContextOptionsBuilder)optionsBuilder);
+
     internal static RelationalOptionsExtension? NpgsqlOf(IDbContextOptions options) =>
         options.Extensions.OfType<RelationalOptionsExtension>().SingleOrDefault(
             extension => extension.GetType().Assembly.GetName().Name == NpgsqlProviderAssembly);
 
     internal static string MigrationsAssemblyName { get; } = typeof(WorkflowPostgreSqlSchema).Assembly.GetName().Name!;
-
-    /// <inheritdoc cref="UseWorkflowPostgreSqlSchema(DbContextOptionsBuilder)"/>
-    public static DbContextOptionsBuilder<TContext> UseWorkflowPostgreSqlSchema<TContext>(
-        this DbContextOptionsBuilder<TContext> optionsBuilder) where TContext : DbContext =>
-        (DbContextOptionsBuilder<TContext>)UseWorkflowPostgreSqlSchema((DbContextOptionsBuilder)optionsBuilder);
 }

@@ -304,9 +304,6 @@ public sealed class WorkflowHostSeams
             sp.GetService<TimeProvider>()));
     }
 
-    private static bool Registered(IServiceCollection services, Type serviceType) => services.Any(
-        descriptor => !descriptor.IsKeyedService && descriptor.ServiceType == serviceType);
-
     private void RefuseSingleReplicaSeamsOnAClusteredHost(IServiceCollection services)
     {
         if (!defaults.IsMultiReplica)

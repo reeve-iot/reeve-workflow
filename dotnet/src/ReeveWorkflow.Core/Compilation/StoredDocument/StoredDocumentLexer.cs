@@ -61,19 +61,21 @@ internal static class StoredDocumentLexer
     {
         StringBuilder? builder = null;
         var first = -1;
-        for (var i = 0; i < text.Length; i++)
+        var i = 0;
+        while (i < text.Length)
         {
             var c = text[i];
             if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
             {
                 builder?.Append(c).Append(text[i + 1]);
-                i++;
+                i += 2;
                 continue;
             }
 
             if (!char.IsSurrogate(c))
             {
                 builder?.Append(c);
+                i++;
                 continue;
             }
 
@@ -87,6 +89,7 @@ internal static class StoredDocumentLexer
                 builder!.Append('x');
             else
                 builder!.Append("\\udc00\\udc00");
+            i++;
         }
 
         return (builder?.ToString() ?? text, first);
@@ -178,25 +181,30 @@ internal static class StoredDocumentLexer
             return true;
 
         var raw = reader.ValueSpan;
-        for (var i = 0; i < raw.Length; i++)
+        var i = 0;
+        while (i < raw.Length)
         {
             if (raw[i] != (byte)'\\')
-                continue;
-            if (raw[i + 1] != (byte)'u')
             {
                 i++;
                 continue;
             }
 
+            if (raw[i + 1] != (byte)'u')
+            {
+                i += 2;
+                continue;
+            }
+
             var unit = Hex(raw.Slice(i + 2, 4));
-            i += 5;
+            i += 6;
             if (unit is < 0xD800 or > 0xDFFF)
                 continue;
             if (unit >= 0xDC00)
                 return false;
-            if (i + 6 >= raw.Length || raw[i + 1] != (byte)'\\' || raw[i + 2] != (byte)'u')
+            if (i + 5 >= raw.Length || raw[i] != (byte)'\\' || raw[i + 1] != (byte)'u')
                 return false;
-            var low = Hex(raw.Slice(i + 3, 4));
+            var low = Hex(raw.Slice(i + 2, 4));
             if (low is < 0xDC00 or > 0xDFFF)
                 return false;
             i += 6;

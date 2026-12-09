@@ -15,8 +15,6 @@ public static class WorkflowDurableSleep
     /// <summary>The outcome key the sleep's length travels under, because a resume is not handed the row's config.</summary>
     public const string DurationKey = "durationMs";
 
-    private static readonly JsonSerializerOptions JsonOptions = WorkflowGraphHelpers.JsonOptions;
-
     internal static bool ParksIn(WorkflowMode mode) => mode is WorkflowMode.Single or WorkflowMode.Restart;
 
     internal static bool HoldsRunStateInProcess(int? executionTimeoutSeconds, int maxAttempts) =>
