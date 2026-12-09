@@ -84,8 +84,7 @@ public sealed class WorkflowRunRecoverySweep(
         lock (inFlightGate)
             running = [.. inFlight];
 
-        try { await Task.WhenAll(running).ConfigureAwait(false); }
-        catch (Exception) { }
+        await Task.WhenAll(running).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private async Task<(int Claimed, Task Batch)> ClaimAsync(CancellationToken cancellationToken)

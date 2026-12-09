@@ -40,7 +40,7 @@ public sealed class WorkflowTypeRegistry : IWorkflowTypeRegistry
     private const string HostOwner = "host";
     private const string PluginPrefix = "plugin:";
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private ImmutableList<(string Owner, WorkflowTypeRegistrationRecord Record)> entries;
     private WorkflowTypeVocabulary current;
 
@@ -50,7 +50,14 @@ public sealed class WorkflowTypeRegistry : IWorkflowTypeRegistry
     /// <exception cref="WorkflowTypeRegistrationException">A record is refused: a host defect, so startup stops.</exception>
     public WorkflowTypeRegistry(IEnumerable<WorkflowTypeRegistrationRecord>? hostRecords = null)
     {
-        entries = [.. (hostRecords ?? []).Select(r => (HostOwner, r ?? throw new ArgumentNullException(nameof(hostRecords))))];
+        var hosted = ImmutableList.CreateBuilder<(string Owner, WorkflowTypeRegistrationRecord Record)>();
+        foreach (var record in hostRecords ?? [])
+        {
+            ArgumentNullException.ThrowIfNull(record, nameof(hostRecords));
+            hosted.Add((HostOwner, record));
+        }
+
+        entries = hosted.ToImmutable();
         var refusals = new List<WorkflowRegistrationRefusal>();
         current = Build(entries, generation: 0, refusals) ?? throw new WorkflowTypeRegistrationException(refusals);
     }

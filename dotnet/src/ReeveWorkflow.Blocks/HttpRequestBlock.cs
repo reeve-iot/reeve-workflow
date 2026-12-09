@@ -23,6 +23,9 @@ namespace ReeveWorkflow.Blocks;
 /// </remarks>
 public class HttpRequestBlock : IWorkflowBlockPlugin
 {
+    private const string StatusCodePort = "StatusCode";
+    private const string SuccessPort = "Success";
+
     private const long MaxTimeoutSeconds = (uint.MaxValue - 1) / 1000;
     private const int MaxQuotedBodyCharacters = 1024;
 
@@ -117,9 +120,9 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
 
                 return new Dictionary<string, object?>
                 {
-                    ["StatusCode"] = (long)response.StatusCode,
+                    [StatusCodePort] = (long)response.StatusCode,
                     ["Body"] = responseBody,
-                    ["Success"] = response.IsSuccessStatusCode
+                    [SuccessPort] = response.IsSuccessStatusCode
                 };
             }
             catch (Exception ex) when (IsEgressBlocked(ex))
@@ -129,9 +132,9 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
 
                 return new Dictionary<string, object?>
                 {
-                    ["StatusCode"] = 0L,
+                    [StatusCodePort] = 0L,
                     ["Body"] = $"Request blocked: {ex.Message}",
-                    ["Success"] = false
+                    [SuccessPort] = false
                 };
             }
             catch (UriFormatException ex)
@@ -141,9 +144,9 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
 
                 return new Dictionary<string, object?>
                 {
-                    ["StatusCode"] = 0L,
+                    [StatusCodePort] = 0L,
                     ["Body"] = $"Invalid URL: {ex.Message}",
-                    ["Success"] = false
+                    [SuccessPort] = false
                 };
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("request URI", StringComparison.OrdinalIgnoreCase))
@@ -153,9 +156,9 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
 
                 return new Dictionary<string, object?>
                 {
-                    ["StatusCode"] = 0L,
+                    [StatusCodePort] = 0L,
                     ["Body"] = $"Invalid URL: {ex.Message}",
-                    ["Success"] = false
+                    [SuccessPort] = false
                 };
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -165,9 +168,9 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
 
                 return new Dictionary<string, object?>
                 {
-                    ["StatusCode"] = 0L,
+                    [StatusCodePort] = 0L,
                     ["Body"] = "Request timed out.",
-                    ["Success"] = false
+                    [SuccessPort] = false
                 };
             }
             catch (HttpRequestException ex)
@@ -177,9 +180,9 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
 
                 return new Dictionary<string, object?>
                 {
-                    ["StatusCode"] = 0L,
+                    [StatusCodePort] = 0L,
                     ["Body"] = ex.Message,
-                    ["Success"] = false
+                    [SuccessPort] = false
                 };
             }
         }
@@ -350,6 +353,8 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
 /// name through the editor's hide toggle, or its value is shown as written.</remarks>
 public class HttpRequestBlockFactory : IWorkflowBlockFactory
 {
+    private const string MethodName = "Method";
+
     public string BlockTypeId => "HttpRequest";
     public string DisplayName => "HTTP Request";
     public string Description => "Sends an HTTP request to a URL and returns the status code, body, and success flag.";
@@ -361,7 +366,7 @@ public class HttpRequestBlockFactory : IWorkflowBlockFactory
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
     [
         new BlockPortDefinition("Url", "URL", PortValueType.String, true),
-        new BlockPortDefinition("Method", "Method", PortValueType.String, false,
+        new BlockPortDefinition(MethodName, MethodName, PortValueType.String, false,
             AllowedValues: ["GET", "POST", "PUT", "DELETE", "PATCH"]),
         new BlockPortDefinition("Headers", "Headers", PortValueType.MapOf(PortValueType.String), false) { SecretValues = true },
         new BlockPortDefinition("Body", "Body", PortValueType.String, false),
@@ -380,7 +385,7 @@ public class HttpRequestBlockFactory : IWorkflowBlockFactory
     [
         new BlockConfigFieldDefinition("Url", "URL", ConfigFieldType.String,
             Required: false, Description: "The URL to send the request to."),
-        new BlockConfigFieldDefinition("Method", "Method", ConfigFieldType.String,
+        new BlockConfigFieldDefinition(MethodName, MethodName, ConfigFieldType.String,
             Required: false, DefaultValue: "GET",
             Description: "HTTP method: GET, POST, PUT, DELETE, PATCH."),
         new BlockConfigFieldDefinition("Body", "Request Body", ConfigFieldType.String,

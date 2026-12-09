@@ -55,7 +55,7 @@ public sealed class PortConversion
     {
         var text = new System.Text.StringBuilder();
         var closing = 0;
-        for (var level = this; ; level = level.Inner!)
+        for (var level = this; ; level = level.Inner)
         {
             if (level.Kind == PortConversionKind.NullLift && level.Inner!.Kind == PortConversionKind.Identity)
             {

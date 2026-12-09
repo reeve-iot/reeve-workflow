@@ -666,8 +666,7 @@ public sealed class WorkflowSuspensionWaker(
         lock (inFlightGate)
             running = [.. inFlight];
 
-        try { await Task.WhenAll(running).ConfigureAwait(false); }
-        catch (Exception) { }
+        await Task.WhenAll((IEnumerable<Task>)running).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private async Task<List<Task<bool>>> PassAsync(CancellationToken cancellationToken)
@@ -788,7 +787,7 @@ public sealed class WorkflowSuspensionWaker(
                     var handedOff = false;
                     try
                     {
-                        var retake = await RetakeAsync(abandoned, cancellationToken).ConfigureAwait(false);
+                        var retake = await RetakeAsync(abandoned).ConfigureAwait(false);
                         if (retake.Failed)
                             rereadFrom ??= readUpTo;
                         if (retake.Context is { } context)
@@ -824,8 +823,7 @@ public sealed class WorkflowSuspensionWaker(
 
     private static async Task DrainAsync(List<Task<bool>> resumes)
     {
-        try { await Task.WhenAll(resumes).ConfigureAwait(false); }
-        catch (Exception) { }
+        await Task.WhenAll((IEnumerable<Task>)resumes).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private Task<bool> StartOnWorker(
@@ -872,7 +870,7 @@ public sealed class WorkflowSuspensionWaker(
     }
 
     private async Task<(ResumeContext? Context, bool Failed)> RetakeAsync(
-        WorkflowSuspensionCandidate abandoned, CancellationToken cancellationToken)
+        WorkflowSuspensionCandidate abandoned)
     {
         if (!HasStateRow(abandoned))
         {
@@ -1215,7 +1213,7 @@ public sealed class WorkflowSuspensionWaker(
         if (resumed == WorkflowResumeOutcome.Deferred)
         {
             if (!retake && MayPutBack(candidate, status, wake))
-                await ReleaseAsync(candidate, status, cancellationToken).ConfigureAwait(false);
+                await ReleaseAsync(candidate, status).ConfigureAwait(false);
             else if (!retake)
                 SayTheRowStaysTaken(candidate, "the resume did nothing to the run and answered Deferred");
             return false;
@@ -1228,7 +1226,7 @@ public sealed class WorkflowSuspensionWaker(
     }
 
     private async Task ReleaseAsync(
-        WorkflowSuspensionCandidate candidate, WorkflowSuspensionStatus takenAs, CancellationToken cancellationToken)
+        WorkflowSuspensionCandidate candidate, WorkflowSuspensionStatus takenAs)
     {
         try
         {

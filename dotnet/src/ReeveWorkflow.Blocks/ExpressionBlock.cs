@@ -21,7 +21,9 @@ public sealed class ExpressionBlock : IWorkflowBlockPlugin
 
 public sealed class ExpressionBlockFactory : IWorkflowBlockFactory
 {
-    public string BlockTypeId => "Expression";
+    private const string ExpressionName = "Expression";
+
+    public string BlockTypeId => ExpressionName;
     public string DisplayName => "Evaluate Expression";
     public string Description => "Evaluates an expression and exposes the result on a port — feed it to If / Else, or to any typed input.";
     public string Category => "Control Flow";
@@ -33,7 +35,7 @@ public sealed class ExpressionBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
     [
-        new BlockPortDefinition("Expression", "Expression", PortValueType.OfDeclaration("$T"), true)
+        new BlockPortDefinition(ExpressionName, ExpressionName, PortValueType.OfDeclaration("$T"), true)
     ];
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs =>
@@ -43,7 +45,7 @@ public sealed class ExpressionBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema =>
     [
-        new BlockConfigFieldDefinition("Expression", "Expression", ConfigFieldType.String,
+        new BlockConfigFieldDefinition(ExpressionName, ExpressionName, ConfigFieldType.String,
             Required: false, DefaultValue: "expr: ",
             Description: "For example ${previous.read.Value} > 3, or ${parameter.Mode} == \"away\".")
     ];

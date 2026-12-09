@@ -118,7 +118,7 @@ public sealed class EfWorkflowRunStateStore(IServiceScopeFactory scopeFactory, T
             query = query.Where(e => names.Contains(e.Status));
         }
 
-        var cursor = WorkflowRunPageCursor.Read(request.After);
+        var cursor = WorkflowRunPageCursor.Read(request.After, nameof(request));
         if (cursor is { } from)
         {
             var edge = from.StartedAtUtc;
@@ -271,7 +271,7 @@ public sealed class EfWorkflowRunStateStore(IServiceScopeFactory scopeFactory, T
             if (guards.HasFlag(TransitionGuards.Owner)) sql += Clause(owner, ++position);
             if (guards.HasFlag(TransitionGuards.Node)) sql += Clause(node, ++position);
             if (guards.HasFlag(TransitionGuards.WaitKey)) sql += Clause(waitKey, ++position);
-            if (guards.HasFlag(TransitionGuards.Version)) sql += Clause(version, ++position);
+            if (guards.HasFlag(TransitionGuards.Version)) sql += Clause(version, position + 1);
 
             return this.guarded[(int)guards] = sql;
         }

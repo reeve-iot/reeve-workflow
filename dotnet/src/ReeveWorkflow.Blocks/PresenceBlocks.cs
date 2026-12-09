@@ -63,6 +63,8 @@ public sealed class IfPresentBlock : IWorkflowBlockPlugin
 
 public sealed class IfPresentBlockFactory : IWorkflowBlockFactory
 {
+    private const string ValueName = "Value";
+
     public string BlockTypeId => "IfPresent";
     public string DisplayName => "If Present";
     public string Description => "Executes the 'Present' sub-canvas with Value when it is present and not null, otherwise the 'Absent' sub-canvas.";
@@ -78,7 +80,7 @@ public sealed class IfPresentBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
     [
-        new BlockPortDefinition("Value", "Value", PortValueType.OfDeclaration("$T?"), false)
+        new BlockPortDefinition(ValueName, ValueName, PortValueType.OfDeclaration("$T?"), false)
     ];
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
@@ -86,7 +88,7 @@ public sealed class IfPresentBlockFactory : IWorkflowBlockFactory
     public IReadOnlyCollection<string> SubCanvasNames => ["Present", "Absent"];
 
     public IReadOnlyCollection<BlockPortDefinition> GetSubCanvasInputs(string subCanvasName) =>
-        subCanvasName == "Present" ? [new BlockPortDefinition("Value", "Value", PortValueType.OfDeclaration("$T"), false)] : [];
+        subCanvasName == "Present" ? [new BlockPortDefinition(ValueName, ValueName, PortValueType.OfDeclaration("$T"), false)] : [];
 
     public IReadOnlyCollection<BlockPortDefinition> GetSubCanvasOutputs(string subCanvasName) => [];
 

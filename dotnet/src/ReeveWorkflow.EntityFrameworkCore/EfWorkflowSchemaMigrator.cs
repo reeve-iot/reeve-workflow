@@ -22,12 +22,9 @@ internal sealed class EfWorkflowSchemaMigrator(WorkflowDbContext dbContext, ILog
         }
 
         var pending = (await dbContext.Database.GetPendingMigrationsAsync(cancellationToken)).ToArray();
-        if (pending.Length > 0)
+        if (pending.Length > 0 && logger?.IsEnabled(LogLevel.Information) == true)
         {
-            if (logger?.IsEnabled(LogLevel.Information) == true)
-            {
-                logger.ApplyingMigrations(pending.Length, string.Join(", ", pending));
-            }
+            logger.ApplyingMigrations(pending.Length, string.Join(", ", pending));
         }
 
         await dbContext.Database.MigrateAsync(cancellationToken);

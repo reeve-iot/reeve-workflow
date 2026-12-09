@@ -263,7 +263,7 @@ public sealed class WorkflowEngineTests
         var act = () => world.Engine(idleTimeout: TimeSpan.FromMilliseconds(999));
 
         act.Should().Throw<ArgumentOutOfRangeException>()
-            .WithParameterName("CoordinatorIdleTimeout");
+            .WithParameterName("settings");
     }
 
     [Fact]

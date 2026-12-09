@@ -46,8 +46,7 @@ internal static class EffectivePorts
     }
 
     private static NodeResolution ResolveNode(
-        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodePortEnvironment environment,
-        IReadOnlyDictionary<string, WorkflowNodeDefinition> nodesById)
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodePortEnvironment environment)
     {
         if (shape.RunsWorkflowFrom is { } referenceInput)
         {
@@ -70,19 +69,16 @@ internal static class EffectivePorts
     }
 
     internal static CanvasSignature? TrustworthyResolution(
-        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodePortEnvironment environment,
-        IReadOnlyDictionary<string, WorkflowNodeDefinition> nodesById) =>
-        shape.Flags.PortsAreResolvedElsewhere ? ResolveNode(frame, node, shape, environment, nodesById).Signature : null;
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodePortEnvironment environment) =>
+        shape.Flags.PortsAreResolvedElsewhere ? ResolveNode(frame, node, shape, environment).Signature : null;
 
     internal static bool IsPortsUnresolved(
-        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodePortEnvironment environment,
-        IReadOnlyDictionary<string, WorkflowNodeDefinition> nodesById) =>
-        shape.Flags.PortsAreResolvedElsewhere && ResolveNode(frame, node, shape, environment, nodesById).Reason is not null;
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodePortEnvironment environment) =>
+        shape.Flags.PortsAreResolvedElsewhere && ResolveNode(frame, node, shape, environment).Reason is not null;
 
     internal static PortsUnresolvedReason? UnresolvedReason(
-        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodePortEnvironment environment,
-        IReadOnlyDictionary<string, WorkflowNodeDefinition> nodesById) =>
-        shape.Flags.PortsAreResolvedElsewhere ? ResolveNode(frame, node, shape, environment, nodesById).Reason : null;
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodePortEnvironment environment) =>
+        shape.Flags.PortsAreResolvedElsewhere ? ResolveNode(frame, node, shape, environment).Reason : null;
 
     internal static IEnumerable<(string SourceNodeId, WorkflowMappingDefinition Mapping)> MappingsInto(
         WorkflowDefinition canvas, string nodeId)

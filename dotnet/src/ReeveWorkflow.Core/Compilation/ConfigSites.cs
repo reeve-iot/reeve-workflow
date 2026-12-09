@@ -31,7 +31,7 @@ internal sealed class ConfigSites
         if (shape.Flags.HasDynamicPorts)
             inputs.UnionWith(StoredWorkflowDocument.PortList(node, StoredDocumentSchema.InputPortsKey).Select(e => e.PortName));
         var fed = new HashSet<string>(StringComparer.Ordinal);
-        if (EffectivePorts.TrustworthyResolution(frame, node, shape, context.Environment, context.NodesById(frame.Canvas)) is { } resolved)
+        if (EffectivePorts.TrustworthyResolution(frame, node, shape, context.Environment) is { } resolved)
         {
             foreach (var name in resolved.Inputs.Select(p => p.Name))
                 (shape.ConfigurationFields.Any(f => string.Equals(f.Name, name, StringComparison.Ordinal)) ? fed : inputs).Add(name);

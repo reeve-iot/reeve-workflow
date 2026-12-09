@@ -8,6 +8,10 @@ namespace ReeveWorkflow.Benchmarks;
 [SimpleJob(1, 3, 10)]
 public partial class ExecutorBenchmarks
 {
+    private const string StartNode = "start";
+    private const string DecideNode = "decide";
+    private const string WorkflowInputBlock = "WorkflowInput";
+
     private const int LoopItems = 1000;
     private const int ChainLength = 50;
 
@@ -166,21 +170,21 @@ public partial class ExecutorBenchmarks
         {
             ["Body"] = new JsonObject
             {
-                ["nodes"] = new JsonArray(Node("in", "WorkflowInput"), Node("leaf", BenchmarkWorld.Echo)),
+                ["nodes"] = new JsonArray(Node("in", WorkflowInputBlock), Node("leaf", BenchmarkWorld.Echo)),
                 ["edges"] = new JsonArray(Edge("in", "leaf", new JsonObject { ["V"] = Literal(bodyInput) }))
             }
         });
 
         return Definition(
-            new JsonArray(Node("start", "WorkflowInput"), loop),
-            new JsonArray(Edge("start", "iterate", new JsonObject { ["Collection"] = Literal(items) })));
+            new JsonArray(Node(StartNode, WorkflowInputBlock), loop),
+            new JsonArray(Edge(StartNode, "iterate", new JsonObject { ["Collection"] = Literal(items) })));
     }
 
     private static string LeafChain(int length)
     {
-        var nodes = new JsonArray(Node("start", "WorkflowInput"));
+        var nodes = new JsonArray(Node(StartNode, WorkflowInputBlock));
         var edges = new JsonArray();
-        var previous = "start";
+        var previous = StartNode;
         for (var i = 0; i < length; i++)
         {
             var id = $"n{i}";
@@ -193,9 +197,9 @@ public partial class ExecutorBenchmarks
 
     private static string RelayChain(int length, bool wired)
     {
-        var nodes = new JsonArray(Node("start", "WorkflowInput"));
+        var nodes = new JsonArray(Node(StartNode, WorkflowInputBlock));
         var edges = new JsonArray();
-        var previous = "start";
+        var previous = StartNode;
         for (var i = 0; i < length; i++)
         {
             var id = $"n{i}";

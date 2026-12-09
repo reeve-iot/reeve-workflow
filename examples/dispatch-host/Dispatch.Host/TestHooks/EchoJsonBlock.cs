@@ -4,6 +4,8 @@ namespace Dispatch.Host.TestHooks;
 
 public sealed class EchoJsonBlockFactory : IWorkflowBlockFactory
 {
+    private const string ValueName = "Value";
+
     public string BlockTypeId => "dispatch.echo-json";
     public string DisplayName => "Echo JSON";
     public string Description => "Returns its input unchanged.";
@@ -11,12 +13,12 @@ public sealed class EchoJsonBlockFactory : IWorkflowBlockFactory
     public bool IsIdempotent => true;
     public bool HasDynamicPorts => true;
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
-        [new("Value", "Value", PortValueType.String, false)];
+        [new(ValueName, ValueName, PortValueType.String, false)];
     public IReadOnlyCollection<BlockPortDefinition> Outputs =>
-        [new("Value", "Value", PortValueType.String, false)];
+        [new(ValueName, ValueName, PortValueType.String, false)];
     public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema =>
     [
-        new("Value", "Value", ConfigFieldType.String, Required: false),
+        new(ValueName, ValueName, ConfigFieldType.String, Required: false),
         new("InputPorts", "Input Ports", ConfigFieldType.String, Required: false),
         new("OutputPorts", "Output Ports", ConfigFieldType.String, Required: false),
     ];

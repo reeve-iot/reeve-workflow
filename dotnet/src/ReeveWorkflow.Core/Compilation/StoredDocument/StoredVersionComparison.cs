@@ -22,7 +22,6 @@ internal static class StoredVersionComparison
     private const string SubCanvasesKey = "subCanvases";
     private const string ConfigurationKey = "configuration";
     private const string ErrorPolicyKey = "errorPolicy";
-    private const string Mapped = "connection.mappings";
 
     private static readonly string[] RetryKeys =
         [WorkflowGraphExecutor.ConfigRetryEnabled, WorkflowGraphExecutor.ConfigRetryCount, WorkflowGraphExecutor.ConfigRetryBackoffSeconds];
@@ -34,7 +33,7 @@ internal static class StoredVersionComparison
     private sealed record Reading(IWorkflowBlocks? Blocks);
 
     private sealed record Special(
-        string Says, Canon? Read = null, bool Structural = false, bool NotRead = false,
+        string Says, Canon? Reader = null, bool Structural = false, bool NotRead = false,
         IReadOnlyCollection<string>? Beneath = null)
     {
         public bool Compared => !NotRead;
@@ -234,7 +233,7 @@ internal static class StoredVersionComparison
         Specials.GetValueOrDefault((kind.Name, field.Key)) switch
         {
             { Compared: false } => "",
-            { Read: { } read } => read(Property(owner, field.Key), field, owner, reading),
+            { Reader: { } read } => read(Property(owner, field.Key), field, owner, reading),
             _ => ByKind(Property(owner, field.Key), field.Kind, reading),
         };
 

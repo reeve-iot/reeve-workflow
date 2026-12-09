@@ -58,10 +58,10 @@ internal static class BlockDeclarationRules
         }
     }
 
-    internal static void Refuse(BlockShape shape)
+    internal static void Refuse(BlockShape shape, string parameterName)
     {
         if (Find(shape) is { } fault)
-            throw Invalid(shape.BlockTypeId, fault.Subject, fault.Reason);
+            throw Invalid(shape.BlockTypeId, fault.Subject, fault.Reason, parameterName);
     }
 
     internal readonly record struct DeclarationFault(string Subject, string Reason);
@@ -115,28 +115,28 @@ internal static class BlockDeclarationRules
     private static PortTerm? ParseVariable(ExpressionScopeVariable variable) =>
         PortTerm.TryParse(variable.Type, PortTermGrammar.Declaration, out var term, out _) ? term : null;
 
-    internal static void RefuseReservedNames(BlockShape shape)
+    internal static void RefuseReservedNames(BlockShape shape, string parameterName)
     {
         foreach (var (port, where) in AllPorts(shape))
         {
             if (Parse(port) is { } term && ReservedPortTypeNames.In(term) is { } reserved)
                 throw new ArgumentException(
                     $"{CompilationRules.PortTypeAlias}: Block '{shape.BlockTypeId}' {where} has the type '{port.Type.Name}', "
-                    + $"which holds {reserved}, a name that is not a port type.", "factory");
+                    + $"which holds {reserved}, a name that is not a port type.", parameterName);
             foreach (var variable in port.ScopeVariables)
             {
                 if (ParseVariable(variable) is { } variableTerm && ReservedPortTypeNames.In(variableTerm) is { } held)
                     throw new ArgumentException(
                         $"{CompilationRules.PortTypeAlias}: Block '{shape.BlockTypeId}' {where} scope variable '{variable.Name}' has the type "
-                        + $"'{variable.Type}', which holds {held}, a name that is not a port type.", "factory");
+                        + $"'{variable.Type}', which holds {held}, a name that is not a port type.", parameterName);
             }
         }
     }
 
-    internal static void RefuseVocabulary(BlockShape shape, PortTypeWideningTable table)
+    internal static void RefuseVocabulary(BlockShape shape, PortTypeWideningTable table, string parameterName)
     {
         foreach (var fault in Ungraded(shape, table))
-            throw new ArgumentException($"{fault.Rule}: Block '{shape.BlockTypeId}' {fault.Where} has the type '{fault.Term}'{fault.What}.", "factory");
+            throw new ArgumentException($"{fault.Rule}: Block '{shape.BlockTypeId}' {fault.Where} has the type '{fault.Term}'{fault.What}.", parameterName);
     }
 
     internal readonly record struct DeclaredFault(string Where, string PortName, PortTerm Term, string Rule, string What);
@@ -262,6 +262,6 @@ internal static class BlockDeclarationRules
     private static bool IsOtherCase(string name, string canonical) =>
         name != canonical && string.Equals(name, canonical, StringComparison.OrdinalIgnoreCase);
 
-    internal static ArgumentException Invalid(string blockTypeId, string subject, string reason) =>
-        new($"{CompilationRules.BlockPortDeclarationInvalid}: Block '{blockTypeId}' {subject} {reason}.", "factory");
+    internal static ArgumentException Invalid(string blockTypeId, string subject, string reason, string parameterName) =>
+        new($"{CompilationRules.BlockPortDeclarationInvalid}: Block '{blockTypeId}' {subject} {reason}.", parameterName);
 }

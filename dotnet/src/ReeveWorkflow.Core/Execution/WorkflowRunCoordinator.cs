@@ -24,7 +24,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
 
     private readonly IWorkflowClusterSignal? _clusterSignal;
     private readonly string _restartChannel;
-    private IDisposable? _restartCancelSubscription;
+    private readonly IDisposable? _restartCancelSubscription;
 
     private readonly IWorkflowRestartGenerations _restartGenerations;
 
@@ -1657,8 +1657,7 @@ public sealed class WorkflowRunLease : IDisposable, IAsyncDisposable
                 if (await _coordinator.ReacquireClusterRunBudgetAsync(cancellationToken).ConfigureAwait(false) is not { } again)
                     return false;
                 _clusterLock = again;
-                try { await held.DisposeAsync().ConfigureAwait(false); }
-                catch { }
+                await held.DisposeAsync().AsTask().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
 
             return _slotToken is null
@@ -1681,8 +1680,7 @@ public sealed class WorkflowRunLease : IDisposable, IAsyncDisposable
         {
             if (_clusterLock != null)
             {
-                try { await _clusterLock.DisposeAsync().ConfigureAwait(false); }
-                catch { }
+                await _clusterLock.DisposeAsync().AsTask().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
         finally
@@ -1704,8 +1702,7 @@ public sealed class WorkflowRunLease : IDisposable, IAsyncDisposable
         {
             if (_clusterLock != null)
             {
-                try { _clusterLock.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
-                catch { }
+                _clusterLock.DisposeAsync().AsTask().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing).GetAwaiter().GetResult();
             }
         }
         finally

@@ -59,7 +59,7 @@ internal sealed class InlineSubCanvasExecutor(
             var outputs = await ExecuteInternalAsync(subCanvasName, inputs, true, reportsErrors: true, cancellationToken).ConfigureAwait(false);
             return new SubCanvasResult(outputs, null);
         }
-        catch (ReplayedFailure replayed)
+        catch (ReplayedFailureException replayed)
         {
             Record(subCanvasName, new SubCanvasResult(new Dictionary<string, object?>(), replayed.Error));
             return new SubCanvasResult(new Dictionary<string, object?>(), replayed.Error);
@@ -143,7 +143,7 @@ internal sealed class InlineSubCanvasExecutor(
                 throw new WorkflowContinuationDivergedException(node.NodeId,
                     $"'{subCanvasName}' without being told about failures, where the checkpoint records a failure");
             }
-            throw new ReplayedFailure(reported);
+            throw new ReplayedFailureException(reported);
         }
 
         var outputs = PersistedValueCodec.ReadAnswer(call.OutputsJson, CallTypes(subCanvasName), "call", node.NodeId);
@@ -163,7 +163,7 @@ internal sealed class InlineSubCanvasExecutor(
         }
     }
 
-    private sealed class ReplayedFailure(SubCanvasError error) : Exception(error.Message)
+    private sealed class ReplayedFailureException(SubCanvasError error) : Exception(error.Message)
     {
         public SubCanvasError Error { get; } = error;
     }

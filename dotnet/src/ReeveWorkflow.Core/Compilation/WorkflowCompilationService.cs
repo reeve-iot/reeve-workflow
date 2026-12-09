@@ -161,14 +161,14 @@ public sealed class WorkflowCompilationService
             .ConfigureAwait(false);
 
         var helperPaths = cachedVersion.HelperPathsRead(current.Options.KeyShapes);
-        var options = helperPaths.Count == 0
+        var helperAware = helperPaths.Count == 0
             ? current.Options
             : await OptionsWithHelperChecksAsync(definition, helperPaths, current.Options, cancellationToken).ConfigureAwait(false);
 
         var usedShapes = cachedVersion.ShapesUsed(current.Generation, current.Shapes);
         var renderedShapes = usedShapes.Select(s => current.ShapeRenders.GetOrAdd(s, DependencyFingerprint.RenderShape));
         var dependencyHash = DependencyFingerprint.Compute(
-            renderedShapes, current.RenderedVocabulary, renderedNamespaces, environment, helperChecks: options.HelperChecks);
+            renderedShapes, current.RenderedVocabulary, renderedNamespaces, environment, helperChecks: helperAware.HelperChecks);
 
         var observed = current.Memo.Read(versionId);
         var hit = observed is not null && observed.DefinitionDigest == definitionDigest && observed.DependencyHash == dependencyHash;
@@ -194,7 +194,7 @@ public sealed class WorkflowCompilationService
 
         var (verdict, program) = Compile(
             versionId, inputParametersJson, outputParametersJson, document, unreadable, current.Shapes,
-            options.HelperChecksFilled ? options : options.WithHelperChecks(new Dictionary<HelperPath, NamespacePathCheckAnswer>()), environment,
+            helperAware.HelperChecksFilled ? helperAware : helperAware.WithHelperChecks(new Dictionary<HelperPath, NamespacePathCheckAnswer>()), environment,
             definitionDigest, dependencyHash, cancellationToken);
 
         var saved = stored is not null && hit ? observed!.Saved
@@ -237,10 +237,10 @@ public sealed class WorkflowCompilationService
         var absent = new List<AbsentCallee>();
         var environment = await ResolveEnvironmentAsync(call, definition, current.Shapes, null, null, absent, cancellationToken)
             .ConfigureAwait(false);
-        var options = await OptionsWithHelperChecksAsync(definition, current.Options, cancellationToken).ConfigureAwait(false);
+        var helperAware = await OptionsWithHelperChecksAsync(definition, current.Options, cancellationToken).ConfigureAwait(false);
 
         var result = CompileStored(
-            document, unreadable, inputParametersJson, outputParametersJson, current.Shapes, options, environment, cancellationToken);
+            document, unreadable, inputParametersJson, outputParametersJson, current.Shapes, helperAware, environment, cancellationToken);
         if (result.Fault is { } fault)
         {
             var diagnostic = result.Diagnostics.Single(d => d.RuleId == CompilationRules.CompilationFault);
@@ -288,11 +288,11 @@ public sealed class WorkflowCompilationService
         var definition = document?.Definition ?? StoredWorkflowDocument.Empty.Definition;
         var environment = await ResolveEnvironmentAsync(call, definition, current.Shapes, null, null, null, cancellationToken)
             .ConfigureAwait(false);
-        var options = await OptionsWithHelperChecksAsync(definition, current.Options, cancellationToken).ConfigureAwait(false);
+        var helperAware = await OptionsWithHelperChecksAsync(definition, current.Options, cancellationToken).ConfigureAwait(false);
 
         IReadOnlyList<NodeAnalysis> nodes = [];
         var result = CompileStored(
-            document, unreadable, inputParametersJson, outputParametersJson, current.Shapes, options, environment, cancellationToken,
+            document, unreadable, inputParametersJson, outputParametersJson, current.Shapes, helperAware, environment, cancellationToken,
             context => nodes = DraftAnalyzer.Nodes(context));
         if (result.Fault is { } fault)
         {
@@ -535,13 +535,6 @@ public sealed class WorkflowCompilationService
         if (pinManifest is not null && !pinManifest.ContainsKey(childId))
             return (NodePortResolution.Failed($"Workflow '{childId}' is not in the pinned version manifest."), null);
 
-        if (call.ChildParameters is { } children)
-        {
-            return children.TryGetValue(childId, out var texts)
-                ? (FromChildParameters(reference, childId, texts.Inputs, texts.Outputs), null)
-                : (NodePortResolution.Failed($"Workflow '{childId}' has no version to read parameters from."), childId);
-        }
-
         if (!childCache.TryGetValue(childId, out var pending))
         {
             pending = LoadChildVersionAsync(call, childId, pinManifest, pinnedVersions, cancellationToken);
@@ -583,15 +576,6 @@ public sealed class WorkflowCompilationService
             return null;
 
         return child.CurrentVersion;
-    }
-
-    private static Dictionary<string, WorkflowNodeDefinition> NodesById(WorkflowDefinition canvas)
-    {
-        var byId = new Dictionary<string, WorkflowNodeDefinition>(StringComparer.Ordinal);
-        foreach (var node in canvas.Nodes)
-            byId.TryAdd(node.Id, node);
-
-        return byId;
     }
 
     private static IEnumerable<INodePortResolver>? ResolversIn(IWorkflowRunScope scope) =>
@@ -662,8 +646,6 @@ public sealed class WorkflowCompilationService
         private CallInputs inputs;
 
         public CallInputs Inputs => scope is null ? Open() : inputs;
-
-        public IReadOnlyDictionary<Guid, (string? Inputs, string? Outputs)>? ChildParameters { get; init; }
 
         /// <summary>The principal a callee is judged for, when the caller named one.</summary>
         public Guid? Owner { get; init; }

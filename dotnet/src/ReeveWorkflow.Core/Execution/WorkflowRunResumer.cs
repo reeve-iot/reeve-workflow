@@ -275,9 +275,9 @@ public sealed class WorkflowRunResumer(
         Guid? triggerIdForRun = null;
         TriggerEnvelope? triggerEnvelopeForRun = null;
         Guid? stateExecutionId = null;
-        var resumeVariablesJson = "{}";
+        string resumeVariablesJson;
         var callDepth = 0;
-        IReadOnlyList<WorkflowContinuationFrame> continuation = [];
+        IReadOnlyList<WorkflowContinuationFrame> continuation;
         string? continuationRoot = null;
 
         WorkflowSuspensionStatePayload payload;
@@ -431,7 +431,7 @@ public sealed class WorkflowRunResumer(
             var byBlock = answer is not null && resumedFailure is null
                 && answer.Audited.GetValueOrDefault(WorkflowResumeDecisions.OutcomeKey) is WorkflowWaitOutcomes.Satisfied or WorkflowWaitOutcomes.TimedOut
                     ? await BlockResumedOutputsAsync(ctx, rootWalk, executedOutputs, continuation, continuationRoot, inputNodeId,
-                        pinnedVersion, workflow.CreatedByUserId, scope.Services, triggerIdForRun, triggerEnvelopeForRun, cancellationToken)
+                        workflow.CreatedByUserId, scope.Services, triggerIdForRun, triggerEnvelopeForRun, cancellationToken)
                         .ConfigureAwait(false)
                     : null;
             blockOutputs = startedARun || ctx.Wait is not { } wait || resumedFailure is not null
@@ -798,7 +798,6 @@ public sealed class WorkflowRunResumer(
                 metricsResult = ending.MetricsLabel;
                 if (ending.TryAgain)
                 {
-                    lastException = ending.Error;
                     await WorkflowRunEndings.QuietlyAsync(() => scope.Journal.SaveRunDetailsAsync(
                             ctx.ExecutionLogId, recordLogEntries: false, logEntries, executionSteps, CancellationToken.None),
                         logger, "save the failed attempt of", ctx.ExecutionLogId).ConfigureAwait(false);
@@ -1103,7 +1102,7 @@ public sealed class WorkflowRunResumer(
                 "Run state row {StateExecutionId} refused the resume and could not be read back; execution "
                 + "{ExecutionLogId} {Answer}.", stateExecutionId, ctx.ExecutionLogId,
                 MayDefer(ctx.Wait!.Kind) ? "stays parked for a later pass" : "walks on");
-            return MayDefer(ctx.Wait!.Kind) ? WorkflowResumeOutcome.Deferred : null;
+            return MayDefer(ctx.Wait.Kind) ? WorkflowResumeOutcome.Deferred : null;
         }
 
         if (row is null)
@@ -1201,7 +1200,7 @@ public sealed class WorkflowRunResumer(
 
     private async Task<IReadOnlyDictionary<string, object?>?> BlockResumedOutputsAsync(
         Entry ctx, CompiledWalk rootWalk, Dictionary<string, IReadOnlyDictionary<string, object?>> rootOutputs,
-        IReadOnlyList<WorkflowContinuationFrame> frames, string? rootNode, string? inputNodeId, WorkflowVersion pinnedVersion,
+        IReadOnlyList<WorkflowContinuationFrame> frames, string? rootNode, string? inputNodeId,
         Guid userId, IServiceProvider services, Guid? triggerId, TriggerEnvelope? envelope, CancellationToken cancellationToken)
     {
         if (ResumedNode(rootWalk, frames, rootNode, ctx.BlockId) is not { } node)

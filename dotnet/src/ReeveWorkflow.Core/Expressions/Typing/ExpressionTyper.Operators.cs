@@ -32,7 +32,7 @@ internal sealed partial class TypingRun
             "/" => Arithmetic(node, left, right, widenAll: true),
             "<" or "<=" or ">" or ">=" => Comparison(node, left, right),
             "==" or "!=" => Equality(node, left, right),
-            _ => Logic(node, left, right),
+            _ => Bound(node, left, right),
         };
     }
 
@@ -46,14 +46,6 @@ internal sealed partial class TypingRun
             return Mismatch(ExpressionSignatureKind.Operator, node.Op, [left, right], node.Position);
         var nullableJoin = joined.AsNullable();
         return new TypedOperation("coalesce", [BroughtTo(left, nullableJoin), BroughtTo(right, joined)], joined, node.Position);
-    }
-
-    private TypedExpression? Logic(BinaryNode node, TypedExpression left, TypedExpression right)
-    {
-        var row = ExpressionSignatures.Bind(ExpressionSignatureKind.Operator, node.Op, [left.Term, right.Term]);
-        return row is null
-            ? Mismatch(ExpressionSignatureKind.Operator, node.Op, [left, right], node.Position)
-            : Operation(row, [left, right], node.Position);
     }
 
     private TypedExpression? Arithmetic(BinaryNode node, TypedExpression left, TypedExpression right, bool widenAll)

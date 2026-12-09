@@ -19,7 +19,7 @@ internal static class ExpressionSyntaxCache
         private readonly long _maxChars = maxChars > 0 ? maxChars : throw new ArgumentOutOfRangeException(nameof(maxChars));
         private long _chars;
         private readonly ConcurrentDictionary<string, CachedExpression> _entries = new(StringComparer.Ordinal);
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private long _clock;
 
         private static int GuardCapacity(int capacity)

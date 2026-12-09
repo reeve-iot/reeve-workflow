@@ -7,6 +7,22 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-09
+
+Uses Reeve.EntityFrameworkCore.AdvisoryLocks 1.1.1.
+
+The static-analysis clean-up against the SonarQube Cloud **Sonar way comprehensive** profile changes neither behaviour
+nor public API, with one exception in a refusal message's parameter name, listed below.
+
+### Fixed
+
+- The `ArgumentOutOfRangeException` that the `WorkflowEngine` constructor throws for a `CoordinatorIdleTimeout` under
+  one second names the parameter `settings`, which it is, instead of the setting.
+
+### Upgrading
+
+No code changes.
+
 ## [1.3.0] - 2026-12-09
 
 NativeAOT readiness for the NuGet packages. Public API changes are additive; nothing stored or sent over the wire

@@ -184,8 +184,7 @@ public sealed class WorkflowSuspensionWakeService(
             running = [.. wakesInFlight];
         }
 
-        try { await Task.WhenAll(running).ConfigureAwait(false); }
-        catch (Exception) { }
+        await Task.WhenAll(running).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private async Task OnWakeAsync(

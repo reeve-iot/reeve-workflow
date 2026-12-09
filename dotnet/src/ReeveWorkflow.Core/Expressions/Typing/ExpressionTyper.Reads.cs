@@ -117,7 +117,7 @@ internal sealed partial class TypingRun
         var graded = PortTermGrading.Grade(answer.KeyPortType, TermSeam.Answer, TermPosition.Output, vocabulary.Table, out var refusal);
         if (refusal is null)
             return graded!.Term;
-        Refuse(refusal!.Value.Rule, $"the check of {key} {refusal.Value.What}", position, path);
+        Refuse(refusal.Value.Rule, $"the check of {key} {refusal.Value.What}", position, path);
         return null;
     }
 

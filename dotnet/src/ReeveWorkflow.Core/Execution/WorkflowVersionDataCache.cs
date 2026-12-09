@@ -13,7 +13,7 @@ internal static class WorkflowVersionDataCache
     private const int Capacity = 256;
     private const long ByteCapacity = 8 * 1024 * 1024;
     private static readonly ConcurrentDictionary<Guid, Lazy<Entry>> Entries = new();
-    private static readonly object EvictionGate = new();
+    private static readonly Lock EvictionGate = new();
     private static readonly LinkedList<(Guid Id, Lazy<Entry> Value)> InsertionOrder = new();
     private static readonly Dictionary<Guid, LinkedListNode<(Guid Id, Lazy<Entry> Value)>> QueueNodes = [];
     private static long retainedBytes;
@@ -63,7 +63,7 @@ internal static class WorkflowVersionDataCache
     internal sealed class Entry
     {
         private readonly string definitionJson;
-        private readonly object digestGate = new();
+        private readonly Lock digestGate = new();
         private DigestSlot? digestSlot;
         private readonly Lazy<ParsedDefinition> parsed;
         private readonly Lazy<IReadOnlySet<string>> blockTypes;

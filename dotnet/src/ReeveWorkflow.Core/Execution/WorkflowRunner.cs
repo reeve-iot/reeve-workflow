@@ -188,7 +188,7 @@ public sealed class WorkflowRunner(
 
         admissionSignal.Admitted(admission.Outcome);
 
-        var seed = (IReadOnlyDictionary<string, object?>?)admission.Started?.Values ?? inputParameters;
+        var seed = admission.Started?.Values ?? inputParameters;
         if (admission.Started is not null)
             triggerEnvelope = EnvelopeOf(admission.Started.TriggerPayload, admission.Started.TriggerTerms);
 
@@ -544,7 +544,7 @@ public sealed class WorkflowRunner(
                     {
                         WorkflowId = workflowId,
                         LeaseCancelled = true,
-                        Mode = decision.Lease!.Mode,
+                        Mode = decision.Lease.Mode,
                         AttemptNumber = attemptNumber,
                         MaxAttempts = maxAttempts
                     });

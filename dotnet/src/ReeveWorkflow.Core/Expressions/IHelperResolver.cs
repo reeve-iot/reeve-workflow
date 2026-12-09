@@ -14,7 +14,16 @@ public sealed class HelperPath : IEquatable<HelperPath>
     /// <summary>Returns a hash consistent with ordinal segment equality.</summary>
     public override bool Equals(object? obj) => obj is HelperPath other && Equals(other);
     /// <summary>Returns a hash consistent with ordinal segment equality.</summary>
-    public override int GetHashCode() { var hash = new HashCode(); foreach (var s in Segments) hash.Add(s, StringComparer.Ordinal); return hash.ToHashCode(); }
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (var s in Segments)
+        {
+            hash.Add(s, StringComparer.Ordinal);
+        }
+
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>Answers keyed helper checks and reads in one asynchronous call per compile or evaluation unit.</summary>

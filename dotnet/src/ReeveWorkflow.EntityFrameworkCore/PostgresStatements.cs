@@ -54,8 +54,6 @@ internal static class PostgresStatements
         }
     }
 
-    private static string Quote(string identifier) => "\"" + identifier.Replace("\"", "\"\"") + "\"";
-
     public sealed class MappedTable(IEntityType entity, StoreObjectIdentifier table)
     {
         public string Name { get; } = (table.Schema is null ? "" : Quote(table.Schema) + ".") + Quote(table.Name);
@@ -73,6 +71,8 @@ internal static class PostgresStatements
             Property(property).GetTypeMapping().Converter is { } converter && value is not null and not DBNull
                 ? converter.ConvertFromProvider(value)
                 : value;
+
+        private static string Quote(string identifier) => "\"" + identifier.Replace("\"", "\"\"") + "\"";
 
         private IProperty Property(string name) =>
             entity.FindProperty(name) ?? throw new InvalidOperationException($"The workflow model does not map {name}.");
