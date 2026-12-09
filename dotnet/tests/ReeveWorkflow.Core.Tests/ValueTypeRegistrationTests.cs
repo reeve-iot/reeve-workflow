@@ -100,7 +100,7 @@ public sealed class ValueTypeRegistrationTests
 
     private static JsonTypeInfo ReadingJson { get; } =
         new JsonSerializerOptions { AllowDuplicateProperties = false, TypeInfoResolver = new DefaultJsonTypeInfoResolver() }
-            .GetTypeInfo(typeof(ReadingValue));
+            .GetTypeInfo<ReadingValue>();
 
     private readonly record struct ReadingValue(double Degrees);
 
