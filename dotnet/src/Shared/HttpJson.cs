@@ -27,7 +27,7 @@ internal static partial class HttpJson
     internal static HttpProblemResult Problem(string detail, int statusCode) =>
         new(TypedResults.Problem(detail, statusCode: statusCode));
 
-    internal static JsonTypeInfo<T> Info<T>(HttpContext context) => (JsonTypeInfo<T>)Options(context).GetTypeInfo(typeof(T));
+    internal static JsonTypeInfo<T> Info<T>(HttpContext context) => Options(context).GetTypeInfo<T>();
 
     private static JsonSerializerOptions Options(HttpContext context) =>
         Derived.GetValue(

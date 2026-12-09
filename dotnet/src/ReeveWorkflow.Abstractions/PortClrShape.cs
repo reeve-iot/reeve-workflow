@@ -13,7 +13,7 @@ internal abstract class PortClrShape
     private static readonly ConcurrentDictionary<Type, PortClrShape> References = new();
     private static readonly ConcurrentDictionary<Type, PortClrShape> Composed = new();
 
-    private static readonly IReadOnlyDictionary<Type, PortClrShape> Library = new Dictionary<Type, PortClrShape>
+    private static readonly Dictionary<Type, PortClrShape> Library = new()
     {
         [typeof(string)] = new ReferenceShape<string>(),
         [typeof(double)] = new ValueShape<double>(),

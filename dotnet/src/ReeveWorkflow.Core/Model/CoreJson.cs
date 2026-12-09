@@ -66,20 +66,20 @@ internal static class CoreJson
 
     internal static JsonTypeInfo<object?> Any { get; } = Info<object?>();
 
-    internal static JsonTypeInfo<object?> PlainAny { get; } = (JsonTypeInfo<object?>)Plain.GetTypeInfo(typeof(object));
+    internal static JsonTypeInfo<object?> PlainAny { get; } = Plain.GetTypeInfo<object?>();
 
     internal static JsonTypeInfo<object?> PlainAnyWith(JsonSerializerOptions options) =>
-        (JsonTypeInfo<object?>)Build(options, AbstractionsJsonContext.Default, enumNames: false).GetTypeInfo(typeof(object));
+        Build(options, AbstractionsJsonContext.Default, enumNames: false).GetTypeInfo<object?>();
 
-    internal static JsonTypeInfo<T> Info<T>() => (JsonTypeInfo<T>)Options.GetTypeInfo(typeof(T));
+    internal static JsonTypeInfo<T> Info<T>() => Options.GetTypeInfo<T>();
 
     internal static JsonTypeInfo<T> Info<T>(JsonSerializerOptions requested) =>
-        (JsonTypeInfo<T>)(ReferenceEquals(requested, WorkflowGraphHelpers.JsonOptions) ? Options : Derived.GetValue(requested, Derive))
-            .GetTypeInfo(typeof(T));
+        (ReferenceEquals(requested, WorkflowGraphHelpers.JsonOptions) ? Options : Derived.GetValue(requested, Derive))
+            .GetTypeInfo<T>();
 
     internal static JsonTypeInfo<T> Refusing<T>(JsonSerializerOptions requested) =>
-        (JsonTypeInfo<T>)JsonMembers.Refusing(ReferenceEquals(requested, WorkflowGraphHelpers.JsonOptions) ? Options : Derived.GetValue(requested, Derive))
-            .GetTypeInfo(typeof(T));
+        JsonMembers.Refusing(ReferenceEquals(requested, WorkflowGraphHelpers.JsonOptions) ? Options : Derived.GetValue(requested, Derive))
+            .GetTypeInfo<T>();
 
     internal static JsonTypeInfo<T> Web<T>() => (JsonTypeInfo<T>)CoreWebJsonContext.Default.GetTypeInfo(typeof(T))!;
 
@@ -150,7 +150,7 @@ internal sealed class PortValueJsonConverter : JsonConverter<object>
 
         if (WriteScalar(writer, value))
             return;
-        var any = options.GetTypeInfo(typeof(object));
+        var any = options.GetTypeInfo<object?>();
         if (PortMaps.TryEntries(value, out var entries))
         {
             writer.WriteStartObject();

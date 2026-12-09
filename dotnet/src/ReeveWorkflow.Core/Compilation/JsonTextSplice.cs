@@ -9,7 +9,7 @@ internal static class JsonTextSplice
 {
     private static readonly JsonSerializerOptions Relaxed = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public static string Encode(string value) => JsonSerializer.Serialize(value, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<string>)CoreJson.Relaxed.GetTypeInfo(typeof(string)));
+    public static string Encode(string value) => JsonSerializer.Serialize(value, CoreJson.Relaxed.GetTypeInfo<string>());
 
     public static string Apply(string text, IReadOnlyDictionary<string, string> renames, IReadOnlyDictionary<string, string> strings)
     {
