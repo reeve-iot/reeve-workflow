@@ -169,7 +169,7 @@ internal sealed class StoredWorkflowDocument
         try
         {
             failure = null;
-            return JsonSerializer.Serialize(definition, (JsonTypeInfo<WorkflowDefinition>)WriterOptions.GetTypeInfo(typeof(WorkflowDefinition)));
+            return JsonSerializer.Serialize(definition, WriterOptions.GetTypeInfo<WorkflowDefinition>());
         }
         catch (UnpairedSurrogateException ex)
         {

@@ -100,8 +100,8 @@ public sealed class CoreJsonWireTests
             ["empty"] = new object(),
         };
 
-        JsonSerializer.Serialize(values, GeneratedOnlyOptions().GetTypeInfo(typeof(Dictionary<string, object?>)))
-            .Should().Be(JsonSerializer.Serialize(values, ReflectionOptions().GetTypeInfo(typeof(Dictionary<string, object?>))));
+        JsonSerializer.Serialize(values, GeneratedOnlyOptions().GetTypeInfo<Dictionary<string, object?>>())
+            .Should().Be(JsonSerializer.Serialize(values, ReflectionOptions().GetTypeInfo<Dictionary<string, object?>>()));
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class CoreJsonWireTests
             ["sbyte"] = (sbyte)-2, ["ushort"] = (ushort)4, ["uint"] = 5u, ["ulong"] = ulong.MaxValue, ["double"] = 1.25,
             ["float"] = 2.5f, ["decimal"] = 3.75m, ["offset"] = new DateTimeOffset(2026, 11, 9, 10, 15, 30, TimeSpan.FromHours(2)),
             ["instant"] = new DateTime(2026, 11, 9, 8, 15, 30, DateTimeKind.Utc), ["id"] = Guid.Parse("0d6c1f3e-9a51-4b8e-8f43-2a1c5d7e9b10"),
-            ["element"] = JsonDocument.Parse("""{"k":[1,null]}""").RootElement,
+            ["element"] = JsonElement.Parse("""{"k":[1,null]}"""),
         };
         var containerOnly = new JsonSerializerOptions
         {
@@ -121,8 +121,8 @@ public sealed class CoreJsonWireTests
             Converters = { new PortValueJsonConverter() },
         };
 
-        JsonSerializer.Serialize(values, containerOnly.GetTypeInfo(typeof(Dictionary<string, object?>)))
-            .Should().Be(JsonSerializer.Serialize(values, ReflectionOptions().GetTypeInfo(typeof(Dictionary<string, object?>))));
+        JsonSerializer.Serialize(values, containerOnly.GetTypeInfo<Dictionary<string, object?>>())
+            .Should().Be(JsonSerializer.Serialize(values, ReflectionOptions().GetTypeInfo<Dictionary<string, object?>>()));
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed class CoreJsonWireTests
     {
         var values = new Dictionary<string, object?> { ["v"] = new Opaque(1) };
 
-        var write = () => JsonSerializer.Serialize(values, GeneratedOnlyOptions().GetTypeInfo(typeof(Dictionary<string, object?>)));
+        var write = () => JsonSerializer.Serialize(values, GeneratedOnlyOptions().GetTypeInfo<Dictionary<string, object?>>());
 
         write.Should().Throw<NotSupportedException>().WithMessage("A Opaque cannot be written as JSON here*");
     }
@@ -140,7 +140,7 @@ public sealed class CoreJsonWireTests
     {
         var strict = new JsonSerializerOptions(GeneratedOnlyOptions()) { AllowDuplicateProperties = false };
 
-        var read = () => JsonSerializer.Deserialize("""{"a":{"k":1,"k":2}}""", strict.GetTypeInfo(typeof(Dictionary<string, object?>)));
+        var read = () => JsonSerializer.Deserialize("""{"a":{"k":1,"k":2}}""", strict.GetTypeInfo<Dictionary<string, object?>>());
 
         read.Should().Throw<JsonException>();
     }

@@ -53,7 +53,7 @@ public sealed class HostJsonWithoutReflectionTests
 
         generatedOnly.Should().Be(reflecting);
         reflecting.Status.Should().Be(StatusCodes.Status500InternalServerError);
-        JsonDocument.Parse(reflecting.Body).RootElement.GetProperty("detail").GetString().Should().StartWith("No ExpressionPreviewService is registered");
+        JsonElement.Parse(reflecting.Body).GetProperty("detail").GetString().Should().StartWith("No ExpressionPreviewService is registered");
     }
 
     [Fact]
