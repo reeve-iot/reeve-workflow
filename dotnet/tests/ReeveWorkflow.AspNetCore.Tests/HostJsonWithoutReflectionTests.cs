@@ -24,6 +24,8 @@ public sealed class HostJsonWithoutReflectionTests
         { "POST", "/api/expressions/preview", """{"expression":"1 + true","contextScope":"global"}""" },
         { "POST", "/api/expressions/preview", """{"contextScope":"global"}""" },
         { "POST", "/api/expressions/preview", """{"expression":"1","expression":"2"}""" },
+        { "POST", "/api/expressions/preview", $$"""{"expression":"{{new string('1', ExpressionLimits.MaxExpressionLength + 1)}}","contextScope":"global"}""" },
+        { "POST", "/api/expressions/preview", $$"""{"expression":"1","contextScope":"{{new string('s', ExpressionLimits.MaxContextScopeLength + 1)}}"}""" },
     };
 
     [Theory]
@@ -41,6 +43,20 @@ public sealed class HostJsonWithoutReflectionTests
     }
 
     [Fact]
+    public async Task A_host_without_a_preview_service_is_answered_with_the_same_problem_whatever_its_json_knows()
+    {
+        const string body = """{"expression":"1","contextScope":"global"}""";
+
+        var reflecting = await SendAsync("POST", "/api/expressions/preview", body, configure: null, previews: false);
+        var generatedOnly = await SendAsync("POST", "/api/expressions/preview", body,
+            options => options.SerializerOptions.TypeInfoResolver = JsonTypeInfoResolver.Combine(), previews: false);
+
+        generatedOnly.Should().Be(reflecting);
+        reflecting.Status.Should().Be(StatusCodes.Status500InternalServerError);
+        JsonDocument.Parse(reflecting.Body).RootElement.GetProperty("detail").GetString().Should().StartWith("No ExpressionPreviewService is registered");
+    }
+
+    [Fact]
     public async Task A_host_naming_policy_still_names_what_the_endpoint_writes()
     {
         var answer = await SendAsync("GET", "/api/blocks", null, options =>
@@ -54,13 +70,14 @@ public sealed class HostJsonWithoutReflectionTests
     }
 
     private static async Task<(int Status, string? ContentType, string Body)> SendAsync(
-        string method, string path, string? body, Action<Microsoft.AspNetCore.Http.Json.JsonOptions>? configure)
+        string method, string path, string? body, Action<Microsoft.AspNetCore.Http.Json.JsonOptions>? configure, bool previews = true)
     {
         var builder = WebApplication.CreateBuilder();
         if (configure is not null)
             builder.Services.ConfigureHttpJsonOptions(configure);
         builder.Services.AddSingleton<IWorkflowBlocks>(new RegisteredWorkflowBlocks([new Probe()]));
-        builder.Services.AddSingleton(new ExpressionPreviewService());
+        if (previews)
+            builder.Services.AddSingleton(new ExpressionPreviewService());
         await using var app = builder.Build();
         app.MapWorkflowBlockApi("/api/blocks").AllowAnonymous();
         app.MapWorkflowExpressionApi("/api/expressions").AllowAnonymous();

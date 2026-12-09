@@ -105,6 +105,27 @@ public sealed class CoreJsonWireTests
     }
 
     [Fact]
+    public void Scalars_the_resolver_knows_nothing_of_are_written_as_reflection_writes_them()
+    {
+        var values = new Dictionary<string, object?>
+        {
+            ["text"] = "é<>", ["flag"] = true, ["long"] = -7L, ["int"] = 7, ["short"] = (short)-3, ["byte"] = (byte)3,
+            ["sbyte"] = (sbyte)-2, ["ushort"] = (ushort)4, ["uint"] = 5u, ["ulong"] = ulong.MaxValue, ["double"] = 1.25,
+            ["float"] = 2.5f, ["decimal"] = 3.75m, ["offset"] = new DateTimeOffset(2026, 11, 9, 10, 15, 30, TimeSpan.FromHours(2)),
+            ["instant"] = new DateTime(2026, 11, 9, 8, 15, 30, DateTimeKind.Utc), ["id"] = Guid.Parse("0d6c1f3e-9a51-4b8e-8f43-2a1c5d7e9b10"),
+            ["element"] = JsonDocument.Parse("""{"k":[1,null]}""").RootElement,
+        };
+        var containerOnly = new JsonSerializerOptions
+        {
+            TypeInfoResolver = ContainerOnlyJsonContext.Default,
+            Converters = { new PortValueJsonConverter() },
+        };
+
+        JsonSerializer.Serialize(values, containerOnly.GetTypeInfo(typeof(Dictionary<string, object?>)))
+            .Should().Be(JsonSerializer.Serialize(values, ReflectionOptions().GetTypeInfo(typeof(Dictionary<string, object?>))));
+    }
+
+    [Fact]
     public void A_port_value_with_no_metadata_and_no_shape_is_refused_by_name()
     {
         var values = new Dictionary<string, object?> { ["v"] = new Opaque(1) };
@@ -144,3 +165,6 @@ public sealed class CoreJsonWireTests
 
     private sealed record Opaque(int Value);
 }
+
+[JsonSerializable(typeof(Dictionary<string, object?>))]
+internal sealed partial class ContainerOnlyJsonContext : JsonSerializerContext;
