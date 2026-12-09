@@ -62,10 +62,7 @@ jobs:
           /o:"reeve-iot"
           /d:sonar.host.url="https://sonarcloud.io"
           /d:sonar.token="$SONAR_TOKEN"
-          /d:sonar.exclusions="dotnet/src/**/Migrations/**"
-          /d:sonar.coverage.exclusions="dotnet/tests/**,**/*.test.ts,**/*.test.tsx"
-          /d:sonar.cs.opencover.reportsPaths="**/TestResults/**/coverage.opencover.xml"
-          /d:sonar.javascript.lcov.reportsPaths="coverage/lcov.info"
+          /s:"$GITHUB_WORKSPACE/.github/sonarqube/SonarQube.Analysis.xml"
       - run: dotnet build dotnet/ReeveWorkflow.slnx -c Release
       - run: dotnet pack dotnet/ReeveWorkflow.slnx -c Release --no-build -o artifacts/nupkg
       - run: dotnet test dotnet/ReeveWorkflow.slnx -c Release --no-build --filter "Category!=Docker" -m:1 --collect "XPlat Code Coverage;Format=opencover"
