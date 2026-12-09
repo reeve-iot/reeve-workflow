@@ -13,6 +13,8 @@ namespace ReeveWorkflow.Abstractions;
 /// A collection or map type is composed over reference types only, so it is built the same way under NativeAOT.</remarks>
 public sealed class ClosedPortType
 {
+    private const string NumberAtom = "Number";
+
     private readonly JsonTypeInfo? ownInfo;
     private readonly ClosedPortType leaf;
     private JsonTypeInfo? written;
@@ -276,7 +278,7 @@ public sealed class ClosedPortType
     private bool TryLibraryScalar(JsonElement json, out object? value, out bool known)
     {
         value = null;
-        known = Term.Kind == PortTermKind.Atom && Term.Name is "Int" or "Number" or "String" or "Boolean" or "Json";
+        known = Term.Kind == PortTermKind.Atom && Term.Name is "Int" or NumberAtom or "String" or "Boolean" or "Json";
         if (!known)
             return false;
         switch (Term.Name)
@@ -284,7 +286,7 @@ public sealed class ClosedPortType
             case "Int" when json.ValueKind == JsonValueKind.Number && json.TryGetInt64(out var whole):
                 value = whole;
                 break;
-            case "Number" when json.ValueKind == JsonValueKind.Number && json.TryGetDouble(out var number) && double.IsFinite(number):
+            case NumberAtom when json.ValueKind == JsonValueKind.Number && json.TryGetDouble(out var number) && double.IsFinite(number):
                 value = number;
                 break;
             case "String" when json.ValueKind == JsonValueKind.String:
@@ -420,7 +422,7 @@ public sealed class ClosedPortType
 
     internal bool IsNonFiniteNumber(object value) =>
         value is double number && !double.IsFinite(number)
-        && Term.Kind == PortTermKind.Atom && string.Equals(Term.Name, "Number", StringComparison.Ordinal);
+        && Term.Kind == PortTermKind.Atom && string.Equals(Term.Name, NumberAtom, StringComparison.Ordinal);
 
     internal object Normalised(object value)
     {
@@ -435,7 +437,7 @@ public sealed class ClosedPortType
             };
         }
 
-        return string.Equals(Term.Name, "Number", StringComparison.Ordinal) && value is float f ? (double)f : value;
+        return string.Equals(Term.Name, NumberAtom, StringComparison.Ordinal) && value is float f ? (double)f : value;
     }
 
     private void Write(Utf8JsonWriter writer, object value)

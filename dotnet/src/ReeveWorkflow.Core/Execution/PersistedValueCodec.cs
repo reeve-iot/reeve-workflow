@@ -19,6 +19,8 @@ internal sealed class PersistedPayloadException(string path, string? nodeId, str
 
 internal static class PersistedValueCodec
 {
+    private const string FrameKind = "frame";
+
     internal static string WriteNodeOutputs(
         IEnumerable<KeyValuePair<string, IReadOnlyDictionary<string, object?>>> outputs, CompiledWalk walk)
     {
@@ -288,13 +290,13 @@ internal static class PersistedValueCodec
         IReadOnlyList<WorkflowContinuationFrame> frames, string? continuationJson, CompiledWalk root, string rootNode)
     {
         if (frames.Count == 0 && !string.IsNullOrWhiteSpace(continuationJson))
-            throw new PersistedPayloadException("frame", rootNode, null, "the position does not read");
+            throw new PersistedPayloadException(FrameKind, rootNode, null, "the position does not read");
         var walk = root;
         var container = rootNode;
         foreach (var frame in frames)
         {
             if (walk.Node(container) is null)
-                throw new PersistedPayloadException("frame", container, null, "the pinned program has no such container");
+                throw new PersistedPayloadException(FrameKind, container, null, "the pinned program has no such container");
             foreach (var (subCanvas, calls) in frame.CompletedBySubCanvas)
             {
                 var called = walk.Child(container, subCanvas)
@@ -305,14 +307,14 @@ internal static class PersistedValueCodec
             }
 
             var level = walk.Child(container, frame.SubCanvas)
-                ?? throw new PersistedPayloadException("frame", container, null, $"the pinned program has no sub-canvas '{frame.SubCanvas}'");
-            ReadNodeOutputs(frame.PreviousOutputsJson, level.Canvas, "frame");
+                ?? throw new PersistedPayloadException(FrameKind, container, null, $"the pinned program has no sub-canvas '{frame.SubCanvas}'");
+            ReadNodeOutputs(frame.PreviousOutputsJson, level.Canvas, FrameKind);
             walk = level;
             container = frame.NodeInFlight;
         }
 
         if (walk.Node(container) is null)
-            throw new PersistedPayloadException(frames.Count == 0 ? "outputs" : "frame", container, null, "the pinned program has no such node");
+            throw new PersistedPayloadException(frames.Count == 0 ? "outputs" : FrameKind, container, null, "the pinned program has no such node");
     }
 
     internal static Dictionary<string, IReadOnlyDictionary<string, object?>> ForDisplay(string? json)

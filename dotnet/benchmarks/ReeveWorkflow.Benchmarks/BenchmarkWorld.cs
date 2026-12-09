@@ -13,6 +13,8 @@ namespace ReeveWorkflow.Benchmarks;
 
 internal sealed class BenchmarkWorld
 {
+    private const string BenchmarkName = "benchmark";
+
     private const string Leaf = "Leaf";
     public const string Relay = "Relay";
     public const string Echo = "Echo";
@@ -95,7 +97,7 @@ internal sealed class BenchmarkWorld
                 NodeObserver = NullWorkflowNodeObserver.Instance,
                 RunStateStore = runState
             },
-            new WorkflowEngineSettings { ReplicaId = "benchmark" },
+            new WorkflowEngineSettings { ReplicaId = BenchmarkName },
             NullLoggerFactory.Instance);
 
     private sealed class Catalogue(BenchmarkWorld world) : IWorkflowBlocks
@@ -136,7 +138,7 @@ internal sealed class BenchmarkWorld
         public string BlockTypeId => id;
         public string DisplayName => id;
         public string Description => string.Empty;
-        public string Category => "benchmark";
+        public string Category => BenchmarkName;
         public IReadOnlyCollection<BlockPortDefinition> Inputs => inputs ?? [];
         public IReadOnlyCollection<BlockPortDefinition> Outputs => outputs ?? [];
         public IWorkflowBlockPlugin Create() => new Block(holds);
@@ -147,7 +149,7 @@ internal sealed class BenchmarkWorld
         public string BlockTypeId => Relay;
         public string DisplayName => Relay;
         public string Description => string.Empty;
-        public string Category => "benchmark";
+        public string Category => BenchmarkName;
 
         public IReadOnlyCollection<BlockPortDefinition> Inputs { get; } =
         [
@@ -190,7 +192,7 @@ internal sealed class BenchmarkWorld
         public string BlockTypeId => Echo;
         public string DisplayName => Echo;
         public string Description => string.Empty;
-        public string Category => "benchmark";
+        public string Category => BenchmarkName;
         public IReadOnlyCollection<BlockPortDefinition> Inputs { get; } = [new("V", "V", PortValueType.Number, false)];
         public IReadOnlyCollection<BlockPortDefinition> Outputs { get; } = [new("R", "R", PortValueType.Number, false)];
         public IWorkflowBlockPlugin Create() => new EchoBlock(world);

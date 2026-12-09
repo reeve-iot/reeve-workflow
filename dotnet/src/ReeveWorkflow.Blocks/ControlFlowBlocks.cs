@@ -22,6 +22,8 @@ public sealed class IfElseBlock : IWorkflowBlockPlugin
 
 public sealed class IfElseBlockFactory : IWorkflowBlockFactory
 {
+    private const string ConditionName = "Condition";
+
     public string BlockTypeId => "IfElse";
     public string DisplayName => "If / Else";
     public string Description => "Executes the 'Then' sub-canvas when Condition is true, otherwise the 'Else' sub-canvas.";
@@ -34,14 +36,14 @@ public sealed class IfElseBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
     [
-        new BlockPortDefinition("Condition", "Condition", PortValueType.Boolean, true)
+        new BlockPortDefinition(ConditionName, ConditionName, PortValueType.Boolean, true)
     ];
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
 
     public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema =>
     [
-        new BlockConfigFieldDefinition("Condition", "Condition", ConfigFieldType.Boolean,
+        new BlockConfigFieldDefinition(ConditionName, ConditionName, ConfigFieldType.Boolean,
             Required: false, DefaultValue: "false",
             Description: "A constant, or an expression such as expr: ${previous.read.Value} > 3.")
     ];

@@ -34,6 +34,8 @@ public sealed class FilterBlock : IWorkflowBlockPlugin
 
 public sealed class FilterBlockFactory : IWorkflowBlockFactory
 {
+    private const string PredicateName = "Predicate";
+
     public string BlockTypeId => "Filter";
     public string DisplayName => "Filter Collection";
     public string Description => "Keeps the items for which the predicate, reading each item as ${item}, is true.";
@@ -47,7 +49,7 @@ public sealed class FilterBlockFactory : IWorkflowBlockFactory
     public IReadOnlyCollection<BlockPortDefinition> Inputs => new[]
     {
         new BlockPortDefinition("Collection", "Collection", PortValueType.OfDeclaration("Collection<$T>"), true),
-        new BlockPortDefinition("Predicate", "Predicate", PortValueType.OfDeclaration("Expression<Boolean>"), true)
+        new BlockPortDefinition(PredicateName, PredicateName, PortValueType.OfDeclaration("Expression<Boolean>"), true)
         {
             ScopeVariables = [new ExpressionScopeVariable("item", "$T")]
         }
@@ -60,7 +62,7 @@ public sealed class FilterBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema => new[]
     {
-        new BlockConfigFieldDefinition("Predicate", "Predicate", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition(PredicateName, PredicateName, ConfigFieldType.String, Required: false,
             Description: "An expression over ${item} that is true for each item to keep, for example ${item} > 2."),
     };
 

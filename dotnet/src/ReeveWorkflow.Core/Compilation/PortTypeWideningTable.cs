@@ -46,20 +46,20 @@ public sealed class PortTypeWideningTable
 
     public static PortTypeWideningTable Builtin { get; } = new(
         ImmutableDictionary<PortTypeTerm, ImmutableHashSet<PortTypeTerm>>.Empty
-            .Add(Atom("Int"), [Atom("Number")]),
+            .Add(Atom("Int"), [Atom(NumberAtom)]),
         ImmutableDictionary.Create<string, PortTypeTerm>(StringComparer.OrdinalIgnoreCase)
-            .Add("string", Atom("String"))
-            .Add("number", Atom("Number"))
+            .Add("string", Atom(StringAtom))
+            .Add("number", Atom(NumberAtom))
             .Add("int", Atom("Int"))
-            .Add("boolean", Atom("Boolean"))
-            .Add("bool", Atom("Boolean"))
+            .Add("boolean", Atom(BooleanAtom))
+            .Add("bool", Atom(BooleanAtom))
             .Add("datetime", Atom("DateTime"))
             .Add("json", Atom("Json")),
         [
-            Atom("String"), Atom("Number"), Atom("Int"), Atom("Boolean"), Atom("DateTime"), Atom("Json"),
+            Atom(StringAtom), Atom(NumberAtom), Atom("Int"), Atom(BooleanAtom), Atom("DateTime"), Atom("Json"),
         ],
         ImmutableHashSet.Create(StringComparer.Ordinal,
-            "String", "Number", "Int", "Boolean", "DateTime", "Json"),
+            StringAtom, NumberAtom, "Int", BooleanAtom, "DateTime", "Json"),
         ImmutableDictionary.Create<string, RegisteredConstructor>(StringComparer.OrdinalIgnoreCase));
 
     internal bool TryGetAliasCanonical(string spelling, out string canonical)
@@ -81,8 +81,8 @@ public sealed class PortTypeWideningTable
             throw new ArgumentException(
                 $"Port type '{type.Name}' cannot be declared: only a plain name can be declared, and a collection of " +
                 "it is read through its element.", nameof(type));
-        RefuseReservedName(type.Name, "Port type", nameof(type));
-        RefuseConstructorName(term.Element, "Port type", nameof(type));
+        RefuseReservedName(type.Name, PortTypeSubject, nameof(type));
+        RefuseConstructorName(term.Element, PortTypeSubject, nameof(type));
         return new PortTypeWideningTable(
             widensTo, aliases, DeclareOne(declared, aliases, term, nameof(type)), Written(spellings, term), constructors);
     }
@@ -103,12 +103,12 @@ public sealed class PortTypeWideningTable
             if (term.Depth != 0)
                 throw new ArgumentException(
                     $"Port type '{from.Name}' cannot widen to '{target.Name}': {PlainWidening}", nameof(targets));
-        RefuseReservedName(from.Name, "Port type", nameof(from));
+        RefuseReservedName(from.Name, PortTypeSubject, nameof(from));
         foreach (var target in targets)
-            RefuseReservedName(target.Name, "Port type", nameof(targets));
-        RefuseConstructorName(fromTerm.Element, "Port type", nameof(from));
+            RefuseReservedName(target.Name, PortTypeSubject, nameof(targets));
+        RefuseConstructorName(fromTerm.Element, PortTypeSubject, nameof(from));
         foreach (var term in targetTerms)
-            RefuseConstructorName(term.Element, "Port type", nameof(targets));
+            RefuseConstructorName(term.Element, PortTypeSubject, nameof(targets));
         var existing = widensTo.TryGetValue(fromTerm, out var set) ? set : ImmutableHashSet<PortTypeTerm>.Empty;
         var declaredNow = targetTerms.Aggregate(
             DeclareOne(declared, aliases, fromTerm, nameof(from)),
@@ -133,7 +133,7 @@ public sealed class PortTypeWideningTable
                 $"Port type alias '{alias.Name}' cannot be registered: only a plain name can be an alias.", nameof(alias));
 
         var target = Canon(aliases, PortTypeTerm.From(canonical));
-        RefuseReservedName(canonical.Name, "Port type", nameof(canonical), alias.Name);
+        RefuseReservedName(canonical.Name, PortTypeSubject, nameof(canonical), alias.Name);
 
         if (aliases.TryGetValue(aliasTerm.Element, out var existingTarget) && !existingTarget.Equals(target))
             throw new ArgumentException(
@@ -146,7 +146,7 @@ public sealed class PortTypeWideningTable
                 $"'{target.Render().Name}'.", nameof(alias));
 
         RefuseConstructorName(aliasTerm.Element, "Port type alias", nameof(alias));
-        RefuseConstructorName(target.Element, "Port type", nameof(canonical));
+        RefuseConstructorName(target.Element, PortTypeSubject, nameof(canonical));
         var candidateAliases = aliases.SetItem(aliasTerm.Element, target);
 
         foreach (var existingDeclared in declared)
@@ -267,6 +267,10 @@ public sealed class PortTypeWideningTable
     private static ArgumentException Clash(string subject, string name, string why, string paramName) =>
         new($"{WorkflowRegistrationCodes.PortTypeNameClash}: {subject} '{name}' cannot be registered: {why}.", paramName);
 
+    private const string PortTypeSubject = "Port type";
+    private const string NumberAtom = "Number";
+    private const string BooleanAtom = "Boolean";
+    private const string StringAtom = "String";
     private const string PlainWidening =
         "a widening is stated between plain names, and a collection widens through its element.";
 

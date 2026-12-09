@@ -55,20 +55,21 @@ public sealed record RegisteredPortConstructor(
 public sealed class WorkflowTypeVocabulary : IPortTermVocabulary, ICapabilityClaims
 {
     internal const string Library = "library";
+    private const string StringAtom = "String";
 
     private static readonly Dictionary<string, IReadOnlySet<WorkflowCapability>> LibraryClaims = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Boolean"] = Claimed(WorkflowCapability.Equatable, WorkflowCapability.JsonSerializable),
         ["Int"] = Claimed(WorkflowCapability.Numeric, WorkflowCapability.Comparable, WorkflowCapability.Equatable, WorkflowCapability.JsonSerializable),
         ["Number"] = Claimed(WorkflowCapability.Numeric, WorkflowCapability.Comparable, WorkflowCapability.Equatable, WorkflowCapability.JsonSerializable),
-        ["String"] = Claimed(WorkflowCapability.Comparable, WorkflowCapability.Equatable, WorkflowCapability.JsonSerializable),
+        [StringAtom] = Claimed(WorkflowCapability.Comparable, WorkflowCapability.Equatable, WorkflowCapability.JsonSerializable),
         ["DateTime"] = Claimed(WorkflowCapability.Comparable, WorkflowCapability.Equatable, WorkflowCapability.JsonSerializable),
         ["Json"] = Claimed(WorkflowCapability.JsonSerializable),
     };
 
     private static readonly (string Name, Type Clr)[] LibraryAtoms =
     [
-        ("String", typeof(string)), ("Number", typeof(double)), ("Int", typeof(long)),
+        (StringAtom, typeof(string)), ("Number", typeof(double)), ("Int", typeof(long)),
         ("Boolean", typeof(bool)), ("DateTime", typeof(DateTimeOffset)), ("Json", typeof(JsonElement)),
     ];
 
@@ -153,7 +154,7 @@ public sealed class WorkflowTypeVocabulary : IPortTermVocabulary, ICapabilityCla
             .Append(new RegisteredPortConstructor(
                 PortTypeGrammar.Keyword, Library, WorkflowTypeVariance.Covariant, null, null, [WorkflowCapability.Iterable]))
             .Append(new RegisteredPortConstructor(
-                PortTypeGrammar.MapKeyword, Library, WorkflowTypeVariance.Covariant, null, null, [], Arity: 2, Key: "String"))
+                PortTypeGrammar.MapKeyword, Library, WorkflowTypeVariance.Covariant, null, null, [], Arity: 2, Key: StringAtom))
             .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase),
     ];
 
@@ -259,7 +260,7 @@ public sealed class WorkflowTypeVocabulary : IPortTermVocabulary, ICapabilityCla
                 return null;
             var type = node.IsNullable ? shape.Lifted : shape;
             built = node.IsMap
-                ? new ClosedPortType(node, type, null, null, built, ClosedTypeOf(PortTerm.Atom("String")))
+                ? new ClosedPortType(node, type, null, null, built, ClosedTypeOf(PortTerm.Atom(StringAtom)))
                 : new ClosedPortType(node, type, node.IsCollection ? built : null, info);
         }
 

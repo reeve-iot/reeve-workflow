@@ -20,7 +20,7 @@ public partial class ExecutorBenchmarks
 
     private WorkflowSuspensionWaker? waker;
     private ParkedStore? parkedStore;
-    private CountingLogger? wakerLog;
+    private CountingLogger? log;
 
     private void SetupWaker()
     {
@@ -32,12 +32,12 @@ public partial class ExecutorBenchmarks
         var walk = CompiledWalk.Root(program!);
 
         parkedStore = new ParkedStore(ParkedRows(ParkedRuns, "manual", workflowId, version.Id, walk));
-        wakerLog = new CountingLogger();
-        waker = NewWaker(parkedStore, new ParkedResumer(), wakerLog, compiler);
+        log = new CountingLogger();
+        waker = NewWaker(parkedStore, new ParkedResumer(), log, compiler);
 
         var moved = waker.WakeOnceAsync(default).GetAwaiter().GetResult();
-        Require(moved == 0 && parkedStore.Taken == 0 && wakerLog.Warnings == 0,
-            $"false templates: {moved} moved, {parkedStore.Taken} taken, {wakerLog.Warnings} warnings (a template that could not be read waits too)");
+        Require(moved == 0 && parkedStore.Taken == 0 && log.Warnings == 0,
+            $"false templates: {moved} moved, {parkedStore.Taken} taken, {log.Warnings} warnings (a template that could not be read waits too)");
 
         var truthy = new ParkedStore(ParkedRows(ParkedRuns, "auto", workflowId, version.Id, walk));
         var resumer = new ParkedResumer();
@@ -59,12 +59,12 @@ public partial class ExecutorBenchmarks
     private static string ParkedWorkflow() =>
         Definition(
             new JsonArray(
-                Node("start", "WorkflowInput"), Node("read", BenchmarkWorld.Reading), Node("decide", BenchmarkWorld.Decision),
+                Node(StartNode, WorkflowInputBlock), Node("read", BenchmarkWorld.Reading), Node(DecideNode, BenchmarkWorld.Decision),
                 Node("wait", BenchmarkWorld.TemplateWait, configuration: new JsonObject
                 {
                     [BenchmarkWorld.ConditionInput] = ExpressionSource.Prefix + WaitTemplateText
                 })),
-            new JsonArray(Edge("start", "read"), Edge("read", "decide"), Edge("decide", "wait")));
+            new JsonArray(Edge(StartNode, "read"), Edge("read", DecideNode), Edge(DecideNode, "wait")));
 
     private WorkflowSuspensionCandidate[] ParkedRows(int count, string mode, Guid workflowId, Guid versionId, CompiledWalk walk)
     {
@@ -73,9 +73,9 @@ public partial class ExecutorBenchmarks
         {
             var outputs = new Dictionary<string, IReadOnlyDictionary<string, object?>>
             {
-                ["start"] = new Dictionary<string, object?> { ["threshold"] = 20.0, ["mode"] = mode },
+                [StartNode] = new Dictionary<string, object?> { ["threshold"] = 20.0, ["mode"] = mode },
                 ["read"] = new Dictionary<string, object?> { ["temperature"] = 21.5 + i % 7, ["unit"] = "C" },
-                ["decide"] = new Dictionary<string, object?> { ["heat"] = i % 2 == 0, ["reason"] = "below target" },
+                [DecideNode] = new Dictionary<string, object?> { ["heat"] = i % 2 == 0, ["reason"] = "below target" },
             };
             var executionLogId = Guid.NewGuid();
             world!.Journal.Logs[executionLogId] = new WorkflowExecutionLog(
@@ -88,7 +88,7 @@ public partial class ExecutorBenchmarks
                 Kind: WorkflowSuspensionKind.WaitTemplate,
                 ConfigJson: JsonSerializer.Serialize(
                     new WorkflowStoredTemplateConfig(BenchmarkWorld.ConditionInput, null, WaitTemplateText), WorkflowGraphHelpers.JsonOptions),
-                StatePayloadJson: WorkflowExecutionHelpers.BuildSuspensionStatePayload(outputs, walk, null, null, "start"),
+                StatePayloadJson: WorkflowExecutionHelpers.BuildSuspensionStatePayload(outputs, walk, null, null, StartNode),
                 SuspendedAtUtc: ScanInstant.AddMinutes(-5),
                 TimeoutAtUtc: ScanInstant.AddMinutes(5));
         }

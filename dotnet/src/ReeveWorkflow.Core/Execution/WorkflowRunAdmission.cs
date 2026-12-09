@@ -31,6 +31,8 @@ public sealed class WorkflowRunAdmission(
     IWorkflowNodeValidator? nodeValidator = null,
     IWorkflowStartArgumentValidator? argumentValidator = null)
 {
+    private const string StartUnanswered = "Whether this workflow may start could not be answered.";
+
     private readonly WorkflowAdmissionOptions _options = options ?? new WorkflowAdmissionOptions();
 
     /// <summary>The deepest call depth a run is admitted at: a root run is 0, and ten workflows may call down from it.
@@ -217,14 +219,14 @@ public sealed class WorkflowRunAdmission(
         {
             logger.LogWarning(fault, "Workflow {WorkflowId} start refused: the host's start admission threw.", request.WorkflowId);
             throw new WorkflowStartRefusedException(request.WorkflowId, WorkflowStartRefusalCodes.AdmissionFaulted,
-                "Whether this workflow may start could not be answered.", fault);
+                StartUnanswered, fault);
         }
 
         if (decision is null)
         {
             logger.LogWarning("Workflow {WorkflowId} start refused: the host's start admission answered nothing.", request.WorkflowId);
             throw new WorkflowStartRefusedException(request.WorkflowId, WorkflowStartRefusalCodes.AdmissionFaulted,
-                "Whether this workflow may start could not be answered.");
+                StartUnanswered);
         }
 
         if (decision.IsAdmitted)
@@ -256,7 +258,7 @@ public sealed class WorkflowRunAdmission(
             {
                 logger.LogWarning(fault, "Workflow {WorkflowId} start refused: the trigger namespace's check threw.", request.WorkflowId);
                 throw new WorkflowStartRefusedException(request.WorkflowId, WorkflowStartRefusalCodes.AdmissionFaulted,
-                    "Whether this workflow may start could not be answered.", fault);
+                    StartUnanswered, fault);
             }
         }
 
@@ -357,11 +359,11 @@ public sealed class WorkflowRunAdmission(
         {
             logger.LogWarning(fault, "Workflow {WorkflowId} start refused: the host's {Validator} threw.", request.WorkflowId, which);
             throw new WorkflowStartRefusedException(request.WorkflowId, WorkflowStartRefusalCodes.AdmissionFaulted,
-                "Whether this workflow may start could not be answered.", fault);
+                StartUnanswered, fault);
         }
 
         throw new WorkflowStartRefusedException(request.WorkflowId, WorkflowStartRefusalCodes.AdmissionFaulted,
-            "Whether this workflow may start could not be answered.");
+            StartUnanswered);
     }
 
     private async Task<WorkflowStartFindingsException> RefuseAsync(
