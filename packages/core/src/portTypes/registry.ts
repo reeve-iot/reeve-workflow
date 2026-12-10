@@ -217,7 +217,7 @@ export function createPortTypeRegistry(
       const parsed = parsePortTypeName(type)
       if (!parsed.ok) return undefined
       const declared = collectionElements.get(foldAsciiCase(parsed.element))
-      if (declared !== undefined && declared.depth === parsed.depth) return byCanonical.get(declared.name)
+      if (declared?.depth === parsed.depth) return byCanonical.get(declared.name)
       const canonical = atomKey(parsed.element)
       if (canonical === undefined) return undefined
       if (parsed.depth === 0) return byCanonical.get(canonical)

@@ -44,7 +44,10 @@ function filledNode(node: WorkflowNode, blockTypes: readonly BlockTypeDescriptor
   let branches: Record<string, WorkflowDefinition> | undefined
   for (const [name, canvas] of Object.entries(node.subCanvases ?? {})) {
     const below = withDeclaredBranches(canvas, blockTypes)
-    if (below !== canvas) (branches ??= { ...node.subCanvases })[name] = below
+    if (below !== canvas) {
+      branches ??= { ...node.subCanvases }
+      branches[name] = below
+    }
   }
   const blockType = blockTypes.find((b) => b.blockTypeId === node.blockTypeId)
   if (blockType) {

@@ -163,7 +163,7 @@ export function literalWriteTerm(
   if (isClosedPortTerm(declared as PortTypeName)) return declared
   if (port?.state === 'bound' && port.effective !== null) return port.effective
   let open = false
-  const substituted = declared.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (_, name: string) => {
+  const substituted = declared.replace(/\$([A-Za-z_]\w*)/g, (_, name: string) => {
     const bound = typeArguments[name]
     if (bound === null || bound === undefined) open = true
     return bound ?? ''

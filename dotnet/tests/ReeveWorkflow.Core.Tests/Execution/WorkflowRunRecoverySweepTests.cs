@@ -790,13 +790,13 @@ public sealed class WorkflowRunRecoverySweepTests
         private async Task ParkAsync(CancellationToken cancellationToken)
         {
             var stopped = Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            await Task.WhenAny(Recovery.FirstRenewal.Task, stopped, Task.Delay(TimeSpan.FromSeconds(20)));
+            await Task.WhenAny(Recovery.FirstRenewal.Task, stopped, Task.Delay(TimeSpan.FromSeconds(20), cancellationToken));
             if (ParkedAfterRenewal > TimeSpan.Zero && !cancellationToken.IsCancellationRequested)
-                await Task.WhenAny(Task.Delay(ParkedAfterRenewal), stopped);
+                await Task.WhenAny(Task.Delay(ParkedAfterRenewal, cancellationToken), stopped);
         }
 
         private static Task ParkUntilCancelledAsync(CancellationToken cancellationToken) =>
-            Task.WhenAny(Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken), Task.Delay(TimeSpan.FromSeconds(20)));
+            Task.WhenAny(Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken), Task.Delay(TimeSpan.FromSeconds(20), cancellationToken));
     }
 
     private sealed class RecordingAudit : IWorkflowAuditSink

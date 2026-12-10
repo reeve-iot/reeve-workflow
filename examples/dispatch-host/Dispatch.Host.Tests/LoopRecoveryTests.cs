@@ -8,7 +8,7 @@ namespace Dispatch.Host.Tests;
 
 [Collection(TwoInstanceCollection.Name), DropTestDatabases]
 [Trait("Category", "Docker")]
-public sealed class LoopRecoveryTests(ClusterBackends backends)
+public sealed partial class LoopRecoveryTests(ClusterBackends backends)
 {
     private static readonly TimeSpan AbandonedRunAfter = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan SweepInterval = TimeSpan.FromMilliseconds(500);
@@ -55,8 +55,10 @@ public sealed class LoopRecoveryTests(ClusterBackends backends)
             "each completed iteration's blocks ran exactly once, and the iteration in flight ran twice");
     }
 
-    private static int Ran(DispatchReplica replica) =>
-        Regex.Count(replica.Console, $"on carrier {Carrier} for");
+    [GeneratedRegex($"on carrier {Carrier} for")]
+    private static partial Regex CarrierRan();
+
+    private static int Ran(DispatchReplica replica) => CarrierRan().Count(replica.Console);
 
     private static string Loop(string shipment)
     {

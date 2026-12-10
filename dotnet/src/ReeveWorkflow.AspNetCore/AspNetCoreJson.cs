@@ -38,7 +38,7 @@ namespace ReeveWorkflow.Http;
 [JsonSerializable(typeof(ExpressionPreviewResponse))]
 internal sealed partial class AspNetCoreJsonContext : JsonSerializerContext;
 
-internal static partial class HttpJson
+internal static class HttpJsonLibrary
 {
-    private static partial IJsonTypeInfoResolver Library => AspNetCoreJsonContext.Default;
+    internal static IJsonTypeInfoResolver Resolver => AspNetCoreJsonContext.Default;
 }

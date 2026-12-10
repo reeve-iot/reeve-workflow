@@ -224,7 +224,7 @@ public sealed class WorkflowEditor(
 
         var judged = await JudgeAsync(draft, workflowId, draft.Id, WorkflowValidationPhase.Publish, cancellationToken).ConfigureAwait(false);
         if (!judged.IsValid)
-            throw new WorkflowDoesNotCompileException(judged.Diagnostics);
+            throw new WorkflowDoesNotCompileException(judged.ListDiagnostics());
 
         var promoted = await PromoteAsync(workflowId, draft.Id, read.Revision, cancellationToken).ConfigureAwait(false);
         return await PublishedAsync(workflowId, Promoted(read, draft, promoted), draft, cancellationToken).ConfigureAwait(false);
@@ -367,7 +367,7 @@ public sealed class WorkflowEditor(
             }
 
             if (!publish || judged is not { IsValid: true })
-                return Unpublished(WorkflowCatalog.MapToResponse(back, secrets), written) with { Diagnostics = judged?.Diagnostics ?? [] };
+                return Unpublished(WorkflowCatalog.MapToResponse(back, secrets), written) with { Diagnostics = judged?.ListDiagnostics() ?? [] };
 
             promoted = await PromoteAsync(saved.Id, written.Id, back.Revision, cancellationToken).ConfigureAwait(false);
         }
@@ -375,7 +375,7 @@ public sealed class WorkflowEditor(
         {
             return Unpublished(WorkflowCatalog.MapToResponse(saved, secrets), written) with
             {
-                Diagnostics = judged?.Diagnostics ?? [],
+                Diagnostics = judged?.ListDiagnostics() ?? [],
                 Fault = fault,
             };
         }
@@ -388,7 +388,7 @@ public sealed class WorkflowEditor(
     {
         public bool IsValid => Verdict.IsValid && Findings.Count == 0;
 
-        public IReadOnlyList<CompilationDiagnostic> Diagnostics => [.. Verdict.Diagnostics, .. Findings];
+        public IReadOnlyList<CompilationDiagnostic> ListDiagnostics() => [.. Verdict.Diagnostics, .. Findings];
     }
 
     private async Task<Judgement> JudgeAsync(

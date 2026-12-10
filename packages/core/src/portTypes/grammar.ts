@@ -67,7 +67,7 @@ const isIdentStart = (c: string): boolean => (c >= 'A' && c <= 'Z') || (c >= 'a'
 const isIdentPart = (c: string): boolean => isIdentStart(c) || (c >= '0' && c <= '9')
 
 const isWhiteSpace = (code: number): boolean =>
-  (code >= 0x09 && code <= 0x0d) || code === 0x85 || /[\p{Zs}\p{Zl}\p{Zp}]/u.test(String.fromCharCode(code))
+  (code >= 0x09 && code <= 0x0d) || code === 0x85 || /[\p{Zs}\p{Zl}\p{Zp}]/u.test(String.fromCodePoint(code))
 const isControl = (code: number): boolean => code <= 0x1f || (code >= 0x7f && code <= 0x9f)
 const isSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdfff
 
@@ -165,7 +165,7 @@ export function parsePortTerm(
   }
   const first = readNullable()
   if (first !== undefined) return first
-  for (let k = 0; k < heads.length; k++) {
+  for (let remaining = heads.length; remaining > 0; remaining--) {
     if (i >= text.length) return refuse('MissingClose', i)
     if (text.charAt(i) !== '>') return text.charAt(i) === '<' ? refuse('UnexpectedOpen', i) : illegalCharacter(text, i)
     i++
@@ -210,7 +210,8 @@ export function formatPortTerm(term: PortTerm): string {
   let text = ''
   let node: PortTerm = term
   while (node.kind === 'constructor') {
-    text += `${node.name}<${node.key === undefined ? '' : `${node.key.name},`}`
+    const keyText = node.key === undefined ? '' : `${node.key.name},`
+    text += `${node.name}<${keyText}`
     closing.push(node.nullable)
     node = node.argument
   }

@@ -248,8 +248,8 @@ internal sealed class StoredDocumentWalk(PortTypeNameSite listSite)
                     return Fail(StoredDocumentRules.UnknownKey, propertyAt, $"unlisted key '{property.Name}' on {kind.Name}");
             }
 
-            foreach (var field in kind.Fields.Where(f => f.Required && !present.Contains(f.Key)))
-                return Fail(StoredDocumentRules.L7, JsonPointer.Append(at, field.Key), $"{Describe(kind)} with no '{field.Key}'");
+            if (kind.Fields.FirstOrDefault(f => f.Required && !present.Contains(f.Key)) is { } missing)
+                return Fail(StoredDocumentRules.L7, JsonPointer.Append(at, missing.Key), $"{Describe(kind)} with no '{missing.Key}'");
 
             if (kind.Role == StoredRole.Connection && value.TryGetProperty("id", out var edgeId)
                 && edgeId.ValueKind == JsonValueKind.String && !frame!.EdgeIds.Add(edgeId.GetString()!))

@@ -135,7 +135,7 @@ internal static class BlockDeclarationRules
 
     internal static void RefuseVocabulary(BlockShape shape, PortTypeWideningTable table, string parameterName)
     {
-        foreach (var fault in Ungraded(shape, table))
+        if (Ungraded(shape, table).Cast<DeclaredFault?>().FirstOrDefault() is { } fault)
             throw new ArgumentException($"{fault.Rule}: Block '{shape.BlockTypeId}' {fault.Where} has the type '{fault.Term}'{fault.What}.", parameterName);
     }
 

@@ -6,6 +6,7 @@ import {
 } from '@reeve-iot/workflow-mui'
 import type { PortTypeRegistry } from '@reeve-iot/workflow-core'
 import { EditorShell } from './EditorShell.js'
+import { explain } from './explainError.js'
 import { MAPPING_CUSTOMIZATION, useNodeConfigCustomization } from './hostSlots.js'
 import { useSeams } from './seams.js'
 import { VALIDATION_MESSAGES } from './validationMessages.js'
@@ -24,7 +25,7 @@ export function PlaygroundPage() {
   const customization = useNodeConfigCustomization(seams.workflowOptions)
 
   if (seed === null) {
-    return seedError === null ? null : <Alert severity="error">{`The port-type vocabulary could not be read: ${String(seedError)}`}</Alert>
+    return seedError === null ? null : <Alert severity="error">{`The port-type vocabulary could not be read: ${explain(seedError)}`}</Alert>
   }
 
   return (
@@ -35,7 +36,7 @@ export function PlaygroundPage() {
           onBlockTypeError: setBlockTypeError,
           draftAnalysis: seams.analysis,
         }}>
-        {blockTypeError !== null && <Alert severity="error">{String(blockTypeError)}</Alert>}
+        {blockTypeError !== null && <Alert severity="error">{explain(blockTypeError)}</Alert>}
         <WorkflowReferenceResolverContext.Provider value={seams.reference.resolver}>
           <NodeConfigCustomizationContext.Provider value={customization}>
             <MappingCustomizationContext.Provider value={MAPPING_CUSTOMIZATION}>

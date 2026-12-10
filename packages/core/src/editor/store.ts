@@ -216,6 +216,19 @@ function refuseNullValues(configuration: Readonly<Record<string, unknown>>): voi
 const samePath = (a: readonly CanvasPathSegment[], b: readonly CanvasPathSegment[]): boolean =>
   a.length === b.length && a.every((s, i) => s.nodeId === b[i]?.nodeId && s.branchName === b[i]?.branchName)
 
+function withTypeArguments(
+  node: WorkflowNode,
+  typeArguments: Readonly<Record<string, string>> | null,
+  state: WorkflowEditorState,
+): { node: WorkflowNode; edges: WorkflowEdge[] } {
+  const written: WorkflowNode = { ...node }
+  delete written.typeArguments
+  if (typeArguments === null || Object.keys(typeArguments).length === 0) return { node: written, edges: state.edges }
+  written.typeArguments = { ...typeArguments }
+  const retyped = retypeNodeLiterals(written, state.edges, state.blockTypes.find((bt) => bt.blockTypeId === node.blockTypeId), typeArguments, state.portTypes)
+  return { node: { ...written, configuration: retyped.configuration }, edges: retyped.edges }
+}
+
 function updateCanvasAt(
   canvas: WorkflowDefinition,
   path: readonly CanvasPathSegment[],
@@ -265,7 +278,7 @@ export function createWorkflowEditorStore(options: WorkflowEditorStoreOptions) {
   const store = createStore<WorkflowEditorState>((set, get) => {
   const boundaryNeeds = (): { input: boolean; output: boolean } => {
     const { canvasStack, blockTypes, workflowOutputParams } = get()
-    const frame = canvasStack[canvasStack.length - 1]
+    const frame = canvasStack.at(-1)
     if (!frame) return { input: true, output: workflowOutputParams.length > 0 }
     const parentNode = frame.nodes.find((n) => n.id === frame.parentNodeId)
     const blockType = blockTypes.find((bt) => bt.blockTypeId === parentNode?.blockTypeId)
@@ -288,7 +301,7 @@ export function createWorkflowEditorStore(options: WorkflowEditorStoreOptions) {
         n.id === frame.parentNodeId
           ? {
               ...n,
-              subCanvases: { ...(n.subCanvases ?? {}), [frame.subCanvasName]: { nodes: currentNodes, edges: currentEdges } },
+              subCanvases: { ...n.subCanvases, [frame.subCanvasName]: { nodes: currentNodes, edges: currentEdges } },
             }
           : n,
       )
@@ -419,13 +432,9 @@ export function createWorkflowEditorStore(options: WorkflowEditorStoreOptions) {
         let edges = state.edges
         const nodes = state.nodes.map((n) => {
           if (n.id !== nodeId) return n
-          const written: WorkflowNode = { ...n }
-          delete written.typeArguments
-          if (typeArguments === null || Object.keys(typeArguments).length === 0) return written
-          written.typeArguments = { ...typeArguments }
-          const retyped = retypeNodeLiterals(written, state.edges, state.blockTypes.find((bt) => bt.blockTypeId === n.blockTypeId), typeArguments, state.portTypes)
+          const retyped = withTypeArguments(n, typeArguments, state)
           edges = retyped.edges
-          return { ...written, configuration: retyped.configuration }
+          return retyped.node
         })
         return { nodes, edges, isDirty: true }
       })
@@ -507,13 +516,13 @@ export function createWorkflowEditorStore(options: WorkflowEditorStoreOptions) {
 
     exitSubCanvas: () => {
       const { nodes, edges, canvasStack } = get()
-      const frame = canvasStack[canvasStack.length - 1]
+      const frame = canvasStack.at(-1)
       if (!frame) return
       set({
         canvasStack: canvasStack.slice(0, -1),
         nodes: frame.nodes.map((n) =>
           n.id === frame.parentNodeId
-            ? { ...n, subCanvases: { ...(n.subCanvases ?? {}), [frame.subCanvasName]: { nodes, edges } } }
+            ? { ...n, subCanvases: { ...n.subCanvases, [frame.subCanvasName]: { nodes, edges } } }
             : n,
         ),
         edges: frame.edges,
@@ -560,20 +569,26 @@ export function createWorkflowEditorStore(options: WorkflowEditorStoreOptions) {
       let updatedNodes = [...nodes]
       let updatedEdges = [...edges]
 
-      const sync = (blockTypeId: string, reservedId: string, needed: boolean, place: (node: WorkflowNode) => void) => {
-        if (needed && !updatedNodes.some((n) => n.blockTypeId === blockTypeId)) {
-          let id = reservedId
-          for (let i = 2; updatedNodes.some((n) => n.id === id); i++) id = `${reservedId}${String(i)}`
-          place({ id, blockTypeId, position: blockTypeId === WORKFLOW_INPUT_BLOCK_TYPE_ID ? { x: 50, y: 100 } : { x: 800, y: 100 }, configuration: {} })
-          added.add(`${path}\u0000${id}`)
-        } else if (!needed) {
-          const dropped = new Set(updatedNodes.filter((n) => n.blockTypeId === blockTypeId && added.has(`${path}\u0000${n.id}`)).map((n) => n.id))
-          updatedNodes = updatedNodes.filter((n) => !dropped.has(n.id))
-          updatedEdges = updatedEdges.filter((e) => !dropped.has(e.sourceNodeId) && !dropped.has(e.targetNodeId))
+      const ensure = (blockTypeId: string, reservedId: string, place: (node: WorkflowNode) => void) => {
+        if (updatedNodes.some((n) => n.blockTypeId === blockTypeId)) return
+        let id = reservedId
+        let suffix = 1
+        while (updatedNodes.some((n) => n.id === id)) {
+          suffix += 1
+          id = `${reservedId}${String(suffix)}`
         }
+        place({ id, blockTypeId, position: blockTypeId === WORKFLOW_INPUT_BLOCK_TYPE_ID ? { x: 50, y: 100 } : { x: 800, y: 100 }, configuration: {} })
+        added.add(`${path}\u0000${id}`)
       }
-      sync(WORKFLOW_INPUT_BLOCK_TYPE_ID, WORKFLOW_INPUT_NODE_ID, needs.input, (n) => { updatedNodes = [n, ...updatedNodes] })
-      sync(WORKFLOW_OUTPUT_BLOCK_TYPE_ID, WORKFLOW_OUTPUT_NODE_ID, needs.output, (n) => { updatedNodes = [...updatedNodes, n] })
+      const drop = (blockTypeId: string) => {
+        const dropped = new Set(updatedNodes.filter((n) => n.blockTypeId === blockTypeId && added.has(`${path}\u0000${n.id}`)).map((n) => n.id))
+        updatedNodes = updatedNodes.filter((n) => !dropped.has(n.id))
+        updatedEdges = updatedEdges.filter((e) => !dropped.has(e.sourceNodeId) && !dropped.has(e.targetNodeId))
+      }
+      if (needs.input) ensure(WORKFLOW_INPUT_BLOCK_TYPE_ID, WORKFLOW_INPUT_NODE_ID, (n) => { updatedNodes = [n, ...updatedNodes] })
+      else drop(WORKFLOW_INPUT_BLOCK_TYPE_ID)
+      if (needs.output) ensure(WORKFLOW_OUTPUT_BLOCK_TYPE_ID, WORKFLOW_OUTPUT_NODE_ID, (n) => { updatedNodes = [...updatedNodes, n] })
+      else drop(WORKFLOW_OUTPUT_BLOCK_TYPE_ID)
 
       set({ nodes: updatedNodes, edges: updatedEdges, editorBoundaryNodes: [...added] })
     },

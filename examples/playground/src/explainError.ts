@@ -18,7 +18,8 @@ function detailOf(body: unknown): string {
 export function explain(error: unknown): string {
   if (error instanceof WorkflowApiError) {
     const detail = detailOf(error.body)
-    return `${error.operation} answered ${String(error.status)}${detail === '' ? '' : `: ${detail}`}`
+    const suffix = detail === '' ? '' : `: ${detail}`
+    return `${error.operation} answered ${String(error.status)}${suffix}`
   }
   if (error instanceof WorkflowDocumentUnreadableError) return error.message
   return error instanceof Error ? error.message : String(error)

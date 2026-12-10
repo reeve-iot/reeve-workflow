@@ -13,7 +13,7 @@ import {
   WorkflowEditorStoreProvider,
   createPortTypeRegistry,
 } from '@reeve-iot/workflow-core'
-import { useContext, useState } from 'react'
+import { useContext, useMemo } from 'react'
 
 export interface RenderInEditorOptions extends Partial<WorkflowEditorStoreOptions> {
   /** Runs against the store before `ui` mounts. A component that reads the store into `useState` only
@@ -44,10 +44,9 @@ export function renderInEditor(ui: ReactElement, options: RenderInEditorOptions 
   function Capture({ children }: { children: ReactNode }) {
     store = useContext(WorkflowEditorStoreContext)
     const captured = store
-    useState(() => {
+    useMemo(() => {
       if (captured) preload?.(captured)
-      return true
-    })
+    }, [captured])
     return <>{children}</>
   }
 

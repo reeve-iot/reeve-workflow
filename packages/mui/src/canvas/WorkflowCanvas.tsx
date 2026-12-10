@@ -318,7 +318,7 @@ export function WorkflowCanvas({
         </Box>
       )}
       <GraphTopologyContext.Provider value={topology}>
-      <svg ref={svgRef} width="100%" height="100%" style={{ pointerEvents: 'all', background: colors.canvasBg, userSelect: 'none' }}>
+      <svg ref={svgRef} aria-label="Workflow canvas" width="100%" height="100%" style={{ pointerEvents: 'all', background: colors.canvasBg, userSelect: 'none' }}>
         <defs>
           <pattern id={gridPatternId} width="40" height="40" patternUnits="userSpaceOnUse">
             <path d="M 40 0 L 0 0 0 40" fill="none" stroke={colors.grid} strokeWidth="0.5" />

@@ -146,6 +146,7 @@ internal sealed class AdmissionGateWorld
         public virtual IReadOnlyCollection<BlockPortDefinition> Inputs => [];
         public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
         public IWorkflowBlockPlugin Create() => new Block(world, holds);
+        protected AdmissionGateWorld World => world;
     }
 
     private sealed class CallFactory(AdmissionGateWorld world) : Factory(Call, world, holds: false), IWorkflowBlockFactory
@@ -160,7 +161,7 @@ internal sealed class AdmissionGateWorld
 
     private sealed class SinkFactory(AdmissionGateWorld world) : Factory(Sink, world, holds: false)
     {
-        public override IReadOnlyCollection<BlockPortDefinition> Inputs => world.SinkInputs;
+        public override IReadOnlyCollection<BlockPortDefinition> Inputs => World.SinkInputs;
     }
 
     private sealed class ResolvedFactory(AdmissionGateWorld world) : Factory(Resolved, world, holds: false), IWorkflowBlockFactory

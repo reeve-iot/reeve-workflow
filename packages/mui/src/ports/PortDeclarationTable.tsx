@@ -176,7 +176,11 @@ export function PortDeclarationTable({ label, value, onChange }: PortDeclaration
 function newDeclaredOutput(ports: DeclaredOutputPort[], subCanvasNames: string[]): DeclaredOutputPort {
   const taken = new Set(ports.map((p) => p.name))
   let name = 'output'
-  for (let n = 2; taken.has(name); n += 1) name = `output${String(n)}`
+  let suffix = 1
+  while (taken.has(name)) {
+    suffix += 1
+    name = `output${String(suffix)}`
+  }
   return {
     name,
     displayName: 'Output',
@@ -209,7 +213,7 @@ export function DeclaredOutputPortTable({ label, subCanvasNames, value, onChange
   }))
   const setSource = (index: number, branch: string, v: string) => onChange(ports.map((p, i) => {
     if (i !== index) return p
-    const sources = { ...(p.sources ?? {}), [branch]: v }
+    const sources = { ...p.sources, [branch]: v }
     if (Object.values(sources).every((source) => source === '')) {
       const withoutSources = { ...p }
       delete withoutSources.sources

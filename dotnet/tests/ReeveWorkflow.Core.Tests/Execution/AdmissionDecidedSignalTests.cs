@@ -278,6 +278,6 @@ public sealed class AdmissionDecidedSignalTests
                     or WorkflowConcurrencyException)
                 {
                 }
-            });
+            }, CancellationToken.None);
     }
 }

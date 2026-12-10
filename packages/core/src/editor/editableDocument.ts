@@ -93,9 +93,9 @@ function pairing(loaded: unknown): (id: unknown) => Plain | undefined {
   return (id) => byId.get(id)?.shift()
 }
 
-function write(target: Plain, key: string, value: unknown, empty: boolean, loaded: Plain | undefined): void {
-  if (empty && loaded && !has(loaded, key)) delete target[key]
-  else if (empty && loaded && (loaded[key] === null || Array.isArray(loaded[key]))) target[key] = loaded[key] === null ? null : []
+function writeEmpty(target: Plain, key: string, value: unknown, loaded: Plain | undefined): void {
+  if (loaded && !has(loaded, key)) delete target[key]
+  else if (loaded && (loaded[key] === null || Array.isArray(loaded[key]))) target[key] = loaded[key] === null ? null : []
   else target[key] = value
 }
 
@@ -107,15 +107,17 @@ function restoredCanvas(canvas: WorkflowDefinition, loaded: Plain | undefined): 
     out['mappings'] = isObject(e.mappings) ? e.mappings : {}
     return out as unknown as SavedWorkflowEdge
   })
-  const out: Plain = { ...(loaded ?? {}) }
-  write(out, 'nodes', nodes, nodes.length === 0, loaded)
+  const out: Plain = { ...loaded }
+  if (nodes.length === 0) writeEmpty(out, 'nodes', nodes, loaded)
+  else out['nodes'] = nodes
   out['edges'] = edges
   return out as SavedWorkflowDefinition
 }
 
 function restoredNode(node: WorkflowNode, loaded: Plain | undefined): SavedWorkflowNode {
   const out: Plain = { ...node }
-  write(out, 'configuration', node.configuration, Object.keys(node.configuration).length === 0, loaded)
+  if (Object.keys(node.configuration).length === 0) writeEmpty(out, 'configuration', node.configuration, loaded)
+  else out['configuration'] = node.configuration
   if (node.passthrough?.length === 0) delete out['passthrough']
   if (isObject(node.subCanvases)) {
     const loadedSubs = isObject(loaded?.['subCanvases']) ? loaded['subCanvases'] : {}

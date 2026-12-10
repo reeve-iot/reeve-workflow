@@ -269,7 +269,7 @@ public sealed class WorkflowRunCoordinatorReconfigureTests
         {
             if (payload is not null && _gates.TryGetValue(payload, out var gate) && gate.Entered.TrySetResult())
             {
-                gate.Release.Task.Wait(TimeSpan.FromSeconds(30));
+                gate.Release.Task.Wait(TimeSpan.FromSeconds(30), ct);
             }
 
             return Task.CompletedTask;

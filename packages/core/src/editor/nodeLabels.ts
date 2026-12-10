@@ -21,7 +21,8 @@ export function documentNodeLabels(
     for (const node of canvas.nodes) {
       placed.push({ node, name: nameOf(node), path: canvas.path })
       for (const [branch, sub] of Object.entries(node.subCanvases ?? {})) {
-        work.push({ nodes: sub.nodes, path: `${canvas.path === '' ? '' : `${canvas.path}/`}${node.id}→${branch}` })
+        const parentPath = canvas.path === '' ? '' : `${canvas.path}/`
+        work.push({ nodes: sub.nodes, path: `${parentPath}${node.id}→${branch}` })
       }
     }
   }

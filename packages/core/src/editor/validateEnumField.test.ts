@@ -67,14 +67,14 @@ describe('an Enum configuration field in the editor', () => {
   })
 
   it('accepts no value at all from a field that lists no names, as the compiler does', () => {
-    expect(grade('Toggle', withNames(undefined)).length).toBe(1)
-    expect(grade('Toggle', setter(null)).length).toBe(1)
-    expect(grade('Toggle', setter([])).length).toBe(1)
+    expect(grade('Toggle', withNames(undefined))).toHaveLength(1)
+    expect(grade('Toggle', setter(null))).toHaveLength(1)
+    expect(grade('Toggle', setter([]))).toHaveLength(1)
   })
 
   it('grades a field of another type by that type, whatever names it carries', () => {
     expect(grade('anything', setter(NAMES, 'String'))).toEqual([])
-    expect(grade(1, setter(NAMES, 'String')).length).toBe(1)
+    expect(grade(1, setter(NAMES, 'String'))).toHaveLength(1)
   })
 
   it('reads empty text as absent: one finding when required, none when optional', () => {

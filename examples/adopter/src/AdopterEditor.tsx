@@ -28,7 +28,7 @@ export interface AdopterEditorProps extends WorkflowClientOptions {
 }
 
 function useAdopterSeams(options: WorkflowClientOptions) {
-  return useState(() => {
+  const [seams] = useState(() => {
     const client = createWorkflowClient(options)
     return {
       catalogue: createBlockCatalogueSource(client),
@@ -36,7 +36,8 @@ function useAdopterSeams(options: WorkflowClientOptions) {
       options: createWorkflowOptionsSource(client),
       reference: createWorkflowReferenceSource(client),
     }
-  })[0]
+  })
+  return seams
 }
 
 type Seams = ReturnType<typeof useAdopterSeams>
@@ -86,7 +87,7 @@ export function AdopterEditor({ workflowId = null, portTypes, adaptBlockType, ..
   return (
     <ThemeProvider theme={theme}>
       <WorkflowEditorStoreProvider options={{ portTypes: registry, adaptBlockType, onBlockTypeError: setBlockTypeError }}>
-        {blockTypeError !== null && <Alert severity="error">{String(blockTypeError)}</Alert>}
+        {blockTypeError !== null && <Alert severity="error">{blockTypeError instanceof Error ? blockTypeError.message : 'A block type was left out of the palette'}</Alert>}
         <WorkflowReferenceResolverContext.Provider value={seams.reference.resolver}>
           <EditorBody seams={seams} workflowId={workflowId} />
         </WorkflowReferenceResolverContext.Provider>

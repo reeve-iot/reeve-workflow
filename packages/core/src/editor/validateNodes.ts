@@ -54,10 +54,11 @@ export const isBoundary = (node: WorkflowNode) =>
 
 function enumLiteralFinding(node: WorkflowNode, label: string, name: string, names: readonly string[], value: unknown): ValidationFinding | undefined {
   if (typeof value === 'string' && names.includes(value)) return undefined
+  const allowedValues = names.map((n) => `'${n}'`).join(', ')
   return {
     code: 'literal-port-value-invalid.enum', ruleId: 'literal-port-value-invalid', nodeId: node.id, portName: name,
-    params: { nodeLabel: label, portName: name, allowedValues: names.map((n) => `'${n}'`).join(', ') },
-    message: `Node '${label}' must set '${name}' to one of ${names.map((n) => `'${n}'`).join(', ')}.`,
+    params: { nodeLabel: label, portName: name, allowedValues },
+    message: `Node '${label}' must set '${name}' to one of ${allowedValues}.`,
   }
 }
 

@@ -1,10 +1,9 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Alert, Box, Divider, Paper, Typography } from '@mui/material'
-import type { BlockConfigField, BlockPort, NodeErrorPolicy, PortTypeName, PortTypeRegistry, VariableMapping, WorkflowEdge, WorkflowNode } from '@reeve-iot/workflow-core'
-import { nullConfigurationKeys } from '@reeve-iot/workflow-core'
 import {
   WORKFLOW_INPUT_BLOCK_TYPE_ID, WORKFLOW_OUTPUT_BLOCK_TYPE_ID,
-  buildPortTypeScopes, computeIncomingVariables, createPortTypeResolver, draftAnalysisFreshness, feedsInput, indexDraftAnalysis, isMapTerm, literalFormOfType, openTermLiteralType, readMapping, usePortTypes, useWorkflowEditorStore,
+  buildPortTypeScopes, computeIncomingVariables, createPortTypeResolver, draftAnalysisFreshness, feedsInput, indexDraftAnalysis, isMapTerm, literalFormOfType, nullConfigurationKeys, openTermLiteralType, readMapping, usePortTypes, useWorkflowEditorStore,
+  type BlockConfigField, type BlockPort, type NodeErrorPolicy, type PortTypeName, type PortTypeRegistry, type VariableMapping, type WorkflowEdge, type WorkflowNode,
 } from '@reeve-iot/workflow-core'
 import { useAnalysedPortTerm } from '../canvas/analysedPortTerm.js'
 import { NODE_CONFIG_PANEL_WIDTH } from '../canvas/geometry.js'

@@ -27,5 +27,5 @@ export interface NameDraft {
 /** The draft while the field still holds the value it was typed over, and undefined once that value has
  * changed for any reason but this field's own write, so what the new value holds shows instead. */
 export function draftInScope<T extends { scope: string }>(draft: T | undefined, scope: string): T | undefined {
-  return draft !== undefined && draft.scope === scope ? draft : undefined
+  return draft?.scope === scope ? draft : undefined
 }

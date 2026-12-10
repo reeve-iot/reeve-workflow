@@ -40,8 +40,14 @@ export function clientOptions(): WorkflowClientOptions {
   }
 }
 
+function withDispatchDisplayNames(definitions: PortTypeDefinition[]): PortTypeDefinition[] {
+  return definitions.map((type) => ({
+    ...type, displayName: DISPATCH_PORT_TYPES.find((own) => own.name === type.name)?.displayName,
+  }))
+}
+
 export function useSeams(): Seams {
-  return useState<Seams>(() => {
+  const [seams] = useState<Seams>(() => {
     const options = clientOptions()
     const reads = createWorkflowClient(options)
     const writes = createWorkflowEditorClient(options)
@@ -56,12 +62,10 @@ export function useSeams(): Seams {
       analysis: createDraftAnalysisSource(writes, { workflowId: () => openId }),
       readVocabulary: async (signal) => {
         const response = await writes.getPortTypes({}, { signal })
-        const adapt = (definitions: PortTypeDefinition[]) => definitions.map((type) => ({
-          ...type, displayName: DISPATCH_PORT_TYPES.find((own) => own.name === type.name)?.displayName,
-        }))
-        return createPortTypeRegistry(adapt(readPortTypeVocabulary(response)), readPortTypeConstructors(response), { secretCodec: response.secretCodec })
+        return createPortTypeRegistry(withDispatchDisplayNames(readPortTypeVocabulary(response)), readPortTypeConstructors(response), { secretCodec: response.secretCodec })
       },
       openWorkflow: { set: (id) => { openId = id } },
     }
-  })[0]
+  })
+  return seams
 }

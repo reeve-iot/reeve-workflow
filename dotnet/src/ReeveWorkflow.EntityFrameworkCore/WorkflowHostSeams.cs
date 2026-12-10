@@ -285,7 +285,7 @@ public sealed class WorkflowHostSeams
 
     private void RegisterTheCompiler(IServiceCollection services)
     {
-        var types = new WorkflowTypeRegistry(PortTypes.Records);
+        var types = new WorkflowTypeRegistry(PortTypes.ListRecords());
         services.AddSingleton<IWorkflowTypeRegistry>(types);
         var namespaces = ExpressionNamespaceSnapshot;
         _ = new CompilationOptions { TypeRegistry = types, NamespaceRegistrations = namespaces };

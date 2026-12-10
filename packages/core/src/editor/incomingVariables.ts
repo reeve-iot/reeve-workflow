@@ -59,7 +59,7 @@ export function computeIncomingVariables({
     currentEdgeId = edge.id
 
     if (source.blockTypeId === WORKFLOW_INPUT_BLOCK_TYPE_ID) {
-      const frame = canvasStack[canvasStack.length - 1]
+      const frame = canvasStack.at(-1)
       if (!frame) {
         for (const p of workflowInputParams) add(source.id, p.name)
         continue

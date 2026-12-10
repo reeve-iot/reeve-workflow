@@ -25,7 +25,7 @@ function describeBranchSets(sets: string[][]): string {
     .map((set) => {
       if (set.length === 1) return `in ${set[0]}`
       if (set.length === 2) return `in both ${set[0]} and ${set[1]}`
-      return `in all of ${set.slice(0, -1).join(', ')} and ${set[set.length - 1]}`
+      return `in all of ${set.slice(0, -1).join(', ')} and ${set.at(-1)}`
     })
     .join(', or ')
 }
@@ -121,7 +121,6 @@ export function validateBranchOutputs(input: {
     const feedsOutput = branchDef.edges.some((e) => e.targetNodeId === branchOutputNode.id && feedsInput(e, sourceName, branchNodeIds))
     if (!feedsOutput) {
       warn({ code: 'branch-output-unset', params: { branchName: branch, nodeLabel: label, portName: port.name }, nodeId: node.id, message: `Branch '${branch}' of '${label}' does not set output '${port.name}' (returns null)` })
-      return
     }
   }
 

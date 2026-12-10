@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Box, TextField, Typography } from '@mui/material'
+import { storedText } from '../storedText.js'
 
 export const DEFAULT_TIMEOUT_SECONDS = 30
 export const DEFAULT_RETRY_COUNT = 3
@@ -84,8 +85,7 @@ function storedVerdict(value: unknown, bounds: EngineBounds): EngineVerdict | nu
 }
 
 function displayStored(value: unknown, fallback: string): string {
-  if (value === undefined || value === null) return fallback
-  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+  return value === undefined || value === null ? fallback : storedText(value)
 }
 
 interface CommittedNumberFieldProps {

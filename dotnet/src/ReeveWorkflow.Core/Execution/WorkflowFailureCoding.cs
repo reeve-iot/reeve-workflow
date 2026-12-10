@@ -10,18 +10,9 @@ internal static class WorkflowFailureCoding
 {
     public static WorkflowFailureCode Of(Exception exception)
     {
-        var code = WorkflowErrorCodes.BlockFailed;
-        if (exception is IWorkflowCodedException coded)
-        {
-            try
-            {
-                if (!string.IsNullOrWhiteSpace(coded.Code))
-                    code = coded.Code;
-            }
-            catch (Exception)
-            {
-            }
-        }
+        var code = exception is IWorkflowCodedException coded
+            ? CodeOf(coded) ?? WorkflowErrorCodes.BlockFailed
+            : WorkflowErrorCodes.BlockFailed;
 
         return new WorkflowFailureCode(code, exception switch
         {
@@ -30,6 +21,18 @@ internal static class WorkflowFailureCoding
             WorkflowResumedFaultException fault => fault.Category,
             _ => null,
         });
+    }
+
+    private static string? CodeOf(IWorkflowCodedException coded)
+    {
+        try
+        {
+            return string.IsNullOrWhiteSpace(coded.Code) ? null : coded.Code;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     public static WorkflowFailureCode OfNode(WorkflowNodeExecutionException failure) => Of(failure.InnerException ?? failure);
