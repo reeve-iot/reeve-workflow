@@ -27,7 +27,7 @@ internal sealed class WorkflowWalkJournal(WorkflowGraphExecutor executor, Workfl
     public WorkflowExecutionStep? SuspendedStep(WorkflowNodeRun run, DateTimeOffset endedAt, long durationMs)
     {
         var before = scope.ExecutionSteps.Count;
-        Step(run, endedAt, durationMs, WorkflowExecutionStepStatus.Succeeded, 
+        Step(run, endedAt, durationMs, WorkflowExecutionStepStatus.Succeeded,
             new Dictionary<string, object?> { ["outcome"] = "suspended" });
         return scope.ExecutionSteps.Count > before ? scope.ExecutionSteps[^1] : null;
     }

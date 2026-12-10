@@ -248,7 +248,7 @@ public sealed class WorkflowGraphWalkJournalTests
     public async Task The_block_span_carries_the_node_and_what_its_failure_policy_did()
     {
         var spans = new ConcurrentQueue<Activity>();
-        var source = new WorkflowActivitySource(new WorkflowTracingOptions { ActivitySourceName = $"walk-journal-{Guid.NewGuid():N}" });
+        using var source = new WorkflowActivitySource(new WorkflowTracingOptions { ActivitySourceName = $"walk-journal-{Guid.NewGuid():N}" });
         using var listener = new ActivityListener
         {
             ShouldListenTo = candidate => candidate.Name == source.Name,
@@ -279,7 +279,6 @@ public sealed class WorkflowGraphWalkJournalTests
         recorded[1].GetTagItem("workflow.node.error_caught").Should().Be(true);
         recorded[1].GetTagItem("workflow.outputs.count").Should().BeNull();
         recorded[1].Events.Should().ContainSingle().Which.Name.Should().Be("exception");
-        source.Dispose();
     }
 
     [Fact]
@@ -310,6 +309,114 @@ public sealed class WorkflowGraphWalkJournalTests
         transitions.Should().Equal(["a"],
             "the walk keeps the record its first node made, so later idempotent nodes see that a write already landed");
     }
+
+    [Fact]
+    public async Task The_debug_hook_is_asked_before_every_node_the_walk_enters_and_each_ask_is_counted()
+    {
+        var hook = new RecordingDebugHook();
+        var counter = new DebugPausedCounter();
+        var walk = new Walk(Graph(("a", "test.ok", null), ("b", "test.ok", null), ("c", "test.ok", null)))
+        {
+            DebugHook = hook,
+            DebugCounter = counter,
+            Executed = new() { ["b"] = new Dictionary<string, object?> { ["Value"] = "earlier" } }
+        };
+        hook.Walk = walk;
+
+        await walk.RunAsync();
+
+        counter.Value.Should().Be(2, "the node that already ran is not entered, so it is not asked about");
+        walk.Transcript.Take(6).Should().Equal(
+            "hook a logs=0 steps=0",
+            "started a logs=0 steps=0",
+            "run a logs=0 steps=0",
+            "completed a {Value=a} logs=0 steps=0",
+            "hook c logs=0 steps=1",
+            "started c logs=0 steps=1");
+    }
+
+    [Fact]
+    public async Task A_failure_carried_over_from_a_resumed_run_wins_over_a_refusal_of_the_node_s_own_inputs()
+    {
+        var walk = new Walk(Graph(("a", "test.required", new NodeErrorConfig(NodeErrorPolicy.EmitError))));
+        WorkflowResumedFailure.Swap(new WorkflowResumedFailure.Armed(walk.ExecutionId, "a",
+            new WorkflowResumedFaultException("resumed-code", null, "failed before the restart")));
+        try
+        {
+            var outputs = await walk.RunAsync();
+
+            var error = (IReadOnlyDictionary<string, object?>)outputs["a"]["_error"]!;
+            error["exceptionType"].Should().Be(nameof(WorkflowResumedFaultException),
+                "the node's required input is absent too, and the failure the run carried over is the one it reports");
+            error["code"].Should().Be("resumed-code");
+            walk.Transcript.Should().NotContain(line => line.StartsWith("run ", StringComparison.Ordinal));
+        }
+        finally
+        {
+            WorkflowResumedFailure.Swap(null);
+        }
+    }
+
+    [Fact]
+    public async Task A_checkpoint_written_inside_a_container_after_a_root_node_was_skipped_says_the_run_skipped_a_node()
+    {
+        var world = new DurableSleepWorld { ParkWhenAtLeast = null };
+        var written = new List<(string Path, string Checkpoint)>();
+        world.RunState.OnTransition = request =>
+        {
+            if (request is { FromStatus: WorkflowRunStateStatus.Running, ToStatus: WorkflowRunStateStatus.Running })
+                written.Add((request.CurrentBlockPath, request.VariablesJson));
+        };
+        using var engine = world.Engine();
+
+        await engine.ExecuteAsync(world.AddRaw(SkipThenContainer), null, null);
+
+        written.Select(w => w.Path).Should().Equal("boom", "box", "inner");
+        WorkflowRunCheckpoint.Read(written[2].Checkpoint)!.NotReenterableBecause.Should().Be(WorkflowRunCheckpoint.SkippedANode,
+            "a recovery that re-entered the container would run the skipped node's descendants it never ran");
+    }
+
+    private static readonly string SkipThenContainer = System.Text.Json.JsonSerializer.Serialize(new
+    {
+        nodes = new object[]
+        {
+            new { id = "start", blockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId, position = new { x = 0, y = 0 }, configuration = new { } },
+            new
+            {
+                id = "boom", blockTypeId = DurableSleepWorld.BoomType, position = new { x = 0, y = 0 }, configuration = new { },
+                errorPolicy = new { policy = nameof(NodeErrorPolicy.Skip) }
+            },
+            new
+            {
+                id = "box", blockTypeId = DurableSleepWorld.CatchType,
+                subCanvases = new Dictionary<string, object>
+                {
+                    ["Try"] = new
+                    {
+                        nodes = new object[]
+                        {
+                            new { id = "tin", blockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId, position = new { x = 0, y = 0 }, configuration = new { } },
+                            new { id = "inner", blockTypeId = DurableSleepWorld.SideType, position = new { x = 0, y = 0 }, configuration = new { } }
+                        },
+                        edges = new object[] { new { id = "tin-inner", sourceNodeId = "tin", targetNodeId = "inner", mappings = new { } } }
+                    },
+                    ["Catch"] = new
+                    {
+                        nodes = new object[]
+                        {
+                            new { id = "cin", blockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId, position = new { x = 0, y = 0 }, configuration = new { } }
+                        },
+                        edges = Array.Empty<object>()
+                    }
+                }, position = new { x = 0, y = 0 }, configuration = new { }
+            }
+        },
+        edges = new object[]
+        {
+            new { id = "start-boom", sourceNodeId = "start", targetNodeId = "boom", mappings = new { } },
+            new { id = "start-box", sourceNodeId = "start", targetNodeId = "box", mappings = new { } }
+        }
+    });
 
     private static WorkflowExecutionStep PriorStep() => new(Guid.NewGuid(), Guid.NewGuid(), "earlier", "test.ok",
         DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, 0, WorkflowExecutionStepStatus.Succeeded, 0, null, null, null, null);
@@ -358,15 +465,21 @@ public sealed class WorkflowGraphWalkJournalTests
 
         public void Mark(string line) => marks.Add((Logs.Count, Steps.Count, $"{line} logs={Logs.Count} steps={Steps.Count}"));
 
+        public IWorkflowDebugHook? DebugHook { get; init; }
+
+        public DebugPausedCounter? DebugCounter { get; init; }
+
+        public Dictionary<string, IReadOnlyDictionary<string, object?>> Executed { get; init; } = [];
+
         public async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunAsync()
         {
             var executor = new WorkflowGraphExecutor(executeWith, NullLoggerFactory.Instance, new RecordingMetrics(Metrics),
                 new RecordingObserver(this), NullHelperResolver.Instance, activitySource: activitySource);
-            return await executor.ExecuteGraphAsync([], WorkflowId, ExecutionId, Guid.NewGuid(), EmptyServices.Instance,
+            return await executor.ExecuteGraphAsync(Executed, WorkflowId, ExecutionId, Guid.NewGuid(), EmptyServices.Instance,
                 Logs, Steps, WorkflowTraceMode.Full, debugMode, null, null, depth: definition.Nodes.Any(n => n.BlockTypeId == "test.park") ? 0 : 1,
                 visitedNodeIds: [], isInsideTryCatch: false, inputParametersForRun: null, triggerIdForRun: null,
                 triggerEnvelopeForRun: null, cancellationToken: CancellationToken.None,
-                compiled: TestPrograms.Walk(definition, compileWith));
+                compiled: TestPrograms.Walk(definition, compileWith), debugHook: DebugHook, debugCounter: DebugCounter);
         }
 
         private IEnumerable<string> Interleaved() =>
@@ -421,6 +534,23 @@ public sealed class WorkflowGraphWalkJournalTests
             walk.Mark($"failed {nodeId} {error}");
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class RecordingDebugHook : IWorkflowDebugHook
+    {
+        public Walk? Walk { get; set; }
+
+        public CancellationToken KillToken => CancellationToken.None;
+
+        public Task OnNodeAsync(string nodeId, IReadOnlyDictionary<string, object?> inputs,
+            IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> allOutputs, CancellationToken cancellationToken)
+        {
+            Walk!.Mark($"hook {nodeId}");
+            return Task.CompletedTask;
+        }
+
+        public Task OnNodeCompletedAsync(string nodeId, IReadOnlyDictionary<string, object?> outputs,
+            CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class RecordingMetrics(List<string> recorded) : IWorkflowMetrics
