@@ -7,6 +7,30 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-10
+
+Static-analysis clean-up of the TypeScript, Python and C# code against the SonarQube Cloud **Sonar way comprehensive**
+profile. No stored data or wire format changes, and no public member is added, removed or renamed. The visible
+differences are listed below.
+
+### Fixed
+
+- `@reeve-iot/workflow-client` refuses a path or query argument that is not a string, a number, a boolean or a bigint
+  with a `TypeError` naming the operation and the argument, instead of sending `[object Object]`. The generated
+  argument types never allowed one.
+- `@reeve-iot/workflow-mui` writes a stored object or array into a literal field, a mapping field and an expression
+  prefix as its JSON text, where it wrote `[object Object]`. The workflow canvas `svg` carries the accessible name
+  "Workflow canvas".
+- `@reeve-iot/workflow-adapters` throws a `TypeError`, not a bare `Error`, for a workflow whose draft has no draft
+  version number.
+- `ReeveWorkflow.Core`: `WorkflowStartFindingsException.Diagnostics`, `PortTypeWideningTable.Constructors` and
+  `PortTypeWideningTable.KnownTypes` are computed once instead of on every read. A failure to close the journal entry
+  of a run whose resume was refused is logged as a warning instead of being dropped.
+
+### Upgrading
+
+No code changes.
+
 ## [1.3.1] - 2026-12-09
 
 Uses Reeve.EntityFrameworkCore.AdvisoryLocks 1.1.1.
