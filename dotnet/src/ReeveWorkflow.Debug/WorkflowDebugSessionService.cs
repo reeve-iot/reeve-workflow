@@ -929,7 +929,6 @@ public sealed class WorkflowDebugHook : IWorkflowDebugHook
 {
     private const int DebugPayloadValueBudgetBytes = 16_384;
     private readonly Guid _sessionId;
-    private readonly Guid _executionLogId;
     private volatile HashSet<string> _breakpoints;
     private readonly WorkflowDebugSessionService _service;
     private readonly IWorkflowDebugNotifier _notifier;
@@ -954,7 +953,6 @@ public sealed class WorkflowDebugHook : IWorkflowDebugHook
         ILogger logger)
     {
         _sessionId = sessionId;
-        _executionLogId = executionLogId;
         _breakpoints = breakpoints;
         _service = service;
         _notifier = notifier;
