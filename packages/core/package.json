@@ -1,6 +1,6 @@
 {
   "name": "@reeve-iot/workflow-core",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Headless workflow-graph model, editor store, port-type registry and validation. No design system.",
   "license": "MIT",
   "type": "module",

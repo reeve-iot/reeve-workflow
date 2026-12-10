@@ -7,6 +7,17 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-10
+
+`ReeveWorkflow.Core` runs the graph walk of `WorkflowGraphExecutor` as a set of internal steps: entering a node,
+binding its inputs, the run-state write before the block, running the block, the error policies and parking. Nothing
+a run does or records changes: the order of nodes, log entries, steps and observer notifications, the stored run state
+and checkpoints, the error and cancellation behaviour and the public API are the same.
+
+### Upgrading
+
+No code changes.
+
 ## [1.3.2] - 2026-12-10
 
 Static-analysis clean-up of the TypeScript, Python and C# code against the SonarQube Cloud **Sonar way comprehensive**
