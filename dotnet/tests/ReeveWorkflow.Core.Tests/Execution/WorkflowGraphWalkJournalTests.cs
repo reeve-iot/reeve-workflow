@@ -287,7 +287,7 @@ public sealed class WorkflowGraphWalkJournalTests
     {
         var runState = new MemoryRunState();
         var transitions = new List<string>();
-        runState.OnTransition = request => transitions.Add(request.CurrentBlockPath!);
+        runState.OnTransition = request => transitions.Add(request.CurrentBlockPath);
         var stateExecutionId = await runState.BeginAsync(new WorkflowRunStateBegin
         {
             WorkflowId = Guid.NewGuid(), WorkflowVersion = 1, VariablesJson = "{}", OwnedByReplicaId = "replica-1"
@@ -400,7 +400,7 @@ public sealed class WorkflowGraphWalkJournalTests
     private sealed class RecordingObserver(Walk walk) : IWorkflowNodeObserver
     {
         public Task NotifyNodeStartedAsync(Guid workflowId, Guid executionId, string nodeId,
-            IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken)
+            IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default)
         {
             walk.Mark($"started {nodeId}");
             return Task.CompletedTask;
@@ -408,7 +408,7 @@ public sealed class WorkflowGraphWalkJournalTests
 
         public Task NotifyNodeCompletedAsync(Guid workflowId, Guid executionId, string nodeId,
             IReadOnlyDictionary<string, object?> inputs, IReadOnlyDictionary<string, object?> outputs,
-            long durationMs, CancellationToken cancellationToken)
+            long durationMs, CancellationToken cancellationToken = default)
         {
             var shown = string.Join(',', outputs.Select(o => o.Value is string text ? $"{o.Key}={text}" : o.Key));
             walk.Mark($"completed {nodeId} {{{shown}}}");
@@ -416,7 +416,7 @@ public sealed class WorkflowGraphWalkJournalTests
         }
 
         public Task NotifyNodeFailedAsync(Guid workflowId, Guid executionId, string nodeId,
-            IReadOnlyDictionary<string, object?> inputs, string error, long durationMs, CancellationToken cancellationToken)
+            IReadOnlyDictionary<string, object?> inputs, string error, long durationMs, CancellationToken cancellationToken = default)
         {
             walk.Mark($"failed {nodeId} {error}");
             return Task.CompletedTask;
