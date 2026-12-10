@@ -1240,8 +1240,9 @@ public sealed class WorkflowRunResumer(
             log.Complete(WorkflowExecutionStatus.Failed, DateTimeOffset.UtcNow, Truncate(reason, 2000));
             await journal.SaveRunAsync(CancellationToken.None).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex)
         {
+            logger.LogWarning(ex, "Failed to close journal entry {ExecutionLogId} as failed after its resume was refused.", ctx.ExecutionLogId);
         }
     }
 

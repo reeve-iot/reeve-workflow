@@ -24,13 +24,14 @@ export interface DispatchEditorProps extends WorkflowClientOptions {
 }
 
 function useDispatchSeams(options: WorkflowClientOptions) {
-  return useState(() => {
+  const [seams] = useState(() => {
     const client = createWorkflowClient(options)
     return {
       catalogue: createBlockCatalogueSource(client),
       document: createWorkflowDocumentSource(client),
     }
-  })[0]
+  })
+  return seams
 }
 
 type Seams = ReturnType<typeof useDispatchSeams>

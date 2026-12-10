@@ -48,9 +48,9 @@ export interface Failure {
   readonly reason: string
 }
 
-const TESTED: readonly RowState[] = ['clicked', 'prevented', 'opened', 'hostSlot']
+const TESTED: ReadonlySet<RowState> = new Set<RowState>(['clicked', 'prevented', 'opened', 'hostSlot'])
 
-const STATES: readonly RowState[] = ['clicked', 'prevented', 'opened', 'hostSlot', 'deferred', 'gap', 'exempt']
+const STATES: ReadonlySet<RowState> = new Set<RowState>(['clicked', 'prevented', 'opened', 'hostSlot', 'deferred', 'gap', 'exempt'])
 
 const EXEMPT: readonly string[] = ['structure', 'compilation-fault', 'definition-undrawable']
 
@@ -112,11 +112,11 @@ export function checkCoverage(contract: Contract, coverage: Coverage): Failure[]
   }
 
   for (const row of rows) {
-    if (!STATES.includes(row.state)) {
+    if (!STATES.has(row.state)) {
       failures.push({ row: row.id, reason: `'${row.state}' is not a state a row may hold` })
       continue
     }
-    if (TESTED.includes(row.state)) {
+    if (TESTED.has(row.state)) {
       if (row.test === undefined || row.test === '') {
         failures.push({ row: row.id, reason: `${row.state} needs the name of a test` })
         continue

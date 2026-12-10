@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Box, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Typography } from '@mui/material'
 import type { SelectChangeEvent } from '@mui/material'
 import { findRepeatedMember } from '@reeve-iot/workflow-core'
+import { storedText } from '../storedText.js'
 
 const WIDEST_INT = 2147483647
 
@@ -48,11 +49,6 @@ function readWhole(text: string, min: number, below: string, max: number, above:
   if (value > max) return { kind: 'refused', message: above }
   if (value < min) return { kind: 'refused', message: below }
   return { kind: 'ok', value }
-}
-
-function storedText(value: unknown): string {
-  if (value === undefined || value === null) return ''
-  return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 
 function storedNote(value: unknown, min: number, fallback: string, max = WIDEST_INT): string | null {

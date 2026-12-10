@@ -1,14 +1,17 @@
 import type { Locator, Page } from '@playwright/test'
 import type { ReadOnlyApi } from './api-client'
-import type { WorkflowDefinition, WorkflowNode } from '@reeve-iot/workflow-core'
 import {
   WORKFLOW_INPUT_NODE_ID,
   WORKFLOW_START_ANCHOR_PORT_NAME,
   readStoredDefinitionText,
+  type WorkflowDefinition,
+  type WorkflowNode,
 } from '@reeve-iot/workflow-core'
 import { expect } from './fixtures'
-import { dropPaletteBlock, DROP_POINT, NODE_HEADER_POINT } from './canvas'
-import { createWorkflowRequest, publishWorkflowRequest, runWorkflowRequest, saveWorkflowRequest } from './canvas'
+import {
+  dropPaletteBlock, DROP_POINT, NODE_HEADER_POINT,
+  createWorkflowRequest, publishWorkflowRequest, runWorkflowRequest, saveWorkflowRequest,
+} from './canvas'
 import { openWorkflowSettings } from './settings'
 
 export { DROP_POINT }
@@ -79,7 +82,7 @@ export async function drawWire(
   await expect(dialog).toBeVisible()
   if (mapping) {
     await dialog.getByLabel(`${mapping.input} source`).click()
-    await page.getByRole('option', { name: new RegExp(`^${mapping.source} \\(`) }).click()
+    await page.getByRole('option', { name: new RegExp(String.raw`^${mapping.source} \(`) }).click()
     await dialog.getByRole('button', { name: 'Save Mappings' }).click()
   } else {
     await dialog.getByRole('button', { name: 'Cancel' }).click()
@@ -147,8 +150,10 @@ export async function chooseSubWorkflow(page: Page, nodeId: string, workflowName
 
 export const runStatus = (page: Page): Locator => page.getByTestId('run-status')
 
-export const traceStep = (page: Page, nodeId: string, status?: string): Locator =>
-  page.locator(`[data-testid="run-steps"] li[data-node-id="${nodeId}"]${status === undefined ? '' : `[data-status="${status}"]`}`)
+export const traceStep = (page: Page, nodeId: string, status?: string): Locator => {
+  const statusFilter = status === undefined ? '' : `[data-status="${status}"]`
+  return page.locator(`[data-testid="run-steps"] li[data-node-id="${nodeId}"]${statusFilter}`)
+}
 
 export async function expectTraceSteps(page: Page, nodeId: string, count: number, status?: string): Promise<void> {
   const named = status === undefined ? `the '${nodeId}' node` : `the '${nodeId}' node as ${status}`

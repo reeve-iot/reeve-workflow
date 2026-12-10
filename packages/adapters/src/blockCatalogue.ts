@@ -164,7 +164,7 @@ export function createBlockCatalogueSource(
   options: { readonly onError?: (error: unknown) => void } = {},
 ): BlockCatalogueSource {
   const cache = createReadCache<readonly WorkflowBlockTypeResponse[]>(
-    async () => client.getBlockTypes(),
+    () => client.getBlockTypes(),
     [],
     (_, error) => { options.onError?.(error) },
   )

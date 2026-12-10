@@ -435,7 +435,7 @@ public sealed class WorkflowCompilationService
         return DependencyFingerprint.HashHex(builder);
     }
 
-    private async Task<NodePortEnvironment> ResolveEnvironmentAsync(
+    private static async Task<NodePortEnvironment> ResolveEnvironmentAsync(
         CallScope call, WorkflowDefinition definition, IBlockShapeSource shapes,
         IReadOnlyDictionary<Guid, Guid>? pinManifest, IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions,
         List<AbsentCallee>? absent, CancellationToken cancellationToken)

@@ -24,6 +24,7 @@ import { termText, useAnalysedPortTerm } from '../canvas/analysedPortTerm.js'
 import { useNodePorts } from '../canvas/nodePorts.js'
 import { readExactNumber } from '../ports/PortValueEditor.js'
 import { RefusedLiteral } from '../ports/refusedLiteral.js'
+import { storedText } from '../storedText.js'
 import { inputWriteTerm } from '../ports/writeTerm.js'
 import { useMappingCustomization } from './mappingCustomization.js'
 import { isJsonTerm, useWireSourceOutputs } from './wireSourceOutputs.js'
@@ -276,7 +277,7 @@ export function MappingDialog({ edgeId, onClose, entryNodeLabel = 'Workflow Inpu
 
   const valueTextOf = (input: MappableInput): string => {
     const stored = valueStored(input)
-    return literalText[input.name] ?? (stored === undefined || stored === null ? '' : String(stored))
+    return literalText[input.name] ?? storedText(stored)
   }
 
   const jsonTextOf = (input: MappableInput) =>
@@ -487,7 +488,7 @@ export function MappingDialog({ edgeId, onClose, entryNodeLabel = 'Workflow Inpu
                             ) : kind === 'text' ? (
                               <TextField
                                 fullWidth size="small" multiline rows={4} placeholder="Literal value"
-                                value={String(valueStored(input) ?? '')}
+                                value={storedText(valueStored(input))}
                                 slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal` } }}
                                 onChange={(e) => { change(input.name, 'literalValue', e.target.value) }}
                               />

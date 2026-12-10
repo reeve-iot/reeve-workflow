@@ -62,7 +62,7 @@ type Traced = PortTypeName | undefined
 const closed = (type: PortTypeName): Traced => (isClosedPortTerm(type) ? type : undefined)
 
 const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined =>
-  map && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined
+  map && Object.hasOwn(map, key) ? map[key] : undefined
 
 interface ResolverInput {
   scopes: PortTypeScope[]

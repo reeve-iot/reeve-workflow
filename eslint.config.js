@@ -1,9 +1,10 @@
 import js from '@eslint/js'
+import { defineConfig } from 'eslint/config'
 import tseslint from 'typescript-eslint'
 import reactHooks from 'eslint-plugin-react-hooks'
 import readOnlyE2e from './tools/eslint-rules/read-only-e2e.js'
 
-export default tseslint.config(
+export default defineConfig(
   { ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**', '**/bin/**', '**/obj/**', 'artifacts/**', '**/dist-page/**', '**/e2e/test-results/**', '**/e2e/report/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,

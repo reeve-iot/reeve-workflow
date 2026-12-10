@@ -32,7 +32,7 @@ namespace ReeveWorkflow.Http;
 [JsonSerializable(typeof(PortTypeVocabularyResponse))]
 internal sealed partial class EditorJsonContext : JsonSerializerContext;
 
-internal static partial class HttpJson
+internal static class HttpJsonLibrary
 {
-    private static partial IJsonTypeInfoResolver Library => EditorJsonContext.Default;
+    internal static IJsonTypeInfoResolver Resolver => EditorJsonContext.Default;
 }

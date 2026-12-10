@@ -47,7 +47,7 @@ Every .NET project targets `net11.0`, set once in `dotnet/Directory.Build.props`
 
 ```bash
 npm test                            # vitest: packages, examples and tools
-npx tsc -p tsconfig.tests.json      # type-check the test sources
+npm run typecheck:tests         # type-check the test sources
 dotnet test dotnet/ReeveWorkflow.slnx --filter "Category!=Docker" -m:1
 ```
 
@@ -113,7 +113,7 @@ PostgreSQL and Redis from Testcontainers. To run it locally:
 dotnet publish examples/dispatch-host/Dispatch.Host/Dispatch.Host.csproj \
   -c Release -r linux-x64 --self-contained true -o artifacts/dispatch-host
 npm ci
-(cd examples/playground && npx playwright install --with-deps chromium)   # first time only
+npm run e2e:install --workspace @reeve-iot/workflow-playground # first time only
 npm run build --workspace @reeve-iot/workflow-playground
 npm run e2e --workspace @reeve-iot/workflow-playground
 ```
@@ -141,11 +141,14 @@ XML doc comments in C# and TSDoc in TypeScript. A reason, rule or design decisio
 
 ## SonarQube Cloud
 
-The `dotnet` job also uploads a SonarQube Cloud analysis when the `SONAR_TOKEN` secret is present. For C# the project
-uses the built-in **Sonar way comprehensive** quality profile, and everything else about the analysis lives in
+The `dotnet` job also uploads a SonarQube Cloud analysis when the `SONAR_TOKEN` secret is present. Every language uses
+the built-in **Sonar way comprehensive** quality profile, and everything else about the analysis lives in
 `.github/sonarqube/SonarQube.Analysis.xml`, which the scanner reads through `/s:`: the excluded migrations, the
-coverage settings and the C# rules the repository turns off. SonarQube Cloud raises only rules scoped to test code in
-the test projects. The list below applies to C#; the TypeScript profile is unchanged.
+coverage settings and the rules the repository turns off. SonarQube Cloud raises only rules scoped to test code in
+the test projects. The job reports the .NET coverage as OpenCover and the TypeScript coverage as the LCOV report
+`coverage/lcov.info`, whose paths are relative to the repository root, which is where SonarQube Cloud resolves them.
+
+The C# rules turned off:
 
 | Rule | Why it is off |
 |---|---|
@@ -164,7 +167,17 @@ the test projects. The list below applies to C#; the TypeScript profile is uncha
 | S3776 cognitive complexity | Engine and reconcile loops keep one decision in one method on purpose. Splitting it to meet a fixed threshold, which only the quality profile can change, scatters that decision across helpers. |
 | S107 too many parameters | Constructors take their injected dependencies, and internal helpers take the state they work on explicitly. A parameter object made only to lower the count adds a type without making the code clearer. |
 
-A rule is turned off here, with its reason in this table, never in the SonarQube Cloud quality profile. A single
+The rules turned off in the other languages:
+
+| Rule | Where | Why it is off |
+|---|---|---|
+| S3358 nested conditional | TypeScript, JavaScript, Python | Style only, as in C#. |
+| S3776 cognitive complexity | TypeScript, JavaScript, Python | As in C#: the editor store and the document walks keep one decision in one function rather than splitting it to meet a fixed threshold. |
+| S107 too many parameters | Python | As in C#. |
+| S6759 React props read-only | TypeScript | Props are never assigned in this code base, and React does not mutate them; wrapping every props type in `Readonly<>` changes nothing at run time. |
+| S7679 shell function parameters assigned to locals | shell | Style only; short functions read `$1` directly. |
+
+A rule is turned off here, with its reason in a table, never in the SonarQube Cloud quality profile. A single
 finding that is wrong, or one the code keeps on purpose, is marked as a false positive or won't fix in SonarQube Cloud.
 
 ## Benchmarks

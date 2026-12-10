@@ -57,12 +57,14 @@ export function logRequests(page: Page, mayBeRefused?: { method: string; path: R
   const hits = (list: readonly Request[], method: string, path: RequestPath): Request[] =>
     list.filter((request) => request.method() === method && matches(path, pathnameOf(request)))
   const failOnRefusedWrite = async (): Promise<void> => {
-    for (const [request, status] of statuses) {
+    const refused = [...statuses].find(([request, status]) => {
       const allowed = mayBeRefused !== undefined && hits([request], mayBeRefused.method, mayBeRefused.path).length > 0
-      if (status < 400 || request.method() === 'GET' || allowed) continue
-      const body = await (await request.response())?.text().catch(() => '')
-      throw new Error(`${request.method()} ${pathnameOf(request)} answered ${String(status)}: ${body ?? ''}`)
-    }
+      return status >= 400 && request.method() !== 'GET' && !allowed
+    })
+    if (refused === undefined) return
+    const [request, status] = refused
+    const body = await (await request.response())?.text().catch(() => '')
+    throw new Error(`${request.method()} ${pathnameOf(request)} answered ${String(status)}: ${body ?? ''}`)
   }
   const answered = async (method: string, path: RequestPath, times = 1): Promise<Response[]> => {
     await expect.poll(async () => {
@@ -92,24 +94,23 @@ export function logRequests(page: Page, mayBeRefused?: { method: string; path: R
 }
 
 async function accepted(responses: readonly Response[], what: string): Promise<void> {
-  for (const response of responses) {
-    if (response.ok()) continue
-    throw new Error(`${what} answered ${String(response.status())}: ${await response.text().catch(() => '')}`)
-  }
+  const refused = responses.find((response) => !response.ok())
+  if (refused === undefined) return
+  throw new Error(`${what} answered ${String(refused.status())}: ${await refused.text().catch(() => '')}`)
 }
 
 async function settleRow(log: RequestLog, row: string, reads: { documents: number; versions: number }): Promise<void> {
   const documents = await log.answered('GET', row, reads.documents)
   await accepted(documents, `GET ${row}`)
   const drafts = new Map<string, number>()
-  for (const document of documents) {
-    const body = await document.json() as { draftVersionId?: string | null; draftVersionNumber?: number; documentsFrom?: string }
+  const bodies = await Promise.all(documents.map((document) => document.json() as Promise<{ draftVersionId?: string | null; draftVersionNumber?: number; documentsFrom?: string }>))
+  for (const body of bodies) {
     if (!body.draftVersionId || body.documentsFrom === 'Draft') continue
     if (typeof body.draftVersionNumber !== 'number') throw new Error(`GET ${row} names the draft ${body.draftVersionId} and no draft version number.`)
     const path = `${row}/versions/${String(body.draftVersionNumber)}`
     drafts.set(path, (drafts.get(path) ?? 0) + 1)
   }
-  for (const [path, times] of drafts) await accepted(await log.answered('GET', path, times), `GET ${path}`)
+  await Promise.all([...drafts].map(async ([path, times]) => { await accepted(await log.answered('GET', path, times), `GET ${path}`) }))
   await accepted(await log.answered('GET', `${row}/versions`, reads.versions), `GET ${row}/versions`)
 }
 

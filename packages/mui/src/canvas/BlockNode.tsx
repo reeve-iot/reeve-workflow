@@ -123,7 +123,7 @@ export const BlockNode = memo(function BlockNode({
   const unavailable = !isSynthetic && blockType === undefined ? unavailableBlockText(node, describeUnavailableBlock) : undefined
 
   if (isSynthetic) {
-    const frame = canvasStack[canvasStack.length - 1]
+    const frame = canvasStack.at(-1)
     if (!frame) {
       const params = isEntry ? workflowInputParams : workflowOutputParams
       const ports = params.map((p) => ({ name: p.name, displayName: p.displayName, isRequired: isEntry ? false : p.isRequired, type: p.type }))
@@ -290,7 +290,7 @@ export const BlockNode = memo(function BlockNode({
       {tooltip && <title>{tooltip}</title>}
       <defs>
         {labelRows.slice(0, inputs.length).map((row, index) => (
-          <clipPath key={`in-${index}`} id={`port-in-clip-${clipId}-${index}`}>
+          <clipPath key={`in-${inputs[index]?.name}`} id={`port-in-clip-${clipId}-${index}`}>
             <rect x={0} y={0} width={row.inputEnd} height={nodeHeight} />
           </clipPath>
         ))}
@@ -298,7 +298,7 @@ export const BlockNode = memo(function BlockNode({
           <rect x={0} y={0} width={NODE_WIDTH - 12} height={nodeHeight} />
         </clipPath>
         {labelRows.slice(0, outputs.length).map((row, index) => (
-          <clipPath key={`out-${index}`} id={`port-out-clip-${clipId}-${index}`}>
+          <clipPath key={`out-${outputs[index]?.name}`} id={`port-out-clip-${clipId}-${index}`}>
             <rect x={row.outputStart} y={0} width={NODE_WIDTH - row.outputStart} height={nodeHeight} />
           </clipPath>
         ))}

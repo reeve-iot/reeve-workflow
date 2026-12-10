@@ -82,7 +82,7 @@ internal static class TestPrograms
                         if (ExpressionPath.TrySplit(token.Text, keyShapes, out var parts, out _) && parts.Namespace == "helper") paths.Add(new HelperPath(parts.Key));
                 }
                 catch (ExpressionSyntaxException) { }
-            var answers = helper.CheckAsync(paths, CancellationToken.None).GetAwaiter().GetResult();
+            var answers = helper.CheckAsync(paths, CancellationToken.None).AsTask().GetAwaiter().GetResult();
             builder.Helper(answers);
         }
         foreach (var registration in namespaces)

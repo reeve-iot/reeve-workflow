@@ -23,6 +23,10 @@ public sealed class PortTypeWideningTable
 
     private readonly ImmutableDictionary<string, RegisteredConstructor> constructors;
 
+    private readonly Lazy<IReadOnlyList<WorkflowTypeConstructorRecord>> constructorRecords;
+
+    private readonly Lazy<IReadOnlyList<PortValueType>> knownTypes;
+
     private PortTypeWideningTable(
         ImmutableDictionary<PortTypeTerm, ImmutableHashSet<PortTypeTerm>> widensTo,
         ImmutableDictionary<string, PortTypeTerm> aliases,
@@ -35,6 +39,8 @@ public sealed class PortTypeWideningTable
         this.declared = declared;
         this.spellings = spellings;
         this.constructors = constructors;
+        constructorRecords = new(() => [.. constructors.Values.Select(c => c.Record).OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)]);
+        knownTypes = new(ListKnownTypes);
     }
 
     private sealed record RegisteredConstructor(WorkflowTypeConstructorRecord Record, IReadOnlyList<PortTerm> Arguments);
@@ -206,8 +212,7 @@ public sealed class PortTypeWideningTable
     }
 
     /// <summary>The host constructors registered here, sorted by name.</summary>
-    public IReadOnlyList<WorkflowTypeConstructorRecord> Constructors =>
-        [.. constructors.Values.Select(c => c.Record).OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)];
+    public IReadOnlyList<WorkflowTypeConstructorRecord> Constructors => constructorRecords.Value;
 
     /// <summary>The constructor registered under <paramref name="name"/>, matched ASCII case-insensitively.</summary>
     public bool TryGetConstructor(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out WorkflowTypeConstructorRecord? record)
@@ -420,7 +425,9 @@ public sealed class PortTypeWideningTable
     /// <see cref="Declaring"/>'d name with no widening of its own, or an alias's own canonical type —
     /// spelled as <see cref="Canonicalize(PortValueType)"/> answers it, never by one of its aliases, and sorted so
     /// a fingerprint or the editor-facing publication reads the same order on every run.</summary>
-    public IReadOnlyList<PortValueType> KnownTypes =>
+    public IReadOnlyList<PortValueType> KnownTypes => knownTypes.Value;
+
+    private IReadOnlyList<PortValueType> ListKnownTypes() =>
         [.. widensTo.Keys.Concat(widensTo.Values.SelectMany(t => t)).Concat(declared)
             .Concat(aliases.Values)
             .Where(t => t.Depth != 0 || !aliases.TryGetValue(t.Element, out var canonical) || canonical.Equals(t))

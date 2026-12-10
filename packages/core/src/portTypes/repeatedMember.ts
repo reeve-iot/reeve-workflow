@@ -17,8 +17,10 @@ interface Frame {
 const PLAIN_NAME = /^[A-Za-z0-9_-]+$/
 const UNPAIRED_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
+const quotedName = (name: string): string => name.replaceAll('\\', String.raw`\\`).replaceAll("'", String.raw`\'`)
+
 const childPath = (path: string, name: string): string =>
-  PLAIN_NAME.test(name) ? `${path}.${name}` : `${path}['${name.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}']`
+  PLAIN_NAME.test(name) ? `${path}.${name}` : `${path}['${quotedName(name)}']`
 
 /** The same sentence the backend gives for a repeated member name. */
 export const describeRepeatedMember = (repeat: RepeatedMember): string =>
@@ -31,12 +33,12 @@ export const describeRepeatedMember = (repeat: RepeatedMember): string =>
 export function findRepeatedMember(text: string): RepeatedMember | undefined {
   const stack: Frame[] = []
   const valuePath = (): string => {
-    const top = stack[stack.length - 1]
+    const top = stack.at(-1)
     if (top === undefined) return '$'
     return top.array ? `${top.path}[${top.index}]` : childPath(top.path, top.key)
   }
   const afterValue = (): void => {
-    const top = stack[stack.length - 1]
+    const top = stack.at(-1)
     if (top?.array) top.index++
   }
   let at = 0
@@ -50,14 +52,14 @@ export function findRepeatedMember(text: string): RepeatedMember | undefined {
       afterValue()
       at++
     } else if (char === ',') {
-      const top = stack[stack.length - 1]
+      const top = stack.at(-1)
       if (top !== undefined && !top.array) top.awaitingKey = true
       at++
     } else if (char === '"') {
       let end = at + 1
       while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1
       if (end >= text.length) return undefined
-      const top = stack[stack.length - 1]
+      const top = stack.at(-1)
       if (top?.awaitingKey) {
         const name = JSON.parse(text.slice(at, end + 1)) as string
         if (UNPAIRED_SURROGATE.test(name)) return { name: null, path: top.path }

@@ -596,6 +596,8 @@ public sealed class PredicateWaitTableTests
                 IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
                 throw new WorkflowSuspendException(new SuspendResult(WorkflowSuspensionKind.Predicate,
                     configJson ?? JsonSerializer.Serialize(new WorkflowPredicateWaitConfig(input, ["ship-1/temp"], null)), timeoutAtUtc));
+
+            protected string Input => input;
         }
 
         private sealed class Resuming(Mode mode, string input, DateTimeOffset timeoutAtUtc, string? configJson)
@@ -619,7 +621,7 @@ public sealed class PredicateWaitTableTests
 
             private IReadOnlyDictionary<string, object?> ReadExpressionThenBuild(JsonElement outcome, WorkflowBlockContext context)
             {
-                _ = context.Expressions.Evaluate(input, new Dictionary<string, object?> { ["value"] = outcome.GetProperty("value").GetInt64() });
+                _ = context.Expressions.Evaluate(Input, new Dictionary<string, object?> { ["value"] = outcome.GetProperty("value").GetInt64() });
                 return new Dictionary<string, object?>
                 {
                     ["Outcome"] = outcome.GetProperty("outcome").GetString(),

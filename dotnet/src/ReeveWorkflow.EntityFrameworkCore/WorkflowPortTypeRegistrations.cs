@@ -27,5 +27,5 @@ public sealed class WorkflowPortTypeRegistrations
         return this;
     }
 
-    internal IReadOnlyList<WorkflowTypeRegistrationRecord> Records => [.. records];
+    internal IReadOnlyList<WorkflowTypeRegistrationRecord> ListRecords() => [.. records];
 }

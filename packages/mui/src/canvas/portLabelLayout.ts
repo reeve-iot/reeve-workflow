@@ -4,7 +4,7 @@ export const PORT_LABEL_GAP = 12
 
 const EM_WIDTHS: ReadonlyArray<readonly [string, number]> = [
   ["ijl|'", 0.222],
-  [' !,./:;I[]\\ft', 0.278],
+  [String.raw` !,./:;I[]\ft`, 0.278],
   ['()-r`{}', 0.333],
   ['*"', 0.389],
   ['Jcksvxyz', 0.5],
@@ -76,7 +76,8 @@ export function fitPortLabel(label: PortLabelText, room: number): string {
   if (fits(label.full, room)) return label.full
   if (fits(label.name, room)) return label.name
   const mark = label.name.endsWith(REQUIRED_MARK) ? REQUIRED_MARK : ''
-  const glyphs = [...label.name.slice(0, label.name.length - mark.length)]
+  const glyphs = [...label.name]
+  if (mark !== '') glyphs.pop()
   for (let keep = glyphs.length - 1; keep > 1; keep--) {
     const shortened = glyphs.slice(0, keep).join('').trimEnd() + ELLIPSIS + mark
     if (fits(shortened, room)) return shortened

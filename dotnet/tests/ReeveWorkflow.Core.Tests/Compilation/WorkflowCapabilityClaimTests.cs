@@ -24,11 +24,19 @@ public sealed class WorkflowCapabilityClaimTests
     private sealed class Equal : IEquatable<Equal>
     {
         public bool Equals(Equal? other) => other is not null;
+
+        public override bool Equals(object? obj) => Equals(obj as Equal);
+
+        public override int GetHashCode() => 0;
     }
 
     private readonly struct EqualStruct : IEquatable<EqualStruct>
     {
         public bool Equals(EqualStruct other) => true;
+
+        public override bool Equals(object? obj) => obj is EqualStruct other && Equals(other);
+
+        public override int GetHashCode() => 0;
     }
 
     private readonly record struct RecordStruct(int Value);

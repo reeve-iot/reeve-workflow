@@ -5,6 +5,7 @@ import { describeRepeatedMember, findRepeatedMember, isMapTerm, isStringMapTerm 
 import type { PortLiteralForm, PortTypeName, WorkflowNode } from '@reeve-iot/workflow-core'
 import { KeyValueRowsField, readKeyValueRows } from './KeyValueRowsField.js'
 import { RefusedLiteral } from './refusedLiteral.js'
+import { storedText } from '../storedText.js'
 
 type JsonLiteral = WorkflowNode['configuration'][string]
 
@@ -238,7 +239,7 @@ export function PortValueEditor({
     }
     if (typeof rawValue === 'string' && !isExpression) write(`${expressionPrefix}${rawValue}`)
     else if (rawValue === null || rawValue === undefined || rawValue === '') write(expressionPrefix)
-    else write(`${expressionPrefix}${String(rawValue)}`)
+    else write(`${expressionPrefix}${storedText(rawValue)}`)
   }
 
   const ownsStored = written !== null && written.term === writtenTerm && written.json === JSON.stringify(rawValue)
@@ -250,7 +251,7 @@ export function PortValueEditor({
     else write('')
   }
   const hostEditor = mode === 'value' && !refused ? (renderTypeEditor?.(context) ?? null) : null
-  const textValue = rawValue === undefined || rawValue === null ? '' : String(rawValue)
+  const textValue = storedText(rawValue)
   const numberInvalid = isNumeric && numberDraft !== null && numberDraft !== '' && readExactNumber(numberDraft, kind ?? undefined) === undefined
 
   return (

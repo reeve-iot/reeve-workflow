@@ -1249,7 +1249,7 @@ describe('workflowEditorStore', () => {
 
       const warnings = store.getState().validateWorkflowWarnings().map((f) => f.message)
 
-      expect(warnings.length).toBe(new Set(warnings).size)
+      expect(warnings).toHaveLength(new Set(warnings).size)
 
       const innerThen = warnings.filter(w => w.includes('innerVal') && w.startsWith("Branch 'Then'"))
       const innerElse = warnings.filter(w => w.includes('innerVal') && w.startsWith("Branch 'Else'"))

@@ -2,12 +2,12 @@ import type { ReactNode } from 'react'
 import { useMemo, useState } from 'react'
 import { Box, Button, Checkbox, FormControl, FormControlLabel, MenuItem, Select, TextField, Typography } from '@mui/material'
 import { DISPATCH_PORT_TYPES } from '@reeve-iot/workflow-example-dispatch'
-import type {
-  ConfigFieldContext, ConfigProjectionControlContext, MappingCustomization, NodeConfigCustomization, PortTypeName,
-  ProjectionControlContext, WireProjectionControlContext,
+import {
+  TypeArgumentPicker,
+  type ConfigFieldContext, type ConfigProjectionControlContext, type MappingCustomization,
+  type NodeConfigCustomization, type PortTypeName, type PortValueEditorContext,
+  type ProjectionControlContext, type WireProjectionControlContext,
 } from '@reeve-iot/workflow-mui'
-import type { PortValueEditorContext } from '@reeve-iot/workflow-mui'
-import { TypeArgumentPicker } from '@reeve-iot/workflow-mui'
 import type { WorkflowOptionsSource } from '@reeve-iot/workflow-adapters'
 
 export const EXPRESSION_PREFIX = 'expr:'
@@ -137,7 +137,8 @@ function WireProjectionStub({ context }: { context: WireProjectionControlContext
 }
 
 function stringLiteral(text: string): string {
-  return `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+  const escaped = text.replaceAll('\\', String.raw`\\`).replaceAll('"', String.raw`\"`)
+  return `"${escaped}"`
 }
 
 function ExpressionProjectionStub({ label, source, onExpressionChange }: {

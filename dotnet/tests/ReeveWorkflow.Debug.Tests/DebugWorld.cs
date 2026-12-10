@@ -320,7 +320,7 @@ internal sealed class DebugWorld : IAsyncDisposable
                             {
                                 await Task.Delay(latency);
                                 await subscribed.Handler(id, payload, CancellationToken.None);
-                            });
+                            }, CancellationToken.None);
                         else
                             await subscribed.Handler(id, payload, CancellationToken.None);
                     }

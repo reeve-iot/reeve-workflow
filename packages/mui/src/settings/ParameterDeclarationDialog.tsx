@@ -18,7 +18,10 @@ import type { WorkflowExecutionSectionProps } from './WorkflowExecutionSection.j
 
 export type ParameterSide = 'input' | 'output'
 
-export interface ParameterDeclarationDialogProps {
+/** Besides its own props, the dialog takes the workflow row's own engine settings from `WorkflowExecutionSectionProps`,
+ * in the same tab as ConcurrencySection. Each control is rendered only where its own change callback is passed, and
+ * the tab itself only where one of the three is. */
+export interface ParameterDeclarationDialogProps extends WorkflowExecutionSectionProps {
   open: boolean
   onClose: () => void
   inputParameters: WorkflowParameter[]
@@ -32,14 +35,6 @@ export interface ParameterDeclarationDialogProps {
   /** Omit both to drop the Concurrency tab, for a host whose engine does not offer the choice. */
   concurrency?: WorkflowConcurrency
   onConcurrencyChange?: (next: WorkflowConcurrency) => void
-  /** The workflow row's own engine settings, in the same tab as ConcurrencySection. Each control is rendered
-   * only where its own change callback is passed, and the tab itself only where one of the three is. */
-  executionTimeoutSeconds?: WorkflowExecutionSectionProps['executionTimeoutSeconds']
-  onExecutionTimeoutSecondsChange?: WorkflowExecutionSectionProps['onExecutionTimeoutSecondsChange']
-  retryPolicyJson?: WorkflowExecutionSectionProps['retryPolicyJson']
-  onRetryPolicyJsonChange?: WorkflowExecutionSectionProps['onRetryPolicyJsonChange']
-  checkpointPolicyJson?: WorkflowExecutionSectionProps['checkpointPolicyJson']
-  onCheckpointPolicyJsonChange?: WorkflowExecutionSectionProps['onCheckpointPolicyJsonChange']
   /** Narrows what the type picker offers. Defaults to every registered type except the bare collection,
    * which has no element type to carry. */
   parameterTypes?: PortTypeName[]

@@ -141,15 +141,28 @@ public sealed class WorkflowCompilationSweepRunner
 
     private void LogVersions(CompilationSweepReport report)
     {
+        LogInvalid(report);
+        LogFailed(report);
+        LogUnsaved(report);
+    }
+
+    private void LogInvalid(CompilationSweepReport report)
+    {
         foreach (var verdict in report.Invalid)
         {
             logger.LogWarning("Workflow version {WorkflowVersionId} does not compile: {Rules}.",
                 verdict.WorkflowVersionId, string.Join(", ", verdict.Diagnostics.Select(d => d.RuleId).Distinct(StringComparer.Ordinal)));
         }
+    }
 
+    private void LogFailed(CompilationSweepReport report)
+    {
         foreach (var failure in report.Failed)
             logger.LogWarning(failure.Error, "The compilation sweep could not answer workflow version {WorkflowVersionId}.", failure.WorkflowVersionId);
+    }
 
+    private void LogUnsaved(CompilationSweepReport report)
+    {
         foreach (var versionId in report.Unsaved)
             logger.LogWarning("The verdict of workflow version {WorkflowVersionId} was not saved.", versionId);
     }

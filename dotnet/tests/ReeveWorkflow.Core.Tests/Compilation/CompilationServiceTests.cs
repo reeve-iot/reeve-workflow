@@ -1977,7 +1977,7 @@ public class CompilationServiceTests
             if (Interlocked.Increment(ref calls) == 1)
             {
                 entered.TrySetResult();
-                await release.Task.WaitAsync(Deadline);
+                await release.Task.WaitAsync(Deadline, cancellationToken);
             }
 
             return NodePortResolution.Resolved(request.EffectiveReference, CanvasSignature.Empty);

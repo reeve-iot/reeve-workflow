@@ -245,7 +245,7 @@ class Lexer {
         const simple: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' }
         if (e === 'u') {
           const hex = this.source.slice(this.i + 2, this.i + 6)
-          if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw this.syntax('a malformed \\u escape')
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw this.syntax(String.raw`a malformed \u escape`)
           decoded = Number.parseInt(hex, 16)
           this.i += 6
         } else if (Object.hasOwn(simple, e)) {
@@ -262,12 +262,12 @@ class Lexer {
       }
       if (isLow(decoded) && previous !== null && previous !== how && isHigh(out.charCodeAt(out.length - 1))) mixed = true
       previous = isHigh(decoded) ? how : null
-      out += String.fromCharCode(decoded)
+      out += String.fromCodePoint(decoded)
     }
   }
 
   private number(): Json {
-    const match = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/.exec(this.source.slice(this.i))
+    const match = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(this.source.slice(this.i))
     if (match === null) throw this.syntax('a malformed number')
     this.i += match[0].length
     return { is: 'number', value: Number(match[0]), text: match[0] }
@@ -520,7 +520,7 @@ class Walk {
             })
           }
           if (kind.role === 'node' && exact.key === 'id' && inner.is === 'string') {
-            const ids = this.canvasNodeIds[this.canvasNodeIds.length - 1]
+            const ids = this.canvasNodeIds.at(-1)
             if (ids?.has(inner.value)) this.fail(STORED_DOCUMENT_RULES.DuplicateNodeId, append(at, key), `a second node with id '${inner.value}' on this canvas`)
             ids?.add(inner.value)
           }
@@ -535,10 +535,10 @@ class Walk {
       }
       if (kind.role === 'connection') {
         const id = member(value, 'id')
-        if (id?.is === 'string' && this.canvasEdgeIds[this.canvasEdgeIds.length - 1]?.has(id.value)) {
+        if (id?.is === 'string' && this.canvasEdgeIds.at(-1)?.has(id.value)) {
           this.fail(STORED_DOCUMENT_RULES.DuplicateEdgeId, append(at, 'id'), `a second connection with id '${id.value}' on this canvas`)
         }
-        if (id?.is === 'string') this.canvasEdgeIds[this.canvasEdgeIds.length - 1]?.add(id.value)
+        if (id?.is === 'string') this.canvasEdgeIds.at(-1)?.add(id.value)
       }
       if (kind.role === 'declaredOutput' || kind.role === 'portEntry' || kind.role === 'parameter') {
         const name = member(value, 'name')

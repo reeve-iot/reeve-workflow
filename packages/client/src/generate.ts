@@ -176,7 +176,7 @@ export function generateTypes(
 
   // Only the shared shapes this module actually names: an import nobody uses is a compile error under
   // noUnusedLocals, and the closure of a surface is wider than the text generated from it.
-  const used = imported.filter((name) => new RegExp(`\\b${name}\\b`).test(body))
+  const used = imported.filter((name) => new RegExp(String.raw`\b${name}\b`).test(body))
   const importLine =
     used.length === 0 ? [] : [`import type { ${used.join(', ')} } from '${shared?.module ?? ''}'`, '']
 

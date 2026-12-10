@@ -68,7 +68,8 @@ async function showsRefusal(page: Page, response: Response, ruleId: string, at?:
   const problem = await response.json() as { diagnostics?: readonly CompilationDiagnostic[] }
   const diagnostic = problem.diagnostics?.find((candidate) => candidate.ruleId === ruleId
     && (at === undefined || (candidate.nodeId === at.nodeId && candidate.portName === at.portName)))
-  if (diagnostic === undefined) throw new Error(`The refusal carries no '${ruleId}' diagnostic${at === undefined ? '' : ` at ${at.nodeId}.${at.portName}`}.`)
+  const location = at === undefined ? '' : ` at ${at.nodeId}.${at.portName}`
+  if (diagnostic === undefined) throw new Error(`The refusal carries no '${ruleId}' diagnostic${location}.`)
   const expected = validationMessage({ ...diagnostic, code: diagnostic.ruleId, portName: diagnostic.portName ?? undefined }, VALIDATION_MESSAGES)
   await expect(page.getByRole('list', { name: 'Findings' }).locator(`[data-source="publish"][data-code="${ruleId}"]`)
     .filter({ hasText: expected }).first()).toBeVisible()

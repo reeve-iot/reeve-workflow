@@ -1083,7 +1083,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
     {
         try
         {
-            _ = _clusterSignal!.PublishAsync(channel, _workflowId, payload);
+            _ = _clusterSignal!.PublishAsync(channel, _workflowId, payload, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -1480,7 +1480,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
 
         ReturnPermit();
 
-        try { runCts.Dispose(); } catch { }
+        runCts.Dispose();
     }
 
     private void ReturnPermit()
@@ -1551,7 +1551,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
                 else if (delta < 0)
                 {
                     var shrink = -delta;
-                    while (shrink > 0 && _semaphore.Wait(0))
+                    while (shrink > 0 && _semaphore.Wait(0, CancellationToken.None))
                         shrink--;
                     _permitDebt += shrink;
                 }
@@ -1582,12 +1582,32 @@ public sealed class WorkflowRunCoordinator : IDisposable
 
         foreach (var cts in toCancel)
         {
-            try { cts.Cancel(); } catch { }
-            try { cts.Dispose(); } catch { }
+            CancelQuietly(cts);
+            cts.Dispose();
         }
 
-        try { _restartCancelSubscription?.Dispose(); } catch { }
-        try { _lifetime.Cancel(); } catch { }
+        try
+        {
+            _restartCancelSubscription?.Dispose();
+        }
+        finally
+        {
+            CancelQuietly(_lifetime);
+        }
+    }
+
+    private static void CancelQuietly(CancellationTokenSource source)
+    {
+        try
+        {
+            source.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (AggregateException)
+        {
+        }
     }
 }
 
@@ -1675,7 +1695,7 @@ public sealed class WorkflowRunLease : IDisposable, IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
-        await _renewal.WaitAsync().ConfigureAwait(false);
+        await _renewal.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             if (_clusterLock != null)
@@ -1697,7 +1717,7 @@ public sealed class WorkflowRunLease : IDisposable, IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
-        _renewal.Wait();
+        _renewal.Wait(CancellationToken.None);
         try
         {
             if (_clusterLock != null)

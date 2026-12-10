@@ -10,13 +10,11 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Http;
 
-internal static partial class HttpJson
+internal static class HttpJson
 {
     private static readonly ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> Derived = new();
 
     private static readonly JsonSerializerOptions Unconfigured = new(JsonSerializerDefaults.Web);
-
-    private static partial IJsonTypeInfoResolver Library { get; }
 
     internal static HttpJsonResult<T> Ok<T>(T value) => new(value, StatusCodes.Status200OK, null);
 
@@ -40,7 +38,7 @@ internal static partial class HttpJson
         derived.Converters.Add(new PortValueJsonConverter());
         if (host.TypeInfoResolver is { } own)
             derived.TypeInfoResolverChain.Add(own);
-        derived.TypeInfoResolverChain.Add(Library);
+        derived.TypeInfoResolverChain.Add(HttpJsonLibrary.Resolver);
         derived.MakeReadOnly();
         return derived;
     }

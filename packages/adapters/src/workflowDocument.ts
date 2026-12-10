@@ -46,7 +46,7 @@ export function readWorkflowDocument(response: WorkflowResponse, portTypes: Port
 async function withDraftDocuments(client: WorkflowClient, response: WorkflowResponse): Promise<WorkflowResponse> {
   if (!response.draftVersionId || response.documentsFrom === 'Draft') return response
   if (typeof response.draftVersionNumber !== 'number') {
-    throw new Error(`The workflow '${response.id}' has the draft '${response.draftVersionId}' and no draft version number to read it by.`)
+    throw new TypeError(`The workflow '${response.id}' has the draft '${response.draftVersionId}' and no draft version number to read it by.`)
   }
   const draft = await client.getVersion({ id: response.id, versionNumber: response.draftVersionNumber })
   return {

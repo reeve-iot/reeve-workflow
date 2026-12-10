@@ -20,6 +20,8 @@ namespace ReeveWorkflow.Core.Execution;
 /// things — the zone, the sandbox, the breadcrumb and the durable sleep — none of which implies the others.</summary>
 public sealed class WorkflowGraphExecutor
 {
+    private sealed record ExecutorLoggers(ILogger Notifier, ILogger Definition, ILogger Block);
+
     private const string WorkflowInputBlockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId;
     private const string WorkflowOutputBlockTypeId = WorkflowGraphHelpers.WorkflowOutputBlockTypeId;
     private const int MaxCallDepth = 10;
@@ -56,9 +58,7 @@ public sealed class WorkflowGraphExecutor
     private readonly WorkflowSleepRunner? _sleepRunner;
     private readonly WorkflowGraphExecutorOptions _options;
     private readonly TimeProvider _clock;
-    private readonly ILogger _notifierLogger;
-    private readonly ILogger _definitionLogger;
-    private readonly ILogger _blockLogger;
+    private readonly ExecutorLoggers _loggers;
     private readonly WorkflowActivitySource _activitySource;
 
     private RunStateWriteMode WriteMode => WorkflowCheckpointPolicyScope.Current ?? _options.RunStateWriteMode;
@@ -112,9 +112,10 @@ public sealed class WorkflowGraphExecutor
         _options = options ?? new WorkflowGraphExecutorOptions();
         _clock = _options.TimeProvider ?? TimeProvider.System;
         _activitySource = activitySource ?? WorkflowActivitySource.Default;
-        _notifierLogger = loggerFactory.CreateLogger(NotifierLoggerCategory);
-        _definitionLogger = loggerFactory.CreateLogger(DefinitionLoggerCategory);
-        _blockLogger = loggerFactory.CreateLogger(BlockLoggerCategory);
+        _loggers = new ExecutorLoggers(
+            loggerFactory.CreateLogger(NotifierLoggerCategory),
+            loggerFactory.CreateLogger(DefinitionLoggerCategory),
+            loggerFactory.CreateLogger(BlockLoggerCategory));
     }
 
     internal static Dictionary<string, object?> MergeConfigIntoInputs(
@@ -434,8 +435,8 @@ public sealed class WorkflowGraphExecutor
                 if (!alreadySaid)
                     AddLogEntry(logEntries, executionId, node, LogEntryLevel.Warning, unused,
                         debugMode, iterationIndex, callStackJson);
-                if (!alreadySaid && _definitionLogger.IsEnabled(LogLevel.Warning))
-                    _definitionLogger.LogWarning(
+                if (!alreadySaid && _loggers.Definition.IsEnabled(LogLevel.Warning))
+                    _loggers.Definition.LogWarning(
                         "Workflow {WorkflowId} node '{NodeId}': retry count {RetryCount} is not used, because "
                         + "block '{BlockTypeId}' does not declare itself idempotent and the node does not set "
                         + "'retryEnabled'.", workflowId, node.NodeId, ignoredCount, node.Shape.BlockTypeId);
@@ -452,7 +453,7 @@ public sealed class WorkflowGraphExecutor
             var stepStartedAt = DateTimeOffset.UtcNow;
 
             var observedInputs = MaskedInputs(services, node, inputs);
-            FireAndForget(_nodeObserver.NotifyNodeStartedAsync(workflowId, executionId, node.NodeId, observedInputs, CancellationToken.None), _notifierLogger);
+            FireAndForget(_nodeObserver.NotifyNodeStartedAsync(workflowId, executionId, node.NodeId, observedInputs, CancellationToken.None), _loggers.Notifier);
 
             var resumedWakeUpAt = _options.DurableSleepBlockTypeIds.Contains(node.Shape.BlockTypeId)
                 ? WorkflowSleepResumption.Take(stateExecutionId, node.NodeId)
@@ -521,7 +522,7 @@ public sealed class WorkflowGraphExecutor
                     {
                         ExecutionId = executionId,
                         UserId = userId,
-                        Logger = new WorkflowBlockLogger(_blockLogger, executionId, node.NodeId),
+                        Logger = new WorkflowBlockLogger(_loggers.Block, executionId, node.NodeId),
                         Services = blockServices,
                         HostServices = blockHostServices,
                         SubCanvasExecutor = subCanvasExecutor,
@@ -602,7 +603,7 @@ public sealed class WorkflowGraphExecutor
                 var endedAt = DateTimeOffset.UtcNow;
                 var durationMs = (long)(endedAt - stepStartedAt).TotalMilliseconds;
 
-                FireAndForget(_nodeObserver.NotifyNodeCompletedAsync(workflowId, executionId, node.NodeId, observedInputs, outputs, durationMs, CancellationToken.None), _notifierLogger);
+                FireAndForget(_nodeObserver.NotifyNodeCompletedAsync(workflowId, executionId, node.NodeId, observedInputs, outputs, durationMs, CancellationToken.None), _loggers.Notifier);
 
                 AddExecutionStep(executionSteps, ref stepSortOrder, executionId, node, services, stepStartedAt, endedAt, durationMs,
                     WorkflowExecutionStepStatus.Succeeded, inputs, outputs, null, null, null, traceMode);
@@ -681,7 +682,7 @@ public sealed class WorkflowGraphExecutor
 
                 if (EscapesErrorPolicy(ex))
                 {
-                    FireAndForget(_nodeObserver.NotifyNodeFailedAsync(workflowId, executionId, node.NodeId, observedInputs, errorMessage, durationMs, CancellationToken.None), _notifierLogger);
+                    FireAndForget(_nodeObserver.NotifyNodeFailedAsync(workflowId, executionId, node.NodeId, observedInputs, errorMessage, durationMs, CancellationToken.None), _loggers.Notifier);
                     throw;
                 }
 
@@ -725,7 +726,7 @@ public sealed class WorkflowGraphExecutor
                             AddLogEntry(logEntries, executionId, node, LogEntryLevel.Error,
                                 $"Block '{factory.DisplayName}' failed with error (FailWorkflow policy): {errorMessage}", debugMode, iterationIndex, callStackJson);
 
-                            FireAndForget(_nodeObserver.NotifyNodeFailedAsync(workflowId, executionId, node.NodeId, observedInputs, errorMessage, durationMs, CancellationToken.None), _notifierLogger);
+                            FireAndForget(_nodeObserver.NotifyNodeFailedAsync(workflowId, executionId, node.NodeId, observedInputs, errorMessage, durationMs, CancellationToken.None), _loggers.Notifier);
 
                             AddExecutionStep(executionSteps, ref stepSortOrder, executionId, node, services, stepStartedAt, endedAt, durationMs,
                                 WorkflowExecutionStepStatus.Failed, inputs, null, errorMessage, stackTrace, errorJson, traceMode);
@@ -752,7 +753,7 @@ public sealed class WorkflowGraphExecutor
                             if (depth == 0)
                                 runWrites?.OutputFragments.Record(node.NodeId, defaultOutputs, compiledNode, _options.MaxCheckpointBytes);
 
-                            FireAndForget(_nodeObserver.NotifyNodeCompletedAsync(workflowId, executionId, node.NodeId, observedInputs, defaultOutputs, durationMs, CancellationToken.None), _notifierLogger);
+                            FireAndForget(_nodeObserver.NotifyNodeCompletedAsync(workflowId, executionId, node.NodeId, observedInputs, defaultOutputs, durationMs, CancellationToken.None), _loggers.Notifier);
 
                             AddExecutionStep(executionSteps, ref stepSortOrder, executionId, node, services, stepStartedAt, endedAt, durationMs,
                                 WorkflowExecutionStepStatus.Succeeded, inputs, defaultOutputs, null, null, errorJson, traceMode);
@@ -781,7 +782,7 @@ public sealed class WorkflowGraphExecutor
                             if (depth == 0)
                                 runWrites?.OutputFragments.Record(node.NodeId, errorOutput, compiledNode, _options.MaxCheckpointBytes);
 
-                            FireAndForget(_nodeObserver.NotifyNodeCompletedAsync(workflowId, executionId, node.NodeId, observedInputs, errorOutput, durationMs, CancellationToken.None), _notifierLogger);
+                            FireAndForget(_nodeObserver.NotifyNodeCompletedAsync(workflowId, executionId, node.NodeId, observedInputs, errorOutput, durationMs, CancellationToken.None), _loggers.Notifier);
 
                             AddExecutionStep(executionSteps, ref stepSortOrder, executionId, node, services, stepStartedAt, endedAt, durationMs,
                                 WorkflowExecutionStepStatus.Succeeded, inputs, errorOutput, null, null, errorJson, traceMode);
@@ -798,7 +799,7 @@ public sealed class WorkflowGraphExecutor
                             foreach (var downstreamId in downstreamNodes)
                                 skippedNodes.Add(downstreamId);
 
-                            FireAndForget(_nodeObserver.NotifyNodeCompletedAsync(workflowId, executionId, node.NodeId, observedInputs, new Dictionary<string, object?>(), durationMs, CancellationToken.None), _notifierLogger);
+                            FireAndForget(_nodeObserver.NotifyNodeCompletedAsync(workflowId, executionId, node.NodeId, observedInputs, new Dictionary<string, object?>(), durationMs, CancellationToken.None), _loggers.Notifier);
 
                             AddExecutionStep(executionSteps, ref stepSortOrder, executionId, node, services, stepStartedAt, endedAt, durationMs,
                                 WorkflowExecutionStepStatus.Skipped, inputs, null, errorMessage, stackTrace, errorJson, traceMode);
@@ -858,7 +859,7 @@ public sealed class WorkflowGraphExecutor
         {
             ExecutionId = executionId,
             UserId = userId,
-            Logger = new WorkflowBlockLogger(_blockLogger, executionId, node.NodeId),
+            Logger = new WorkflowBlockLogger(_loggers.Block, executionId, node.NodeId),
             Services = sandbox?.BlockServices ?? services,
             HostServices = sandbox?.HostServices,
             NodeId = node.NodeId,
@@ -899,7 +900,7 @@ public sealed class WorkflowGraphExecutor
             $"Block '{node.BlockTypeId}' completed with {outputs.Count} outputs after its parked sleep.",
             debugMode: false, iterationIndex: null, callStackJson: null);
         FireAndForget(_nodeObserver.NotifyNodeCompletedAsync(
-            workflowId, executionId, node.Id, inputs, outputs, durationMs, CancellationToken.None), _notifierLogger);
+            workflowId, executionId, node.Id, inputs, outputs, durationMs, CancellationToken.None), _loggers.Notifier);
         AddExecutionStep(executionSteps, ref sortOrder, executionId, node, startedAtUtc, endedAt, durationMs,
             WorkflowExecutionStepStatus.Succeeded, inputs, outputs, null, null, null, traceMode);
     }
@@ -908,7 +909,7 @@ public sealed class WorkflowGraphExecutor
     {
         var durationMs = (long)Math.Max(0, (DateTimeOffset.UtcNow - suspendedAtUtc).TotalMilliseconds);
         FireAndForget(_nodeObserver.NotifyNodeFailedAsync(
-            workflowId, executionId, nodeId, new Dictionary<string, object?>(), reason, durationMs, CancellationToken.None), _notifierLogger);
+            workflowId, executionId, nodeId, new Dictionary<string, object?>(), reason, durationMs, CancellationToken.None), _loggers.Notifier);
     }
 
     private static readonly IReadOnlyDictionary<string, object?> NoVariables = new Dictionary<string, object?>();
@@ -997,7 +998,7 @@ public sealed class WorkflowGraphExecutor
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (Interlocked.Exchange(ref _unserialisableParkLogged, 1) == 0)
-                _definitionLogger.LogWarning(ex, "Node '{NodeId}' sleeps in the process: the run's outputs cannot be stored to park it. "
+                _loggers.Definition.LogWarning(ex, "Node '{NodeId}' sleeps in the process: the run's outputs cannot be stored to park it. "
                     + "Later sleeps that cannot park for this reason are not logged.", node.NodeId);
             return null;
         }

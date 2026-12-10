@@ -9,6 +9,8 @@ RESERVED_MARKER = '# Rows for the names Any and Float'
 BUILTIN_CANONICAL = {'string': 'String', 'number': 'Number', 'int': 'Int', 'boolean': 'Boolean', 'bool': 'Boolean',
                      'datetime': 'DateTime', 'json': 'Json'}
 RESERVED = {'any': 'Any', 'float': 'Float'}
+COLLECTION_OPEN = 'Collection<'
+FAULT_AT = '%s@%s'
 FIELDS = ("# fields: name; 'term' depth element canonical-under-Builtin, or 'syntax' Fault position. "
           "A kind prefixed 'map:' is a row of the Map<String,V> term: "
           "both readers grade it as the row of the kind after the prefix.")
@@ -124,7 +126,7 @@ def reserved_name(text):
     parsed = parse(text)
     if parsed[0] != 'ok':
         return None
-    for token in re.findall(r'[A-Za-z_][A-Za-z0-9_]*', parsed[1]):
+    for token in re.findall(r'[A-Za-z_]\w*', parsed[1], re.ASCII):
         if token != 'Collection' and token.lower() in RESERVED:
             return RESERVED[token.lower()]
     return '-'
@@ -132,11 +134,11 @@ def reserved_name(text):
 
 def canonical_of(depth, element):
     atom = BUILTIN_CANONICAL.get(element.lower(), element)
-    return 'Collection<' * depth + atom + '>' * depth
+    return COLLECTION_OPEN * depth + atom + '>' * depth
 
 
 def element_of(name, depth):
-    return name[len('Collection<') * depth:len(name) - depth]
+    return name[len(COLLECTION_OPEN) * depth:len(name) - depth]
 
 
 def unescape(field):
@@ -147,7 +149,7 @@ def escape(text):
     return ''.join('\\u%04x' % ord(c) if ord(c) < 0x20 or ord(c) > 0x7e or c in '\\|,\t' else c for c in text)
 
 
-TOKENS = ['Int', 'Collection<', 'Gauge<', '>', '?', '$T']
+TOKENS = ['Int', COLLECTION_OPEN, 'Gauge<', '>', '?', '$T']
 EXTRA = ['Json?', 'Expression<Boolean>', 'Collection<Collection<Int?>?>?', 'int?', '_x9?', 'Collection?', 'Collection<Int>>?',
          '?Int', 'Int?>', 'Int?<', '$', '$$T', '$1', '$T<X>', '$T??', '$Collection', '$collectionX', '$COLLECTION', '$Collection?',
          'Collection<$Collection>', 'Gauge<$collectionX?>?', '$_', '$T?', '$Tx9', 'Collection<$T?>?', 'Gauge<Expression<$T>>',
@@ -257,22 +259,22 @@ def check(lines):
         if kind.startswith('map:'):
             kind = kind[4:]
         d, c = parse(name), parse(name, True)
-        err = lambda r: 'ok' if r[0] == 'ok' else '%s@%s' % (r[1], r[2])
+        err = lambda r: 'ok' if r[0] == 'ok' else FAULT_AT % (r[1], r[2])
         if kind == 'reserved':
             ok = d[0] == 'ok' and c == d and reserved_name(name) == f[2]
         elif kind == 'term':
             ok = (d[0] == 'ok' and c[0] == 'ok' and f[3] == escape(element_of(name, int(f[2])))
                   and f[4] == canonical_of(int(f[2]), f[3]))
         elif kind == 'syntax':
-            ok = err(d) == '%s@%s' % (f[2], f[3]) and ('$' in name or c == d)
+            ok = err(d) == FAULT_AT % (f[2], f[3]) and ('$' in name or c == d)
         elif kind == 'doc':
             ok = d == ('ok', f[2], None) and c == d
         elif kind == 'decl':
-            ok = c == ('ok', f[2], None) and err(d) == '%s@%s' % (f[3], f[4])
+            ok = c == ('ok', f[2], None) and err(d) == FAULT_AT % (f[3], f[4])
         elif kind == 'refused':
-            ok = err(d) == '%s@%s' % (f[2], f[3]) and c == d
+            ok = err(d) == FAULT_AT % (f[2], f[3]) and c == d
         elif kind == 'declrefused':
-            ok = err(c) == '%s@%s' % (f[2], f[3]) and err(d) == '%s@%s' % (f[4], f[5])
+            ok = err(c) == FAULT_AT % (f[2], f[3]) and err(d) == FAULT_AT % (f[4], f[5])
         else:
             ok = False
         if not ok:

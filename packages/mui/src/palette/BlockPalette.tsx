@@ -57,7 +57,9 @@ export function BlockPalette({
         (bt.description ?? '').toLowerCase().includes(search) ||
         category.toLowerCase().includes(search)
       if (!matches) continue
-      ;(grouped[category] ??= []).push(bt)
+      const group = grouped[category] ?? []
+      group.push(bt)
+      grouped[category] = group
     }
     return grouped
   }, [blockTypes, search, uncategorisedLabel])

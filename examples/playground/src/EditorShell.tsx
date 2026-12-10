@@ -337,7 +337,7 @@ function WorkflowWorkspace({
         }}>Run</Button>
         <Button disabled={busy || row === null} onClick={() => { setSettingsOpen(true) }}>Settings</Button>
         <Button component="label" disabled={busy}>
-          Open file
+          {'Open file'}
           <input
             type="file" hidden accept="application/json,.json"
             aria-label="Open file"
@@ -422,7 +422,7 @@ export function EditorShell({ seams }: { seams: Seams }) {
 
   const workflows = useMemo(
     () => createReadCache<readonly WorkflowSummaryResponse[]>(
-      async () => seams.reads.getWorkflows(),
+      () => seams.reads.getWorkflows(),
       EMPTY_WORKFLOWS,
       (_key, error: unknown) => { report(error, 'Loading the workflows') },
     ),

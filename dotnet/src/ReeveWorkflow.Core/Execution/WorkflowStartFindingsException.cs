@@ -27,6 +27,7 @@ public sealed class WorkflowStartFindingsException : InvalidOperationException
         WorkflowVersionId = workflowVersionId;
         Reason = reason;
         Findings = findings;
+        Diagnostics = [.. findings.Select(f => f.ToDiagnostic())];
     }
 
     /// <summary>The workflow whose start was refused.</summary>
@@ -43,7 +44,7 @@ public sealed class WorkflowStartFindingsException : InvalidOperationException
     public IReadOnlyList<WorkflowValidationFinding> Findings { get; }
 
     /// <summary>The findings as the diagnostics an HTTP surface answers a refusal with.</summary>
-    public IReadOnlyList<CompilationDiagnostic> Diagnostics => [.. Findings.Select(f => f.ToDiagnostic())];
+    public IReadOnlyList<CompilationDiagnostic> Diagnostics { get; }
 
     private static string Describe(string reason, IReadOnlyList<WorkflowValidationFinding> findings)
     {
