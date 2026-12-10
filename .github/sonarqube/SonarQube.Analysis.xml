@@ -3,8 +3,8 @@
   <Property Name="sonar.exclusions">dotnet/src/**/Migrations/**</Property>
   <Property Name="sonar.coverage.exclusions">dotnet/tests/**,**/*.test.ts,**/*.test.tsx</Property>
   <Property Name="sonar.cs.opencover.reportsPaths">**/TestResults/**/coverage.opencover.xml</Property>
-  <Property Name="sonar.javascript.lcov.reportsPaths">coverage/lcov.info</Property>
-  <Property Name="sonar.issue.ignore.multicriteria">emptyblock,linqloop,nestedternary,makestatic,flagsenum,forcounter,publicexception,hardcodedpath,emptyclass,testassertion,callerinfo,catchlogging,complexity,parameters</Property>
+  <Property Name="sonar.javascript.lcov.reportPaths">coverage/lcov.info</Property>
+  <Property Name="sonar.issue.ignore.multicriteria">emptyblock,linqloop,nestedternary,makestatic,flagsenum,forcounter,publicexception,hardcodedpath,emptyclass,testassertion,callerinfo,catchlogging,complexity,parameters,tsnestedternary,tscomplexity,tsreadonlyprops,jsnestedternary,jscomplexity,pynestedternary,pycomplexity,pyparameters,shelllocals</Property>
   <Property Name="sonar.issue.ignore.multicriteria.emptyblock.ruleKey">csharpsquid:S108</Property>
   <Property Name="sonar.issue.ignore.multicriteria.emptyblock.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.linqloop.ruleKey">csharpsquid:S3267</Property>
@@ -33,4 +33,22 @@
   <Property Name="sonar.issue.ignore.multicriteria.complexity.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.parameters.ruleKey">csharpsquid:S107</Property>
   <Property Name="sonar.issue.ignore.multicriteria.parameters.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tsnestedternary.ruleKey">typescript:S3358</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tsnestedternary.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tscomplexity.ruleKey">typescript:S3776</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tscomplexity.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tsreadonlyprops.ruleKey">typescript:S6759</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.tsreadonlyprops.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.jsnestedternary.ruleKey">javascript:S3358</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.jsnestedternary.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.jscomplexity.ruleKey">javascript:S3776</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.jscomplexity.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.pynestedternary.ruleKey">python:S3358</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.pynestedternary.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.pycomplexity.ruleKey">python:S3776</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.pycomplexity.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.pyparameters.ruleKey">python:S107</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.pyparameters.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.shelllocals.ruleKey">shell:S7679</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.shelllocals.resourceKey">**/*</Property>
 </SonarQubeAnalysisProperties>

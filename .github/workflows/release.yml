@@ -22,9 +22,9 @@ jobs:
       - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node tools/release/set-version.mjs "$VERSION"
-      - run: npx tsc -b
-      - run: npx vitest run --reporter=dot tools/grammar/release.test.ts
-      - run: npx vitest run --reporter=dot
+      - run: npm run build
+      - run: npm test -- --reporter=dot tools/grammar/release.test.ts
+      - run: npm test -- --reporter=dot
       - name: Pack the publishable workspaces
         run: |
           mkdir -p artifacts/npm
