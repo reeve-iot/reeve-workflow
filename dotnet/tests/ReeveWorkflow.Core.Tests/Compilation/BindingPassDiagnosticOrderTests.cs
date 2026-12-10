@@ -42,6 +42,7 @@ public class BindingPassDiagnosticOrderTests
             typeParameters: [new WorkflowTypeParameter("T", ["Numeric"])]),
         Shape("generic", inputs: [("V", Declared("$T"), false)], typeParameters: [new WorkflowTypeParameter("T")]),
         Shape("relay"),
+        Shape("counter", inputs: [("Count", PortValueType.Int, false)], configFields: [("Count", ConfigFieldType.Int, false)]),
         GenericShapes.Box);
 
     private static WorkflowConnectionDefinition Mapped(string id, string source, string target, Dictionary<string, object> mappings) => new()
@@ -186,6 +187,39 @@ public class BindingPassDiagnosticOrderTests
             "type-parameter-unbound | u | B |  |  | Input 'B' of 'pair (u)' needs the type parameter 'T', which nothing binds; a type argument binds it.",
             "type-parameter-conflict | v | T |  |  | Type parameter 'T' of node 'pair (v)' has no single binding: its exact bindings Int and String differ.",
             "json-projection-invalid | r | Q |  |  | The projection from output 'J' of 'src' into input 'Q' of 'relay' has the path '$[*]', which is not a singular query, and Int is not a collection.");
+    }
+
+    [Fact]
+    public void Default_outputs_configuration_fields_and_sites_no_binding_fits_report_in_their_own_words()
+    {
+        var notObject = Node("d1", "sink", new Dictionary<string, object?> { ["Req"] = "r" });
+        notObject.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.ContinueWithDefault, "[1]");
+        var notJson = Node("d2", "sink", new Dictionary<string, object?> { ["Req"] = "r" });
+        notJson.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.ContinueWithDefault, "{");
+        var unbound = Node("d3", "pair");
+        unbound.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.ContinueWithDefault, """{"Out":1}""");
+        var graph = Graph(
+            [StartNode(), Node("s", "src"), notObject, notJson, unbound, Node("c", "counter", new Dictionary<string, object?> { ["Count"] = "seven" }),
+                Node("u", "pair", new Dictionary<string, object?> { ["A"] = "expr:1" }), Node("v", "pair"), Node("j", "generic")],
+            [
+                Edge("e0", "start", "s"),
+                Edge("e1", "s", "d1"),
+                Edge("e2", "s", "d2"),
+                Edge("e3", "s", "d3"),
+                Edge("e4", "s", "c"),
+                Edge("e5", "s", "u"),
+                Mapped("e6", "s", "v", new() { ["A"] = Projecting("J", "$.a", "Int") }),
+                Mapped("e7", "s", "j", new() { ["V"] = Projecting("J", "$.a", "Collection<Json>") }),
+            ]);
+
+        Reported(graph).Should().Equal(
+            "port-type-json-position | j | V |  |  | The projection type of input 'V' of node 'j' has the type 'Collection<Json>', which holds Json; no input, binding or type argument holds Json",
+            "literal-port-value-invalid | d1 |  |  | plugin:sink | The default output text of 'sink (d1)' cannot be read: it is not a JSON object.",
+            "literal-port-value-invalid | d2 |  |  | plugin:sink | The default output text of 'sink (d2)' cannot be read: it is not JSON.",
+            "type-parameter-unbound | d3 | Out |  |  | The default output 'Out' of node 'pair (d3)' has a type naming the type parameter 'T', which nothing binds.",
+            "literal-port-value-invalid | c | Count |  |  | Configuration field 'Count' of 'counter' cannot be read as Int.",
+            "expression-result-type-mismatch | u | A |  |  | Expression for input 'A' of 'pair (u)' yields Int, which the input cannot take (Collection<$T>) for any binding.",
+            "port-type-mismatch | v | A |  |  | The projection from output 'J' of 'src' delivers Int, which input 'A' of 'pair (v)' cannot take (Collection<$T>) for any binding.");
     }
 
     [Fact]
