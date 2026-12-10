@@ -7,6 +7,17 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-12-10
+
+`ReeveWorkflow.Core` binds a node's port types in a set of internal steps instead of one method of the compiler's
+binding pass: input declarations, wires and projections, expressions, type parameters, passthrough, container bodies,
+outputs and the checks on each site. Nothing a compilation produces changes: the bindings, the diagnostics with their
+codes, messages, locations and order, the compiled program and the public API are the same.
+
+### Upgrading
+
+No code changes.
+
 ## [1.3.3] - 2026-12-10
 
 `ReeveWorkflow.Core` runs the graph walk of `WorkflowGraphExecutor` as a set of internal steps: entering a node,
