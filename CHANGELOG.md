@@ -18,6 +18,8 @@ version number. Removing or renaming a public member is a major change.
 - `WorkflowRunCoordinator` admits a Restart trigger, a resumed run and a queued trigger in internal steps: waiting for
   the permit and the cluster lock, checking the generations against the store and the local state, starting the run,
   and the watch that stops a Restart run for a newer trigger. Nothing a caller sees changes.
+- `WorkflowSuspensionWaker` runs a pass, a retake of an abandoned take and the check of a parked condition in internal
+  steps instead of single long methods. Nothing a pass reads, takes, resumes or logs changes.
 
 ## [1.3.5] - 2026-12-11
 
