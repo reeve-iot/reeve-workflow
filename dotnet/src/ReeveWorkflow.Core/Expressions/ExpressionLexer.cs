@@ -236,44 +236,62 @@ public sealed class ExpressionLexer
     private Token ReadPunctuation(int start)
     {
         var c = _src[_pos];
+        if (SingleCharacterKind(c) is { } kind)
+        {
+            _pos++;
+            return new Token(kind, c.ToString(), start);
+        }
+
         switch (c)
         {
-            case '(': _pos++; return new Token(TokenKind.LeftParen, "(", start);
-            case ')': _pos++; return new Token(TokenKind.RightParen, ")", start);
-            case '[': _pos++; return new Token(TokenKind.LeftBracket, "[", start);
-            case ']': _pos++; return new Token(TokenKind.RightBracket, "]", start);
-            case ',': _pos++; return new Token(TokenKind.Comma, ",", start);
-            case '.': _pos++; return new Token(TokenKind.Dot, ".", start);
-            case '+': _pos++; return new Token(TokenKind.Plus, "+", start);
-            case '-': _pos++; return new Token(TokenKind.Minus, "-", start);
-            case '*': _pos++; return new Token(TokenKind.Star, "*", start);
-            case '/': _pos++; return new Token(TokenKind.Slash, "/", start);
-            case '%': _pos++; return new Token(TokenKind.Percent, "%", start);
-            case '?':
-                if (_pos + 1 < _src.Length && _src[_pos + 1] == '?') { _pos += 2; return new Token(TokenKind.QuestionQuestion, "??", start); }
-                _pos++; return new Token(TokenKind.Question, "?", start);
-            case ':': _pos++; return new Token(TokenKind.Colon, ":", start);
-            case '=':
-                if (_pos + 1 < _src.Length && _src[_pos + 1] == '=') { _pos += 2; return new Token(TokenKind.EqualEqual, "==", start); }
-                throw new ExpressionSyntaxException("expected '==' (single '=' is not supported)", start);
-            case '!':
-                if (_pos + 1 < _src.Length && _src[_pos + 1] == '=') { _pos += 2; return new Token(TokenKind.BangEqual, "!=", start); }
-                _pos++; return new Token(TokenKind.Bang, "!", start);
-            case '<':
-                if (_pos + 1 < _src.Length && _src[_pos + 1] == '=') { _pos += 2; return new Token(TokenKind.LessEqual, "<=", start); }
-                _pos++; return new Token(TokenKind.Less, "<", start);
-            case '>':
-                if (_pos + 1 < _src.Length && _src[_pos + 1] == '=') { _pos += 2; return new Token(TokenKind.GreaterEqual, ">=", start); }
-                _pos++; return new Token(TokenKind.Greater, ">", start);
-            case '&':
-                if (_pos + 1 < _src.Length && _src[_pos + 1] == '&') { _pos += 2; return new Token(TokenKind.AndAnd, "&&", start); }
-                throw new ExpressionSyntaxException("expected '&&' (single '&' is not supported)", start);
-            case '|':
-                if (_pos + 1 < _src.Length && _src[_pos + 1] == '|') { _pos += 2; return new Token(TokenKind.OrOr, "||", start); }
-                throw new ExpressionSyntaxException("expected '||' (single '|' is not supported)", start);
+            case '?': return ReadPair(start, '?', TokenKind.QuestionQuestion, "??", TokenKind.Question, "?");
+            case '!': return ReadPair(start, '=', TokenKind.BangEqual, "!=", TokenKind.Bang, "!");
+            case '<': return ReadPair(start, '=', TokenKind.LessEqual, "<=", TokenKind.Less, "<");
+            case '>': return ReadPair(start, '=', TokenKind.GreaterEqual, ">=", TokenKind.Greater, ">");
+            case '=': return ReadDoubled(start, '=', TokenKind.EqualEqual, "==", "expected '==' (single '=' is not supported)");
+            case '&': return ReadDoubled(start, '&', TokenKind.AndAnd, "&&", "expected '&&' (single '&' is not supported)");
+            case '|': return ReadDoubled(start, '|', TokenKind.OrOr, "||", "expected '||' (single '|' is not supported)");
             default:
                 throw new ExpressionSyntaxException($"unexpected character '{c}'", _pos);
         }
+    }
+
+    private static TokenKind? SingleCharacterKind(char c) => c switch
+    {
+        '(' => TokenKind.LeftParen,
+        ')' => TokenKind.RightParen,
+        '[' => TokenKind.LeftBracket,
+        ']' => TokenKind.RightBracket,
+        ',' => TokenKind.Comma,
+        '.' => TokenKind.Dot,
+        '+' => TokenKind.Plus,
+        '-' => TokenKind.Minus,
+        '*' => TokenKind.Star,
+        '/' => TokenKind.Slash,
+        '%' => TokenKind.Percent,
+        ':' => TokenKind.Colon,
+        _ => null,
+    };
+
+    private Token ReadPair(int start, char second, TokenKind pairKind, string pairText, TokenKind singleKind, string singleText)
+    {
+        if (_pos + 1 < _src.Length && _src[_pos + 1] == second)
+        {
+            _pos += 2;
+            return new Token(pairKind, pairText, start);
+        }
+        _pos++;
+        return new Token(singleKind, singleText, start);
+    }
+
+    private Token ReadDoubled(int start, char second, TokenKind kind, string text, string refusal)
+    {
+        if (_pos + 1 < _src.Length && _src[_pos + 1] == second)
+        {
+            _pos += 2;
+            return new Token(kind, text, start);
+        }
+        throw new ExpressionSyntaxException(refusal, start);
     }
 
     private static bool IsIdentStart(char c) => char.IsLetter(c) || c == '_';

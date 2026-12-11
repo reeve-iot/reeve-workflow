@@ -176,56 +176,73 @@ public static class ExpressionPath
         var position = 0;
         while (true)
         {
-            var start = position;
-            while (position < path.Length && path[position] is not ('.' or '['))
-                position++;
-            var piece = new Piece(path[start..position], []);
-            if (piece.Name.Contains(']'))
-            {
-                error = "a ']' closes an index and is not part of a name";
+            if (!TryPiece(path, ref position, out var piece, out error))
                 return false;
-            }
-            if (piece.Name.Length == 0 && position < path.Length && path[position] == '[')
-            {
-                error = "a bracket must follow a name";
-                return false;
-            }
-            if (piece.Name.Length == 0)
-            {
-                error = "a path segment is empty";
-                return false;
-            }
-            while (position < path.Length && path[position] == '[')
-            {
-                var close = path.IndexOf(']', position);
-                var digits = close < 0 ? string.Empty : path[(position + 1)..close];
-                if (digits.Length == 0 || !digits.All(char.IsAsciiDigit))
-                {
-                    error = "an index is one or more decimal digits in brackets";
-                    return false;
-                }
-                if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var index))
-                {
-                    error = $"the index [{digits}] is larger than {int.MaxValue.ToString(CultureInfo.InvariantCulture)}";
-                    return false;
-                }
-                piece.Indexes.Add(index);
-                position = close + 1;
-            }
             pieces.Add(piece);
             if (position >= path.Length)
                 return true;
-            if (path[position] == ']')
-            {
-                error = "a ']' closes an index and is not part of a name";
+            if (!TrySeparator(path, ref position, out error))
                 return false;
-            }
-            if (path[position] != '.')
-            {
-                error = "a bracket must follow a name";
-                return false;
-            }
-            position++;
         }
+    }
+
+    private static bool TryPiece(string path, ref int position, out Piece piece, out string error)
+    {
+        error = string.Empty;
+        var start = position;
+        while (position < path.Length && path[position] is not ('.' or '['))
+            position++;
+        piece = new Piece(path[start..position], []);
+        if (piece.Name.Contains(']'))
+        {
+            error = "a ']' closes an index and is not part of a name";
+            return false;
+        }
+        if (piece.Name.Length == 0)
+        {
+            error = position < path.Length && path[position] == '[' ? "a bracket must follow a name" : "a path segment is empty";
+            return false;
+        }
+        return TryIndexes(path, ref position, piece.Indexes, out error);
+    }
+
+    private static bool TryIndexes(string path, ref int position, List<int> indexes, out string error)
+    {
+        error = string.Empty;
+        while (position < path.Length && path[position] == '[')
+        {
+            var close = path.IndexOf(']', position);
+            var digits = close < 0 ? string.Empty : path[(position + 1)..close];
+            if (digits.Length == 0 || !digits.All(char.IsAsciiDigit))
+            {
+                error = "an index is one or more decimal digits in brackets";
+                return false;
+            }
+            if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+            {
+                error = $"the index [{digits}] is larger than {int.MaxValue.ToString(CultureInfo.InvariantCulture)}";
+                return false;
+            }
+            indexes.Add(index);
+            position = close + 1;
+        }
+        return true;
+    }
+
+    private static bool TrySeparator(string path, ref int position, out string error)
+    {
+        error = string.Empty;
+        if (path[position] == ']')
+        {
+            error = "a ']' closes an index and is not part of a name";
+            return false;
+        }
+        if (path[position] != '.')
+        {
+            error = "a bracket must follow a name";
+            return false;
+        }
+        position++;
+        return true;
     }
 }
