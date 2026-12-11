@@ -79,36 +79,14 @@ public sealed class WorkflowRunAdmission(
             throw new WorkflowCallDepthExceededException(request.WorkflowId, request.CallDepth, MaxWorkflowCallDepth);
         }
 
-        var workflow = await store.LoadAsync(request.WorkflowId, cancellationToken).ConfigureAwait(false)
-            ?? throw new WorkflowNotFoundException(request.WorkflowId);
-
-        if (workflow.CurrentVersion == null)
-            throw new WorkflowValidationException("Workflow has no published version.");
-
-        if (workflow.HasImportWarnings)
-            throw new WorkflowValidationException(
-                "Workflow cannot be executed because it has import references this host could not resolve. " +
-                "Edit the workflow to fix the references, or re-import with the correct mappings.");
-
-        var effectiveVersion = workflow.CurrentVersion;
-        if (request.PinnedVersionId.HasValue && request.PinnedVersionId.Value != effectiveVersion.Id)
-        {
-            effectiveVersion = await store.LoadVersionAsync(request.PinnedVersionId.Value, cancellationToken).ConfigureAwait(false)
-                ?? throw new PinnedWorkflowVersionNotFoundException(request.WorkflowId, request.PinnedVersionId.Value);
-        }
+        var (workflow, effectiveVersion) = await LoadAdmittedVersionAsync(request, cancellationToken).ConfigureAwait(false);
 
         var pinManifest = request.PinnedVersions ?? await WorkflowVersionManifestBuilder.BuildAsync(
             request.WorkflowId, effectiveVersion.Id, WorkflowVersionDataCache.Get(effectiveVersion),
             (childId, ct) => LoadReferencedCurrentVersionAsync(workflow.CreatedByUserId, childId, ct),
             cancellationToken).ConfigureAwait(false);
 
-        var coordinator = coordinatorFor(workflow);
-        if (!coordinator.TryPinAdmission(out var admissionPin))
-        {
-            coordinator = coordinatorFor(workflow);
-            if (!coordinator.TryPinAdmission(out admissionPin))
-                throw new InvalidOperationException("The workflow coordinator was retired during admission.");
-        }
+        var coordinator = PinCoordinator(workflow, coordinatorFor, out var admissionPin);
         using var pinnedAdmission = admissionPin;
 
         if (await IsCollapsedDuplicateFireAsync(request, coordinator.Mode, cancellationToken).ConfigureAwait(false))
@@ -132,56 +110,14 @@ public sealed class WorkflowRunAdmission(
                 .ConfigureAwait(false);
         }
 
-        WorkflowRunDecision decision;
-        try
-        {
-            decision = await coordinator.AcquireAsync(parkedSleeps, onQueued, cancellationToken).ConfigureAwait(false);
-        }
-        catch (WorkflowConcurrencyException ex)
-        {
-            await WriteAdmissionAuditAsync(workflow, WorkflowAuditEventKinds.RunDropped,
-                WorkflowAdmissionOutcomes.Errored, ex.Message, cancellationToken).ConfigureAwait(false);
-            throw;
-        }
+        var decision = await AcquireDecisionAsync(coordinator, workflow, parkedSleeps, onQueued, cancellationToken).ConfigureAwait(false);
 
         if (decision.Lease == null)
-        {
-            var auditKind = decision.Outcome switch
-            {
-                WorkflowAdmissionOutcomes.Skipped => WorkflowAuditEventKinds.RunSkipped,
-                WorkflowAdmissionOutcomes.Dropped => WorkflowAuditEventKinds.RunDropped,
-                _ => WorkflowAuditEventKinds.RunSkipped
-            };
-            await WriteAdmissionAuditAsync(workflow, auditKind, decision.Outcome,
-                decision.Reason ?? decision.Outcome, cancellationToken).ConfigureAwait(false);
-
-            logger.RunNotStarted(request.WorkflowId, decision.Mode, decision.Outcome, decision.Reason);
-            return WorkflowAdmissionResult.Refused(decision.Outcome, decision.Reason);
-        }
+            return await RefuseWithoutLeaseAsync(request, workflow, decision, cancellationToken).ConfigureAwait(false);
 
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (decision.Outcome == WorkflowAdmissionOutcomes.Restarted)
-            {
-                await WriteAdmissionAuditAsync(workflow, WorkflowAuditEventKinds.RunRestarted,
-                    decision.Outcome, "restart_mode_supersession", cancellationToken).ConfigureAwait(false);
-            }
-            else if (decision.Outcome == WorkflowAdmissionOutcomes.Queued)
-            {
-                await WriteAdmissionAuditAsync(workflow, WorkflowAuditEventKinds.RunQueued,
-                    decision.Outcome, "queued_then_started", cancellationToken).ConfigureAwait(false);
-            }
-
-            try
-            {
-                metrics.RecordExecutionStarted();
-            }
-            catch (Exception metricEx)
-            {
-                logger.LogWarning(metricEx, "Workflow {WorkflowId}: the start of a run could not be counted.", request.WorkflowId);
-            }
+            await RecordStartAsync(request, workflow, decision, cancellationToken).ConfigureAwait(false);
 
             return WorkflowAdmissionResult.Admitted(
                 workflow, effectiveVersion, decision, pinManifest,
@@ -191,6 +127,102 @@ public sealed class WorkflowRunAdmission(
         {
             await decision.Lease.DisposeAsync().ConfigureAwait(false);
             throw;
+        }
+    }
+
+    private async Task<(Workflow Workflow, WorkflowVersion Version)> LoadAdmittedVersionAsync(
+        WorkflowAdmissionRequest request, CancellationToken cancellationToken)
+    {
+        var workflow = await store.LoadAsync(request.WorkflowId, cancellationToken).ConfigureAwait(false)
+            ?? throw new WorkflowNotFoundException(request.WorkflowId);
+
+        if (workflow.CurrentVersion == null)
+            throw new WorkflowValidationException("Workflow has no published version.");
+
+        if (workflow.HasImportWarnings)
+            throw new WorkflowValidationException(
+                "Workflow cannot be executed because it has import references this host could not resolve. " +
+                "Edit the workflow to fix the references, or re-import with the correct mappings.");
+
+        var effectiveVersion = workflow.CurrentVersion;
+        if (request.PinnedVersionId.HasValue && request.PinnedVersionId.Value != effectiveVersion.Id)
+        {
+            effectiveVersion = await store.LoadVersionAsync(request.PinnedVersionId.Value, cancellationToken).ConfigureAwait(false)
+                ?? throw new PinnedWorkflowVersionNotFoundException(request.WorkflowId, request.PinnedVersionId.Value);
+        }
+
+        return (workflow, effectiveVersion);
+    }
+
+    private static WorkflowRunCoordinator PinCoordinator(
+        Workflow workflow, Func<Workflow, WorkflowRunCoordinator> coordinatorFor, out WorkflowRunCoordinator.AdmissionPin admissionPin)
+    {
+        var coordinator = coordinatorFor(workflow);
+        if (!coordinator.TryPinAdmission(out admissionPin))
+        {
+            coordinator = coordinatorFor(workflow);
+            if (!coordinator.TryPinAdmission(out admissionPin))
+                throw new InvalidOperationException("The workflow coordinator was retired during admission.");
+        }
+
+        return coordinator;
+    }
+
+    private async Task<WorkflowRunDecision> AcquireDecisionAsync(
+        WorkflowRunCoordinator coordinator, Workflow workflow, IWorkflowParkedSleepStore? parkedSleeps, Action? onQueued,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await coordinator.AcquireAsync(parkedSleeps, onQueued, cancellationToken).ConfigureAwait(false);
+        }
+        catch (WorkflowConcurrencyException ex)
+        {
+            await WriteAdmissionAuditAsync(workflow, WorkflowAuditEventKinds.RunDropped,
+                WorkflowAdmissionOutcomes.Errored, ex.Message, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task<WorkflowAdmissionResult> RefuseWithoutLeaseAsync(
+        WorkflowAdmissionRequest request, Workflow workflow, WorkflowRunDecision decision, CancellationToken cancellationToken)
+    {
+        var auditKind = decision.Outcome switch
+        {
+            WorkflowAdmissionOutcomes.Skipped => WorkflowAuditEventKinds.RunSkipped,
+            WorkflowAdmissionOutcomes.Dropped => WorkflowAuditEventKinds.RunDropped,
+            _ => WorkflowAuditEventKinds.RunSkipped
+        };
+        await WriteAdmissionAuditAsync(workflow, auditKind, decision.Outcome,
+            decision.Reason ?? decision.Outcome, cancellationToken).ConfigureAwait(false);
+
+        logger.RunNotStarted(request.WorkflowId, decision.Mode, decision.Outcome, decision.Reason);
+        return WorkflowAdmissionResult.Refused(decision.Outcome, decision.Reason);
+    }
+
+    private async Task RecordStartAsync(
+        WorkflowAdmissionRequest request, Workflow workflow, WorkflowRunDecision decision, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (decision.Outcome == WorkflowAdmissionOutcomes.Restarted)
+        {
+            await WriteAdmissionAuditAsync(workflow, WorkflowAuditEventKinds.RunRestarted,
+                decision.Outcome, "restart_mode_supersession", cancellationToken).ConfigureAwait(false);
+        }
+        else if (decision.Outcome == WorkflowAdmissionOutcomes.Queued)
+        {
+            await WriteAdmissionAuditAsync(workflow, WorkflowAuditEventKinds.RunQueued,
+                decision.Outcome, "queued_then_started", cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            metrics.RecordExecutionStarted();
+        }
+        catch (Exception metricEx)
+        {
+            logger.LogWarning(metricEx, "Workflow {WorkflowId}: the start of a run could not be counted.", request.WorkflowId);
         }
     }
 
