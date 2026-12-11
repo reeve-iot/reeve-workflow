@@ -63,6 +63,11 @@ version number. Removing or renaming a public member is a major change.
   methods: the comparison reads each canvas's nodes and edges, orders dependent entries and describes the field table
   in separate steps, and the text splice keeps its reading and its edits in small collaborators. Nothing a comparison
   reports, and no byte a rewrite produces, changes.
+- The lowering of a node's configuration values and edges, the draft analysis of a node, the helper-path reading of
+  stored texts, the conversion error of a wired input, the compile service's memoised answer and the root-canvas start and
+  reachability check and the sub-workflow reference check run in internal steps instead of one long method each. Nothing
+  a compilation, an analysis or a run produces changes: the program, the diagnostics, the error messages and the public
+  API are the same.
 
 ## [1.3.5] - 2026-12-11
 

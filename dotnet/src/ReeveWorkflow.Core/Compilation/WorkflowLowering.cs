@@ -195,20 +195,28 @@ public static partial class WorkflowCompiler
             var raw = node.Config![key];
             if (raw.ValueKind == JsonValueKind.String && IsExpressionText(raw.GetString()))
                 continue;
-            if (raw.ValueKind == JsonValueKind.String && raw.GetString() == string.Empty
-                && shape.ConfigurationFields.Any(f => f.Name == key && f.Type == ConfigFieldType.Enum))
+            if (IsEmptyEnumText(raw, shape, key))
             {
                 merged.Remove(key);
                 continue;
             }
 
-            var term = inputTerms.TryGetValue(key, out var input) ? input
-                : shape.Inputs.Any(p => p.Name == key) ? null : FieldTerm(shape, key);
-            if (term is not null && Coerced(raw, term, vocabulary) is { } value)
+            if (ConfigTerm(shape, inputTerms, key) is { } term && Coerced(raw, term, vocabulary) is { } value)
                 merged[key] = value.Value;
         }
 
         return merged;
+    }
+
+    private static bool IsEmptyEnumText(JsonElement raw, BlockShape shape, string key) =>
+        raw.ValueKind == JsonValueKind.String && raw.GetString() == string.Empty
+        && shape.ConfigurationFields.Any(f => f.Name == key && f.Type == ConfigFieldType.Enum);
+
+    private static PortTerm? ConfigTerm(BlockShape shape, Dictionary<string, PortTerm> inputTerms, string key)
+    {
+        if (inputTerms.TryGetValue(key, out var input))
+            return input;
+        return shape.Inputs.Any(p => p.Name == key) ? null : FieldTerm(shape, key);
     }
 
     private static CompiledEdge LowerEdge(
@@ -226,8 +234,7 @@ public static partial class WorkflowCompiler
                 continue;
             if (mapping.IsLiteral)
             {
-                if (inputTypes.ContainsKey(mapping.TargetInput) && !IsExpressionText(mapping.LiteralValue as string)
-                    && Coerced(JsonSerializer.SerializeToElement(mapping.LiteralValue, CoreJson.PlainAny), target, vocabulary) is { } value)
+                if (LiteralValue(mapping, target, inputTypes, vocabulary) is { } value)
                     literals[mapping.TargetInput] = value.Value;
                 continue;
             }
@@ -239,8 +246,7 @@ public static partial class WorkflowCompiler
                 continue;
             }
 
-            if (source?.FirstOrDefault(p => p.Name == mapping.SourceOutput) is { State: PortState.Typed, Term: { } from }
-                && vocabulary.IsAssignable(from, target) && vocabulary.ConversionOf(from, target) is { } conversion)
+            if (Conversion(source, mapping, target, vocabulary) is { } conversion)
                 conversions[mapping.TargetInput] = conversion;
         }
 
@@ -250,6 +256,24 @@ public static partial class WorkflowCompiler
             Literals = new ReadOnlyDictionary<string, object?>(literals),
             Projections = new ReadOnlyDictionary<string, CompiledProjection>(projections),
         };
+    }
+
+    private static StrongBox<object?>? LiteralValue(
+        WorkflowMappingDefinition mapping, PortTerm target, ReadOnlyDictionary<string, ClosedPortType> inputTypes,
+        WorkflowTypeVocabulary vocabulary)
+    {
+        if (inputTypes.ContainsKey(mapping.TargetInput) && !IsExpressionText(mapping.LiteralValue as string))
+            return Coerced(JsonSerializer.SerializeToElement(mapping.LiteralValue, CoreJson.PlainAny), target, vocabulary);
+        return null;
+    }
+
+    private static PortConversion? Conversion(
+        IReadOnlyList<EffectivePort>? source, WorkflowMappingDefinition mapping, PortTerm target, WorkflowTypeVocabulary vocabulary)
+    {
+        if (source?.FirstOrDefault(p => p.Name == mapping.SourceOutput) is { State: PortState.Typed, Term: { } from }
+            && vocabulary.IsAssignable(from, target) && vocabulary.ConversionOf(from, target) is { } conversion)
+            return conversion;
+        return null;
     }
 
     private static CompiledProjection? Projection(WorkflowProjection stored, PortTerm target, WorkflowTypeVocabulary vocabulary)
