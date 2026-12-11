@@ -7,6 +7,14 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- The lowering of a node's configuration values and edges, the draft analysis of a node, the helper-path reading of
+  stored texts, the conversion error of a wired input, the compile service's memoised answer and the root-canvas start and
+  reachability check and the sub-workflow reference check run in internal steps instead of one long method each. Nothing
+  a compilation, an analysis or a run produces changes: the program, the diagnostics, the error messages and the public
+  API are the same.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed

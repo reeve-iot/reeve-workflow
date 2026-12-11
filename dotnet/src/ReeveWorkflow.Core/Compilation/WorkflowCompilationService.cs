@@ -173,16 +173,7 @@ public sealed class WorkflowCompilationService
         var observed = current.Memo.Read(versionId);
         var hit = observed is not null && observed.DefinitionDigest == definitionDigest && observed.DependencyHash == dependencyHash;
         if (hit && (!needsProgram || !observed!.Verdict.IsValid || observed.Program is not null))
-        {
-            if (observed!.Saved)
-                return (observed.Verdict, true, observed.Program);
-
-            var retried = await SaveAsync(call.Inputs.Verdicts, observed.Verdict, cancellationToken).ConfigureAwait(false);
-            if (retried)
-                current.Memo.Replace(versionId, observed, observed.AsSaved());
-
-            return (observed.Verdict, retried, observed.Program);
-        }
+            return await ServeMemoisedAsync(call, current, versionId, observed!, cancellationToken).ConfigureAwait(false);
 
         var stored = hit ? observed!.Verdict
             : await FindStoredAsync(call.Inputs.Verdicts, versionId, definitionDigest, dependencyHash, cancellationToken).ConfigureAwait(false);
@@ -202,6 +193,19 @@ public sealed class WorkflowCompilationService
         current.Memo.Replace(versionId, observed, new MemoEntry(definitionDigest, dependencyHash, verdict, saved, program));
 
         return (verdict, saved, program);
+    }
+
+    private async Task<(CompilationVerdict Verdict, bool Saved, WorkflowProgram? Program)> ServeMemoisedAsync(
+        CallScope call, GenerationSnapshot current, Guid versionId, MemoEntry observed, CancellationToken cancellationToken)
+    {
+        if (observed.Saved)
+            return (observed.Verdict, true, observed.Program);
+
+        var retried = await SaveAsync(call.Inputs.Verdicts, observed.Verdict, cancellationToken).ConfigureAwait(false);
+        if (retried)
+            current.Memo.Replace(versionId, observed, observed.AsSaved());
+
+        return (observed.Verdict, retried, observed.Program);
     }
 
     /// <summary>What an import is told of a document not stored anywhere (before it is a version): the same read,
