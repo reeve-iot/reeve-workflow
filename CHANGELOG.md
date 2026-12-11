@@ -9,6 +9,12 @@ version number. Removing or renaming a public member is a major change.
 
 ### Changed
 
+- The grammar contract check in `tools/grammar` (`checkCoverage`), the `read-only-e2e` lint rule (client factory and import
+  judging) and the Python port-type name generator (`parse`, `check`) are split into smaller named steps. Nothing a
+  caller sees changes: same findings, same messages and same generated `contracts/port-type-names.tsv`.
+
+### Changed
+
 - `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
   pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
   stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
