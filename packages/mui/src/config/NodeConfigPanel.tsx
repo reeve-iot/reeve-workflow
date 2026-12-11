@@ -91,6 +91,12 @@ function editorFieldType(declared: string, closed: string | undefined, portTypes
   return literalFormOfType(writeTerm as PortTypeName, portTypes) === undefined && openTermLiteralType(writeTerm) === 'Json' ? 'Json' : writeTerm as PortTypeName
 }
 
+function expressionBodyOf(value: NodeConfigurationValue | undefined, field: BlockConfigField, prefix: string, hasExpressionEditor: boolean): string | null {
+  if (typeof value === 'string' && value.startsWith(prefix)) return value.slice(prefix.length)
+  const isBlank = value === undefined || value === null || value === ''
+  return isBlank && hasExpressionEditor && (field.defaultValue ?? '').startsWith(prefix) ? '' : null
+}
+
 interface WireLiteral {
   input: BlockPort
   edge: WorkflowEdge
@@ -296,6 +302,16 @@ export function NodeConfigPanel({
 
   const incomingEdges = edges.filter((e) => e.targetNodeId === node.id)
 
+  const renderProjection = (field: BlockConfigField, fieldType: PortTypeName, expressionBody: string) =>
+    custom.renderProjectionControl && (
+      <WiredJsonOutputs edges={incomingEdges}>
+        {(jsonOutputs) => jsonOutputs.length > 0 && custom.renderProjectionControl?.({
+          placement: 'configuration', node, blockType, fieldName: field.name, targetType: fieldType, jsonOutputs, expressionBody,
+          onExpressionChange: (body) => { setField(field.name, `${prefix}${body}`) },
+        })}
+      </WiredJsonOutputs>
+    )
+
   const renderField = (field: BlockConfigField) => {
     const wired = wireLiteralOf(field.name)
     if (wired !== undefined) return renderWireLiteral(wired)
@@ -315,15 +331,8 @@ export function NodeConfigPanel({
 
     const portTerm = context.portType === undefined ? undefined
       : closedTermOf(context.portType, field.name)
-    const writeTerm = context.portType === undefined ? undefined : portTerm ?? openTermLiteralType(context.portType)
-    const mapTerm = portTerm ?? context.portType
-    const fieldType = field.type === 'Enum' || writeTerm === undefined ? field.type
-      : mapTerm !== undefined && isMapTerm(mapTerm) ? (mapTerm as PortTypeName)
-      : literalFormOfType(writeTerm as PortTypeName, portTypes) === undefined && openTermLiteralType(writeTerm) === 'Json' ? 'Json'
-        : (writeTerm as PortTypeName)
-    const opensAsExpression = (value === undefined || value === null || value === '') && portValueEditor?.renderExpressionEditor !== undefined
-      && (field.defaultValue ?? '').startsWith(prefix)
-    const expressionBody = typeof value === 'string' && value.startsWith(prefix) ? value.slice(prefix.length) : opensAsExpression ? '' : null
+    const fieldType = field.type === 'Enum' || context.portType === undefined ? field.type : editorFieldType(context.portType, portTerm, portTypes)
+    const expressionBody = expressionBodyOf(value, field, prefix, portValueEditor?.renderExpressionEditor !== undefined)
     return (
       <Fragment key={`${node.id}:${field.name}`}>
         <PortValueEditor
@@ -346,14 +355,7 @@ export function NodeConfigPanel({
           onObjectChange={(value) => { setField(field.name, value) }}
           {...portValueEditor}
         />
-        {expressionBody !== null && custom.renderProjectionControl && (
-          <WiredJsonOutputs edges={incomingEdges}>
-            {(jsonOutputs) => jsonOutputs.length > 0 && custom.renderProjectionControl?.({
-              placement: 'configuration', node, blockType, fieldName: field.name, targetType: fieldType, jsonOutputs, expressionBody,
-              onExpressionChange: (body) => { setField(field.name, `${prefix}${body}`) },
-            })}
-          </WiredJsonOutputs>
-        )}
+        {expressionBody !== null && renderProjection(field, fieldType, expressionBody)}
         {nullFault([field.name])}
       </Fragment>
     )

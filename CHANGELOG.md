@@ -41,6 +41,12 @@ version number. Removing or renaming a public member is a major change.
   the workflow and of a sub-canvas, a catalogued block type, a placeholder for an unknown one) and draws its ports,
   clip paths, header, flash ring, markers and sub-canvas buttons in internal components instead of one function. The
   rendered output and the props are unchanged.
+- `NodeConfigPanel` in `@reeve-iot/workflow-mui` draws a configuration field with the control type of the shared
+  `editorFieldType` rule and reads an expression body in a helper, instead of repeating both inline in its field
+  renderer. What the panel draws and its props are unchanged.
+- `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
+  pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
+  stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
 
 ## [1.3.5] - 2026-12-11
 
