@@ -7,6 +7,15 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- The compiler's bind and node-check phases and the port type registry build their results in internal steps instead of
+  one long method each: the reports on a node's port type sites, type arguments and resolved port names, the checks of
+  its ports, required and typed configuration values, declared outputs and sub-canvases, and the registry's
+  validation, name claims, declarations, argument checks and widening rows. Nothing a compilation or a registration
+  produces changes: the diagnostics with their rule ids, messages and order, the refusals and the public API are the
+  same.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed
