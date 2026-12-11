@@ -7,6 +7,22 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.3.5] - 2026-12-11
+
+### Fixed
+
+- An expression whose variable reference holds only spaces, such as `${ }`, is refused as `expression-syntax` with the
+  message "empty variable reference", the way `${}` already was. The compiler used to accept it without a type or a
+  diagnostic and then failed in its lowering phase with a `compilation-fault`, whatever the node or configuration key
+  that held the expression.
+- `ExpressionPreviewService` answers such an expression with the same `expression-syntax` error instead of "a value the
+  expression reads has no term in this preview" without a rule id.
+
+### Upgrading
+
+No code changes. A saved workflow holding such an expression did not compile before and now reports the syntax error
+on its node.
+
 ## [1.3.4] - 2026-12-10
 
 `ReeveWorkflow.Core` binds a node's port types in a set of internal steps instead of one method of the compiler's

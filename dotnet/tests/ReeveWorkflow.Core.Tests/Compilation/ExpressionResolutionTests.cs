@@ -89,6 +89,30 @@ public class ExpressionResolutionTests
             .Which.Message.Should().Contain("position 8");
     }
 
+    [Theory]
+    [InlineData("start", "_designX", "expr:${ }")]
+    [InlineData("start", "Message", "expr:${   }")]
+    [InlineData("n1", "Message", "expr:${ }")]
+    [InlineData("n1", "Message", "expr:\"a\" + ${ }")]
+    [InlineData("n1", "_designX", "expr:${ } ?? 1")]
+    public void A_variable_reference_holding_only_spaces_is_refused_as_syntax_on_any_node_and_key(string nodeId, string key, string expression)
+    {
+        var start = new Dictionary<string, object?>();
+        var notify = new Dictionary<string, object?> { ["Message"] = "hello" };
+        (nodeId == "start" ? start : notify)[key] = expression;
+        var graph = Graph(
+            [Node("start", WorkflowGraphHelpers.WorkflowInputBlockTypeId, start), Node("n1", "notify", notify)],
+            [Edge("e1", "start", "n1")]);
+
+        var result = WorkflowCompiler.Compile(graph, Catalogue(
+            Shape(WorkflowGraphHelpers.WorkflowInputBlockTypeId),
+            Shape("notify", inputs: [("Message", PortValueType.String, true)])), CanvasSignature.Empty);
+
+        result.Fault.Should().BeNull();
+        result.Diagnostics.Should().ContainSingle().Which.Should().Match<CompilationDiagnostic>(d =>
+            d.RuleId == CompilationRules.ExpressionSyntax && d.NodeId == nodeId && d.Message.Contains("empty variable reference"));
+    }
+
     [Fact]
     public void A_previous_reference_to_a_node_already_refused_as_unresolved_does_not_cascade()
     {

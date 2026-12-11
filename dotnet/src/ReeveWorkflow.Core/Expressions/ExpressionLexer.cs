@@ -128,9 +128,9 @@ public sealed class ExpressionLexer
             if (c == '}')
             {
                 _pos++;
-                if (sb.Length == 0)
-                    throw new ExpressionSyntaxException("empty variable reference '${}'", start);
                 var path = sb.ToString();
+                if (string.IsNullOrWhiteSpace(path))
+                    throw new ExpressionSyntaxException($"empty variable reference '${{{path}}}'", start);
                 if (!ExpressionPath.IsWellFormed(path, out var why))
                     throw new ExpressionSyntaxException($"malformed variable reference '${{{path}}}': {why}", start);
                 return new Token(TokenKind.Variable, path, start);
