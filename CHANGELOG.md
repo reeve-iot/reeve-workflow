@@ -9,6 +9,9 @@ version number. Removing or renaming a public member is a major change.
 
 ### Changed
 
+- `WorkflowRunner` runs an admitted workflow in internal steps instead of one method: the attempt loop, the graph walk,
+  parking and the ending of each attempt. Nothing a run stores or does changes. A stored step stack trace names the
+  new internal methods below `RunCoreAsync`.
 - `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
   pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
   stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
