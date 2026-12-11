@@ -68,6 +68,11 @@ version number. Removing or renaming a public member is a major change.
   reachability check and the sub-workflow reference check run in internal steps instead of one long method each. Nothing
   a compilation, an analysis or a run produces changes: the program, the diagnostics, the error messages and the public
   API are the same.
+- The secret walk, the secret admission of a save, the debug session delete and state update, the editor's update, the
+  TryCatch block and the HttpRequest block do their work in internal steps instead of one method each. Nothing a caller
+  sees changes: the same entries are masked and protected, the same refusals carry the same messages, and the same rows
+  are written in the same order. A stored step stack trace of a failed HttpRequest block names the new internal helper
+  that raises the failure.
 
 ## [1.3.5] - 2026-12-11
 
