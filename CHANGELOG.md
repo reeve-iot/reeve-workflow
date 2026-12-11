@@ -12,6 +12,9 @@ version number. Removing or renaming a public member is a major change.
 - `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
   pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
   stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
+- `WorkflowRunCoordinator` admits a Restart trigger, a resumed run and a queued trigger in internal steps: waiting for
+  the permit and the cluster lock, checking the generations against the store and the local state, starting the run,
+  and the watch that stops a Restart run for a newer trigger. Nothing a caller sees changes.
 
 ## [1.3.5] - 2026-12-11
 
