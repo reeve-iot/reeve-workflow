@@ -416,6 +416,24 @@
       "refusal": "expression-syntax"
     },
     {
+      "id": "syntax-04",
+      "owner": "dbc.10",
+      "expression": "${ }",
+      "scope": "workflow",
+      "refusal": "expression-syntax",
+      "messageContains": "empty variable reference",
+      "position": 0
+    },
+    {
+      "id": "syntax-05",
+      "owner": "dbc.10",
+      "expression": "1 + ${   }",
+      "scope": "workflow",
+      "refusal": "expression-syntax",
+      "messageContains": "empty variable reference",
+      "position": 4
+    },
+    {
       "id": "add-01",
       "owner": "dbc.10",
       "expression": "1 + 2",

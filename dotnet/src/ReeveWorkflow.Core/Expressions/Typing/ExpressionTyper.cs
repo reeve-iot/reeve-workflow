@@ -80,7 +80,7 @@ internal sealed partial class TypingRun
     {
         switch (node)
         {
-            case VariableNode v when !string.IsNullOrWhiteSpace(v.Path):
+            case VariableNode v:
                 paths.Add((v.Path, v.Position));
                 break;
             case UnaryNode u:
