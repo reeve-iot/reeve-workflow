@@ -7,6 +7,16 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- `ReeveWorkflow.Abstractions` runs its longest methods in smaller internal steps: the port type parser reads a name
+  with a scanner of its own (heads, the key of a `Map`, the nullable marks, the closing brackets), the registration
+  records validate their name, CLR type, literal form, aliases, widening rows and allowed arguments one rule group at a
+  time, capability claims are checked one claim at a time, and the closed-type JSON read and write, the literal grading,
+  the repeated-member search and term equality each run per kind of value. Nothing a caller sees changes: the parse
+  results, error positions and messages, canonical names, refusal messages and their order, and the public API are the
+  same.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed

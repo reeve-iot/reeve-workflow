@@ -170,64 +170,79 @@ public sealed class ClosedPortType
         }
 
         if (ElementType is { } element)
-        {
-            if (json.ValueKind != JsonValueKind.Array)
-            {
-                reason = Describe(json);
-                return false;
-            }
-
-            var items = new List<object?>(json.GetArrayLength());
-            var index = 0;
-            foreach (var item in json.EnumerateArray())
-            {
-                if (!element.TryFromJson(item, out var read, out var why))
-                {
-                    reason = $"element {index} holding {why}";
-                    return false;
-                }
-
-                items.Add(read);
-                index++;
-            }
-
-            value = CreateList(items);
-            return true;
-        }
-
+            return TryFromJsonArray(json, element, out value, out reason);
         if (ValueType is { } member)
+            return TryFromJsonObject(json, member, out value, out reason);
+        return TryFromJsonLeaf(json, out value, out reason);
+    }
+
+    private bool TryFromJsonArray(JsonElement json, ClosedPortType element, out object? value, out string? reason)
+    {
+        value = null;
+        reason = null;
+        if (json.ValueKind != JsonValueKind.Array)
         {
-            if (json.ValueKind != JsonValueKind.Object)
+            reason = Describe(json);
+            return false;
+        }
+
+        var items = new List<object?>(json.GetArrayLength());
+        var index = 0;
+        foreach (var item in json.EnumerateArray())
+        {
+            if (!element.TryFromJson(item, out var read, out var why))
             {
-                reason = Describe(json);
+                reason = $"element {index} holding {why}";
                 return false;
             }
 
-            var members = new List<KeyValuePair<string, object?>>();
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in json.EnumerateObject())
-            {
-                if (!names.Add(property.Name))
-                {
-                    reason = "a repeated member name";
-                    return false;
-                }
-
-                if (!member.TryFromJson(property.Value, out var read, out var why))
-                {
-                    reason = $"a member holding {why}";
-                    return false;
-                }
-
-                members.Add(new(property.Name, read));
-            }
-
-            value = CreateMap(members);
-            return true;
+            items.Add(read);
+            index++;
         }
 
+        value = CreateList(items);
+        return true;
+    }
+
+    private bool TryFromJsonObject(JsonElement json, ClosedPortType member, out object? value, out string? reason)
+    {
+        value = null;
+        reason = null;
+        if (json.ValueKind != JsonValueKind.Object)
+        {
+            reason = Describe(json);
+            return false;
+        }
+
+        var members = new List<KeyValuePair<string, object?>>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in json.EnumerateObject())
+        {
+            if (!names.Add(property.Name))
+            {
+                reason = "a repeated member name";
+                return false;
+            }
+
+            if (!member.TryFromJson(property.Value, out var read, out var why))
+            {
+                reason = $"a member holding {why}";
+                return false;
+            }
+
+            members.Add(new(property.Name, read));
+        }
+
+        value = CreateMap(members);
+        return true;
+    }
+
+    private bool TryFromJsonLeaf(JsonElement json, out object? value, out string? reason)
+    {
+        reason = null;
         if (json.ValueKind is JsonValueKind.Object or JsonValueKind.Array && JsonMembers.FindRepeat(json) is { } repeat)
         {
+            value = null;
             reason = repeat.Reason;
             return false;
         }
@@ -390,8 +405,11 @@ public sealed class ClosedPortType
             return null;
         if (!IsContainer)
             return value is JsonElement json ? JsonMembers.FindRepeat(json) : null;
-        if (Members(this, value) is not { } top)
-            return null;
+        return Members(this, value) is { } top ? FirstRepeatBelow(top) : null;
+    }
+
+    private JsonRepeat? FirstRepeatBelow(IEnumerator<KeyValuePair<string?, object?>> top)
+    {
         var open = new Stack<(IEnumerator<KeyValuePair<string?, object?>> Items, ClosedPortType Type)>();
         open.Push((top, this));
         while (open.TryPeek(out var level))
@@ -452,37 +470,43 @@ public sealed class ClosedPortType
         Begin(writer, open, this, value);
         while (open.TryPeek(out var level))
         {
-            if (!level.Items.MoveNext())
+            if (level.Items.MoveNext())
             {
-                if (level.Type.ValueType is null)
-                    writer.WriteEndArray();
-                else
-                    writer.WriteEndObject();
-                open.Pop();
+                WriteMember(writer, open, level.Type, level.Items.Current);
                 continue;
             }
 
-            var (key, item) = level.Items.Current;
-            var element = level.Type.Inner!;
-            if (key is not null)
-                writer.WritePropertyName(key);
-            if (item is null)
-            {
-                if (!element.Term.IsNullable)
-                    throw new ArgumentException(key is null
-                        ? $"An element is null, and the element term '{element.Term}' is not nullable."
-                        : $"The member '{key}' is null, and the value term '{element.Term}' is not nullable.");
-                writer.WriteNullValue();
-            }
-            else if (!element.IsContainer)
-            {
-                element.WriteLeaf(writer, item);
-            }
+            if (level.Type.ValueType is null)
+                writer.WriteEndArray();
             else
-            {
-                Begin(writer, open, element, item);
-            }
+                writer.WriteEndObject();
+            open.Pop();
         }
+    }
+
+    private static void WriteMember(
+        Utf8JsonWriter writer, Stack<(IEnumerator<KeyValuePair<string?, object?>> Items, ClosedPortType Type)> open,
+        ClosedPortType type, KeyValuePair<string?, object?> entry)
+    {
+        var (key, item) = entry;
+        var element = type.Inner!;
+        if (key is not null)
+            writer.WritePropertyName(key);
+        if (item is null)
+            WriteNull(writer, element, key);
+        else if (!element.IsContainer)
+            element.WriteLeaf(writer, item);
+        else
+            Begin(writer, open, element, item);
+    }
+
+    private static void WriteNull(Utf8JsonWriter writer, ClosedPortType element, string? key)
+    {
+        if (!element.Term.IsNullable)
+            throw new ArgumentException(key is null
+                ? $"An element is null, and the element term '{element.Term}' is not nullable."
+                : $"The member '{key}' is null, and the value term '{element.Term}' is not nullable.");
+        writer.WriteNullValue();
     }
 
     private static void Begin(
