@@ -18,6 +18,9 @@ version number. Removing or renaming a public member is a major change.
 - `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
   pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
   stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
+- The port-type grammar reader (`parsePortTerm`), `portTermsEqual`, `termImplements`, `isLiteralOfTerm`, the registry's
+  registration and canonical-term steps and the repeated-member scan (`findRepeatedMember`) are split into smaller named
+  steps. Nothing a caller sees changes: same terms, same faults and positions, same answers and the same error messages.
 
 ## [1.3.5] - 2026-12-11
 

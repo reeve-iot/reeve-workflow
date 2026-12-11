@@ -34,31 +34,37 @@ function fits(value: unknown, form: PortLiteralForm): boolean {
 
 const isNull = (value: unknown): boolean => value === null || value === undefined
 
+type PendingLiteral = { value: unknown; term: PortTerm }
+
+const collectionMembers = (value: unknown): unknown[] | undefined => (Array.isArray(value) ? (value as unknown[]) : undefined)
+
+const mapMembers = (value: unknown): unknown[] | undefined =>
+  typeof value !== 'object' || Array.isArray(value) ? undefined : Object.values(value as Record<string, unknown>)
+
+function gradeContainer(item: PendingLiteral, node: PortTerm & { kind: 'constructor' }, work: PendingLiteral[]): boolean {
+  const members = node.name === 'Collection' ? collectionMembers(item.value) : mapMembers(item.value)
+  if (members === undefined) return false
+  for (const member of members) work.push({ value: member, term: node.argument })
+  return true
+}
+
+function gradeLevel(item: PendingLiteral, forms: PortLiteralForms, work: PendingLiteral[]): boolean {
+  const node = item.term
+  if (node.kind === 'parameter') return false
+  if (isNull(item.value)) return node.nullable
+  if (node.kind === 'null') return false
+  if (node.kind === 'constructor' && (node.name === 'Collection' || node.name === 'Map')) return gradeContainer(item, node, work)
+  const form = forms.literalFormOf(node.name)
+  return form !== undefined && fits(item.value, form)
+}
+
 /** Whether `value`, a JSON value as the stored-document reader makes it, is a literal of the closed `term`: `null` of a
  * nullable term and of no other, a `Collection` an array and a `Map` an object of literals of its argument, any other head by
  * its form. A repeated member name never reaches here: the reader refuses it. The backend's twin is `PortLiteralCoercion.IsLiteralOf`. */
 export function isLiteralOfTerm(value: unknown, term: PortTerm, forms: PortLiteralForms): boolean {
-  const work: { value: unknown; term: PortTerm }[] = [{ value, term }]
+  const work: PendingLiteral[] = [{ value, term }]
   for (let item = work.pop(); item !== undefined; item = work.pop()) {
-    const node = item.term
-    if (node.kind === 'parameter') return false
-    if (isNull(item.value)) {
-      if (!node.nullable) return false
-      continue
-    }
-    if (node.kind === 'null') return false
-    if (node.kind === 'constructor' && node.name === 'Collection') {
-      if (!Array.isArray(item.value)) return false
-      for (const element of item.value as unknown[]) work.push({ value: element, term: node.argument })
-      continue
-    }
-    if (node.kind === 'constructor' && node.name === 'Map') {
-      if (typeof item.value !== 'object' || Array.isArray(item.value)) return false
-      for (const member of Object.values(item.value as Record<string, unknown>)) work.push({ value: member, term: node.argument })
-      continue
-    }
-    const form = forms.literalFormOf(node.name)
-    if (form === undefined || !fits(item.value, form)) return false
+    if (!gradeLevel(item, forms, work)) return false
   }
   return true
 }
