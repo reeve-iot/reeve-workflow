@@ -90,6 +90,8 @@ jobs:
               - *workflows
               - *dotnet-files
               - '.github/sonarqube/**'
+              - '.github/workflows/**'
+              - 'renovate.json'
               - '.nvmrc'
               - 'package.json'
               - 'package-lock.json'

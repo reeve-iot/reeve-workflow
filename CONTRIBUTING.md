@@ -209,9 +209,9 @@ behind each job; when a job starts reading files from a new place, add that plac
 runs every job, and so does a run started by hand. A push to `main` is compared with the last green run on `main`, so
 areas changed by a run that was replaced or failed are tested by the next one. A job that is left out is skipped, which
 does not block a merge. The SonarQube Cloud analysis runs inside the `dotnet` job, so a change that reaches only the
-TypeScript packages is not analysed. Moving or deleting the root `README.md`, which `dotnet pack` includes, is not
-caught. A README under `packages/` or `examples/dispatch-host/` belongs to its package or host and runs the job that
-reads it.
+TypeScript packages is not analysed, and a change to any workflow file or to `renovate.json`, which the analysis reads,
+runs that job. Moving or deleting the root `README.md`, which `dotnet pack` includes, is not caught. A README under
+`packages/` or `examples/dispatch-host/` belongs to its package or host and runs the job that reads it.
 
 Keep a pull request to one concern: a refactor and a behaviour change in the same diff are two reviews. A breaking
 change (renaming an export, changing a signature, renaming a canonical port type) needs a major version and a
