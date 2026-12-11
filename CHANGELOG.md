@@ -18,22 +18,13 @@ version number. Removing or renaming a public member is a major change.
 - The port-type grammar reader (`parsePortTerm`), `portTermsEqual`, `termImplements`, `isLiteralOfTerm`, the registry's
   registration and canonical-term steps and the repeated-member scan (`findRepeatedMember`) are split into smaller named
   steps. Nothing a caller sees changes: same terms, same faults and positions, same answers and the same error messages.
-- `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
-  pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
-  stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
 - The stored-document reader in `@reeve-iot/workflow-core` reads in smaller named steps: the number digits, the string
   escapes, the value holder, and the object, key and port-list steps of the walk. Nothing a caller sees changes: same
   faults, locations and details, and the same port type sites in the same order.
-- `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
-  pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
-  stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
 - The editor's enum field check (`enumFieldFault`), node labels (`documentNodeLabels`), incoming variable listing
   (`computeIncomingVariables`), typed literal rewrite (`retypeNodeLiterals`), the loaded-document findings of
   `validateWorkflowFindings` and the edge mapping canonicalisation in the store are split into smaller named steps.
   Nothing a caller sees changes: same findings, labels, variables, rewrites and error messages.
-- `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
-  pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
-  stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
 - The editor's node validation (`validateNodes`) and branch output warnings (`validateBranchOutputs`) run as one named
   step per kind of finding and per wire instead of one long function each. Nothing a caller sees changes: the same
   findings, in the same order, with the same messages.
@@ -44,23 +35,14 @@ version number. Removing or renaming a public member is a major change.
 - `NodeConfigPanel` in `@reeve-iot/workflow-mui` draws a configuration field with the control type of the shared
   `editorFieldType` rule and reads an expression body in a helper, instead of repeating both inline in its field
   renderer. What the panel draws and its props are unchanged.
-- `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
-  pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
-  stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
 - `MappingDialog` in `@reeve-iot/workflow-mui` draws each target input in internal row components (the label, the
   mapping type, the source selector with its projection control, and one editor per kind of literal) instead of one
   callback, and picks the literal editor kind from a form and from a port type in two steps. What the dialog draws and
   its props are unchanged.
-- `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
-  pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
-  stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
 - `PortValueEditor` in `@reeve-iot/workflow-mui` picks its control in internal steps (the connection note, the host's
   expression editor, the refused literal, the host's type editor, then a map, enum, boolean, number, no-literal or text
   control) instead of one conditional chain, and works out the text an expression mode writes in a helper instead of
   inside the mode handler. What the editor draws, writes and its props are unchanged.
-- `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
-  pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
-  stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
 
 ## [1.3.5] - 2026-12-11
 
