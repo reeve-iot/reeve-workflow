@@ -110,41 +110,56 @@ public sealed class EfWorkflowSuspensionResumeStore(
         var speculative = new List<WorkflowSuspensionCandidate>();
         var next = after;
 
-        if (room > 0 && (kinds is null
-                || kinds.Contains(WorkflowSuspensionKind.WaitTemplate)
-                || kinds.Contains(WorkflowSuspensionKind.SubWorkflow)))
+        if (room > 0 && WantsTemplates(kinds))
         {
-            var templates = Parked(db, kinds)
-                .Where(row => (row.Kind == WorkflowSuspensionKind.WaitTemplate
-                               || row.Kind == WorkflowSuspensionKind.SubWorkflow)
-                              && row.TimeoutAtUtc > now);
-
-            if (byKey && after is { AfterSuspendedAtUtc: { } at, AfterSuspensionId: { } id })
-            {
-                templates = templates.Where(row => row.SuspendedAtUtc >= at
-                                                   && (row.SuspendedAtUtc > at || row.Id.CompareTo(id) > 0));
-            }
-
-            templates = templates.OrderBy(row => row.SuspendedAtUtc).ThenBy(row => row.Id);
-            if (!byKey)
-                templates = templates.Skip(after.Position);
-
-            speculative = await Candidates(templates.Take(room))
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            next = speculative.Count < room
-                ? WorkflowSuspensionScanCursor.Start
-                : !byKey
-                    ? new WorkflowSuspensionScanCursor(after.Position + speculative.Count)
-                    : new WorkflowSuspensionScanCursor(0)
-                    {
-                        AfterSuspendedAtUtc = speculative[^1].SuspendedAtUtc,
-                        AfterSuspensionId = speculative[^1].SuspensionId
-                    };
+            speculative = await ScanTemplatesAsync(db, kinds, byKey, after, now, room, cancellationToken).ConfigureAwait(false);
+            next = NextTemplateCursor(after, byKey, speculative, room);
         }
 
         return new WorkflowSuspensionScan(now, [.. due, .. speculative], next.Position) { NextCursor = next };
+    }
+
+    private static bool WantsTemplates(IReadOnlyCollection<WorkflowSuspensionKind>? kinds) =>
+        kinds is null
+        || kinds.Contains(WorkflowSuspensionKind.WaitTemplate)
+        || kinds.Contains(WorkflowSuspensionKind.SubWorkflow);
+
+    private static async Task<List<WorkflowSuspensionCandidate>> ScanTemplatesAsync(
+        WorkflowDbContext db, IReadOnlyCollection<WorkflowSuspensionKind>? kinds, bool byKey, WorkflowSuspensionScanCursor after,
+        DateTimeOffset now, int room, CancellationToken cancellationToken)
+    {
+        var templates = Parked(db, kinds)
+            .Where(row => (row.Kind == WorkflowSuspensionKind.WaitTemplate
+                           || row.Kind == WorkflowSuspensionKind.SubWorkflow)
+                          && row.TimeoutAtUtc > now);
+
+        if (byKey && after is { AfterSuspendedAtUtc: { } at, AfterSuspensionId: { } id })
+        {
+            templates = templates.Where(row => row.SuspendedAtUtc >= at
+                                               && (row.SuspendedAtUtc > at || row.Id.CompareTo(id) > 0));
+        }
+
+        templates = templates.OrderBy(row => row.SuspendedAtUtc).ThenBy(row => row.Id);
+        if (!byKey)
+            templates = templates.Skip(after.Position);
+
+        return await Candidates(templates.Take(room))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static WorkflowSuspensionScanCursor NextTemplateCursor(
+        WorkflowSuspensionScanCursor after, bool byKey, List<WorkflowSuspensionCandidate> speculative, int room)
+    {
+        if (speculative.Count < room)
+            return WorkflowSuspensionScanCursor.Start;
+        if (!byKey)
+            return new WorkflowSuspensionScanCursor(after.Position + speculative.Count);
+        return new WorkflowSuspensionScanCursor(0)
+        {
+            AfterSuspendedAtUtc = speculative[^1].SuspendedAtUtc,
+            AfterSuspensionId = speculative[^1].SuspensionId
+        };
     }
 
     /// <inheritdoc />

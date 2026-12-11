@@ -28,50 +28,10 @@ public sealed class EfWorkflowRestartGenerations(IServiceScopeFactory scopeFacto
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
 
-        async Task<bool> PeerIssuedFirstAsync()
-        {
-            db.ChangeTracker.Clear();
-            return await db.WorkflowRestartGenerations
-                .AnyAsync(row => row.WorkflowId == workflowId, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
         while (true)
         {
-            var issued = await db.WorkflowRestartGenerations
-                .AsNoTracking()
-                .Where(row => row.WorkflowId == workflowId)
-                .Select(row => (long?)row.Issued)
-                .FirstOrDefaultAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            long generation;
-            if (issued is not { } last)
-            {
-                generation = 1;
-                db.WorkflowRestartGenerations.Add(new WorkflowRestartGeneration(workflowId, generation, started: 0));
-                try
-                {
-                    await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (DbUpdateException)
-                {
-                    if (!await PeerIssuedFirstAsync().ConfigureAwait(false))
-                        throw;
-                    continue;
-                }
-                db.ChangeTracker.Clear();
-            }
-            else
-            {
-                generation = last + 1;
-                var won = await db.WorkflowRestartGenerations
-                    .Where(row => row.WorkflowId == workflowId && row.Issued == last)
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Issued, generation), cancellationToken)
-                    .ConfigureAwait(false);
-                if (won == 0)
-                    continue;
-            }
+            if (await TryClaimAsync(db, workflowId, cancellationToken).ConfigureAwait(false) is not { } generation)
+                continue;
 
             var now = await NowAsync(db, cancellationToken).ConfigureAwait(false);
             var forgetBefore = (now - ForgetLapsedAfter).ToUnixTimeMilliseconds();
@@ -84,6 +44,57 @@ public sealed class EfWorkflowRestartGenerations(IServiceScopeFactory scopeFacto
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return generation;
         }
+    }
+
+    private static async Task<long?> TryClaimAsync(WorkflowDbContext db, Guid workflowId, CancellationToken cancellationToken)
+    {
+        var issued = await db.WorkflowRestartGenerations
+            .AsNoTracking()
+            .Where(row => row.WorkflowId == workflowId)
+            .Select(row => (long?)row.Issued)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return issued is { } last
+            ? await TrySwapAsync(db, workflowId, last, cancellationToken).ConfigureAwait(false)
+            : await TryInsertFirstAsync(db, workflowId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<long?> TryInsertFirstAsync(WorkflowDbContext db, Guid workflowId, CancellationToken cancellationToken)
+    {
+        const long generation = 1;
+        db.WorkflowRestartGenerations.Add(new WorkflowRestartGeneration(workflowId, generation, started: 0));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException)
+        {
+            if (!await PeerIssuedFirstAsync(db, workflowId, cancellationToken).ConfigureAwait(false))
+                throw;
+            return null;
+        }
+
+        db.ChangeTracker.Clear();
+        return generation;
+    }
+
+    private static async Task<bool> PeerIssuedFirstAsync(WorkflowDbContext db, Guid workflowId, CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        return await db.WorkflowRestartGenerations
+            .AnyAsync(row => row.WorkflowId == workflowId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<long?> TrySwapAsync(WorkflowDbContext db, Guid workflowId, long last, CancellationToken cancellationToken)
+    {
+        var generation = last + 1;
+        var won = await db.WorkflowRestartGenerations
+            .Where(row => row.WorkflowId == workflowId && row.Issued == last)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Issued, generation), cancellationToken)
+            .ConfigureAwait(false);
+        return won == 0 ? null : generation;
     }
 
     /// <inheritdoc />

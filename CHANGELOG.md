@@ -7,6 +7,13 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- The EF Core package validates the engine options, scans a canvas for import validation, scans the parked suspensions,
+  issues a Restart generation and maps its JSON functions in internal steps instead of one method each. The same options
+  are refused with the same messages, the same SQL is sent and the same rows are stored. A stored step stack trace
+  names the new internal methods instead of the old ones.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed
