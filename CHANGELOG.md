@@ -47,6 +47,13 @@ version number. Removing or renaming a public member is a major change.
 - `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
   pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
   stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
+- `MappingDialog` in `@reeve-iot/workflow-mui` draws each target input in internal row components (the label, the
+  mapping type, the source selector with its projection control, and one editor per kind of literal) instead of one
+  callback, and picks the literal editor kind from a form and from a port type in two steps. What the dialog draws and
+  its props are unchanged.
+- `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
+  pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
+  stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
 
 ## [1.3.5] - 2026-12-11
 
