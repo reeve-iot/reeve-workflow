@@ -169,6 +169,200 @@ function JsonObjectField({ fieldName, label, rawValue, description, placeholder,
   )
 }
 
+type LiteralKind = PortLiteralForm['gradedAs'] | null | undefined
+
+const literalKindOf = (literalForm: PortLiteralForm | null | undefined, fieldType: PortTypeName | undefined): LiteralKind =>
+  literalForm === undefined ? kindOfName(fieldType) : (literalForm?.gradedAs ?? null)
+
+const isExpressionValue = (rawValue: unknown, expressionPrefix: string): boolean =>
+  typeof rawValue === 'string' && rawValue.startsWith(expressionPrefix)
+
+const isBlankValue = (rawValue: unknown): boolean => rawValue === undefined || rawValue === null || rawValue === ''
+
+const initialModeOf = (hasConnection: boolean, opensAsExpression: boolean): PortEditorMode =>
+  hasConnection ? 'connection' : opensAsExpression ? 'expression' : 'value'
+
+const isNumberDraftInvalid = (isNumeric: boolean, draft: string | null, kind: LiteralKind): boolean =>
+  isNumeric && draft !== null && draft !== '' && readExactNumber(draft, kind ?? undefined) === undefined
+
+const expressionModeValueOf = (rawValue: unknown, isExpression: boolean, isBoolean: boolean, expressionPrefix: string): string => {
+  if (isBoolean || (rawValue !== null && typeof rawValue === 'object')) return expressionPrefix
+  if (typeof rawValue === 'string' && !isExpression) return `${expressionPrefix}${rawValue}`
+  if (isBlankValue(rawValue)) return expressionPrefix
+  return `${expressionPrefix}${storedText(rawValue)}`
+}
+
+interface ValueControlInput {
+  mode: PortEditorMode
+  context: PortValueEditorContext
+  kind: LiteralKind
+  writeObject: ((value: JsonLiteral) => void) | undefined
+  onClear: (() => void) | undefined
+  secretValues: boolean
+  canProtectSecrets: boolean
+  renderExpressionEditor: PortValueEditorProps['renderExpressionEditor']
+  expressionBody: string
+  refused: boolean
+  storedValueRefusal: string | undefined
+  replace: () => void
+  hostEditor: ReactNode
+  isMap: boolean
+  isStringMap: boolean
+  stringMapRows: ReturnType<typeof readKeyValueRows> | undefined
+  numberDraft: string | null
+  setNumberDraft: (draft: string) => void
+  numberInvalid: boolean
+  textValue: string
+}
+
+function enumControl(p: ValueControlInput, allowedValues: readonly string[]) {
+  const { fieldName, label, rawValue, description, onChange: write } = p.context
+  const outside = enumStoredOutside(rawValue, allowedValues)
+  return (
+    <TextField
+      select fullWidth size="small" value={enumShown(rawValue, allowedValues)}
+      helperText={description ?? undefined}
+      slotProps={{ select: { native: true }, htmlInput: { 'data-testid': `port-value-input-${fieldName}`, 'aria-label': label } }}
+      onChange={(event) => {
+        if (event.target.value !== '') write(event.target.value)
+        else if (p.onClear) p.onClear()
+        else write('')
+      }}
+    >
+      <option value="" />
+      {outside !== undefined && <option value={outside} disabled>{outside} (not allowed)</option>}
+      {allowedValues.map((name) => <option key={name} value={name}>{name}</option>)}
+    </TextField>
+  )
+}
+
+function booleanControl(p: ValueControlInput) {
+  const { fieldName, label, rawValue, description, onChange: write } = p.context
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      <Switch
+        size="small"
+        checked={isTrueBooleanValue(rawValue)}
+        data-testid={`port-value-input-${fieldName}`}
+        slotProps={{ input: { 'aria-label': label } }}
+        onChange={(event) => { write(event.target.checked) }}
+      />
+      {description && <Typography variant="caption" color="text.secondary">{description}</Typography>}
+    </Box>
+  )
+}
+
+function numberControl(p: ValueControlInput) {
+  const { fieldName, description, placeholder, onChange: write } = p.context
+  return (
+    <TextField
+      fullWidth size="small" type="text" value={p.numberDraft ?? p.textValue}
+      placeholder={placeholder}
+      error={p.numberInvalid}
+      helperText={p.numberInvalid ? (
+        <span data-testid={`port-value-error-${fieldName}`} data-rule-id="literal-port-value-invalid">
+          This value cannot be read as {p.kind}.
+        </span>
+      ) : (description ?? undefined)}
+      slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `port-value-input-${fieldName}` } }}
+      onChange={(event) => {
+        p.setNumberDraft(event.target.value)
+        const number = readExactNumber(event.target.value, p.kind ?? undefined)
+        if (number !== undefined) write(number)
+      }}
+    />
+  )
+}
+
+function textControl(p: ValueControlInput) {
+  const { fieldName, description, placeholder, onChange: write } = p.context
+  return (
+    <TextField
+      fullWidth size="small" value={p.textValue} type="text"
+      placeholder={placeholder}
+      helperText={description ?? undefined}
+      slotProps={{ htmlInput: { 'data-testid': `port-value-input-${fieldName}` } }}
+      onChange={(event) => write(event.target.value)}
+    />
+  )
+}
+
+function mapControl(p: ValueControlInput, writeObject: (value: JsonLiteral) => void) {
+  const { fieldName, label, rawValue, description, placeholder, onChange: write } = p.context
+  if (p.isStringMap && p.stringMapRows !== undefined) {
+    return (
+      <KeyValueRowsField
+        fieldName={fieldName} label={label} rawValue={rawValue} description={description}
+        onObjectChange={writeObject} onClear={p.onClear ?? (() => { write('') })} secretValues={p.secretValues} canProtect={p.canProtectSecrets}
+      />
+    )
+  }
+  return (
+    <JsonObjectField
+      fieldName={fieldName} label={label} rawValue={rawValue}
+      description={description} placeholder={placeholder}
+      onChange={write} onObjectChange={writeObject} onClear={p.isMap ? p.onClear : undefined}
+    />
+  )
+}
+
+function literalControlOf(p: ValueControlInput) {
+  const { fieldType, allowedValues } = p.context
+  const holdsMap = (p.isStringMap && p.stringMapRows !== undefined) || p.kind === 'Json' || p.isMap
+  if (holdsMap && p.writeObject !== undefined) return mapControl(p, p.writeObject)
+  if (fieldType === 'Enum' && allowedValues) return enumControl(p, allowedValues)
+  if (p.kind === 'Boolean') return booleanControl(p)
+  if (p.kind === 'Number' || p.kind === 'Int') return numberControl(p)
+  if (p.kind === null) {
+    return (
+      <Typography variant="caption" color="text.secondary" data-testid={`port-value-none-${p.context.fieldName}`}>
+        This type takes no literal value. Connect a wire or write an expression.
+      </Typography>
+    )
+  }
+  return textControl(p)
+}
+
+function valueControlOf(p: ValueControlInput) {
+  if (p.mode === 'connection') {
+    return (
+      <Typography variant="caption" color="text.secondary">
+        Driven by an incoming connection. Disconnect the wire to edit a value.
+      </Typography>
+    )
+  }
+  if (p.mode === 'expression' && p.renderExpressionEditor) return p.renderExpressionEditor({ ...p.context, expressionBody: p.expressionBody })
+  if (p.refused) {
+    return (
+      <RefusedLiteral testId={`port-value-refused-${p.context.fieldName}`} value={p.context.rawValue} expected={p.storedValueRefusal ?? ''} onReplace={p.replace} />
+    )
+  }
+  if (p.hostEditor) return p.hostEditor
+  return literalControlOf(p)
+}
+
+function ModeToggle({ fieldName, mode, hasExpressionEditor, hasConnection, onChange }: {
+  fieldName: string
+  mode: PortEditorMode
+  hasExpressionEditor: boolean
+  hasConnection: boolean
+  onChange: (next: PortEditorMode | null) => void
+}) {
+  return (
+    <ToggleButtonGroup
+      size="small" exclusive value={mode}
+      onChange={(_, next: PortEditorMode | null) => onChange(next)}
+      aria-label={`${fieldName} input mode`} data-testid={`port-value-editor-mode-${fieldName}`}
+    >
+      <ToggleButton value="value" data-testid={`mode-value-${fieldName}`}>Value</ToggleButton>
+      {hasExpressionEditor && (
+        <ToggleButton value="expression" data-testid={`mode-expression-${fieldName}`}>Expression</ToggleButton>
+      )}
+      <ToggleButton value="connection" disabled={!hasConnection} data-testid={`mode-connection-${fieldName}`}>Connection</ToggleButton>
+    </ToggleButtonGroup>
+  )
+}
+
 /** Three-mode port editor: a literal, an expression, or driven by a wire. The Connection mode cannot be
  * chosen here — leaving it means removing the wire on the canvas. */
 export function PortValueEditor({
@@ -193,11 +387,10 @@ export function PortValueEditor({
   storedValueRefusal,
   valueTerm,
 }: PortValueEditorProps) {
-  const isExpression = typeof rawValue === 'string' && rawValue.startsWith(expressionPrefix)
-  const blank = rawValue === undefined || rawValue === null || rawValue === ''
+  const isExpression = isExpressionValue(rawValue, expressionPrefix)
   const opensAsExpression = isExpression
-    || (blank && renderExpressionEditor !== undefined && (placeholder ?? '').startsWith(expressionPrefix))
-  const [mode, setMode] = useState<PortEditorMode>(hasConnection ? 'connection' : opensAsExpression ? 'expression' : 'value')
+    || (isBlankValue(rawValue) && renderExpressionEditor !== undefined && (placeholder ?? '').startsWith(expressionPrefix))
+  const [mode, setMode] = useState<PortEditorMode>(initialModeOf(hasConnection, opensAsExpression))
   const [numberDraft, setNumberDraft] = useState<string | null>(null)
   const writtenTerm = valueTerm ?? fieldType
   const [written, setWritten] = useState<{ term: string | undefined; json: string } | null>(null)
@@ -214,7 +407,7 @@ export function PortValueEditor({
   const context: PortValueEditorContext = {
     fieldName, label, rawValue, fieldType, literalForm, required, description, placeholder, onChange: write, allowedValues,
   }
-  const kind = literalForm === undefined ? kindOfName(fieldType) : (literalForm?.gradedAs ?? null)
+  const kind = literalKindOf(literalForm, fieldType)
   const isNumeric = kind === 'Number' || kind === 'Int'
   const isBoolean = kind === 'Boolean'
   const isMap = fieldType !== undefined && isMapTerm(fieldType)
@@ -222,24 +415,20 @@ export function PortValueEditor({
   const stringMapRows = isStringMap ? readKeyValueRows(rawValue) : undefined
   const expressionBody = isExpression ? (rawValue as string).slice(expressionPrefix.length) : ''
 
+  const writeValueFromExpression = () => {
+    const body = (rawValue as string).slice(expressionPrefix.length)
+    if (isMap && body === '' && onClear) onClear()
+    else write(isBoolean ? body.trim() === 'true' : body)
+  }
+
   const changeMode = (next: PortEditorMode | null) => {
     if (!next || next === mode || next === 'connection') return
     setMode(next)
     if (next === 'value') {
-      if (isExpression) {
-        const body = (rawValue as string).slice(expressionPrefix.length)
-        if (isMap && body === '' && onClear) onClear()
-        else write(isBoolean ? body.trim() === 'true' : body)
-      }
+      if (isExpression) writeValueFromExpression()
       return
     }
-    if (isBoolean || (rawValue !== null && typeof rawValue === 'object')) {
-      write(expressionPrefix)
-      return
-    }
-    if (typeof rawValue === 'string' && !isExpression) write(`${expressionPrefix}${rawValue}`)
-    else if (rawValue === null || rawValue === undefined || rawValue === '') write(expressionPrefix)
-    else write(`${expressionPrefix}${storedText(rawValue)}`)
+    write(expressionModeValueOf(rawValue, isExpression, isBoolean, expressionPrefix))
   }
 
   const ownsStored = written !== null && written.term === writtenTerm && written.json === JSON.stringify(rawValue)
@@ -251,105 +440,22 @@ export function PortValueEditor({
     else write('')
   }
   const hostEditor = mode === 'value' && !refused ? (renderTypeEditor?.(context) ?? null) : null
-  const textValue = storedText(rawValue)
-  const numberInvalid = isNumeric && numberDraft !== null && numberDraft !== '' && readExactNumber(numberDraft, kind ?? undefined) === undefined
 
   return (
     <Box data-testid={`port-value-editor-${fieldName}`} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <Typography variant="caption">{label}{required ? ' *' : ''}</Typography>
-        <ToggleButtonGroup
-          size="small" exclusive value={mode}
-          onChange={(_, next: PortEditorMode | null) => changeMode(next)}
-          aria-label={`${fieldName} input mode`} data-testid={`port-value-editor-mode-${fieldName}`}
-        >
-          <ToggleButton value="value" data-testid={`mode-value-${fieldName}`}>Value</ToggleButton>
-          {renderExpressionEditor && (
-            <ToggleButton value="expression" data-testid={`mode-expression-${fieldName}`}>Expression</ToggleButton>
-          )}
-          <ToggleButton value="connection" disabled={!hasConnection} data-testid={`mode-connection-${fieldName}`}>Connection</ToggleButton>
-        </ToggleButtonGroup>
+        <ModeToggle
+          fieldName={fieldName} mode={mode} hasExpressionEditor={Boolean(renderExpressionEditor)} hasConnection={hasConnection}
+          onChange={changeMode}
+        />
       </Box>
 
-      {mode === 'connection' ? (
-        <Typography variant="caption" color="text.secondary">
-          Driven by an incoming connection. Disconnect the wire to edit a value.
-        </Typography>
-      ) : mode === 'expression' && renderExpressionEditor ? (
-        renderExpressionEditor({ ...context, expressionBody })
-      ) : refused ? (
-        <RefusedLiteral testId={`port-value-refused-${fieldName}`} value={rawValue} expected={storedValueRefusal ?? ''} onReplace={replace} />
-      ) : hostEditor ? (
-        hostEditor
-      ) : isStringMap && stringMapRows !== undefined && writeObject !== undefined ? (
-        <KeyValueRowsField
-          fieldName={fieldName} label={label} rawValue={rawValue} description={description}
-          onObjectChange={writeObject} onClear={onClear ?? (() => { write('') })} secretValues={secretValues} canProtect={canProtectSecrets}
-        />
-      ) : (kind === 'Json' || isMap) && writeObject !== undefined ? (
-        <JsonObjectField
-          fieldName={fieldName} label={label} rawValue={rawValue}
-          description={description} placeholder={placeholder}
-          onChange={write} onObjectChange={writeObject} onClear={isMap ? onClear : undefined}
-        />
-      ) : fieldType === 'Enum' && allowedValues ? (
-        <TextField
-          select fullWidth size="small" value={enumShown(rawValue, allowedValues)}
-          helperText={description ?? undefined}
-          slotProps={{ select: { native: true }, htmlInput: { 'data-testid': `port-value-input-${fieldName}`, 'aria-label': label } }}
-          onChange={(event) => {
-            if (event.target.value !== '') write(event.target.value)
-            else if (onClear) onClear()
-            else write('')
-          }}
-        >
-          <option value="" />
-          {enumStoredOutside(rawValue, allowedValues) !== undefined && (
-            <option value={enumStoredOutside(rawValue, allowedValues)} disabled>{enumStoredOutside(rawValue, allowedValues)} (not allowed)</option>
-          )}
-          {allowedValues.map((name) => <option key={name} value={name}>{name}</option>)}
-        </TextField>
-      ) : isBoolean ? (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Switch
-            size="small"
-            checked={isTrueBooleanValue(rawValue)}
-            data-testid={`port-value-input-${fieldName}`}
-            slotProps={{ input: { 'aria-label': label } }}
-            onChange={(event) => { write(event.target.checked) }}
-          />
-          {description && <Typography variant="caption" color="text.secondary">{description}</Typography>}
-        </Box>
-      ) : isNumeric ? (
-        <TextField
-          fullWidth size="small" type="text" value={numberDraft ?? textValue}
-          placeholder={placeholder}
-          error={numberInvalid}
-          helperText={numberInvalid ? (
-            <span data-testid={`port-value-error-${fieldName}`} data-rule-id="literal-port-value-invalid">
-              This value cannot be read as {kind}.
-            </span>
-          ) : (description ?? undefined)}
-          slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `port-value-input-${fieldName}` } }}
-          onChange={(event) => {
-            setNumberDraft(event.target.value)
-            const number = readExactNumber(event.target.value, kind ?? undefined)
-            if (number !== undefined) write(number)
-          }}
-        />
-      ) : kind === null ? (
-        <Typography variant="caption" color="text.secondary" data-testid={`port-value-none-${fieldName}`}>
-          This type takes no literal value. Connect a wire or write an expression.
-        </Typography>
-      ) : (
-        <TextField
-          fullWidth size="small" value={textValue} type="text"
-          placeholder={placeholder}
-          helperText={description ?? undefined}
-          slotProps={{ htmlInput: { 'data-testid': `port-value-input-${fieldName}` } }}
-          onChange={(event) => write(event.target.value)}
-        />
-      )}
+      {valueControlOf({
+        mode, context, kind, writeObject, onClear, secretValues, canProtectSecrets, renderExpressionEditor, expressionBody, refused,
+        storedValueRefusal, replace, hostEditor, isMap, isStringMap, stringMapRows, numberDraft, setNumberDraft,
+        numberInvalid: isNumberDraftInvalid(isNumeric, numberDraft, kind), textValue: storedText(rawValue),
+      })}
     </Box>
   )
 }
