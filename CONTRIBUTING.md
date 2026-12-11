@@ -198,9 +198,17 @@ every pull request:
 
 - `node`: `npm ci`, `tsc -b`, the test type-check, vitest, `npm pack --dry-run` for the four packages, and vitest
   again on React 18.
-- `dotnet`: build, pack and the tests that need no Docker.
+- `dotnet`: build, pack and the tests that need no Docker, with the SonarQube Cloud analysis.
 - `dotnet-docker`: the example host's Docker tests.
 - `e2e-editor`: the editor end-to-end suite.
+
+Each job runs only when a path it depends on changed: a change to the documentation alone runs none of them, a change
+to the .NET code leaves `node` out unless the TypeScript tests read the file, and a change to the packages leaves the
+.NET jobs out. The `changes` job in `ci.yml` lists the paths behind each job; when a job starts reading files from a
+new place, add that place to its list. A change to `ci.yml` runs every job, and so does a run started by hand. A push
+to `main` is compared with the last green run on `main`, so areas changed by a run that was replaced or failed are
+tested by the next one. A job that is left out reports success. The SonarQube Cloud analysis runs inside the `dotnet`
+job, so a change that reaches only the TypeScript packages is not analysed.
 
 Keep a pull request to one concern: a refactor and a behaviour change in the same diff are two reviews. A breaking
 change (renaming an export, changing a signature, renaming a canonical port type) needs a major version and a
