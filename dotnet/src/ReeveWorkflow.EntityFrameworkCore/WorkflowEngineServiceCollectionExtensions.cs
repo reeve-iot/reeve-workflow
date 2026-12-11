@@ -223,6 +223,14 @@ public static class WorkflowEngineServiceCollectionExtensions
 
     private static void Validate(WorkflowEngineOptions options)
     {
+        ValidateRecovery(options);
+        ValidateRunStateWrites(options);
+        ValidateLimits(options);
+        ValidateSleepAndWaker(options);
+    }
+
+    private static void ValidateRecovery(WorkflowEngineOptions options)
+    {
         if (options.Recovery.AbandonedAfter <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(options), options.Recovery.AbandonedAfter,
@@ -246,7 +254,10 @@ public static class WorkflowEngineServiceCollectionExtensions
                     + "is still executing reclaimed by a peer and run a second time.");
             }
         }
+    }
 
+    private static void ValidateRunStateWrites(WorkflowEngineOptions options)
+    {
         if (options.RunStateWriteMode is null)
             throw new ArgumentNullException(nameof(options), "RunStateWriteMode is required; the default is EveryBlock.");
 
@@ -258,7 +269,10 @@ public static class WorkflowEngineServiceCollectionExtensions
             throw new ArgumentOutOfRangeException(
                 nameof(options), options.RunStateWriteMode.Interval, tooLong);
         }
+    }
 
+    private static void ValidateLimits(WorkflowEngineOptions options)
+    {
         if (options.MaxRecordedSteps <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(options), options.MaxRecordedSteps,
@@ -282,7 +296,10 @@ public static class WorkflowEngineServiceCollectionExtensions
             throw new ArgumentOutOfRangeException(nameof(options), options.Recovery.SweepInterval,
                 "Recovery.SweepInterval must be positive.");
         }
+    }
 
+    private static void ValidateSleepAndWaker(WorkflowEngineOptions options)
+    {
         if (options.DurableSleep.ParkWhenAtLeast is { } park && park <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(options), park,
@@ -295,7 +312,6 @@ public static class WorkflowEngineServiceCollectionExtensions
             throw new ArgumentException(
                 "Waker.Kinds is empty, so no pass would move anything. Use null for every kind.", nameof(options));
         }
-
 
         if (options.DurableSleep.ParkWhenAtLeast is not null
             && (!options.Waker.Enabled || options.Waker.Kinds?.Contains(WorkflowSuspensionKind.Sleep) == false))

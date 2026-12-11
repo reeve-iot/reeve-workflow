@@ -134,6 +134,13 @@ public sealed class WorkflowCatalog(
     private void ScanCanvas(
         WorkflowDefinition canvas, List<string> missingBlocks, Dictionary<string, HashSet<string>> references)
     {
+        ScanNodes(canvas, missingBlocks, references);
+        ScanConnections(canvas, references);
+    }
+
+    private void ScanNodes(
+        WorkflowDefinition canvas, List<string> missingBlocks, Dictionary<string, HashSet<string>> references)
+    {
         foreach (var node in canvas.Nodes)
         {
             if (BoundaryBlockShapes.IsBoundary(node.BlockTypeId))
@@ -146,15 +153,14 @@ public sealed class WorkflowCatalog(
                 continue;
             }
 
-            var portTypeByName = factory.Inputs.ToDictionary(p => p.Name, p => p.Type, StringComparer.OrdinalIgnoreCase);
+            var portTypeByName = PortTypesByName(factory);
             foreach (var (name, value) in node.Config ?? [])
-            {
-                var reachesMap = portTypeByName.TryGetValue(name, out var declared) && HoldsMap(declared);
-                foreach (var id in IdsIn(value, reachesMap))
-                    RememberReference(portTypeByName, name, id, references);
-            }
+                RememberLiteral(portTypeByName, name, value, references);
         }
+    }
 
+    private void ScanConnections(WorkflowDefinition canvas, Dictionary<string, HashSet<string>> references)
+    {
         var byId = new Dictionary<string, WorkflowNodeDefinition>(StringComparer.Ordinal);
         foreach (var node in canvas.Nodes)
             byId.TryAdd(node.Id, node);
@@ -168,14 +174,21 @@ public sealed class WorkflowCatalog(
                 continue;
             }
 
-            var portTypeByName = factory.Inputs.ToDictionary(p => p.Name, p => p.Type, StringComparer.OrdinalIgnoreCase);
+            var portTypeByName = PortTypesByName(factory);
             foreach (var mapping in WorkflowGraphHelpers.ReadMappings(mappings).Where(m => m.IsLiteral))
-            {
-                var reachesMap = portTypeByName.TryGetValue(mapping.TargetInput, out var declared) && HoldsMap(declared);
-                foreach (var id in IdsIn(mapping.LiteralValue, reachesMap))
-                    RememberReference(portTypeByName, mapping.TargetInput, id, references);
-            }
+                RememberLiteral(portTypeByName, mapping.TargetInput, mapping.LiteralValue, references);
         }
+    }
+
+    private static Dictionary<string, PortValueType> PortTypesByName(IWorkflowBlockFactory factory) =>
+        factory.Inputs.ToDictionary(p => p.Name, p => p.Type, StringComparer.OrdinalIgnoreCase);
+
+    private static void RememberLiteral(
+        Dictionary<string, PortValueType> portTypeByName, string name, object? value, Dictionary<string, HashSet<string>> references)
+    {
+        var reachesMap = portTypeByName.TryGetValue(name, out var declared) && HoldsMap(declared);
+        foreach (var id in IdsIn(value, reachesMap))
+            RememberReference(portTypeByName, name, id, references);
     }
 
     private static IEnumerable<string> IdsIn(object? value, bool objects) => value switch
