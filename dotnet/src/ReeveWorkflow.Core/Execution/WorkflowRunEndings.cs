@@ -20,46 +20,70 @@ internal static class WorkflowRunEndings
         }
         else
         {
-            var threw = false;
-            for (var write = 1; ; write++)
-            {
-                try
-                {
-                    written = await store.CompleteIfOwnedAsync(
-                        id, replicaId, ending.RowStatus, ending.RowReason, CancellationToken.None).ConfigureAwait(false);
-                    break;
-                }
-                catch (Exception ex) when (write < EndingWrites)
-                {
-                    threw = true;
-                    logger.EndingRunStateRowFailed(ex, id, ending.RowStatus);
-                    await Task.Delay(TimeSpan.FromMilliseconds(100 * write)).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Failed to end run state row {StateExecutionId} as {Status}.", id, ending.RowStatus);
-                    switch (await ReadBackAsync(store, id, ending, replicaId, logger).ConfigureAwait(false))
-                    {
-                        case ReadBack.Landed:
-                            return ending;
-                        case ReadBack.NotEndedHere:
-                        case ReadBack.Unreadable:
-                            return ending with { TryAgain = false, RowWriteFailed = true };
-                    }
-
-                    written = false;
-                    threw = false;
-                    break;
-                }
-            }
-
-            if (!written && threw && await ReadBackAsync(store, id, ending, replicaId, logger).ConfigureAwait(false) == ReadBack.Landed)
-                return ending;
+            var attempt = await CompleteWithRetriesAsync(store, id, ending, replicaId, logger).ConfigureAwait(false);
+            if (attempt.Settled is { } settled)
+                return settled;
+            written = attempt.Written;
         }
 
         if (written)
             return released is not null ? ending with { ReleasedRow = released } : ending;
 
+        return await ExplainUnwrittenAsync(store, id, ending, replicaId, logger).ConfigureAwait(false);
+    }
+
+    private readonly record struct CompleteAttempt(bool Written, WorkflowRunEnding? Settled);
+
+    private static async Task<CompleteAttempt> CompleteWithRetriesAsync(
+        IWorkflowRunStateStore store, Guid id, WorkflowRunEnding ending, string? replicaId, ILogger logger)
+    {
+        bool written;
+        var threw = false;
+        for (var write = 1; ; write++)
+        {
+            try
+            {
+                written = await store.CompleteIfOwnedAsync(
+                    id, replicaId, ending.RowStatus, ending.RowReason, CancellationToken.None).ConfigureAwait(false);
+                break;
+            }
+            catch (Exception ex) when (write < EndingWrites)
+            {
+                threw = true;
+                logger.EndingRunStateRowFailed(ex, id, ending.RowStatus);
+                await Task.Delay(TimeSpan.FromMilliseconds(100 * write)).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to end run state row {StateExecutionId} as {Status}.", id, ending.RowStatus);
+                return await SettleAfterFailedWriteAsync(store, id, ending, replicaId, logger).ConfigureAwait(false);
+            }
+        }
+
+        if (!written && threw && await ReadBackAsync(store, id, ending, replicaId, logger).ConfigureAwait(false) == ReadBack.Landed)
+            return new CompleteAttempt(false, ending);
+
+        return new CompleteAttempt(written, null);
+    }
+
+    private static async Task<CompleteAttempt> SettleAfterFailedWriteAsync(
+        IWorkflowRunStateStore store, Guid id, WorkflowRunEnding ending, string? replicaId, ILogger logger)
+    {
+        switch (await ReadBackAsync(store, id, ending, replicaId, logger).ConfigureAwait(false))
+        {
+            case ReadBack.Landed:
+                return new CompleteAttempt(false, ending);
+            case ReadBack.NotEndedHere:
+            case ReadBack.Unreadable:
+                return new CompleteAttempt(false, ending with { TryAgain = false, RowWriteFailed = true });
+            default:
+                return new CompleteAttempt(false, null);
+        }
+    }
+
+    private static async Task<WorkflowRunEnding> ExplainUnwrittenAsync(
+        IWorkflowRunStateStore store, Guid id, WorkflowRunEnding ending, string? replicaId, ILogger logger)
+    {
         var loss = await WorkflowRunOwnership.ExplainAsync(store, id, null, replicaId, logger, CancellationToken.None)
             .ConfigureAwait(false);
         if (loss is not (WorkflowRunOwnershipLoss.ReclaimedByPeer or WorkflowRunOwnershipLoss.Released))
