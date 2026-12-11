@@ -7,6 +7,11 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- `WorkflowSuspensionWaker` runs a pass, a retake of an abandoned take and the check of a parked condition in internal
+  steps instead of single long methods. Nothing a pass reads, takes, resumes or logs changes.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed
