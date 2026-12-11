@@ -7,6 +7,16 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- `ReeveWorkflow.Core` runs its longest JSONPath and expression methods in smaller internal steps: the wildcard and
+  slice selectors by direction and kind of value, the string literal of a JSONPath query character by character, the
+  expression lexer's punctuation through a table of single characters and two helpers for the two-character operators,
+  the path splitter of a variable reference by piece, index and separator, `ExpressionPreviewService.PreviewAsync` as
+  one step per phase (host namespaces, syntax, local time zone, helper values, typing and evaluation), the read lookup
+  per namespace kind, and the conversion of collections and maps. Nothing a caller sees changes: the same values, errors,
+  positions and messages, and the same public API.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed

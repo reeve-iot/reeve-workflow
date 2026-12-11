@@ -148,52 +148,92 @@ public sealed class ExpressionPreviewService
         var typeVocabulary = ExpressionNamespaceValues.VocabularyOf(services);
         var baseContext = ResolveContext(contextScope);
         var referencedNamespaces = ReferencedNamespaces(expression);
-        var relevant = _namespaceRegistrations.Where(registration => referencedNamespaces.Contains(registration.Namespace)).ToArray();
-        IReadOnlyCollection<ExpressionNamespaceBinding> resolvers;
-        try
-        {
-            resolvers = await WorkflowExpressionNamespaces.MergeResolversAsync(
-                relevant, new ExpressionNamespaceScope(services, null, null, null), cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return new ExpressionPreviewResult(false, null, null,
-                new ExpressionPreviewError($"Could not resolve host expression namespaces: {ex.Message}", 0, null), 0);
-        }
-        var shared = resolvers.Select(r => r.Resolver.Namespace).FirstOrDefault(name => baseContext.Namespaces.Contains(name));
-        if (shared is not null)
-            return new ExpressionPreviewResult(false, null, null,
-                new ExpressionPreviewError(
-                    $"Namespace '{shared}' is both set on this scope's preview context and registered by the host; keep one.",
-                    0, null), 0);
+        var resolved = await ResolveHostNamespacesAsync(referencedNamespaces, services, cancellationToken).ConfigureAwait(false);
+        if (resolved.Failure is { } resolveFailure)
+            return resolveFailure;
+        var resolvers = resolved.Value!;
+        if (SharedNamespaceFailure(baseContext, resolvers) is { } sharedFailure)
+            return sharedFailure;
         var context = baseContext.WithNamespaces(resolvers, typeVocabulary);
         var body = expression ?? string.Empty;
         if (ExpressionSource.IsExpression(body)) body = ExpressionSource.Strip(body);
-        try { _ = ExpressionSyntaxCache.ParseCached(body); }
-        catch (ExpressionSyntaxException ex)
-        {
-            return new ExpressionPreviewResult(false, null, null,
-                new ExpressionPreviewError(ex.Message, ex.Position, ex.Suggestion, CompilationRules.ExpressionSyntax), 0);
-        }
+        if (SyntaxFailure(body) is { } syntaxFailure)
+            return syntaxFailure;
         var localNow = context.LocalNow;
         if (_readsHostZone && !context.LocalNowPinned && referencedNamespaces.Contains("now"))
         {
-            TimeZoneInfo? zone;
-            try
-            {
-                zone = await WorkflowHomeTimeZone.ResolveAsync(_timeZone!, _resolveTimeZone, services, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                return new ExpressionPreviewResult(false, null, null,
-                    new ExpressionPreviewError($"Could not resolve the host's time zone: {ex.Message}", 0, null), 0);
-            }
-            if (zone is null)
-                return new ExpressionPreviewResult(false, null, null,
-                    new ExpressionPreviewError("The host has no time zone to read local time in.", 0, null), 0);
-            localNow = TimeZoneInfo.ConvertTime(context.Now, zone);
+            var zoned = await ConvertToHostZoneAsync(context, services, cancellationToken).ConfigureAwait(false);
+            if (zoned.Failure is { } zoneFailure)
+                return zoneFailure;
+            localNow = zoned.Value;
         }
+        return await TypeAndEvaluateAsync(body, context, localNow, cancellationToken).ConfigureAwait(false);
+    }
+
+    private readonly record struct Step<T>(T? Value, ExpressionPreviewResult? Failure);
+
+    private static ExpressionPreviewResult Failed(ExpressionPreviewError error) => new(false, null, null, error, 0);
+
+    private async Task<Step<IReadOnlyCollection<ExpressionNamespaceBinding>>> ResolveHostNamespacesAsync(
+        HashSet<string> referencedNamespaces, IServiceProvider services, CancellationToken cancellationToken)
+    {
+        var relevant = _namespaceRegistrations.Where(registration => referencedNamespaces.Contains(registration.Namespace)).ToArray();
+        try
+        {
+            var resolvers = await WorkflowExpressionNamespaces.MergeResolversAsync(
+                relevant, new ExpressionNamespaceScope(services, null, null, null), cancellationToken).ConfigureAwait(false);
+            return new(resolvers, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new(null, Failed(new ExpressionPreviewError($"Could not resolve host expression namespaces: {ex.Message}", 0, null)));
+        }
+    }
+
+    private static ExpressionPreviewResult? SharedNamespaceFailure(
+        ExpressionContext baseContext, IReadOnlyCollection<ExpressionNamespaceBinding> resolvers)
+    {
+        var shared = resolvers.Select(r => r.Resolver.Namespace).FirstOrDefault(name => baseContext.Namespaces.Contains(name));
+        return shared is null
+            ? null
+            : Failed(new ExpressionPreviewError(
+                $"Namespace '{shared}' is both set on this scope's preview context and registered by the host; keep one.",
+                0, null));
+    }
+
+    private static ExpressionPreviewResult? SyntaxFailure(string body)
+    {
+        try
+        {
+            _ = ExpressionSyntaxCache.ParseCached(body);
+            return null;
+        }
+        catch (ExpressionSyntaxException ex)
+        {
+            return Failed(new ExpressionPreviewError(ex.Message, ex.Position, ex.Suggestion, CompilationRules.ExpressionSyntax));
+        }
+    }
+
+    private async Task<Step<DateTimeOffset>> ConvertToHostZoneAsync(
+        ExpressionContext context, IServiceProvider services, CancellationToken cancellationToken)
+    {
+        TimeZoneInfo? zone;
+        try
+        {
+            zone = await WorkflowHomeTimeZone.ResolveAsync(_timeZone!, _resolveTimeZone, services, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new(default, Failed(new ExpressionPreviewError($"Could not resolve the host's time zone: {ex.Message}", 0, null)));
+        }
+        if (zone is null)
+            return new(default, Failed(new ExpressionPreviewError("The host has no time zone to read local time in.", 0, null)));
+        return new(TimeZoneInfo.ConvertTime(context.Now, zone), null);
+    }
+
+    private HashSet<HelperPath> HelperPathsIn(string body)
+    {
         var paths = new HashSet<HelperPath>();
         try
         {
@@ -201,29 +241,46 @@ public sealed class ExpressionPreviewService
                 if (ExpressionPath.TrySplit(token.Text, ExpressionKeyShapes.For(_namespaceRegistrations), out var parts, out _) && parts.Namespace == "helper")
                     paths.Add(new HelperPath(parts.Key));
         }
-        catch (ExpressionSyntaxException) { }
+        catch (ExpressionSyntaxException)
+        {
+            return paths;
+        }
+        return paths;
+    }
+
+    private async Task<ExpressionPreviewResult> TypeAndEvaluateAsync(
+        string body, ExpressionContext context, DateTimeOffset localNow, CancellationToken cancellationToken)
+    {
+        var paths = HelperPathsIn(body);
         try
         {
             var checks = paths.Count == 0 ? new Dictionary<HelperPath, NamespacePathCheckAnswer>()
                 : await context.Helper.CheckAsync(paths, cancellationToken).ConfigureAwait(false);
             var typed = ExpressionTyper.Type(ExpressionSyntaxCache.ParseCached(body), TypingScope(context, checks));
-            IReadOnlyDictionary<HelperPath, object?> helpers;
-            if (typed.Tree is { } tree && tree.HelperPaths.Count > 0)
-            {
-                try { helpers = await context.Helper.ReadAsync(tree.HelperPaths, cancellationToken).ConfigureAwait(false); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    return new ExpressionPreviewResult(false, null, null,
-                        new ExpressionPreviewError($"Reading helper values failed: {ex.Message}", 0, null, WorkflowErrorCodes.ExpressionRuntimeError), 0);
-                }
-            }
-            else helpers = new Dictionary<HelperPath, object?>();
-            return Evaluate(body, context, localNow, checks, helpers);
+            var helpers = await ReadHelperValuesAsync(typed.Tree, context, cancellationToken).ConfigureAwait(false);
+            if (helpers.Failure is { } helperFailure)
+                return helperFailure;
+            return Evaluate(body, context, localNow, checks, helpers.Value!);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new ExpressionPreviewResult(false, null, null,
-                new ExpressionPreviewError($"Could not resolve helper values: {ex.Message}", 0, null), 0);
+            return Failed(new ExpressionPreviewError($"Could not resolve helper values: {ex.Message}", 0, null));
+        }
+    }
+
+    private static async Task<Step<IReadOnlyDictionary<HelperPath, object?>>> ReadHelperValuesAsync(
+        TypedExpression? tree, ExpressionContext context, CancellationToken cancellationToken)
+    {
+        if (tree is null || tree.HelperPaths.Count == 0)
+            return new(new Dictionary<HelperPath, object?>(), null);
+        try
+        {
+            return new(await context.Helper.ReadAsync(tree.HelperPaths, cancellationToken).ConfigureAwait(false), null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new(null, Failed(new ExpressionPreviewError(
+                $"Reading helper values failed: {ex.Message}", 0, null, WorkflowErrorCodes.ExpressionRuntimeError)));
         }
     }
 
