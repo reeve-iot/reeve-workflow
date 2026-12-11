@@ -7,6 +7,13 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- `BlockNode` in `@reeve-iot/workflow-mui` derives the ports it draws in internal steps (the entry and exit anchors of
+  the workflow and of a sub-canvas, a catalogued block type, a placeholder for an unknown one) and draws its ports,
+  clip paths, header, flash ring, markers and sub-canvas buttons in internal components instead of one function. The
+  rendered output and the props are unchanged.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed
