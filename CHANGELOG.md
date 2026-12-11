@@ -12,6 +12,9 @@ version number. Removing or renaming a public member is a major change.
 - `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
   pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
   stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
+- The stored-document reader in `@reeve-iot/workflow-core` reads in smaller named steps: the number digits, the string
+  escapes, the value holder, and the object, key and port-list steps of the walk. Nothing a caller sees changes: same
+  faults, locations and details, and the same port type sites in the same order.
 
 ## [1.3.5] - 2026-12-11
 
