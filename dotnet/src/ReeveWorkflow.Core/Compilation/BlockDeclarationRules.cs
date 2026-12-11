@@ -41,15 +41,23 @@ internal static class BlockDeclarationRules
                 return new($"type parameter '{name}'", "is declared more than once");
             if (!foldedNames.Add(name))
                 return new($"type parameter '{name}'", "differs only in case from another parameter, which a port type cannot tell apart");
-            if (UnknownConstraint(parameter) is { } constraint)
+            if (UnknownConstraint(parameter) is (true, var constraint))
                 return new($"type parameter '{name}'", $"is constrained by '{constraint}', which is not a capability");
         }
 
         return null;
     }
 
-    private static string? UnknownConstraint(WorkflowTypeParameter parameter) =>
-        parameter.Constraints.FirstOrDefault(constraint => !TypeParameterConstraints.Known.Contains(constraint, StringComparer.Ordinal));
+    private static (bool Found, string? Name) UnknownConstraint(WorkflowTypeParameter parameter)
+    {
+        foreach (var constraint in parameter.Constraints)
+        {
+            if (!TypeParameterConstraints.Known.Contains(constraint, StringComparer.Ordinal))
+                return (true, constraint);
+        }
+
+        return (false, null);
+    }
 
     private static IEnumerable<(string? Branch, PortShape Port, Position Position)> DeclaredPorts(BlockShape shape)
     {
