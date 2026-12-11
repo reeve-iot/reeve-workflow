@@ -55,6 +55,10 @@ version number. Removing or renaming a public member is a major change.
   evidence and literals, the canonical form of a term, the closed type of a term and the block declaration rules. Nothing
   a compilation produces changes: the types, conversions, diagnostics with their rule ids, messages and order, and the
   public API are the same.
+- `ReeveWorkflow.Core` reads a stored document in smaller internal steps: the walk over the kind table checks one
+  member, one value kind and one configuration entry at a time instead of in three long methods, the lexer scans one
+  token and one escaped string through separate steps, and the number check reads the exponent and the digits
+  separately. Nothing a read refuses, accepts or reports changes.
 
 ## [1.3.5] - 2026-12-11
 
