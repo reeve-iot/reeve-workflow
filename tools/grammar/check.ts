@@ -95,6 +95,27 @@ export const testName = (title: string): string => title.replace(TAGS, ' ').repl
 export const rowsNamedBy = (title: string): string[] =>
   (title.match(TAGS) ?? []).filter((tag) => tag.startsWith('@row:')).map((tag) => tag.slice('@row:'.length))
 
+const isBlank = (value: string | undefined): boolean => value === undefined || value === ''
+
+const testedRowReason = (row: ContractRow, named: ReadonlyMap<string, readonly string[]>): string | undefined => {
+  if (isBlank(row.test)) return `${row.state} needs the name of a test`
+  const test = row.test as string
+  const names = named.get(test)
+  if (names === undefined) return `no test in the suite is named '${test}'`
+  if (!names.includes(row.id)) return `the test '${test}' does not name @row:${row.id}`
+  if (row.state === 'hostSlot' && isBlank(row.slot)) return 'hostSlot needs the slot it is authored through'
+  return undefined
+}
+
+const rowReason = (row: ContractRow, named: ReadonlyMap<string, readonly string[]>, release: boolean): string | undefined => {
+  if (!STATES.has(row.state)) return `'${row.state}' is not a state a row may hold`
+  if (TESTED.has(row.state)) return testedRowReason(row, named)
+  if (row.state === 'deferred') return isBlank(row.why) ? 'deferred needs a why saying what is not supported yet' : undefined
+  if (row.state === 'exempt') return EXEMPT.includes(row.id) ? undefined : `exempt is only for ${listed(EXEMPT)}`
+  if (release && row.state === 'gap') return 'a gap row may not reach the release'
+  return undefined
+}
+
 export function checkCoverage(contract: Contract, coverage: Coverage): Failure[] {
   const failures: Failure[] = []
   const rows = rowsOf(contract)
@@ -112,36 +133,8 @@ export function checkCoverage(contract: Contract, coverage: Coverage): Failure[]
   }
 
   for (const row of rows) {
-    if (!STATES.has(row.state)) {
-      failures.push({ row: row.id, reason: `'${row.state}' is not a state a row may hold` })
-      continue
-    }
-    if (TESTED.has(row.state)) {
-      if (row.test === undefined || row.test === '') {
-        failures.push({ row: row.id, reason: `${row.state} needs the name of a test` })
-        continue
-      }
-      const names = named.get(row.test)
-      if (names === undefined) {
-        failures.push({ row: row.id, reason: `no test in the suite is named '${row.test}'` })
-        continue
-      }
-      if (!names.includes(row.id)) {
-        failures.push({ row: row.id, reason: `the test '${row.test}' does not name @row:${row.id}` })
-        continue
-      }
-      if (row.state === 'hostSlot' && (row.slot === undefined || row.slot === '')) {
-        failures.push({ row: row.id, reason: 'hostSlot needs the slot it is authored through' })
-      }
-    } else if (row.state === 'deferred') {
-      if (row.why === undefined || row.why === '') {
-        failures.push({ row: row.id, reason: 'deferred needs a why saying what is not supported yet' })
-      }
-    } else if (row.state === 'exempt') {
-      if (!EXEMPT.includes(row.id)) failures.push({ row: row.id, reason: `exempt is only for ${listed(EXEMPT)}` })
-    } else if (coverage.release && row.state === 'gap') {
-      failures.push({ row: row.id, reason: 'a gap row may not reach the release' })
-    }
+    const reason = rowReason(row, named, coverage.release)
+    if (reason !== undefined) failures.push({ row: row.id, reason })
   }
 
   return failures

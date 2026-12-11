@@ -212,26 +212,33 @@ export default {
           }
         }
 
+        function isBoundClientFactoryCall(identifier) {
+          const call = identifier.parent
+          const declarator = call.parent
+          return isCallee(identifier) && declarator.type === 'VariableDeclarator'
+            && declarator.init === call && declarator.id.type === 'Identifier' && declarator.parent.kind === 'const'
+        }
+
+        function isClientOperationCall(identifier) {
+          const member = identifier.parent
+          return isMemberObject(identifier) && !member.computed && member.property.type === 'Identifier'
+            && CLIENT_OPERATIONS.includes(member.property.name) && isCallee(member)
+        }
+
+        function judgeClientUses(declarator) {
+          for (const client of sourceCode.getDeclaredVariables(declarator)) {
+            for (const use of client.references) {
+              if (use.init) continue
+              if (!isClientOperationCall(use.identifier)) report(use.identifier, 'client-call')
+            }
+          }
+        }
+
         function judgeClientFactory(specifier) {
           for (const variable of sourceCode.getDeclaredVariables(specifier)) {
             for (const reference of variable.references) {
-              const call = reference.identifier.parent
-              const declarator = call.parent
-              const bound = isCallee(reference.identifier) && declarator.type === 'VariableDeclarator'
-                && declarator.init === call && declarator.id.type === 'Identifier' && declarator.parent.kind === 'const'
-              if (!bound) {
-                report(reference.identifier, 'client-call')
-                continue
-              }
-              for (const client of sourceCode.getDeclaredVariables(declarator)) {
-                for (const use of client.references) {
-                  if (use.init) continue
-                  const member = use.identifier.parent
-                  const called = isMemberObject(use.identifier) && !member.computed && member.property.type === 'Identifier'
-                    && CLIENT_OPERATIONS.includes(member.property.name) && isCallee(member)
-                  if (!called) report(use.identifier, 'client-call')
-                }
-              }
+              if (isBoundClientFactoryCall(reference.identifier)) judgeClientUses(reference.identifier.parent.parent)
+              else report(reference.identifier, 'client-call')
             }
           }
         }
@@ -255,10 +262,14 @@ export default {
           const names = values.filter((specifier) => specifier.type === 'ImportSpecifier')
             .map((specifier) => [specifier, specifierName(specifier.imported)])
           judgeModule(node.source, node.source.value, names, whole)
-          if (isClientModule && node.source.value === '@reeve-iot/workflow-client') {
+          collectClientImports(node.source.value, names)
+        }
+
+        function collectClientImports(spec, names) {
+          if (isClientModule && spec === '@reeve-iot/workflow-client') {
             for (const [specifier, name] of names) if (name === 'createWorkflowClient') clientFactories.push(specifier)
           }
-          if (isClientModuleSpec(node.source.value)) {
+          if (isClientModuleSpec(spec)) {
             for (const [specifier, name] of names) if (CLIENT_CALLS.has(name)) clientCallers.push(specifier)
           }
         }
