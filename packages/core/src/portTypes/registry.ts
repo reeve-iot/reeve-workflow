@@ -22,6 +22,10 @@ function chainOf(term: PortTerm): PortTerm[] {
   return chain
 }
 
+const upper = (text: string): string => text.replace(/[a-z]/g, (c) => c.toUpperCase())
+
+const compareConstructorNames = (a: string, b: string): number => (upper(a) < upper(b) ? -1 : upper(a) > upper(b) ? 1 : 0)
+
 const frozen = (definition: PortTypeConstructorDefinition): PortTypeConstructorDefinition =>
   Object.freeze({
     name: definition.name,
@@ -55,23 +59,32 @@ export function createPortTypeRegistry(
 
   const clash = (message: string): Error => new Error(`${PORT_TYPE_NAME_CLASH}: ${message}`)
 
-  const register = (def: PortTypeDefinition): void => {
+  const refuseBuiltInMap = (def: PortTypeDefinition): void => {
     if (isBuiltInMap(def.name)) throw new Error(`${PORT_TYPE_REGISTRATION_INVALID}: Port type '${def.name}' cannot be registered: ${BUILT_IN_MAP}.`)
     const mapAlias = (def.aliases ?? []).find(isBuiltInMap)
     if (mapAlias !== undefined) {
       throw new Error(`${PORT_TYPE_REGISTRATION_INVALID}: Port type '${def.name}' cannot be registered: alias '${mapAlias}': ${BUILT_IN_MAP}.`)
     }
+  }
+
+  const parseDefinitionName = (def: PortTypeDefinition): PortTypeNameTerm => {
     const parsed = parsePortTypeName(def.name)
     if (!parsed.ok) {
       throw new Error(`${PORT_TYPE_REGISTRATION_INVALID}: Port type '${def.name}' cannot be registered: ${describePortTypeSyntaxError(def.name, parsed)}`)
     }
-    if (byCanonical.has(def.name)) throw clash(`Duplicate port type '${def.name}'.`)
-    const taken = (key: string): boolean => byAlias.has(key) || collectionElements.has(key)
-    if (parsed.depth >= 1) {
-      const key = foldAsciiCase(parsed.element)
-      if (taken(key)) throw clash(`Port type '${def.name}' cannot be registered: '${parsed.element}' is already declared.`)
-      collectionElements.set(key, { name: def.name, depth: parsed.depth })
+    return parsed
+  }
+
+  const claimCollectionElement = (def: PortTypeDefinition, parsed: PortTypeNameTerm): void => {
+    if (parsed.depth < 1) return
+    const key = foldAsciiCase(parsed.element)
+    if (byAlias.has(key) || collectionElements.has(key)) {
+      throw clash(`Port type '${def.name}' cannot be registered: '${parsed.element}' is already declared.`)
     }
+    collectionElements.set(key, { name: def.name, depth: parsed.depth })
+  }
+
+  const claimAliases = (def: PortTypeDefinition, parsed: PortTypeNameTerm): void => {
     for (const alias of parsed.depth === 0 ? [def.name, ...(def.aliases ?? [])] : (def.aliases ?? [])) {
       const key = foldAsciiCase(alias)
       const owner = byAlias.get(key)
@@ -81,24 +94,37 @@ export function createPortTypeRegistry(
       }
       byAlias.set(key, def.name)
     }
-    if (parsed.depth === 0 && !isLibraryAtom(def.name)) {
-      atomClaims.set(foldAsciiCase(def.name), new Set(def.implements))
-      if (def.literal != null) atomForms.set(foldAsciiCase(def.name), Object.freeze({ ...def.literal }))
-    }
+  }
+
+  const recordAtomVocabulary = (def: PortTypeDefinition, parsed: PortTypeNameTerm): void => {
+    if (parsed.depth !== 0 || isLibraryAtom(def.name)) return
+    atomClaims.set(foldAsciiCase(def.name), new Set(def.implements))
+    if (def.literal != null) atomForms.set(foldAsciiCase(def.name), Object.freeze({ ...def.literal }))
+  }
+
+  const register = (def: PortTypeDefinition): void => {
+    refuseBuiltInMap(def)
+    const parsed = parseDefinitionName(def)
+    if (byCanonical.has(def.name)) throw clash(`Duplicate port type '${def.name}'.`)
+    claimCollectionElement(def, parsed)
+    claimAliases(def, parsed)
+    recordAtomVocabulary(def, parsed)
     byCanonical.set(def.name, def)
     ordered.push(def)
   }
 
-  for (const def of definitions) register(def)
-  for (const def of ordered) {
-    if (def.collection === false) continue
+  const addCompanion = (def: PortTypeDefinition): void => {
+    if (def.collection === false) return
     const parsed = parsePortTypeName(def.name)
-    if (!parsed.ok || parsed.depth !== 0) continue
+    if (!parsed.ok || parsed.depth !== 0) return
     companions.set(foldAsciiCase(def.name), {
       name: formatPortTypeName(1, def.name),
       displayName: def.displayName === undefined ? undefined : `Collection of ${def.displayName}`,
     })
   }
+
+  for (const def of definitions) register(def)
+  for (const def of ordered) addCompanion(def)
   const listed = [...ordered, ...companions.values()]
 
   const resolve = (term: PortTypeNameTerm): Term => {
@@ -119,27 +145,27 @@ export function createPortTypeRegistry(
     const key = foldAsciiCase(name)
     return byAlias.has(key) || collectionElements.has(key)
   }
-  for (const definition of hostConstructors) {
+  const parseAllowedArgument = (definition: PortTypeConstructorDefinition, argument: string): PortTerm => {
+    const parsed = parsePortTerm(argument, 'document')
+    if (!parsed.ok) throw new Error(`${PORT_TYPE_REGISTRATION_INVALID}: Port type constructor '${definition.name}' cannot be registered: allowed argument '${argument}' is not a closed term.`)
+    return parsed.term
+  }
+
+  const registerConstructor = (definition: PortTypeConstructorDefinition): void => {
     const refuse = (why: string): Error => clash(`Port type constructor '${definition.name}' cannot be registered: ${why}.`)
     const key = foldAsciiCase(definition.name)
     if (isBuiltInMap(definition.name)) throw new Error(`${PORT_TYPE_REGISTRATION_INVALID}: Port type constructor '${definition.name}' cannot be registered: ${BUILT_IN_MAP}.`)
     if (constructorsByName.has(key)) throw refuse('a constructor of that name is already registered')
     if (atomIsKnown(definition.name)) throw refuse('a port type of that name is already registered')
-    const allowed = definition.allowedArguments.map((argument) => {
-      const parsed = parsePortTerm(argument, 'document')
-      if (!parsed.ok) throw new Error(`${PORT_TYPE_REGISTRATION_INVALID}: Port type constructor '${definition.name}' cannot be registered: allowed argument '${argument}' is not a closed term.`)
-      return parsed.term
-    })
+    const allowed = definition.allowedArguments.map((argument) => parseAllowedArgument(definition, argument))
     constructorClaims.set(key, new Set(definition.implements))
     if (definition.literal != null) constructorForms.set(key, Object.freeze({ ...definition.literal }))
     constructorsByName.set(key, { definition: frozen(definition), allowed })
   }
+  for (const definition of hostConstructors) registerConstructor(definition)
 
-  const upper = (text: string): string => text.replace(/[a-z]/g, (c) => c.toUpperCase())
   const sortedConstructors = Object.freeze(
-    [...constructorsByName.values()]
-      .map((entry) => entry.definition)
-      .sort((a, b) => (upper(a.name) < upper(b.name) ? -1 : upper(a.name) > upper(b.name) ? 1 : 0)),
+    [...constructorsByName.values()].map((entry) => entry.definition).sort((a, b) => compareConstructorNames(a.name, b.name)),
   )
 
   const refusalOf = (term: PortTerm): PortTermRefusal | undefined => {
@@ -157,25 +183,33 @@ export function createPortTypeRegistry(
     return undefined
   }
 
+  const canonicalAtom = (name: string): PortTerm => {
+    const resolved = resolve({ ok: true, depth: 0, element: name })
+    let rebuilt: PortTerm = { kind: 'atom', name: resolved.element, nullable: false }
+    for (let level = 0; level < resolved.depth; level++) rebuilt = { kind: 'constructor', name: 'Collection', argument: rebuilt, nullable: false }
+    return rebuilt
+  }
+
+  const canonicalConstructor = (node: PortTerm & { kind: 'constructor' }, argument: PortTerm): PortTerm => {
+    const head = node.name === 'Collection' || node.name === 'Map' ? undefined : constructorsByName.get(foldAsciiCase(node.name))?.definition.name
+    return {
+      kind: 'constructor', name: head ?? node.name, ...(node.key === undefined ? {} : { key: { kind: 'atom', name: 'String', nullable: false } }),
+      argument, nullable: false,
+    }
+  }
+
+  const canonicalLevel = (node: PortTerm, inner: PortTerm | undefined): PortTerm => {
+    if (node.kind === 'atom') return canonicalAtom(node.name)
+    if (node.kind === 'constructor') return canonicalConstructor(node, inner as PortTerm)
+    return node.kind === 'null' ? node : { ...node, nullable: false }
+  }
+
   const canonicalTerm = (term: PortTerm): PortTerm => {
     const chain = chainOf(term)
     let inner: PortTerm | undefined
     for (let i = chain.length - 1; i >= 0; i--) {
       const node = chain[i] as PortTerm
-      let rebuilt: PortTerm
-      if (node.kind === 'atom') {
-        const resolved = resolve({ ok: true, depth: 0, element: node.name })
-        rebuilt = { kind: 'atom', name: resolved.element, nullable: false }
-        for (let level = 0; level < resolved.depth; level++) rebuilt = { kind: 'constructor', name: 'Collection', argument: rebuilt, nullable: false }
-      } else if (node.kind === 'constructor') {
-        const head = node.name === 'Collection' || node.name === 'Map' ? undefined : constructorsByName.get(foldAsciiCase(node.name))?.definition.name
-        rebuilt = {
-          kind: 'constructor', name: head ?? node.name, ...(node.key === undefined ? {} : { key: { kind: 'atom', name: 'String', nullable: false } }),
-          argument: inner as PortTerm, nullable: false,
-        }
-      } else {
-        rebuilt = node.kind === 'null' ? node : { ...node, nullable: false }
-      }
+      const rebuilt = canonicalLevel(node, inner)
       inner = node.kind !== 'null' && node.nullable ? { ...rebuilt, nullable: true } : rebuilt
     }
     return inner as PortTerm

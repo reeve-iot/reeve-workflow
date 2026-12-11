@@ -89,6 +89,120 @@ function illegalCharacter(text: string, position: number): PortTypeSyntaxError {
 /** The term of the literal `null`: assignable to every nullable term and to nothing else. */
 export const NULL_PORT_TERM: PortTerm = { kind: 'null', nullable: true }
 
+type Head = { name: string; key?: MapKey }
+
+type ReadStep =
+  | { readonly step: 'head'; readonly head: Head; readonly next: number }
+  | { readonly step: 'leaf'; readonly name: string; readonly parameter: boolean; readonly next: number }
+
+type ReadHeads = { heads: Head[]; leaf: string; parameter: boolean; next: number }
+
+type ReadClosings = { nullable: boolean[]; next: number }
+
+const isTermStop = (c: string): boolean => c === '<' || c === '>' || c === '?'
+
+function readIdentEnd(text: string, start: number, follows: string): number | PortTypeSyntaxError {
+  if (!isIdentStart(text.charAt(start))) return illegalCharacter(text, start)
+  let end = start + 1
+  while (end < text.length && isIdentPart(text.charAt(end))) end++
+  if (end < text.length && !follows.includes(text.charAt(end))) return illegalCharacter(text, end)
+  return end
+}
+
+function readParameter(text: string, at: number, declaration: boolean): ReadStep | PortTypeSyntaxError {
+  if (!declaration) return illegalCharacter(text, at)
+  const start = at + 1
+  if (start >= text.length || isTermStop(text.charAt(start))) return refuse('ExpectedTypeName', start)
+  const end = readIdentEnd(text, start, '<>?')
+  if (typeof end !== 'number') return end
+  if (text.charAt(end) === '<') return refuse('UnexpectedOpen', end)
+  return { step: 'leaf', name: text.slice(start, end), parameter: true, next: end }
+}
+
+function refuseReservedName(ident: string, at: number, opens: boolean): PortTypeSyntaxError | undefined {
+  if (ident === KEYWORD) {
+    return opens ? undefined : refuse('CollectionWithoutBracket', at, 'write Collection<T> with the type of its elements')
+  }
+  if (foldAsciiCase(ident).startsWith('collection')) {
+    return refuse('ReservedCollectionPrefix', at, 'write Collection<T> with the type of its elements')
+  }
+  if (ident === MAP_KEYWORD && !opens) return refuse('MapWithoutBracket', at, 'write Map<String,V> with the type of its values')
+  return undefined
+}
+
+function readStep(text: string, at: number, declaration: boolean): ReadStep | PortTypeSyntaxError {
+  if (at >= text.length) return refuse('ExpectedTypeName', at)
+  const first = text.charAt(at)
+  if (isTermStop(first)) return refuse('ExpectedTypeName', at)
+  if (first === '$') return readParameter(text, at, declaration)
+  const end = readIdentEnd(text, at, '<>?')
+  if (typeof end !== 'number') return end
+  const ident = text.slice(at, end)
+  const opens = text.charAt(end) === '<'
+  const refused = refuseReservedName(ident, at, opens)
+  if (refused !== undefined) return refused
+  if (ident === MAP_KEYWORD) {
+    const key = readMapKey(text, end + 1, declaration)
+    if ('fault' in key) return key.fault
+    return { step: 'head', head: { name: MAP_KEYWORD, key: key.term }, next: key.next }
+  }
+  return opens ? { step: 'head', head: { name: ident }, next: end + 1 } : { step: 'leaf', name: ident, parameter: false, next: end }
+}
+
+function readHeads(text: string, declaration: boolean): ReadHeads | PortTypeSyntaxError {
+  const heads: Head[] = []
+  let at = 0
+  for (;;) {
+    const read = readStep(text, at, declaration)
+    if ('fault' in read) return read
+    if (read.step === 'leaf') return { heads, leaf: read.name, parameter: read.parameter, next: read.next }
+    heads.push(read.head)
+    at = read.next
+  }
+}
+
+function unexpectedAt(text: string, at: number): PortTypeSyntaxError {
+  const c = text.charAt(at)
+  return c === '>' ? refuse('UnexpectedClose', at) : c === '<' ? refuse('UnexpectedOpen', at) : illegalCharacter(text, at)
+}
+
+function readNullable(text: string, at: number): { question: boolean; next: number } | PortTypeSyntaxError {
+  if (text.charAt(at) !== '?') return { question: false, next: at }
+  const next = at + 1
+  if (text.charAt(next) === '?') return refuse('DoubleNullable', next)
+  return { question: true, next }
+}
+
+function readClose(text: string, at: number): number | PortTypeSyntaxError {
+  if (at >= text.length) return refuse('MissingClose', at)
+  return text.charAt(at) === '>' ? at + 1 : unexpectedAt(text, at)
+}
+
+function readClosings(text: string, start: number, levels: number): ReadClosings | PortTypeSyntaxError {
+  const nullable: boolean[] = []
+  let at = start
+  for (let level = 0; level <= levels; level++) {
+    const opened = level === 0 ? at : readClose(text, at)
+    if (typeof opened !== 'number') return opened
+    const read = readNullable(text, opened)
+    if ('fault' in read) return read
+    nullable.push(read.question)
+    at = read.next
+  }
+  return { nullable, next: at }
+}
+
+function buildTerm(read: ReadHeads, nullable: readonly boolean[]): PortTerm {
+  let term: PortTerm = { kind: read.parameter ? 'parameter' : 'atom', name: read.leaf, nullable: nullable[0] === true }
+  for (let k = 0; k < read.heads.length; k++) {
+    const head = read.heads[read.heads.length - 1 - k]
+    term = {
+      kind: 'constructor', name: head?.name ?? '', ...(head?.key === undefined ? {} : { key: head.key }), argument: term, nullable: nullable[k + 1] === true,
+    }
+  }
+  return term
+}
+
 /** Reads a port type as written, with no trimming and no repair, under `grammar` (`document` by default). Iterative,
  * so a name of any depth parses without growing the stack. `null` and `undefined` are `Absent`, `''` is `Empty`. */
 export function parsePortTerm(
@@ -98,93 +212,12 @@ export function parsePortTerm(
   if (text === null || text === undefined) return refuse('Absent', 0)
   if (text.length === 0) return refuse('Empty', 0)
 
-  const declaration = grammar === 'declaration'
-  const heads: { name: string; key?: MapKey }[] = []
-  let i = 0
-  let leaf: string
-  let parameter = false
-  for (;;) {
-    if (i >= text.length) return refuse('ExpectedTypeName', i)
-    let c = text.charAt(i)
-    if (c === '<' || c === '>' || c === '?') return refuse('ExpectedTypeName', i)
-    if (c === '$') {
-      if (!declaration) return illegalCharacter(text, i)
-      parameter = true
-      i++
-      if (i >= text.length || text.charAt(i) === '<' || text.charAt(i) === '>' || text.charAt(i) === '?') {
-        return refuse('ExpectedTypeName', i)
-      }
-      c = text.charAt(i)
-    }
-    if (!isIdentStart(c)) return illegalCharacter(text, i)
-    let j = i + 1
-    while (j < text.length && isIdentPart(text.charAt(j))) j++
-    const after = text.charAt(j)
-    if (j < text.length && after !== '<' && after !== '>' && after !== '?') return illegalCharacter(text, j)
-
-    const ident = text.slice(i, j)
-    if (parameter) {
-      if (j < text.length && after === '<') return refuse('UnexpectedOpen', j)
-      leaf = ident
-      i = j
-      break
-    }
-    if (ident === KEYWORD) {
-      if (j >= text.length || after !== '<') {
-        return refuse('CollectionWithoutBracket', i, 'write Collection<T> with the type of its elements')
-      }
-    } else if (foldAsciiCase(ident).startsWith('collection')) {
-      return refuse('ReservedCollectionPrefix', i, 'write Collection<T> with the type of its elements')
-    } else if (ident === MAP_KEYWORD) {
-      if (j >= text.length || after !== '<') return refuse('MapWithoutBracket', i, 'write Map<String,V> with the type of its values')
-      const key = readMapKey(text, j + 1, declaration)
-      if ('fault' in key) return key.fault
-      heads.push({ name: MAP_KEYWORD, key: key.term })
-      i = key.next
-      continue
-    }
-    if (j < text.length && after === '<') {
-      heads.push({ name: ident })
-      i = j + 1
-      continue
-    }
-    leaf = ident
-    i = j
-    break
-  }
-
-  const nullable: boolean[] = []
-  const readNullable = (): PortTypeSyntaxError | undefined => {
-    const question = text.charAt(i) === '?'
-    if (question) {
-      i++
-      if (text.charAt(i) === '?') return refuse('DoubleNullable', i)
-    }
-    nullable.push(question)
-    return undefined
-  }
-  const first = readNullable()
-  if (first !== undefined) return first
-  for (let remaining = heads.length; remaining > 0; remaining--) {
-    if (i >= text.length) return refuse('MissingClose', i)
-    if (text.charAt(i) !== '>') return text.charAt(i) === '<' ? refuse('UnexpectedOpen', i) : illegalCharacter(text, i)
-    i++
-    const next = readNullable()
-    if (next !== undefined) return next
-  }
-  if (i !== text.length) {
-    const c = text.charAt(i)
-    return c === '>' ? refuse('UnexpectedClose', i) : c === '<' ? refuse('UnexpectedOpen', i) : illegalCharacter(text, i)
-  }
-
-  let term: PortTerm = { kind: parameter ? 'parameter' : 'atom', name: leaf, nullable: nullable[0] === true }
-  for (let k = 0; k < heads.length; k++) {
-    const head = heads[heads.length - 1 - k]
-    term = {
-      kind: 'constructor', name: head?.name ?? '', ...(head?.key === undefined ? {} : { key: head.key }), argument: term, nullable: nullable[k + 1] === true,
-    }
-  }
-  return { ok: true, term }
+  const read = readHeads(text, grammar === 'declaration')
+  if ('fault' in read) return read
+  const closings = readClosings(text, read.next, read.heads.length)
+  if ('fault' in closings) return closings
+  if (closings.next !== text.length) return unexpectedAt(text, closings.next)
+  return { ok: true, term: buildTerm(read, closings.nullable) }
 }
 
 function readMapKey(text: string, at: number, declaration: boolean): { term: MapKey; next: number } | { fault: PortTypeSyntaxError } {
@@ -229,16 +262,22 @@ export function collectedPortType(type: string): string {
   return formatPortTerm({ kind: 'constructor', name: KEYWORD, argument: { ...parsed.term, nullable: true } as PortTerm, nullable: false })
 }
 
+const hasKey = (term: PortTerm): boolean => term.kind === 'constructor' && term.key !== undefined
+
+function sameLevel(x: PortTerm, y: PortTerm): boolean {
+  if (x.kind !== y.kind || x.nullable !== y.nullable) return false
+  if (x.kind === 'null' || y.kind === 'null') return true
+  if (x.kind === 'parameter' ? x.name !== y.name : foldAsciiCase(x.name) !== foldAsciiCase(y.name)) return false
+  return hasKey(x) === hasKey(y)
+}
+
 /** Whether two terms are the same type: names compare ASCII case-insensitively, a parameter's exactly. */
 export function portTermsEqual(a: PortTerm, b: PortTerm): boolean {
   let x: PortTerm | undefined = a
   let y: PortTerm | undefined = b
   while (x !== undefined && y !== undefined) {
     if (x === y) return true
-    if (x.kind !== y.kind || x.nullable !== y.nullable) return false
-    if (x.kind === 'null' || y.kind === 'null') return true
-    if (x.kind === 'parameter' ? x.name !== y.name : foldAsciiCase(x.name) !== foldAsciiCase(y.name)) return false
-    if ((x.kind === 'constructor' && x.key !== undefined) !== (y.kind === 'constructor' && y.key !== undefined)) return false
+    if (!sameLevel(x, y)) return false
     x = x.kind === 'constructor' ? x.argument : undefined
     y = y.kind === 'constructor' ? y.argument : undefined
   }

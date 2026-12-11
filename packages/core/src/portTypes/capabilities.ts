@@ -42,21 +42,29 @@ function containsParameter(term: PortTerm): boolean {
   return false
 }
 
+function resolveClosedLevel(node: PortTerm, capability: PortCapabilityName, vocabulary: PortTermClaims): boolean | PortTerm {
+  const isCollection = node.kind === 'constructor' && node.name === 'Collection'
+  if (node.kind !== 'constructor' || (!isCollection && node.name !== 'Map')) return vocabulary.claims(node, capability)
+  if (capability === 'Iterable') return isCollection
+  if (capability !== 'Equatable' && capability !== 'JsonSerializable') return false
+  return node.argument
+}
+
+function resolveLevel(node: PortTerm, capability: PortCapabilityName, vocabulary: PortTermClaims): boolean | PortTerm {
+  if (node.kind === 'null') return false
+  if (!node.nullable) return resolveClosedLevel(node, capability, vocabulary)
+  if (capability !== 'JsonSerializable') return false
+  return resolveClosedLevel({ ...node, nullable: false }, capability, vocabulary)
+}
+
 /** Whether the closed `term` implements `capability` (see `implementsCapability`). Iterative, so a term of any depth is
  * answered without growing the stack. Throws when the term holds a type parameter. */
 export function termImplements(term: PortTerm, capability: PortCapabilityName, vocabulary: PortTermClaims): boolean {
   if (containsParameter(term)) throw new Error('Capability membership is defined on closed terms; a type parameter must be bound first.')
   let node: PortTerm = term
   for (;;) {
-    if (node.kind === 'null') return false
-    if (node.nullable) {
-      if (capability !== 'JsonSerializable') return false
-      node = { ...node, nullable: false }
-    }
-    const isCollection = node.kind === 'constructor' && node.name === 'Collection'
-    if (node.kind !== 'constructor' || (!isCollection && node.name !== 'Map')) return vocabulary.claims(node, capability)
-    if (capability === 'Iterable') return isCollection
-    if (capability !== 'Equatable' && capability !== 'JsonSerializable') return false
-    node = node.argument
+    const next = resolveLevel(node, capability, vocabulary)
+    if (typeof next === 'boolean') return next
+    node = next
   }
 }
