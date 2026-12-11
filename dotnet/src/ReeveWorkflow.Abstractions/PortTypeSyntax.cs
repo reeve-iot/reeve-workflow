@@ -92,114 +92,56 @@ internal static class PortTypeGrammar
         if (text is null) { error = new(PortTypeSyntaxFault.Absent, 0, "", null); return false; }
         if (text.Length == 0) { error = new(PortTypeSyntaxFault.Empty, 0, text, null); return false; }
 
-        var declaration = grammar == PortTermGrammar.Declaration;
-        var heads = build ? new List<(string Name, string? Key)>() : null;
-        var depth = 0;
-        var i = 0;
-        var leafStart = 0;
-        var leafEnd = 0;
-        var parameter = false;
-        while (true)
+        var scan = new Scan(text, grammar == PortTermGrammar.Declaration, build);
+        if (!scan.ReadHeads() || !scan.ReadTails())
         {
-            if (i >= text.Length) { error = new(PortTypeSyntaxFault.ExpectedTypeName, i, text, null); return false; }
-            var c = text[i];
-            if (c is '<' or '>' or '?') { error = new(PortTypeSyntaxFault.ExpectedTypeName, i, text, null); return false; }
-            if (c == '$')
-            {
-                if (!declaration) { error = IllegalChar(c, i, text); return false; }
-                parameter = true;
-                i++;
-                if (i >= text.Length || text[i] is '<' or '>' or '?')
-                {
-                    error = new(PortTypeSyntaxFault.ExpectedTypeName, i, text, null);
-                    return false;
-                }
-                c = text[i];
-            }
-            if (!IsIdentStart(c)) { error = IllegalChar(c, i, text); return false; }
-            var j = i + 1;
-            while (j < text.Length && IsIdentPart(text[j])) j++;
-            if (j < text.Length && text[j] is not ('<' or '>' or '?')) { error = IllegalChar(text[j], j, text); return false; }
-
-            var ident = text.AsSpan(i, j - i);
-            if (parameter)
-            {
-                if (j < text.Length && text[j] == '<')
-                {
-                    error = new(PortTypeSyntaxFault.UnexpectedOpen, j, text, null);
-                    return false;
-                }
-                leafStart = i;
-                leafEnd = j;
-                i = j;
-                break;
-            }
-            if (ident.Equals(Keyword, StringComparison.Ordinal))
-            {
-                if (j >= text.Length || text[j] != '<')
-                {
-                    error = new(PortTypeSyntaxFault.CollectionWithoutBracket, i, text,
-                        "write Collection<T> with the type of its elements");
-                    return false;
-                }
-            }
-            else if (ident.StartsWith(Keyword, StringComparison.OrdinalIgnoreCase))
-            {
-                error = new(PortTypeSyntaxFault.ReservedCollectionPrefix, i, text, "write Collection<T> with the type of its elements");
-                return false;
-            }
-            else if (ident.Equals(MapKeyword, StringComparison.Ordinal))
-            {
-                if (j >= text.Length || text[j] != '<')
-                {
-                    error = new(PortTypeSyntaxFault.MapWithoutBracket, i, text, "write Map<String,V> with the type of its values");
-                    return false;
-                }
-                var keyAt = j + 1;
-                if (!ReadMapKey(text, ref keyAt, declaration, out var key, out error)) return false;
-                depth++;
-                heads?.Add((MapKeyword, key));
-                i = keyAt;
-                continue;
-            }
-            if (j < text.Length && text[j] == '<')
-            {
-                depth++;
-                heads?.Add((ident.ToString(), null));
-                i = j + 1;
-                continue;
-            }
-            leafStart = i;
-            leafEnd = j;
-            i = j;
-            break;
-        }
-
-        var nullable = build ? new List<bool>(depth + 1) : null;
-        if (!ReadNullable(text, ref i, nullable, out error)) return false;
-        for (var k = 0; k < depth; k++)
-        {
-            if (i >= text.Length) { error = new(PortTypeSyntaxFault.MissingClose, i, text, null); return false; }
-            if (text[i] != '>')
-            {
-                error = text[i] == '<'
-                    ? new(PortTypeSyntaxFault.UnexpectedOpen, i, text, null)
-                    : IllegalChar(text[i], i, text);
-                return false;
-            }
-            i++;
-            if (!ReadNullable(text, ref i, nullable, out error)) return false;
-        }
-        if (i != text.Length)
-        {
-            error = text[i] == '>' ? new(PortTypeSyntaxFault.UnexpectedClose, i, text, null)
-                : text[i] == '<' ? new(PortTypeSyntaxFault.UnexpectedOpen, i, text, null)
-                : IllegalChar(text[i], i, text);
+            error = scan.Error!;
             return false;
         }
 
         error = null;
         if (build)
+            term = scan.Build();
+        return true;
+    }
+
+    private sealed class Scan(string text, bool declaration, bool build)
+    {
+        private readonly List<(string Name, string? Key)>? heads = build ? [] : null;
+        private List<bool>? nullable;
+        private int depth;
+        private int at;
+        private int leafStart;
+        private int leafEnd;
+        private bool parameter;
+
+        public PortTypeSyntaxError? Error { get; private set; }
+
+        public bool ReadHeads()
+        {
+            while (true)
+            {
+                if (!ReadHead(out var leaf))
+                    return false;
+                if (leaf)
+                    return true;
+            }
+        }
+
+        public bool ReadTails()
+        {
+            nullable = build ? new List<bool>(depth + 1) : null;
+            if (!ReadNullable())
+                return false;
+            for (var k = 0; k < depth; k++)
+            {
+                if (!ReadClose())
+                    return false;
+            }
+            return at == text.Length || Fail(Unexpected(at));
+        }
+
+        public PortTerm Build()
         {
             var node = PortTerm.Built(
                 parameter ? PortTermKind.Parameter : PortTermKind.Atom, text[leafStart..leafEnd], null, nullable![0]);
@@ -211,75 +153,189 @@ internal static class PortTypeGrammar
                     : [PortTerm.Built(PortTermKind.Atom, key, null, false), node];
                 node = PortTerm.Built(PortTermKind.Constructor, head, arguments, nullable[k + 1]);
             }
-            term = node;
+            return node;
         }
-        return true;
-    }
 
-    private static bool ReadMapKey(
-        string text, ref int at, bool declaration, out string key, [NotNullWhen(false)] out PortTypeSyntaxError? error)
-    {
-        key = "";
-        error = null;
-        var start = at;
-        if (start >= text.Length || text[start] is '<' or '>' or '?')
+        private bool ReadHead(out bool leaf)
         {
-            error = new(PortTypeSyntaxFault.ExpectedTypeName, start, text, null);
-            return false;
-        }
-        if (text[start] == '$')
-        {
-            error = declaration ? new(PortTypeSyntaxFault.MapKey, start, text, null) : IllegalChar('$', start, text);
-            return false;
-        }
-        if (!IsIdentStart(text[start])) { error = IllegalChar(text[start], start, text); return false; }
-        var end = start + 1;
-        while (end < text.Length && IsIdentPart(text[end])) end++;
-        if (end < text.Length && text[end] is not ('<' or '>' or '?' or ','))
-        {
-            error = IllegalChar(text[end], end, text);
-            return false;
-        }
-        if (!text.AsSpan(start, end - start).Equals("String", StringComparison.OrdinalIgnoreCase)
-            || end < text.Length && text[end] is '<' or '?')
-        {
-            error = new(PortTypeSyntaxFault.MapKey, start, text, null);
-            return false;
-        }
-        if (end >= text.Length || text[end] == '>')
-        {
-            error = new(PortTypeSyntaxFault.MapWithoutValue, end, text, null);
-            return false;
-        }
-        key = text[start..end];
-        at = end + 1;
-        return true;
-    }
-
-    private static bool ReadNullable(
-        string text, ref int i, List<bool>? levels, [NotNullWhen(false)] out PortTypeSyntaxError? error)
-    {
-        error = null;
-        var question = i < text.Length && text[i] == '?';
-        if (question)
-        {
-            i++;
-            if (i < text.Length && text[i] == '?')
-            {
-                error = new(PortTypeSyntaxFault.DoubleNullable, i, text, null);
+            leaf = false;
+            if (AtTypeNameStop(at))
+                return Fail(PortTypeSyntaxFault.ExpectedTypeName, at);
+            if (text[at] == '$' && !ReadParameterMark())
                 return false;
-            }
+            if (!IsIdentStart(text[at]))
+                return Fail(IllegalChar(text[at], at));
+            var end = SkipIdentParts(at + 1);
+            if (end < text.Length && text[end] is not ('<' or '>' or '?'))
+                return Fail(IllegalChar(text[end], end));
+            return parameter ? ReadParameterLeaf(end, out leaf) : ReadNamedHead(end, out leaf);
         }
-        levels?.Add(question);
-        return true;
-    }
 
-    private static PortTypeSyntaxError IllegalChar(char c, int position, string text) => new(
-        PortTypeSyntaxFault.IllegalCharacter, position, text,
-        char.IsWhiteSpace(c) ? "white space"
-        : char.IsControl(c) ? "a control character"
-        : char.IsSurrogate(c) || c > 0x7e ? "a non-ASCII character"
-        : $"'{c}'");
+        private bool ReadParameterMark()
+        {
+            if (!declaration)
+                return Fail(IllegalChar('$', at));
+            parameter = true;
+            at++;
+            return !AtTypeNameStop(at) || Fail(PortTypeSyntaxFault.ExpectedTypeName, at);
+        }
+
+        private bool ReadParameterLeaf(int end, out bool leaf)
+        {
+            leaf = false;
+            if (end < text.Length && text[end] == '<')
+                return Fail(PortTypeSyntaxFault.UnexpectedOpen, end);
+            return EndLeaf(end, out leaf);
+        }
+
+        private bool ReadNamedHead(int end, out bool leaf)
+        {
+            leaf = false;
+            var ident = text.AsSpan(at, end - at);
+            if (ident.Equals(Keyword, StringComparison.Ordinal))
+            {
+                if (!OpensBracket(end))
+                    return Fail(PortTypeSyntaxFault.CollectionWithoutBracket, at, "write Collection<T> with the type of its elements");
+            }
+            else if (ident.StartsWith(Keyword, StringComparison.OrdinalIgnoreCase))
+            {
+                return Fail(PortTypeSyntaxFault.ReservedCollectionPrefix, at, "write Collection<T> with the type of its elements");
+            }
+            else if (ident.Equals(MapKeyword, StringComparison.Ordinal))
+            {
+                return ReadMapHead(end);
+            }
+            if (!OpensBracket(end))
+                return EndLeaf(end, out leaf);
+            Open(ident.ToString(), null);
+            at = end + 1;
+            return true;
+        }
+
+        private bool ReadMapHead(int end)
+        {
+            if (!OpensBracket(end))
+                return Fail(PortTypeSyntaxFault.MapWithoutBracket, at, "write Map<String,V> with the type of its values");
+            if (!ReadMapKey(end + 1, out var key, out var keyEnd))
+                return false;
+            Open(MapKeyword, key);
+            at = keyEnd;
+            return true;
+        }
+
+        private bool ReadClose()
+        {
+            if (at >= text.Length)
+                return Fail(PortTypeSyntaxFault.MissingClose, at);
+            if (text[at] != '>')
+                return Fail(Unexpected(at));
+            at++;
+            return ReadNullable();
+        }
+
+        private bool EndLeaf(int end, out bool leaf)
+        {
+            leaf = true;
+            leafStart = at;
+            leafEnd = end;
+            at = end;
+            return true;
+        }
+
+        private void Open(string head, string? key)
+        {
+            depth++;
+            heads?.Add((head, key));
+        }
+
+        private bool OpensBracket(int end) => end < text.Length && text[end] == '<';
+
+        private bool AtTypeNameStop(int position) => position >= text.Length || text[position] is '<' or '>' or '?';
+
+        private PortTypeSyntaxError Unexpected(int position) => text[position] switch
+        {
+            '>' => new(PortTypeSyntaxFault.UnexpectedClose, position, text, null),
+            '<' => new(PortTypeSyntaxFault.UnexpectedOpen, position, text, null),
+            var c => IllegalChar(c, position)
+        };
+
+        private bool ReadMapKey(int start, out string key, out int next)
+        {
+            key = "";
+            next = start;
+            if (MapKeyStartFault(start) is { } startFault)
+                return Fail(startFault);
+            var end = SkipIdentParts(start + 1);
+            if (MapKeyEndFault(start, end) is { } endFault)
+                return Fail(endFault);
+            key = text[start..end];
+            next = end + 1;
+            return true;
+        }
+
+        private PortTypeSyntaxError? MapKeyStartFault(int start)
+        {
+            if (AtTypeNameStop(start))
+                return new(PortTypeSyntaxFault.ExpectedTypeName, start, text, null);
+            if (text[start] == '$')
+                return declaration ? new(PortTypeSyntaxFault.MapKey, start, text, null) : IllegalChar('$', start);
+            return IsIdentStart(text[start]) ? null : IllegalChar(text[start], start);
+        }
+
+        private PortTypeSyntaxError? MapKeyEndFault(int start, int end)
+        {
+            if (end < text.Length && text[end] is not ('<' or '>' or '?' or ','))
+                return IllegalChar(text[end], end);
+            if (!text.AsSpan(start, end - start).Equals("String", StringComparison.OrdinalIgnoreCase)
+                || end < text.Length && text[end] is '<' or '?')
+                return new(PortTypeSyntaxFault.MapKey, start, text, null);
+            if (end >= text.Length || text[end] == '>')
+                return new(PortTypeSyntaxFault.MapWithoutValue, end, text, null);
+            return null;
+        }
+
+        private int SkipIdentParts(int from)
+        {
+            while (from < text.Length && IsIdentPart(text[from]))
+                from++;
+            return from;
+        }
+
+        private bool ReadNullable()
+        {
+            var question = at < text.Length && text[at] == '?';
+            if (question)
+            {
+                at++;
+                if (at < text.Length && text[at] == '?')
+                    return Fail(PortTypeSyntaxFault.DoubleNullable, at);
+            }
+
+            nullable?.Add(question);
+            return true;
+        }
+
+        private PortTypeSyntaxError IllegalChar(char c, int position) => new(
+            PortTypeSyntaxFault.IllegalCharacter, position, text, IllegalCharacterHint(c));
+
+        private static string IllegalCharacterHint(char c)
+        {
+            if (char.IsWhiteSpace(c))
+                return "white space";
+            if (char.IsControl(c))
+                return "a control character";
+            return char.IsSurrogate(c) || c > 0x7e ? "a non-ASCII character" : $"'{c}'";
+        }
+
+        private bool Fail(PortTypeSyntaxFault fault, int position, string? hint = null) =>
+            Fail(new PortTypeSyntaxError(fault, position, text, hint));
+
+        private bool Fail(PortTypeSyntaxError error)
+        {
+            Error = error;
+            return false;
+        }
+    }
 
     public static bool IsAtom(string text) =>
         IsIdentifier(text) && !text.StartsWith(Keyword, StringComparison.OrdinalIgnoreCase)

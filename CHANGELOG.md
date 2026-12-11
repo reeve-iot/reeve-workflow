@@ -30,6 +30,13 @@ version number. Removing or renaming a public member is a major change.
 - Run admission (`WorkflowRunAdmission.AdmitAsync`), the inline sub-canvas call (`InlineSubCanvasExecutor`), the start
   argument check, the input mapping, the resumed wait output and the version data cache run in smaller internal steps
   instead of one method each. Nothing a run stores or a caller sees changes.
+- `ReeveWorkflow.Abstractions` runs its longest methods in smaller internal steps: the port type parser reads a name
+  with a scanner of its own (heads, the key of a `Map`, the nullable marks, the closing brackets), the registration
+  records validate their name, CLR type, literal form, aliases, widening rows and allowed arguments one rule group at a
+  time, capability claims are checked one claim at a time, and the closed-type JSON read and write, the literal grading,
+  the repeated-member search and term equality each run per kind of value. Nothing a caller sees changes: the parse
+  results, error positions and messages, canonical names, refusal messages and their order, and the public API are the
+  same.
 
 ## [1.3.5] - 2026-12-11
 

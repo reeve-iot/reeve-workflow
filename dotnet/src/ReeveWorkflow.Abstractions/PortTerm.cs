@@ -198,13 +198,9 @@ public sealed class PortTerm : IEquatable<PortTerm>
         while (true)
         {
             if (ReferenceEquals(a, b)) return true;
-            if (b is null || a is null || a.Kind != b.Kind || a.IsNullable != b.IsNullable) return false;
-            if (!string.Equals(a.Name, b.Name, a.Kind == PortTermKind.Parameter ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
-                return false;
-            if (a.Arguments.Count != b.Arguments.Count) return false;
+            if (!SameHead(a, b)) return false;
             if (a.Arguments.Count == 0) return true;
-            for (var k = 0; k < a.Arguments.Count - 1; k++)
-                if (!a.Arguments[k].Equals(b.Arguments[k])) return false;
+            if (!LeadingArgumentsEqual(a, b)) return false;
             a = a.LastArgument!;
             b = b.LastArgument;
         }
@@ -224,6 +220,21 @@ public sealed class PortTerm : IEquatable<PortTerm>
             hash.Add(term.Name, term.Kind == PortTermKind.Parameter ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
         }
         return hash.ToHashCode();
+    }
+
+    private static bool SameHead([NotNullWhen(true)] PortTerm? a, [NotNullWhen(true)] PortTerm? b)
+    {
+        if (b is null || a is null || a.Kind != b.Kind || a.IsNullable != b.IsNullable) return false;
+        if (!string.Equals(a.Name, b.Name, a.Kind == PortTermKind.Parameter ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
+            return false;
+        return a.Arguments.Count == b.Arguments.Count;
+    }
+
+    private static bool LeadingArgumentsEqual(PortTerm a, PortTerm b)
+    {
+        for (var k = 0; k < a.Arguments.Count - 1; k++)
+            if (!a.Arguments[k].Equals(b.Arguments[k])) return false;
+        return true;
     }
 
     internal static PortTerm Built(PortTermKind kind, string name, IReadOnlyList<PortTerm>? arguments, bool isNullable) =>

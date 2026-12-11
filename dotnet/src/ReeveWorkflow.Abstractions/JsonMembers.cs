@@ -17,41 +17,53 @@ internal static class JsonMembers
         {
             if (level.Items is { } items)
             {
-                if (!items.MoveNext())
-                {
-                    open.Pop();
-                    continue;
-                }
-
-                if (items.Current.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-                    open.Push(new Level(items.Current, $"{level.Path}[{level.Index}]"));
-                level.Index++;
+                StepArray(open, level, items);
                 continue;
             }
 
-            if (!level.Members!.MoveNext())
-            {
-                open.Pop();
-                continue;
-            }
-
-            var member = level.Members.Current;
-            string name;
-            try
-            {
-                name = member.Name;
-            }
-            catch (InvalidOperationException)
-            {
-                return new JsonRepeat(null, level.Path);
-            }
-
-            if (!level.Names!.Add(name))
-                return new JsonRepeat(name, level.Path);
-            if (member.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-                open.Push(new Level(member.Value, Child(level.Path, name)));
+            if (StepObject(open, level) is { } repeat)
+                return repeat;
         }
 
+        return null;
+    }
+
+    private static void StepArray(Stack<Level> open, Level level, IEnumerator<JsonElement> items)
+    {
+        if (!items.MoveNext())
+        {
+            open.Pop();
+            return;
+        }
+
+        if (items.Current.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+            open.Push(new Level(items.Current, $"{level.Path}[{level.Index}]"));
+        level.Index++;
+    }
+
+    private static JsonRepeat? StepObject(Stack<Level> open, Level level)
+    {
+        if (!level.Members!.MoveNext())
+        {
+            open.Pop();
+            return null;
+        }
+
+        var member = level.Members.Current;
+        string name;
+        try
+        {
+            name = member.Name;
+        }
+        catch (InvalidOperationException)
+        {
+            return new JsonRepeat(null, level.Path);
+        }
+
+        if (!level.Names!.Add(name))
+            return new JsonRepeat(name, level.Path);
+        if (member.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+            open.Push(new Level(member.Value, Child(level.Path, name)));
         return null;
     }
 
