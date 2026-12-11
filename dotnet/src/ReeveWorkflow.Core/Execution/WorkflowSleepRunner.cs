@@ -114,6 +114,7 @@ public sealed class WorkflowSleepRunner(
         var startedAtUtc = DateTimeOffset.UtcNow;
         var started = clock.GetTimestamp();
         DateTimeOffset Now() => startedAtUtc + clock.GetElapsedTime(started);
+        Func<DateTimeOffset> now = Now;
         var lastRenewUtc = Now();
 
         while (Now() < wakeUpAt)
@@ -127,58 +128,76 @@ public sealed class WorkflowSleepRunner(
             if (row == null)
                 continue;
 
-            try
-            {
-                var current = await stateStore.GetAsync(row.ExecutionId, cancellationToken).ConfigureAwait(false);
-                if (current?.Status == WorkflowRunStateStatus.Cancelled)
-                {
-                    logger.SleepCancelledInStore(row.ExecutionId);
-                    throw new OperationCanceledException("Workflow cancelled via the run state store during sleep.");
-                }
-
-                if (current is null)
-                {
-                    throw new WorkflowRunOwnershipLostException(
-                        row.ExecutionId, nodeId, WorkflowRunOwnershipLoss.RowMissing);
-                }
-
-                if (current is { Status: WorkflowRunStateStatus.Completed or WorkflowRunStateStatus.Failed })
-                {
-                    throw new WorkflowRunOwnershipLostException(
-                        row.ExecutionId, nodeId, WorkflowRunOwnershipLoss.StatusMoved);
-                }
-
-                if (current.OwnedByReplicaId is { } holder && !string.IsNullOrEmpty(options.ReplicaId)
-                    && holder != options.ReplicaId)
-                {
-                    throw new WorkflowRunOwnershipLostException(
-                        row.ExecutionId, nodeId, WorkflowRunOwnershipLoss.ReclaimedByPeer);
-                }
-
-                if (current is { Status: WorkflowRunStateStatus.Sleeping }
-                    && WorkflowSleepSchedule.ShouldRenew(Now(), lastRenewUtc, pollInterval))
-                {
-                    if (!await RenewAsync(row, current, nodeId, wakeUpAt, cancellationToken).ConfigureAwait(false))
-                    {
-                        throw new WorkflowRunOwnershipLostException(
-                            row.ExecutionId, nodeId,
-                            await WorkflowRunOwnership.ExplainAsync(
-                                stateStore, row.ExecutionId, WorkflowRunStateStatus.Sleeping, options.ReplicaId, logger,
-                                cancellationToken).ConfigureAwait(false));
-                    }
-
-                    lastRenewUtc = Now();
-                }
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or WorkflowRunOwnershipLostException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Failed to read the run state row while sleeping execution {ExecutionId}.", row.ExecutionId);
-            }
+            lastRenewUtc = await CheckRowWhileSleepingAsync(row, nodeId, wakeUpAt, lastRenewUtc, now, cancellationToken)
+                .ConfigureAwait(false);
         }
+    }
+
+    private async Task<DateTimeOffset> CheckRowWhileSleepingAsync(
+        WorkflowRunStateRow row, string nodeId, DateTimeOffset wakeUpAt, DateTimeOffset lastRenewUtc,
+        Func<DateTimeOffset> now, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var current = EnsureStillHeld(
+                row, await stateStore.GetAsync(row.ExecutionId, cancellationToken).ConfigureAwait(false), nodeId);
+
+            if (current is { Status: WorkflowRunStateStatus.Sleeping }
+                && WorkflowSleepSchedule.ShouldRenew(now(), lastRenewUtc, options.CancellationPollInterval))
+            {
+                if (!await RenewAsync(row, current, nodeId, wakeUpAt, cancellationToken).ConfigureAwait(false))
+                {
+                    throw new WorkflowRunOwnershipLostException(
+                        row.ExecutionId, nodeId,
+                        await WorkflowRunOwnership.ExplainAsync(
+                            stateStore, row.ExecutionId, WorkflowRunStateStatus.Sleeping, options.ReplicaId, logger,
+                            cancellationToken).ConfigureAwait(false));
+                }
+
+                return now();
+            }
+
+            return lastRenewUtc;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or WorkflowRunOwnershipLostException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read the run state row while sleeping execution {ExecutionId}.", row.ExecutionId);
+            return lastRenewUtc;
+        }
+    }
+
+    private WorkflowRunStateRow EnsureStillHeld(WorkflowRunStateRow row, WorkflowRunStateRow? current, string nodeId)
+    {
+        if (current?.Status == WorkflowRunStateStatus.Cancelled)
+        {
+            logger.SleepCancelledInStore(row.ExecutionId);
+            throw new OperationCanceledException("Workflow cancelled via the run state store during sleep.");
+        }
+
+        if (current is null)
+        {
+            throw new WorkflowRunOwnershipLostException(
+                row.ExecutionId, nodeId, WorkflowRunOwnershipLoss.RowMissing);
+        }
+
+        if (current is { Status: WorkflowRunStateStatus.Completed or WorkflowRunStateStatus.Failed })
+        {
+            throw new WorkflowRunOwnershipLostException(
+                row.ExecutionId, nodeId, WorkflowRunOwnershipLoss.StatusMoved);
+        }
+
+        if (current.OwnedByReplicaId is { } holder && !string.IsNullOrEmpty(options.ReplicaId)
+            && holder != options.ReplicaId)
+        {
+            throw new WorkflowRunOwnershipLostException(
+                row.ExecutionId, nodeId, WorkflowRunOwnershipLoss.ReclaimedByPeer);
+        }
+
+        return current;
     }
 
     private async Task<bool> RenewAsync(

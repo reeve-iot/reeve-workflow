@@ -7,6 +7,12 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- The sleep poll loop (`WorkflowSleepRunner`), the parking of a sleeping run's state row (`WorkflowDurableSleep`) and the
+  recovery sweep's resume of a claimed run and its re-entry decision (`WorkflowRunRecoverySweep`) run in smaller
+  internal steps instead of one method each. Nothing a run stores or a caller sees changes.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed
