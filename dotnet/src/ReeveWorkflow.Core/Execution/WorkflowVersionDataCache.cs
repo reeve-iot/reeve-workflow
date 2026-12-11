@@ -35,28 +35,38 @@ internal static class WorkflowVersionDataCache
                 continue;
 
             var candidate = proposed.Value;
-            lock (EvictionGate)
-            {
-                if (Entries.TryGetValue(id, out var current) && ReferenceEquals(current, proposed))
-                {
-                    if (QueueNodes.Remove(id, out var previousNode))
-                    {
-                        InsertionOrder.Remove(previousNode);
-                        retainedBytes -= previousNode.Value.Value.Value.RetainedBytes;
-                    }
-                    retainedBytes += candidate.RetainedBytes;
-                    QueueNodes[id] = InsertionOrder.AddLast((id, proposed));
-                    while ((Entries.Count > Capacity || retainedBytes > ByteCapacity) && InsertionOrder.First is { } first)
-                    {
-                        InsertionOrder.RemoveFirst();
-                        QueueNodes.Remove(first.Value.Id);
-                        if (Entries.TryGetValue(first.Value.Id, out var currentEntry) && ReferenceEquals(currentEntry, first.Value.Value))
-                            Entries.TryRemove(new KeyValuePair<Guid, Lazy<Entry>>(first.Value.Id, first.Value.Value));
-                        retainedBytes -= first.Value.Value.Value.RetainedBytes;
-                    }
-                }
-            }
+            Retain(id, proposed, candidate);
             return candidate;
+        }
+    }
+
+    private static void Retain(Guid id, Lazy<Entry> proposed, Entry candidate)
+    {
+        lock (EvictionGate)
+        {
+            if (!Entries.TryGetValue(id, out var current) || !ReferenceEquals(current, proposed))
+                return;
+
+            if (QueueNodes.Remove(id, out var previousNode))
+            {
+                InsertionOrder.Remove(previousNode);
+                retainedBytes -= previousNode.Value.Value.Value.RetainedBytes;
+            }
+            retainedBytes += candidate.RetainedBytes;
+            QueueNodes[id] = InsertionOrder.AddLast((id, proposed));
+            EvictOverflow();
+        }
+    }
+
+    private static void EvictOverflow()
+    {
+        while ((Entries.Count > Capacity || retainedBytes > ByteCapacity) && InsertionOrder.First is { } first)
+        {
+            InsertionOrder.RemoveFirst();
+            QueueNodes.Remove(first.Value.Id);
+            if (Entries.TryGetValue(first.Value.Id, out var currentEntry) && ReferenceEquals(currentEntry, first.Value.Value))
+                Entries.TryRemove(new KeyValuePair<Guid, Lazy<Entry>>(first.Value.Id, first.Value.Value));
+            retainedBytes -= first.Value.Value.Value.RetainedBytes;
         }
     }
 

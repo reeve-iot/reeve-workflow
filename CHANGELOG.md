@@ -27,6 +27,9 @@ version number. Removing or renaming a public member is a major change.
 - The sleep poll loop (`WorkflowSleepRunner`), the parking of a sleeping run's state row (`WorkflowDurableSleep`) and the
   recovery sweep's resume of a claimed run and its re-entry decision (`WorkflowRunRecoverySweep`) run in smaller
   internal steps instead of one method each. Nothing a run stores or a caller sees changes.
+- Run admission (`WorkflowRunAdmission.AdmitAsync`), the inline sub-canvas call (`InlineSubCanvasExecutor`), the start
+  argument check, the input mapping, the resumed wait output and the version data cache run in smaller internal steps
+  instead of one method each. Nothing a run stores or a caller sees changes.
 
 ## [1.3.5] - 2026-12-11
 
