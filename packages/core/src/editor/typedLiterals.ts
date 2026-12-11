@@ -44,6 +44,28 @@ export function retypeLiteral(value: unknown, term: PortTypeName, registry: Port
   return candidate !== undefined && registry.isLiteralOf(candidate, term) ? { value: candidate } : undefined
 }
 
+function retypeConfigurationInput(
+  configuration: WorkflowNode['configuration'], name: string, term: PortTypeName, registry: PortTypeRegistry,
+): WorkflowNode['configuration'] {
+  if (!Object.hasOwn(configuration, name)) return configuration
+  const retyped = retypeLiteral(configuration[name], term, registry)
+  return retyped === undefined ? configuration : { ...configuration, [name]: retyped.value }
+}
+
+function retypeEdgeMapping(
+  edge: WorkflowEdge, retypedEdges: Map<string, WorkflowEdge>, name: string, term: PortTypeName, registry: PortTypeRegistry,
+): void {
+  const current = retypedEdges.get(edge.id) ?? edge
+  const mapping = Object.hasOwn(current.mappings, name) ? current.mappings[name] : undefined
+  if (mapping === undefined) return
+  const read = readMapping(mapping)
+  if (!read.literal) return
+  const retyped = retypeLiteral(read.value, term, registry)
+  if (retyped === undefined) return
+  const written: VariableMapping = { ...mapping, literalValue: retyped.value }
+  retypedEdges.set(edge.id, { ...current, mappings: { ...current.mappings, [name]: written } })
+}
+
 /** The literals of `node`'s generic inputs, on its incoming `edges` and in its configuration, re-read in the form each input's
  * term takes under `typeArguments`; a literal that does not parse is left as stored. */
 export function retypeNodeLiterals(
@@ -60,21 +82,9 @@ export function retypeNodeLiterals(
     if (!namesTypeParameter(input.type)) continue
     const term = literalWriteTerm(input.type, undefined, typeArguments)
     if (term === undefined) continue
-    if (!enumFields.has(input.name) && Object.hasOwn(configuration, input.name)) {
-      const retyped = retypeLiteral(configuration[input.name], term as PortTypeName, registry)
-      if (retyped !== undefined) configuration = { ...configuration, [input.name]: retyped.value }
-    }
+    if (!enumFields.has(input.name)) configuration = retypeConfigurationInput(configuration, input.name, term as PortTypeName, registry)
     for (const edge of edges) {
-      if (edge.targetNodeId !== node.id) continue
-      const current = retypedEdges.get(edge.id) ?? edge
-      const mapping = Object.hasOwn(current.mappings, input.name) ? current.mappings[input.name] : undefined
-      if (mapping === undefined) continue
-      const read = readMapping(mapping)
-      if (!read.literal) continue
-      const retyped = retypeLiteral(read.value, term as PortTypeName, registry)
-      if (retyped === undefined) continue
-      const written: VariableMapping = { ...mapping, literalValue: retyped.value }
-      retypedEdges.set(edge.id, { ...current, mappings: { ...current.mappings, [input.name]: written } })
+      if (edge.targetNodeId === node.id) retypeEdgeMapping(edge, retypedEdges, input.name, term as PortTypeName, registry)
     }
   }
   return { configuration, edges: edges.map((e) => retypedEdges.get(e.id) ?? e) }
