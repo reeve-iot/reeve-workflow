@@ -25,36 +25,37 @@ internal static class PortTermAssignability
         var b = to;
         while (true)
         {
-            if (!(a.IsCollection && b.IsCollection || a.IsMap && b.IsMap) && a.Equals(b))
-                return true;
+            if (Decide(a, b, vocabulary) is { } verdict)
+                return verdict;
 
-            if (b.IsNullable)
-            {
-                if (a.Kind == PortTermKind.Null)
-                    return true;
-                a = a.WithoutNullable();
-                b = b.WithoutNullable();
-                continue;
-            }
-
-            if (a.IsNullable)
-                return false;
-
-            if (b.Kind == PortTermKind.Atom && string.Equals(b.Name, "Json", StringComparison.OrdinalIgnoreCase))
-                return ImplementsJson(a, vocabulary);
-
-            if (a.IsCollection && b.IsCollection || a.IsMap && b.IsMap)
-            {
-                a = a.LastArgument!;
-                b = b.LastArgument!;
-                continue;
-            }
-            if (a.Kind == PortTermKind.Constructor && b.Kind == PortTermKind.Constructor
-                && string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            return vocabulary.HasRow(a, b);
+            (a, b) = b.IsNullable
+                ? (a.WithoutNullable(), b.WithoutNullable())
+                : (a.LastArgument!, b.LastArgument!);
         }
+    }
+
+    private static bool? Decide(PortTerm a, PortTerm b, IPortTermVocabulary vocabulary)
+    {
+        var sameContainer = a.IsCollection && b.IsCollection || a.IsMap && b.IsMap;
+        if (!sameContainer && a.Equals(b))
+            return true;
+
+        if (b.IsNullable)
+            return a.Kind == PortTermKind.Null ? true : null;
+
+        if (a.IsNullable)
+            return false;
+
+        if (b.Kind == PortTermKind.Atom && string.Equals(b.Name, "Json", StringComparison.OrdinalIgnoreCase))
+            return ImplementsJson(a, vocabulary);
+
+        if (sameContainer)
+            return null;
+        if (a.Kind == PortTermKind.Constructor && b.Kind == PortTermKind.Constructor
+            && string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return vocabulary.HasRow(a, b);
     }
 
     private static bool ImplementsJson(PortTerm term, IPortTermVocabulary vocabulary)

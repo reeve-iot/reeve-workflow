@@ -7,6 +7,14 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- The port type lattice runs in internal steps instead of one long method each: the assignability check, the least
+  upper bound of a set of terms, the conversion chosen for an accepted assignment, the binding of type parameters from
+  evidence and literals, the canonical form of a term, the closed type of a term and the block declaration rules. Nothing
+  a compilation produces changes: the types, conversions, diagnostics with their rule ids, messages and order, and the
+  public API are the same.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed

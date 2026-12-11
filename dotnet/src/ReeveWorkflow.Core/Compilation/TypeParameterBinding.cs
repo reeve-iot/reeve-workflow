@@ -95,39 +95,43 @@ internal static class TypeParameterBinding
                 return;
             }
 
-            if (!d.ContainsParameter || s.Kind == PortTermKind.Null || d.Kind != PortTermKind.Constructor)
+            if (!CanDescend(d, s, mutant) || !Descends(d, ref s, ref exact, mutant, vocabulary))
                 return;
-            if (s.IsNullable && !d.IsNullable && mutant != BindingMutant.MatchNullableCollectionIntoNonNullable)
-                return;
-
-            if (d.IsCollection)
-            {
-                if (!s.IsCollection)
-                    return;
-            }
-            else if (d.IsMap)
-            {
-                if (!s.IsMap)
-                    return;
-            }
-            else if (s.Kind == PortTermKind.Constructor && string.Equals(s.Name, d.Name, StringComparison.OrdinalIgnoreCase))
-            {
-                exact = true;
-            }
-            else if (s.Kind == PortTermKind.Atom && mutant != BindingMutant.MatchConstructorRowIgnored
-                && RowInto(s, d.Name, vocabulary) is { } row)
-            {
-                s = row;
-                exact = true;
-            }
-            else
-            {
-                return;
-            }
 
             d = d.LastArgument!;
             s = s.LastArgument!;
         }
+    }
+
+    private static bool CanDescend(PortTerm d, PortTerm s, BindingMutant mutant)
+    {
+        if (!d.ContainsParameter || s.Kind == PortTermKind.Null || d.Kind != PortTermKind.Constructor)
+            return false;
+        return !(s.IsNullable && !d.IsNullable && mutant != BindingMutant.MatchNullableCollectionIntoNonNullable);
+    }
+
+    private static bool Descends(
+        PortTerm d, ref PortTerm s, ref bool exact, BindingMutant mutant, WorkflowTypeVocabulary vocabulary)
+    {
+        if (d.IsCollection)
+            return s.IsCollection;
+        if (d.IsMap)
+            return s.IsMap;
+        if (s.Kind == PortTermKind.Constructor && string.Equals(s.Name, d.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            exact = true;
+            return true;
+        }
+
+        if (s.Kind == PortTermKind.Atom && mutant != BindingMutant.MatchConstructorRowIgnored
+            && RowInto(s, d.Name, vocabulary) is { } row)
+        {
+            s = row;
+            exact = true;
+            return true;
+        }
+
+        return false;
     }
 
     public static void MatchLiteral(
@@ -136,31 +140,41 @@ internal static class TypeParameterBinding
     {
         if (declared.IsCollection && Read(literal) == LiteralShape.Array)
         {
-            var elements = Elements(literal).ToList();
-            if (elements.Count == 0 && mutant == BindingMutant.MatchEmptyArrayBindsNull)
-                Match(declared.Arguments[0], PortTerm.Null, into, vocabulary, mutant);
-            foreach (var element in elements)
-            {
-                if (LiteralTerm(element, vocabulary, mutant) is { } term)
-                    Match(declared.Arguments[0], term, into, vocabulary, mutant);
-            }
-
+            MatchArrayLiteral(declared, literal, into, vocabulary, mutant);
             return;
         }
 
         if (declared.IsMap && Read(literal) == LiteralShape.Object)
         {
-            foreach (var member in Members(literal))
-            {
-                if (LiteralTerm(member, vocabulary, mutant) is { } term)
-                    Match(declared.Arguments[1], term, into, vocabulary, mutant);
-            }
-
+            MatchObjectLiteral(declared, literal, into, vocabulary, mutant);
             return;
         }
 
         if (LiteralTerm(literal, vocabulary, mutant) is { } own)
             Match(declared, own, into, vocabulary, mutant);
+    }
+
+    private static void MatchArrayLiteral(
+        PortTerm declared, object? literal, List<ParameterEvidence> into, WorkflowTypeVocabulary vocabulary, BindingMutant mutant)
+    {
+        var elements = Elements(literal).ToList();
+        if (elements.Count == 0 && mutant == BindingMutant.MatchEmptyArrayBindsNull)
+            Match(declared.Arguments[0], PortTerm.Null, into, vocabulary, mutant);
+        foreach (var element in elements)
+        {
+            if (LiteralTerm(element, vocabulary, mutant) is { } term)
+                Match(declared.Arguments[0], term, into, vocabulary, mutant);
+        }
+    }
+
+    private static void MatchObjectLiteral(
+        PortTerm declared, object? literal, List<ParameterEvidence> into, WorkflowTypeVocabulary vocabulary, BindingMutant mutant)
+    {
+        foreach (var member in Members(literal))
+        {
+            if (LiteralTerm(member, vocabulary, mutant) is { } term)
+                Match(declared.Arguments[1], term, into, vocabulary, mutant);
+        }
     }
 
     public static ParameterResolution Resolve(
@@ -183,15 +197,18 @@ internal static class TypeParameterBinding
         }
 
         if (lower.Any(t => t.Kind != PortTermKind.Null))
-        {
-            return Lub(lower, vocabulary, mutant) is { } join
-                ? ParameterResolution.Bound(join)
-                : mutant == BindingMutant.ResolveNoJoinIsUnbound ? ParameterResolution.Unbound : ParameterResolution.Conflict;
-        }
+            return ResolveLower(lower, vocabulary, mutant);
 
         return mutant == BindingMutant.ResolveNullOnlyIsConflict && lower.Count > 0
             ? ParameterResolution.Conflict
             : ParameterResolution.Unbound;
+    }
+
+    private static ParameterResolution ResolveLower(List<PortTerm> lower, WorkflowTypeVocabulary vocabulary, BindingMutant mutant)
+    {
+        if (Lub(lower, vocabulary, mutant) is { } join)
+            return ParameterResolution.Bound(join);
+        return mutant == BindingMutant.ResolveNoJoinIsUnbound ? ParameterResolution.Unbound : ParameterResolution.Conflict;
     }
 
     public static string? Refusal(
