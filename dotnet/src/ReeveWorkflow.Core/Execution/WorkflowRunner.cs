@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -14,7 +13,7 @@ namespace ReeveWorkflow.Core.Execution;
 /// <summary>One run, start to finish: admission, the record it opens, the retry loop around the graph walk,
 /// and every way it can end. What the host still owns is where those rows go, not when they are written.</summary>
 /// <remarks>It takes the <see cref="WorkflowCompilationService"/> admission compiles a start through.</remarks>
-public sealed class WorkflowRunner(
+public sealed partial class WorkflowRunner(
     IWorkflowRunScopeFactory scopeFactory,
     WorkflowGraphExecutor graphExecutor,
     IWorkflowBlocks blocks,
@@ -34,8 +33,13 @@ public sealed class WorkflowRunner(
     IWorkflowStartArgumentValidator? argumentValidator = null)
 {
     private readonly WorkflowActivitySource activitySource = activitySource ?? WorkflowActivitySource.Default;
-
-    private static readonly JsonSerializerOptions JsonOptions = WorkflowGraphHelpers.JsonOptions;
+    private readonly WorkflowGraphExecutor graphExecutor = graphExecutor;
+    private readonly IWorkflowMetrics metrics = metrics;
+    private readonly ILogger logger = logger;
+    private readonly WorkflowRunnerOptions options = options;
+    private readonly IWorkflowRunStateStore? stateStore = stateStore;
+    private readonly IWorkflowSuspensionStore? suspensions = suspensions;
+    private readonly IWorkflowDebugSessions? debugSessions = debugSessions;
 
     /// <summary>Runs a workflow and answers what it produced. A run that was never admitted answers with
     /// nothing, which reads the same as a run that produced nothing — see <see cref="ExecuteWithOutcomeAsync"/>.</summary>
@@ -114,15 +118,7 @@ public sealed class WorkflowRunner(
 
         var automationId = fire?.AutomationId;
         var triggerId = fire?.TriggerId;
-        var fireDedupKey = fire?.DedupKey;
-        var triggerPayload = fire?.Payload;
-
-        var pinnedVersionId = pin?.VersionId;
-        var pinnedVersions = pin?.Manifest;
         var callDepth = pin?.CallDepth ?? 0;
-        var handsOver = options.HandOverOnStop && parentExecutionId is null;
-        var debugMode = observation?.RecordLogEntries ?? false;
-        var debugSessionId = observation?.DebugSessionId;
 
         if (executionGate.IsExecutionSuspended)
         {
@@ -132,24 +128,10 @@ public sealed class WorkflowRunner(
             return WorkflowRunResult.Refused;
         }
 
-        using var workflowActivity = this.activitySource.StartActivity("workflow.execute", ActivityKind.Internal);
-        workflowActivity?.SetTag("workflow.id", workflowId.ToString());
-        if (automationId.HasValue)
-            workflowActivity?.SetTag("automation.id", automationId.Value.ToString());
-        if (triggerId.HasValue)
-            workflowActivity?.SetTag("trigger.id", triggerId.Value.ToString());
-        if (parentExecutionId.HasValue)
-            workflowActivity?.SetTag("workflow.parent_execution.id", parentExecutionId.Value.ToString());
+        using var workflowActivity = StartActivity(workflowId, automationId, triggerId, parentExecutionId);
 
         var firedAt = fire?.FiredAtUtc ?? DateTimeOffset.UtcNow;
-        TriggerEnvelope? EnvelopeOf(
-            IReadOnlyDictionary<string, object?>? payload, IReadOnlyDictionary<string, Abstractions.ClosedPortType>? terms = null) =>
-            triggerId.HasValue || payload is { Count: > 0 }
-                ? new TriggerEnvelope(firedAt, payload is { Count: > 0 }
-                    ? new Dictionary<string, object?>(payload, StringComparer.Ordinal)
-                    : TriggerEnvelope.EmptyPayload) { Terms = terms }
-                : null;
-        var triggerEnvelope = EnvelopeOf(triggerPayload);
+        var triggerEnvelope = EnvelopeOf(firedAt, triggerId, fire?.Payload, null);
 
         using var scope = scopeFactory.CreateScope();
 
@@ -157,16 +139,14 @@ public sealed class WorkflowRunner(
             ? new LiveParkedSleeps(table, stateStore, logger)
             : null;
 
-        var resultOutputs = new Dictionary<string, object?>();
-
         var admission = await BuildAdmission(scope).AdmitAsync(
             new WorkflowAdmissionRequest(workflowId)
             {
                 TriggerId = triggerId,
                 AutomationId = automationId,
-                FireDedupKey = fireDedupKey,
-                PinnedVersionId = pinnedVersionId,
-                PinnedVersions = pinnedVersions,
+                FireDedupKey = fire?.DedupKey,
+                PinnedVersionId = pin?.VersionId,
+                PinnedVersions = pin?.Manifest,
                 CallDepth = callDepth,
                 IsMultiReplica = options.IsMultiReplica,
                 StartKind = options.ReplaysAdmittedRun ? null : KindOfStart(fire, parentExecutionId),
@@ -190,388 +170,56 @@ public sealed class WorkflowRunner(
 
         var seed = admission.Started?.Values ?? inputParameters;
         if (admission.Started is not null)
-            triggerEnvelope = EnvelopeOf(admission.Started.TriggerPayload, admission.Started.TriggerTerms);
+            triggerEnvelope = EnvelopeOf(firedAt, triggerId, admission.Started.TriggerPayload, admission.Started.TriggerTerms);
 
-        var workflow = admission.Workflow!;
-        var effectiveVersion = admission.EffectiveVersion!;
-        var decision = admission.Decision!;
-        var pinManifestJson = admission.PinManifestJson;
         using var pinScope = WorkflowVersionPinScope.Push(admission.PinManifest!);
         using var callDepthScope = WorkflowCallDepthScope.Push(callDepth);
 
-        var traceMode = options.TraceMode;
-        var sw = Stopwatch.StartNew();
-        var metricsResult = WorkflowRunStatusLabels.Failed;
-        var parkedKind = (WorkflowSuspensionKind?)null;
-
-        async Task ReleaseDebugHookAsync(Guid runExecutionId, string runStatus) =>
-            await (debugSessions?.ReleaseHookAsync(runExecutionId, runStatus, CancellationToken.None)
-                ?? Task.CompletedTask).ConfigureAwait(false);
-
-        var retryPolicy = WorkflowRunAttempt.ParseRetryPolicy(
-            workflow.RetryPolicyJson, JsonOptions, logger);
-
-        using var checkpointPolicyScope = WorkflowCheckpointPolicyScope.Push(WorkflowCheckpointPolicy.For(
-            workflow.CheckpointPolicyJson, options.EngineWriteMode, options.HeartbeatInterval,
-            options.RecoveryAbandonedAfter, JsonOptions, logger));
-        var timeoutSeconds = workflow.ExecutionTimeoutSeconds;
-        var maxAttempts = WorkflowRunAttempt.AttemptsAllowed(retryPolicy);
-        var leaseToken = CancellationToken.None;
-
-        try
+        return await new AdmittedRun(this)
         {
-            leaseToken = decision.Lease!.Token;
+            Scope = scope,
+            Admission = admission,
+            WorkflowId = workflowId,
+            AutomationId = automationId,
+            TriggerId = triggerId,
+            ParentExecutionId = parentExecutionId,
+            IterationIndex = iterationIndex,
+            CallStackJson = callStackJson,
+            Seed = seed,
+            TriggerEnvelope = triggerEnvelope,
+            ParkedSleeps = parkedSleeps,
+            DebugMode = observation?.RecordLogEntries ?? false,
+            DebugSessionId = observation?.DebugSessionId,
+            ReportTo = reportTo,
+            WorkflowActivity = workflowActivity,
+            CancellationToken = cancellationToken
+        }.ExecuteAsync().ConfigureAwait(false);
+    }
 
-            if (parkedSleeps is not null && decision.Mode == WorkflowMode.Restart)
-            {
-                try
-                {
-                    await CancelParkedSleepersAsync(parkedSleeps, workflowId, cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    metricsResult = WorkflowRunStatusLabels.Cancelled;
-                    throw;
-                }
-            }
-            for (var attemptNumber = 1; ; attemptNumber++)
-            {
-                var executionId = Guid.NewGuid();
-                var debugBound = false;
-                Guid? stateExecutionId = null;
-                WorkflowSuspension? persistedSleep = null;
-                var executionLog = new WorkflowExecutionLog(
-                    executionId, automationId, workflowId, effectiveVersion.Id, triggerId,
-                    WorkflowExecutionStatus.Running, DateTimeOffset.UtcNow, attemptNumber);
+    private Activity? StartActivity(Guid workflowId, Guid? automationId, Guid? triggerId, Guid? parentExecutionId)
+    {
+        var workflowActivity = activitySource.StartActivity("workflow.execute", ActivityKind.Internal);
+        workflowActivity?.SetTag("workflow.id", workflowId.ToString());
+        if (automationId.HasValue)
+            workflowActivity?.SetTag("automation.id", automationId.Value.ToString());
+        if (triggerId.HasValue)
+            workflowActivity?.SetTag("trigger.id", triggerId.Value.ToString());
+        if (parentExecutionId.HasValue)
+            workflowActivity?.SetTag("workflow.parent_execution.id", parentExecutionId.Value.ToString());
+        return workflowActivity;
+    }
 
-                await scope.Journal.OpenRunAsync(executionLog, cancellationToken).ConfigureAwait(false);
+    private static TriggerEnvelope? EnvelopeOf(
+        DateTimeOffset firedAt, Guid? triggerId, IReadOnlyDictionary<string, object?>? payload,
+        IReadOnlyDictionary<string, Abstractions.ClosedPortType>? terms)
+    {
+        var hasPayload = payload is { Count: > 0 };
+        if (!triggerId.HasValue && !hasPayload)
+            return null;
 
-                try
-                {
-                    if (stateStore != null)
-                    {
-                        var triggerSource = triggerId.HasValue ? $"trigger:{triggerId}" : (automationId.HasValue ? $"automation:{automationId}" : "manual");
-                        stateExecutionId = await stateStore.BeginAsync(new WorkflowRunStateBegin
-                        {
-                            WorkflowId = workflowId,
-                            WorkflowVersion = effectiveVersion.VersionNumber,
-                            VariablesJson = WorkflowVariablesEncoder.Encode(seed),
-                            TriggerSource = triggerSource,
-                            OwnedByReplicaId = options.ReplicaId,
-                            PinnedVersionsJson = pinManifestJson,
-                            ParentExecutionId = parentExecutionId
-                        }, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    if (attemptNumber == 1 && debugSessionId.HasValue && debugSessions is not null)
-                    {
-                        debugBound = true;
-                        await debugSessions.BindToRunAsync(debugSessionId.Value, executionId, cancellationToken)
-                            .ConfigureAwait(false);
-
-                        await debugSessions.MarkRunningAsync(debugSessionId.Value, cancellationToken)
-                            .ConfigureAwait(false);
-                    }
-                }
-                catch (Exception beginEx)
-                {
-                    await AbandonAttemptAsync(scope, executionLog, stateExecutionId, beginEx).ConfigureAwait(false);
-                    if (debugBound)
-                    {
-                        try
-                        {
-                            await ReleaseDebugHookAsync(executionId, beginEx is OperationCanceledException
-                                ? WorkflowRunStatusLabels.Cancelled : WorkflowRunStatusLabels.Failed).ConfigureAwait(false);
-                        }
-                        catch (Exception releaseEx)
-                        {
-                            logger.LogWarning(releaseEx, "Failed to release the debug hook of execution {ExecutionId}.", executionId);
-                        }
-                    }
-                    throw;
-                }
-
-                var debugHook = debugSessions?.HookFor(executionId);
-                var debugCounter = debugHook is not null ? new DebugPausedCounter() : null;
-                var killToken = debugHook?.KillToken ?? CancellationToken.None;
-                if (debugHook is not null)
-                {
-                    workflowActivity?.SetTag("workflow.debug.session_id", "bound");
-                }
-
-                var logEntries = new List<WorkflowExecutionLogEntry>();
-                var executionSteps = new List<WorkflowExecutionStep>();
-                var walkDone = false;
-                WorkflowRunEnding? ending = null;
-
-                var effectiveDebugMode = debugMode;
-
-                CancellationTokenSource? timeoutCts = null;
-                CancellationTokenSource? cts = null;
-                var heartbeat = WorkflowRunHeartbeat.Start(
-                    options.HeartbeatInterval, options.RunRecoveryStore, stateStore, stateExecutionId,
-                    options.ReplicaId, decision.Lease, logger, options.TimeProvider);
-                try
-                {
-                    WorkflowDefinition? definition;
-                    try
-                    {
-                        var cached = WorkflowVersionDataCache.Get(effectiveVersion);
-                        if (cached.ParseFailure is { } parseFailure)
-                            throw parseFailure.CreateException();
-                        definition = cached.Definition;
-                    }
-                    catch (JsonException jsonEx)
-                    {
-                        throw new InvalidWorkflowDefinitionException("the stored definition is not a valid workflow graph", jsonEx);
-                    }
-                    if (definition is null)
-                        throw new InvalidWorkflowDefinitionException("the stored definition is the JSON literal null, not a workflow graph");
-                    if (definition.Nodes.Count == 0)
-                    {
-                        walkDone = true;
-                        executionLog.Complete(WorkflowExecutionStatus.Succeeded, DateTimeOffset.UtcNow);
-                    }
-                    else
-                    {
-                        if (timeoutSeconds.HasValue && timeoutSeconds.Value > 0)
-                        {
-                            timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds.Value));
-                            cts = CancellationTokenSource.CreateLinkedTokenSource(
-                                leaseToken, timeoutCts.Token, heartbeat?.Token ?? CancellationToken.None, killToken);
-                        }
-                        else
-                        {
-                            cts = CancellationTokenSource.CreateLinkedTokenSource(
-                                leaseToken, heartbeat?.Token ?? CancellationToken.None, killToken);
-                        }
-
-                        var executedOutputs = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
-                        var seedInputs = seed ?? new Dictionary<string, object?>();
-                        foreach (var node in definition.Nodes.Where(n => n.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId))
-                        {
-                            executedOutputs[node.Id] = seedInputs;
-                        }
-
-                        var mayParkSleep = parkedSleeps is not null && stateStore is not null && parentExecutionId is null
-                            && WorkflowDurableSleep.ParksIn(workflow.Mode) && !debugMode
-                            && !WorkflowDurableSleep.HoldsRunStateInProcess(timeoutSeconds, maxAttempts);
-
-                        if (stateExecutionId is { } writesFor)
-                            WorkflowRunWrites.Begin(writesFor,
-                                recoverable: options.RecoveryReentersRuns && parentExecutionId is null,
-                                caller: cancellationToken);
-
-                        var compiled = CompiledWalk.Root(admission.Program);
-
-                        Dictionary<string, IReadOnlyDictionary<string, object?>> allOutputs;
-                        while (true)
-                        {
-                            try
-                            {
-                                allOutputs = await graphExecutor.ExecuteGraphAsync(
-                                    executedOutputs, workflowId, executionId, workflow.CreatedByUserId,
-                                    scope.Services, logEntries, executionSteps, traceMode, effectiveDebugMode,
-                                    iterationIndex, callStackJson, 0, [], false,
-                                    seed, triggerId, triggerEnvelope, cts.Token, compiled,
-                                    debugHook: debugHook, debugCounter: debugCounter,
-                                    stateExecutionId: stateExecutionId,
-                                    mayParkSleep: mayParkSleep,
-                                    parameterSignature: WorkflowExecutionHelpers.RootSignature(effectiveVersion.InputParametersJson))
-                                    .ConfigureAwait(false);
-                                break;
-                            }
-                            catch (SuspendedWorkflowException sleepEx) when (
-                                sleepEx.SuspendResult.Kind == WorkflowSuspensionKind.Sleep && mayParkSleep && suspensions is not null)
-                            {
-                                var pre = await WorkflowDurableSleep.PreParkAsync(new WorkflowDurableSleep.PreParkRequest
-                                {
-                                    Suspensions = suspensions,
-                                    ParkedSleeps = parkedSleeps,
-                                    StateStore = stateStore!,
-                                    Heartbeat = heartbeat,
-                                    Sleep = sleepEx,
-                                    WorkflowId = workflowId,
-                                    ExecutionLogId = executionId,
-                                    StateExecutionId = stateExecutionId,
-                                    ReplicaId = options.ReplicaId,
-                                    ExecutionSteps = executionSteps
-                                }, logger).ConfigureAwait(false);
-
-                                if (pre.SleepHere)
-                                {
-                                    mayParkSleep = false;
-                                    continue;
-                                }
-
-                                persistedSleep = pre.Persisted;
-                                throw;
-                            }
-                        }
-
-                        resultOutputs = WorkflowExecutionHelpers.BuildResultOutputs(allOutputs, compiled);
-                        walkDone = true;
-
-                        executionLog.Complete(WorkflowExecutionStatus.Succeeded, DateTimeOffset.UtcNow,
-                            outputsJson: PayloadSanitizer.SerializeAndSanitize(resultOutputs, options.MaxPayloadValueBytes));
-                        if (parentExecutionId is not null)
-                            executionLog.RecordResultForParent(SerializeRawResult(resultOutputs, compiled));
-                    }
-
-                    await SaveRunDetailsAsync(scope, effectiveDebugMode, logEntries, executionSteps, executionId, CancellationToken.None).ConfigureAwait(false);
-                    ending = WorkflowRunEnding.Decide(Exit(null));
-                }
-                catch (SuspendedWorkflowException suspEx)
-                {
-                    try
-                    {
-                        await SaveRunDetailsAsync(scope, debugMode, logEntries, executionSteps, executionId, CancellationToken.None).ConfigureAwait(false);
-
-                        var park = await WorkflowRunParking.ParkAsync(new WorkflowRunParking.Request
-                        {
-                            Persisted = persistedSleep,
-                            RowAlreadyParked = persistedSleep is not null,
-                            StateStore = stateStore,
-                            Suspensions = suspensions,
-                            ParkSignal = options.ParkSignal,
-                            Heartbeat = heartbeat,
-                            ReplicaId = options.ReplicaId,
-                            StateExecutionId = stateExecutionId,
-                            ParentExecutionId = parentExecutionId,
-                            ExecutionLogId = executionId,
-                            WorkflowId = workflowId,
-                            Suspended = suspEx,
-                            VariablesJson = "{}"
-                        }, logger).ConfigureAwait(false);
-
-                        if (park.Parked)
-                        {
-                            parkedKind = suspEx.SuspendResult.Kind;
-                            metricsResult = WorkflowRunStatusLabels.Succeeded;
-                        }
-                        else
-                            ending = WorkflowRunEnding.Decide(Exit(park.Refusal));
-                    }
-                    catch (Exception parkEx)
-                    {
-                        ending = WorkflowRunEnding.Decide(Exit(parkEx));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    ending = WorkflowRunEnding.Decide(Exit(ex));
-                }
-                finally
-                {
-                    try
-                    {
-                        if (heartbeat is not null)
-                            await heartbeat.StopAsync().ConfigureAwait(false);
-                        cts?.Dispose();
-                        timeoutCts?.Dispose();
-                        if (ending is not null)
-                        {
-                            ending = await CarryOutAsync(ending, scope, executionLog, stateExecutionId, executionId,
-                                effectiveDebugMode, logEntries, executionSteps).ConfigureAwait(false);
-                            metricsResult = ending.MetricsLabel;
-                        }
-                    }
-                    finally
-                    {
-                        if (heartbeat is not null)
-                            await heartbeat.DisposeAsync().ConfigureAwait(false);
-                        if (debugHook is not null)
-                        {
-                            workflowActivity?.SetTag("workflow.debug.paused_count", debugCounter?.Value ?? 0);
-                            await ReleaseDebugHookAsync(executionId, metricsResult).ConfigureAwait(false);
-                        }
-                    }
-                }
-
-                WorkflowRunExit Exit(Exception? thrown) => new()
-                {
-                    WorkflowId = workflowId,
-                    RunRow = stateExecutionId,
-                    Thrown = thrown,
-                    WalkDone = walkDone,
-                    RowLostByBeat = heartbeat?.RowLoss,
-                    BudgetLostByBeat = heartbeat?.BudgetLost == true,
-                    DebugKilled = killToken.IsCancellationRequested,
-                    CallerCancelled = cancellationToken.IsCancellationRequested,
-                    HostStopping = options.HostStopping.IsCancellationRequested,
-                    LeaseCancelled = leaseToken.IsCancellationRequested,
-                    TimeoutFired = timeoutCts?.IsCancellationRequested == true,
-                    TimeoutSeconds = timeoutSeconds,
-                    Mode = decision.Lease!.Mode,
-                    MayHandOver = handsOver && stateExecutionId.HasValue,
-                    AttemptNumber = attemptNumber,
-                    MaxAttempts = maxAttempts
-                };
-
-                if (ending is null)
-                {
-                    reportTo?.Report(parked: true, executionId);
-                    return new WorkflowRunResult(WorkflowRunOutcome.Ran(resultOutputs), WorkflowRunPhase.Parked, null);
-                }
-
-                if (!ending.TryAgain)
-                {
-                    reportTo?.Report(parked: false, executionId);
-                    return new WorkflowRunResult(
-                        WorkflowRunOutcome.Ran(resultOutputs), ending.Phase, ending.Error, ending.RowWriteFailed);
-                }
-
-                var delayMs = WorkflowRunAttempt.BackoffDelayMs(retryPolicy, attemptNumber + 1);
-                if (delayMs > 0)
-                {
-                    try
-                    {
-                        using var backoff = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, leaseToken);
-                        await Task.Delay(delayMs, backoff.Token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        return new WorkflowRunResult(WorkflowRunOutcome.Ran(resultOutputs), ending.Phase, ending.Error);
-                    }
-                    catch (OperationCanceledException) when (leaseToken.IsCancellationRequested)
-                    {
-                    }
-                }
-
-                if (leaseToken.IsCancellationRequested)
-                {
-                    var leaseEnding = WorkflowRunEnding.Decide(new WorkflowRunExit
-                    {
-                        WorkflowId = workflowId,
-                        LeaseCancelled = true,
-                        Mode = decision.Lease.Mode,
-                        AttemptNumber = attemptNumber,
-                        MaxAttempts = maxAttempts
-                    });
-                    metricsResult = leaseEnding.MetricsLabel;
-                    return new WorkflowRunResult(WorkflowRunOutcome.Ran(resultOutputs), leaseEnding.Phase, leaseEnding.Error);
-                }
-            }
-        }
-        finally
-        {
-            sw.Stop();
-
-            try
-            {
-                if (parkedKind is { } kind) metrics.RecordSuspensionStarted(kind.ToString());
-                else metrics.RecordExecutionCompleted(metricsResult, sw.Elapsed.TotalSeconds);
-            }
-            catch (Exception metricEx)
-            {
-                logger.LogWarning(metricEx, "Workflow {WorkflowId}: the ending of a run could not be counted.", workflowId);
-            }
-            workflowActivity?.SetTag("workflow.result", metricsResult);
-            if (metricsResult != WorkflowRunStatusLabels.Succeeded)
-                workflowActivity?.SetStatus(ActivityStatusCode.Error, metricsResult);
-
-            await decision.Lease!.DisposeAsync().ConfigureAwait(false);
-        }
+        return new TriggerEnvelope(firedAt, hasPayload
+            ? new Dictionary<string, object?>(payload!, StringComparer.Ordinal)
+            : TriggerEnvelope.EmptyPayload) { Terms = terms };
     }
 
     private async Task<WorkflowRunEnding> CarryOutAsync(
