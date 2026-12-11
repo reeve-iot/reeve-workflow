@@ -15,6 +15,8 @@ version number. Removing or renaming a public member is a major change.
   message "empty variable reference", the way `${}` already was. The compiler used to accept it without a type or a
   diagnostic and then failed in its lowering phase with a `compilation-fault`, whatever the node or configuration key
   that held the expression.
+- `ExpressionPreviewService` answers such an expression with the same `expression-syntax` error instead of "a value the
+  expression reads has no term in this preview" without a rule id.
 
 ### Upgrading
 

@@ -68,8 +68,7 @@ public sealed class ExpressionDependencyWalker : IExpressionDependencyWalker
                 break;
 
             case VariableNode v:
-                if (!string.IsNullOrWhiteSpace(v.Path))
-                    result.Add(KeyOf(v.Path));
+                result.Add(KeyOf(v.Path));
                 break;
 
             case UnaryNode u:
