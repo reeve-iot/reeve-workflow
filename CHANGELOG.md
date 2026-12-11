@@ -12,6 +12,9 @@ version number. Removing or renaming a public member is a major change.
 - `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
   pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
   stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
+- The editor's node validation (`validateNodes`) and branch output warnings (`validateBranchOutputs`) run as one named
+  step per kind of finding and per wire instead of one long function each. Nothing a caller sees changes: the same
+  findings, in the same order, with the same messages.
 
 ## [1.3.5] - 2026-12-11
 
