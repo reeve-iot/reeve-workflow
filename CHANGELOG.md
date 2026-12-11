@@ -7,6 +7,13 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- `ReeveWorkflow.Core` compares two stored versions and rewrites stored workflow text in internal steps instead of long
+  methods: the comparison reads each canvas's nodes and edges, orders dependent entries and describes the field table
+  in separate steps, and the text splice keeps its reading and its edits in small collaborators. Nothing a comparison
+  reports, and no byte a rewrite produces, changes.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed

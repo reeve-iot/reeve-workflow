@@ -82,67 +82,88 @@ internal static class StoredVersionComparison
         using var readA = Read(a, reading);
         using var readB = Read(b, reading);
 
-        var addedNodes = new List<WorkflowDiffNode>();
-        var removedNodes = new List<WorkflowDiffNode>();
-        var modifiedNodes = new List<WorkflowDiffModifiedNode>();
-        var addedEdges = new List<WorkflowDiffEdge>();
-        var removedEdges = new List<WorkflowDiffEdge>();
-        var modifiedCanvases = new List<WorkflowDiffCanvas>();
-
+        var diff = new CanvasDiffs();
         foreach (var path in readA.Canvases.Keys.Concat(readB.Canvases.Keys.Where(k => !readA.Canvases.ContainsKey(k))))
-        {
-            var canvasA = readA.Canvases.GetValueOrDefault(path);
-            var canvasB = readB.Canvases.GetValueOrDefault(path);
-            var steps = (canvasA ?? canvasB)!.Steps;
-            var matched = new HashSet<string>(StringComparer.Ordinal);
-
-            foreach (var node in canvasA?.Nodes ?? [])
-            {
-                if (canvasB?.ById.GetValueOrDefault(node.Id) is not { } other || !SameBlock(node.BlockTypeId, other.BlockTypeId))
-                {
-                    removedNodes.Add(new(node.Id, node.BlockTypeId, "", steps));
-                    continue;
-                }
-
-                matched.Add(node.Id);
-                if (CompareNode(node.Element, other.Element, node.ShownElement, other.ShownElement, node.Id, steps, reading) is { } modified)
-                    modifiedNodes.Add(modified);
-            }
-
-            foreach (var node in canvasB?.Nodes ?? [])
-            {
-                if (!matched.Contains(node.Id))
-                    addedNodes.Add(new(node.Id, node.BlockTypeId, "", steps));
-            }
-
-            var pairs = new List<(int A, int B)>();
-            var taken = new bool[canvasB?.Edges.Count ?? 0];
-            for (var i = 0; i < (canvasA?.Edges.Count ?? 0); i++)
-            {
-                var edge = canvasA!.Edges[i];
-                var at = Enumerable.Range(0, taken.Length).FirstOrDefault(j => !taken[j] && canvasB!.Edges[j].Canon == edge.Canon, -1);
-                if (at < 0)
-                {
-                    removedEdges.Add(edge.Response(steps));
-                    continue;
-                }
-
-                taken[at] = true;
-                pairs.Add((i, at));
-            }
-            addedEdges.AddRange(Enumerable.Range(0, taken.Length).Where(j => !taken[j]).Select(j => canvasB!.Edges[j].Response(steps)));
-
-            var changed = new List<string>();
-            if (canvasA is not null && canvasB is not null)
-                changed.AddRange(OrderChanged(canvasA, canvasB, matched, pairs));
-            changed.AddRange(Changed(StoredDocumentSchema.Definition, canvasA?.Element, canvasB?.Element, reading));
-            if (changed.Count > 0)
-                modifiedCanvases.Add(new(steps, changed));
-        }
+            CompareCanvas(readA.Canvases.GetValueOrDefault(path), readB.Canvases.GetValueOrDefault(path), diff, reading);
 
         return new WorkflowDiffResponse(
-            addedNodes, removedNodes, modifiedNodes, addedEdges, removedEdges,
-            CompareParameters(readA.Inputs, readB.Inputs), modifiedCanvases, CompareParameters(readA.Outputs, readB.Outputs));
+            diff.AddedNodes, diff.RemovedNodes, diff.ModifiedNodes, diff.AddedEdges, diff.RemovedEdges,
+            CompareParameters(readA.Inputs, readB.Inputs), diff.ModifiedCanvases, CompareParameters(readA.Outputs, readB.Outputs));
+    }
+
+    private sealed class CanvasDiffs
+    {
+        public List<WorkflowDiffNode> AddedNodes { get; } = [];
+
+        public List<WorkflowDiffNode> RemovedNodes { get; } = [];
+
+        public List<WorkflowDiffModifiedNode> ModifiedNodes { get; } = [];
+
+        public List<WorkflowDiffEdge> AddedEdges { get; } = [];
+
+        public List<WorkflowDiffEdge> RemovedEdges { get; } = [];
+
+        public List<WorkflowDiffCanvas> ModifiedCanvases { get; } = [];
+    }
+
+    private static void CompareCanvas(CanvasRead? canvasA, CanvasRead? canvasB, CanvasDiffs diff, Reading reading)
+    {
+        var steps = (canvasA ?? canvasB)!.Steps;
+        var matched = CompareNodes(canvasA, canvasB, steps, diff, reading);
+        var pairs = CompareEdges(canvasA, canvasB, steps, diff);
+
+        var changed = new List<string>();
+        if (canvasA is not null && canvasB is not null)
+            changed.AddRange(OrderChanged(canvasA, canvasB, matched, pairs));
+        changed.AddRange(Changed(StoredDocumentSchema.Definition, canvasA?.Element, canvasB?.Element, reading));
+        if (changed.Count > 0)
+            diff.ModifiedCanvases.Add(new(steps, changed));
+    }
+
+    private static HashSet<string> CompareNodes(
+        CanvasRead? canvasA, CanvasRead? canvasB, IReadOnlyList<WorkflowDiffCanvasStep> steps, CanvasDiffs diff, Reading reading)
+    {
+        var matched = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in canvasA?.Nodes ?? [])
+        {
+            if (canvasB?.ById.GetValueOrDefault(node.Id) is not { } other || !SameBlock(node.BlockTypeId, other.BlockTypeId))
+            {
+                diff.RemovedNodes.Add(new(node.Id, node.BlockTypeId, "", steps));
+                continue;
+            }
+
+            matched.Add(node.Id);
+            if (CompareNode(node.Element, other.Element, node.ShownElement, other.ShownElement, node.Id, steps, reading) is { } modified)
+                diff.ModifiedNodes.Add(modified);
+        }
+
+        foreach (var node in (canvasB?.Nodes ?? []).Where(n => !matched.Contains(n.Id)))
+            diff.AddedNodes.Add(new(node.Id, node.BlockTypeId, "", steps));
+
+        return matched;
+    }
+
+    private static List<(int A, int B)> CompareEdges(
+        CanvasRead? canvasA, CanvasRead? canvasB, IReadOnlyList<WorkflowDiffCanvasStep> steps, CanvasDiffs diff)
+    {
+        var pairs = new List<(int A, int B)>();
+        var taken = new bool[canvasB?.Edges.Count ?? 0];
+        for (var i = 0; i < (canvasA?.Edges.Count ?? 0); i++)
+        {
+            var edge = canvasA!.Edges[i];
+            var at = Enumerable.Range(0, taken.Length).FirstOrDefault(j => !taken[j] && canvasB!.Edges[j].Canon == edge.Canon, -1);
+            if (at < 0)
+            {
+                diff.RemovedEdges.Add(edge.Response(steps));
+                continue;
+            }
+
+            taken[at] = true;
+            pairs.Add((i, at));
+        }
+
+        diff.AddedEdges.AddRange(Enumerable.Range(0, taken.Length).Where(j => !taken[j]).Select(j => canvasB!.Edges[j].Response(steps)));
+        return pairs;
     }
 
     public static bool SameBlock(string a, string b) =>
@@ -259,42 +280,52 @@ internal static class StoredVersionComparison
     private static IEnumerable<string> Ordered(List<JsonElement> elements, ArrayKind array, Reading reading)
     {
         var canons = elements.Select(e => ByKind(e, array.Element, reading)).ToList();
-        switch (array.Order)
+        return array.Order switch
         {
-            case StoredOrder.Unread:
-                return canons.Order(StringComparer.Ordinal);
-            case StoredOrder.Dependent dependent:
-                var after = Enumerable.Range(0, elements.Count).Select(_ => new List<int>()).ToList();
-                var waiting = new int[elements.Count];
-                for (var i = 0; i < elements.Count; i++)
-                {
-                    for (var j = 0; j < i; j++)
-                    {
-                        if (!dependent.Depends(elements[j], elements[i]))
-                            continue;
-                        after[j].Add(i);
-                        waiting[i]++;
-                    }
-                }
-                var free = new SortedSet<(string Canon, int Index)>(
-                    Enumerable.Range(0, elements.Count).Where(i => waiting[i] == 0).Select(i => (canons[i], i)),
-                    Comparer<(string Canon, int Index)>.Create((x, y) => string.CompareOrdinal(x.Canon, y.Canon) is var c and not 0 ? c : x.Index.CompareTo(y.Index)));
-                var result = new List<string>();
-                while (free.Count > 0)
-                {
-                    var (canon, next) = free.Min;
-                    free.Remove(free.Min);
-                    result.Add(canon);
-                    foreach (var i in after[next])
-                    {
-                        if (--waiting[i] == 0)
-                            free.Add((canons[i], i));
-                    }
-                }
-                return result;
-            default:
-                return canons;
+            StoredOrder.Unread => canons.Order(StringComparer.Ordinal),
+            StoredOrder.Dependent dependent => DependentOrder(elements, canons, dependent),
+            _ => canons,
+        };
+    }
+
+    private static List<string> DependentOrder(List<JsonElement> elements, List<string> canons, StoredOrder.Dependent dependent)
+    {
+        var (after, waiting) = Dependencies(elements, dependent);
+        var free = new SortedSet<(string Canon, int Index)>(
+            Enumerable.Range(0, elements.Count).Where(i => waiting[i] == 0).Select(i => (canons[i], i)),
+            Comparer<(string Canon, int Index)>.Create((x, y) => string.CompareOrdinal(x.Canon, y.Canon) is var c and not 0 ? c : x.Index.CompareTo(y.Index)));
+        var result = new List<string>();
+        while (free.Count > 0)
+        {
+            var (canon, next) = free.Min;
+            free.Remove(free.Min);
+            result.Add(canon);
+            foreach (var i in after[next])
+            {
+                if (--waiting[i] == 0)
+                    free.Add((canons[i], i));
+            }
         }
+
+        return result;
+    }
+
+    private static (List<List<int>> After, int[] Waiting) Dependencies(List<JsonElement> elements, StoredOrder.Dependent dependent)
+    {
+        var after = Enumerable.Range(0, elements.Count).Select(_ => new List<int>()).ToList();
+        var waiting = new int[elements.Count];
+        for (var i = 0; i < elements.Count; i++)
+        {
+            for (var j = 0; j < i; j++)
+            {
+                if (!dependent.Depends(elements[j], elements[i]))
+                    continue;
+                after[j].Add(i);
+                waiting[i]++;
+            }
+        }
+
+        return (after, waiting);
     }
 
     private static string PortType(JsonElement? value) => value?.GetString() is not { } text
@@ -509,47 +540,68 @@ internal static class StoredVersionComparison
         StoredVersionTexts version, VersionRead read, JsonElement canvas, JsonElement? shownCanvas, WorkflowDefinition model,
         IReadOnlyList<WorkflowDiffCanvasStep> steps, Reading reading)
     {
-        var connection = (ObjectKind)((ArrayKind)Field(StoredDocumentSchema.Definition, EdgesKey).Kind).Element;
         var here = new CanvasRead(canvas, model, steps);
         read.Canvases.Add(PathKey(steps), here);
 
-        using var models = model.Nodes.GetEnumerator();
+        ReadNodes(version, read, here, shownCanvas);
+        ReadEdges(read, here, shownCanvas, reading);
+        WalkBranches(version, read, here, reading);
+    }
+
+    private static void ReadNodes(StoredVersionTexts version, VersionRead read, CanvasRead here, JsonElement? shownCanvas)
+    {
+        using var models = here.Model.Nodes.GetEnumerator();
         var shownNodes = Elements(Property(shownCanvas, NodesKey));
         var nodeIndex = 0;
-        foreach (var node in Elements(Property(canvas, NodesKey)))
+        foreach (var node in Elements(Property(here.Element, NodesKey)))
         {
             var id = Property(node, IdKey)?.GetString() ?? "";
-            var shownNode = nodeIndex < shownNodes.Count ? shownNodes[nodeIndex]
-                : read.Masked ? throw new InvalidOperationException($"The shown text of canvas '{PathKey(steps)}' holds fewer nodes than the stored text.") : node;
-            nodeIndex++;
-            var nodeRead = new NodeRead(id, Property(node, BlockKey)?.GetString() ?? "", node, shownNode, models.MoveNext() ? models.Current : throw new InvalidOperationException("The reader bound fewer nodes than the text holds."));
+            var shownNode = ShownAt(shownNodes, nodeIndex++, node, read, here.Steps, "nodes");
+            var block = Property(node, BlockKey)?.GetString() ?? "";
+            var model = models.MoveNext() ? models.Current : throw new InvalidOperationException("The reader bound fewer nodes than the text holds.");
+            var nodeRead = new NodeRead(id, block, node, shownNode, model);
             if (!here.ById.TryAdd(id, nodeRead))
                 throw new InvalidWorkflowDefinitionException($"version {version.Number} has two nodes with the id '{id}' on one canvas.");
             here.Nodes.Add(nodeRead);
         }
+    }
 
+    private static void ReadEdges(VersionRead read, CanvasRead here, JsonElement? shownCanvas, Reading reading)
+    {
+        var connection = (ObjectKind)((ArrayKind)Field(StoredDocumentSchema.Definition, EdgesKey).Kind).Element;
         var shownEdges = Elements(Property(shownCanvas, EdgesKey));
         var edgeIndex = 0;
-        foreach (var edge in Elements(Property(canvas, EdgesKey)))
+        foreach (var edge in Elements(Property(here.Element, EdgesKey)))
         {
-            var shownEdge = edgeIndex < shownEdges.Count ? shownEdges[edgeIndex]
-                : read.Masked ? throw new InvalidOperationException($"The shown text of canvas '{PathKey(steps)}' holds fewer edges than the stored text.") : edge;
-            edgeIndex++;
+            var shownEdge = ShownAt(shownEdges, edgeIndex++, edge, read, here.Steps, "edges");
             here.Edges.Add(new EdgeRead(
                 Property(edge, IdKey)?.GetString() ?? "", Property(edge, "sourceNodeId")?.GetString() ?? "",
                 Property(edge, "targetNodeId")?.GetString() ?? "",
                 Property(shownEdge, "mappings") is { ValueKind: not JsonValueKind.Null } mappings ? mappings.GetRawText() : "[]",
                 ByKind(edge, connection, reading)));
         }
+    }
 
+    private static JsonElement ShownAt(
+        List<JsonElement> shown, int index, JsonElement stored, VersionRead read, IReadOnlyList<WorkflowDiffCanvasStep> steps, string what)
+    {
+        if (index < shown.Count)
+            return shown[index];
+        if (read.Masked)
+            throw new InvalidOperationException($"The shown text of canvas '{PathKey(steps)}' holds fewer {what} than the stored text.");
+        return stored;
+    }
+
+    private static void WalkBranches(StoredVersionTexts version, VersionRead read, CanvasRead here, Reading reading)
+    {
         foreach (var node in here.Nodes)
         {
             foreach (var sub in Entries(Property(node.Element, SubCanvasesKey)))
-                Walk(version, read, sub.Value, Property(Property(node.ShownElement, SubCanvasesKey), sub.Name), node.Model.SubCanvases![sub.Name], [.. steps, new WorkflowDiffCanvasStep(node.Id, sub.Name)], reading);
+                Walk(version, read, sub.Value, Property(Property(node.ShownElement, SubCanvasesKey), sub.Name), node.Model.SubCanvases![sub.Name], [.. here.Steps, new WorkflowDiffCanvasStep(node.Id, sub.Name)], reading);
             foreach (var (name, empty) in AbsentDeclared(node.Model, reading))
             {
                 using var written = JsonDocument.Parse(StoredWorkflowDocument.Write(empty, out _)!, ParseOptions);
-                Walk(version, read, written.RootElement.Clone(), null, empty, [.. steps, new WorkflowDiffCanvasStep(node.Id, name)], reading);
+                Walk(version, read, written.RootElement.Clone(), null, empty, [.. here.Steps, new WorkflowDiffCanvasStep(node.Id, name)], reading);
             }
         }
     }
@@ -569,29 +621,27 @@ internal static class StoredVersionComparison
 
     private static List<StoredFieldReading> Describe()
     {
-        var fields = new List<StoredFieldReading>();
-        var seen = new HashSet<ObjectKind>(ReferenceEqualityComparer.Instance);
+        var describing = new Describing();
+        describing.Visit(StoredDocumentSchema.Definition, null);
+        describing.Visit(StoredDocumentSchema.ParameterList, null);
+        describing.Visit(StoredDocumentSchema.PortList, new Under($"node.{ConfigurationKey}, the text of the value that holds the list", null, true));
+        return describing.Readings;
+    }
 
-        void Visit(StoredKind kind, (string Label, IReadOnlyCollection<string>? Reads, bool Compared)? under)
+    private sealed record Under(string Label, IReadOnlyCollection<string>? Reads, bool Compared);
+
+    private sealed class Describing
+    {
+        private readonly HashSet<ObjectKind> seen = new(ReferenceEqualityComparer.Instance);
+
+        public List<StoredFieldReading> Readings { get; } = [];
+
+        public void Visit(StoredKind kind, Under? under)
         {
             switch (kind)
             {
                 case ObjectKind obj when seen.Add(obj):
-                    foreach (var field in obj.Fields)
-                    {
-                        var label = $"{obj.Name}.{field.Key}";
-                        var special = Specials.GetValueOrDefault((obj.Name, field.Key));
-                        var reading = special is not null ? new StoredFieldReading(label, special.Says, special.Compared)
-                            : under is { } u ? (u.Reads is null || u.Reads.Contains(label)) && u.Compared
-                                ? new StoredFieldReading(label, $"read as part of {u.Label}", true)
-                                : new StoredFieldReading(label, $"not read by {u.Label}'s reading", false)
-                            : new StoredFieldReading(label, "by its kind", true);
-                        fields.Add(reading);
-                        if (under is null && special is { Beneath: { } beneath })
-                            Visit(field.Kind, (label, beneath, special.Compared));
-                        else
-                            Visit(field.Kind, under);
-                    }
+                    VisitFields(obj, under);
                     break;
                 case ArrayKind array:
                     Visit(array.Element, under);
@@ -602,10 +652,30 @@ internal static class StoredVersionComparison
             }
         }
 
-        Visit(StoredDocumentSchema.Definition, null);
-        Visit(StoredDocumentSchema.ParameterList, null);
-        Visit(StoredDocumentSchema.PortList, ($"node.{ConfigurationKey}, the text of the value that holds the list", null, true));
-        return fields;
+        private void VisitFields(ObjectKind obj, Under? under)
+        {
+            foreach (var field in obj.Fields)
+            {
+                var label = $"{obj.Name}.{field.Key}";
+                var special = Specials.GetValueOrDefault((obj.Name, field.Key));
+                Readings.Add(ReadingOf(label, special, under));
+                Visit(field.Kind, Beneath(label, special, under));
+            }
+        }
+
+        private static StoredFieldReading ReadingOf(string label, Special? special, Under? under)
+        {
+            if (special is not null)
+                return new StoredFieldReading(label, special.Says, special.Compared);
+            if (under is null)
+                return new StoredFieldReading(label, "by its kind", true);
+            return (under.Reads is null || under.Reads.Contains(label)) && under.Compared
+                ? new StoredFieldReading(label, $"read as part of {under.Label}", true)
+                : new StoredFieldReading(label, $"not read by {under.Label}'s reading", false);
+        }
+
+        private static Under? Beneath(string label, Special? special, Under? under) =>
+            under is null && special is { Beneath: { } beneath } ? new Under(label, beneath, special.Compared) : under;
     }
 
     private static List<StoredCollection> CollectionsOf()
