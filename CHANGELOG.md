@@ -24,6 +24,9 @@ version number. Removing or renaming a public member is a major change.
   checkpoint builder (`WorkflowRunCheckpoint.BuildCached`), the continuation frame writer, the trigger envelope
   reader, the wait outcome reader, the output size measure and the payload sanitiser run in smaller internal steps
   instead of one method each. Nothing a run stores or a caller sees changes.
+- The sleep poll loop (`WorkflowSleepRunner`), the parking of a sleeping run's state row (`WorkflowDurableSleep`) and the
+  recovery sweep's resume of a claimed run and its re-entry decision (`WorkflowRunRecoverySweep`) run in smaller
+  internal steps instead of one method each. Nothing a run stores or a caller sees changes.
 
 ## [1.3.5] - 2026-12-11
 
