@@ -12,15 +12,18 @@ version number. Removing or renaming a public member is a major change.
 - The grammar contract check in `tools/grammar` (`checkCoverage`), the `read-only-e2e` lint rule (client factory and import
   judging) and the Python port-type name generator (`parse`, `check`) are split into smaller named steps. Nothing a
   caller sees changes: same findings, same messages and same generated `contracts/port-type-names.tsv`.
-
-### Changed
-
 - `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
   pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
   stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
 - The port-type grammar reader (`parsePortTerm`), `portTermsEqual`, `termImplements`, `isLiteralOfTerm`, the registry's
   registration and canonical-term steps and the repeated-member scan (`findRepeatedMember`) are split into smaller named
   steps. Nothing a caller sees changes: same terms, same faults and positions, same answers and the same error messages.
+- `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
+  pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
+  stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
+- The stored-document reader in `@reeve-iot/workflow-core` reads in smaller named steps: the number digits, the string
+  escapes, the value holder, and the object, key and port-list steps of the walk. Nothing a caller sees changes: same
+  faults, locations and details, and the same port type sites in the same order.
 
 ## [1.3.5] - 2026-12-11
 

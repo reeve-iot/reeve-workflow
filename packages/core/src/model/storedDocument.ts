@@ -1,6 +1,6 @@
 import { foldAsciiCase } from '../portTypes/ascii.js'
 import { DEFINITION, PARAMETER_LIST, PORT_LIST, PROJECTION, STORED_DOCUMENT_RULES } from './storedDocumentGrammar.js'
-import type { ArrayKind, Kind, MapKind, ObjectKind, StoredDocumentRule } from './storedDocumentGrammar.js'
+import type { ArrayKind, Field, Kind, MapKind, ObjectKind, StoredDocumentRule } from './storedDocumentGrammar.js'
 import type { CanvasPathSegment, MappingProjection, WorkflowDefinition } from './workflow.js'
 
 export type { StoredDocumentRule } from './storedDocumentGrammar.js'
@@ -80,35 +80,42 @@ function isWellFormed(value: string): boolean {
 
 const MAX_EXPONENT_DIGITS = 15
 
+function readExponent(body: string, e: number): { exponent: number; beyond: number } {
+  if (e < 0) return { exponent: 0, beyond: 0 }
+  let start = e + 1
+  const negativePower = body.charAt(start) === '-'
+  if (body.charAt(start) === '-' || body.charAt(start) === '+') start++
+  while (start < body.length && body.charAt(start) === '0') start++
+  const power = body.slice(start)
+  if (power.length > MAX_EXPONENT_DIGITS) return { exponent: 0, beyond: negativePower ? -1 : 1 }
+  if (power.length > 0) return { exponent: (negativePower ? -1 : 1) * Number(power), beyond: 0 }
+  return { exponent: 0, beyond: 0 }
+}
+
+function trimZeros(digits: string): { significant: string; trailing: number } {
+  let first = 0
+  while (first < digits.length && digits.charAt(first) === '0') first++
+  let end = digits.length
+  while (end > first && digits.charAt(end - 1) === '0') end--
+  return { significant: digits.slice(first, end), trailing: digits.length - end }
+}
+
 function decimal(text: string): { negative: boolean; digits: string; exponent: number; beyond: number } {
   const negative = text.startsWith('-')
   const body = negative ? text.slice(1) : text
   let e = body.indexOf('e')
   if (e < 0) e = body.indexOf('E')
-  let exponent = 0
-  let beyond = 0
-  if (e >= 0) {
-    let start = e + 1
-    const negativePower = body.charAt(start) === '-'
-    if (body.charAt(start) === '-' || body.charAt(start) === '+') start++
-    while (start < body.length && body.charAt(start) === '0') start++
-    const power = body.slice(start)
-    if (power.length > MAX_EXPONENT_DIGITS) beyond = negativePower ? -1 : 1
-    else if (power.length > 0) exponent = (negativePower ? -1 : 1) * Number(power)
-  }
+  const written = readExponent(body, e)
+  let exponent = written.exponent
   const mantissa = e < 0 ? body : body.slice(0, e)
   const dot = mantissa.indexOf('.')
   const digits = dot < 0 ? mantissa : mantissa.slice(0, dot) + mantissa.slice(dot + 1)
   if (dot >= 0) exponent -= mantissa.length - dot - 1
-  let first = 0
-  while (first < digits.length && digits.charAt(first) === '0') first++
-  let end = digits.length
-  while (end > first && digits.charAt(end - 1) === '0') end--
-  exponent += digits.length - end
-  const significant = digits.slice(first, end)
-  return significant === ''
+  const trimmed = trimZeros(digits)
+  exponent += trimmed.trailing
+  return trimmed.significant === ''
     ? { negative: false, digits: '', exponent: 0, beyond: 0 }
-    : { negative, digits: significant, exponent: beyond === 0 ? exponent : 0, beyond }
+    : { negative, digits: trimmed.significant, exponent: written.beyond === 0 ? exponent : 0, beyond: written.beyond }
 }
 
 function numberRefusal(text: string): string | null {
@@ -135,6 +142,11 @@ const fault = (rule: StoredDocumentRule, location: string, detail: string): Faul
   new Fault({ rule, location, detail, nodeId: null })
 
 const tooDeep = (at: string): Fault => fault(STORED_DOCUMENT_RULES.L2, at, `more than ${String(MAX_DOCUMENT_NESTING)} nested arrays and objects`)
+
+const SIMPLE_ESCAPES: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' }
+
+const joinsPairAcrossForms = (decoded: number, previous: 'raw' | 'escaped' | null, how: 'raw' | 'escaped', out: string): boolean =>
+  isLow(decoded) && previous !== null && previous !== how && isHigh(out.charCodeAt(out.length - 1))
 
 class Lexer {
   private i = 0
@@ -224,6 +236,25 @@ class Lexer {
     }
   }
 
+  private escapedUnit(): number {
+    const e = this.source.charAt(this.i + 1)
+    if (e === 'u') {
+      const hex = this.source.slice(this.i + 2, this.i + 6)
+      if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw this.syntax(String.raw`a malformed \u escape`)
+      this.i += 6
+      return Number.parseInt(hex, 16)
+    }
+    if (!Object.hasOwn(SIMPLE_ESCAPES, e)) throw this.syntax('an escape that is not JSON')
+    this.i += 2
+    return (SIMPLE_ESCAPES[e] ?? '').charCodeAt(0)
+  }
+
+  private nextUnit(c: string, unit: number): { decoded: number; how: 'raw' | 'escaped' } {
+    if (c === '\\') return { decoded: this.escapedUnit(), how: 'escaped' }
+    this.i++
+    return { decoded: unit, how: 'raw' }
+  }
+
   private string(): { text: string; mixed: boolean } {
     this.i++
     let out = ''
@@ -238,29 +269,8 @@ class Lexer {
         return { text: out, mixed }
       }
       if (unit < 0x20) throw this.syntax('a control character in a string')
-      let decoded: number
-      let how: 'raw' | 'escaped'
-      if (c === '\\') {
-        const e = this.source.charAt(this.i + 1)
-        const simple: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' }
-        if (e === 'u') {
-          const hex = this.source.slice(this.i + 2, this.i + 6)
-          if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw this.syntax(String.raw`a malformed \u escape`)
-          decoded = Number.parseInt(hex, 16)
-          this.i += 6
-        } else if (Object.hasOwn(simple, e)) {
-          decoded = (simple[e] ?? '').charCodeAt(0)
-          this.i += 2
-        } else {
-          throw this.syntax('an escape that is not JSON')
-        }
-        how = 'escaped'
-      } else {
-        decoded = unit
-        this.i++
-        how = 'raw'
-      }
-      if (isLow(decoded) && previous !== null && previous !== how && isHigh(out.charCodeAt(out.length - 1))) mixed = true
+      const { decoded, how } = this.nextUnit(c, unit)
+      if (joinsPairAcrossForms(decoded, previous, how, out)) mixed = true
       previous = isHigh(decoded) ? how : null
       out += String.fromCodePoint(decoded)
     }
@@ -278,30 +288,39 @@ function lex(source: string): Json {
   return new Lexer(source).document()
 }
 
+function holdString(value: string, at: string): Json {
+  if (!isWellFormed(value)) throw fault(STORED_DOCUMENT_RULES.L4, at, 'a string with an unpaired surrogate')
+  return { is: 'string', value }
+}
+
+function holdEntries(value: object, at: string, depth: number): Json {
+  const entries: [string, Json][] = []
+  for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+    if (inner === undefined) continue
+    if (!isWellFormed(key)) throw fault(STORED_DOCUMENT_RULES.L4, at, 'a property name with an unpaired surrogate')
+    entries.push([key, hold(inner, append(at, key), depth + 1)])
+  }
+  return { is: 'object', entries }
+}
+
+function holdObject(value: object, at: string, depth: number): Json {
+  if (depth > MAX_DOCUMENT_NESTING) throw tooDeep(at)
+  if (typeof (value as { toJSON?: unknown }).toJSON === 'function') return { is: 'other' }
+  if (Array.isArray(value)) {
+    return { is: 'array', items: Array.from(value as unknown[], (item, i) => hold(item === undefined ? null : item, append(at, i), depth + 1)) }
+  }
+  const prototype: unknown = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) return { is: 'other' }
+  return holdEntries(value, at, depth)
+}
+
 function hold(value: unknown, at: string, depth: number): Json {
   if (value === null) return { is: 'null' }
   switch (typeof value) {
     case 'boolean': return { is: 'boolean', value }
     case 'number': return { is: 'number', value, text: String(value) }
-    case 'string':
-      if (!isWellFormed(value)) throw fault(STORED_DOCUMENT_RULES.L4, at, 'a string with an unpaired surrogate')
-      return { is: 'string', value }
-    case 'object': {
-      if (depth > MAX_DOCUMENT_NESTING) throw tooDeep(at)
-      if (typeof (value as { toJSON?: unknown }).toJSON === 'function') return { is: 'other' }
-      if (Array.isArray(value)) {
-        return { is: 'array', items: Array.from(value as unknown[], (item, i) => hold(item === undefined ? null : item, append(at, i), depth + 1)) }
-      }
-      const prototype: unknown = Object.getPrototypeOf(value)
-      if (prototype !== Object.prototype && prototype !== null) return { is: 'other' }
-      const entries: [string, Json][] = []
-      for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
-        if (inner === undefined) continue
-        if (!isWellFormed(key)) throw fault(STORED_DOCUMENT_RULES.L4, at, 'a property name with an unpaired surrogate')
-        entries.push([key, hold(inner, append(at, key), depth + 1)])
-      }
-      return { is: 'object', entries }
-    }
+    case 'string': return holdString(value, at)
+    case 'object': return holdObject(value, at, depth)
     default: return { is: 'other' }
   }
 }
@@ -373,38 +392,39 @@ class Walk {
     }
     switch (kind.of) {
       case 'string':
-        if (value.is !== 'string') return this.fail(STORED_DOCUMENT_RULES.L7, at, `${describeValue(value)} where a string is required`)
-        if (kind.nonEmpty && value.value === '') this.fail(STORED_DOCUMENT_RULES.L7, at, 'an empty string where a name is required')
-        return
+        return this.text(value, kind, at)
       case 'number':
         if (value.is !== 'number') return this.fail(STORED_DOCUMENT_RULES.L7, at, `${describeValue(value)} where a number is required`)
-        this.numbers(value, at)
-        return
+        return this.numbers(value, at)
       case 'boolean':
         if (value.is !== 'boolean') this.fail(STORED_DOCUMENT_RULES.L7, at, `${describeValue(value)} where true or false is required`)
         return
       case 'any':
-        this.numbers(value, at)
-        return
+        return this.numbers(value, at)
       case 'enum':
-        if (value.is !== 'string' || !kind.names.includes(value.value)) {
-          this.fail(STORED_DOCUMENT_RULES.L7, at, `${describeValue(value)} where one of ${kind.names.join(', ')} is required`)
-        }
-        return
+        return this.enumeration(value, kind, at)
       case 'portType':
         if (value.is !== 'string') this.fail(STORED_DOCUMENT_RULES.L7, at, `${describeValue(value)} where a port type name is required`)
         return
       case 'array':
-        this.array(value, kind, at)
-        return
+        return this.array(value, kind, at)
       case 'map':
-        this.map(value, kind, at)
-        return
+        return this.map(value, kind, at)
       case 'config':
-        this.config(value, at)
-        return
+        return this.config(value, at)
       case 'object':
-        this.object(value, kind, at)
+        return this.object(value, kind, at)
+    }
+  }
+
+  private text(value: Json, kind: Kind & { of: 'string' }, at: string): void {
+    if (value.is !== 'string') return this.fail(STORED_DOCUMENT_RULES.L7, at, `${describeValue(value)} where a string is required`)
+    if (kind.nonEmpty && value.value === '') this.fail(STORED_DOCUMENT_RULES.L7, at, 'an empty string where a name is required')
+  }
+
+  private enumeration(value: Json, kind: Kind & { of: 'enum' }, at: string): void {
+    if (value.is !== 'string' || !kind.names.includes(value.value)) {
+      this.fail(STORED_DOCUMENT_RULES.L7, at, `${describeValue(value)} where one of ${kind.names.join(', ')} is required`)
     }
   }
 
@@ -463,18 +483,20 @@ class Walk {
 
   private config(value: Json, at: string): void {
     if (value.is !== 'object') return this.fail(STORED_DOCUMENT_RULES.L7, at, `${describeValue(value)} where an object is required`)
-    for (const [key, inner] of value.entries) {
-      const site = key === INPUT_PORTS_KEY ? 'DynamicInputPort' : key === OUTPUT_PORTS_KEY ? 'DynamicOutputPort' : undefined
-      if (site === undefined) {
-        if (inner.is === 'null') this.fail(STORED_DOCUMENT_RULES.L7, append(at, key), 'null where removing the configuration key is required')
-        this.numbers(inner, append(at, key))
-        continue
-      }
-      const listAt = append(at, key)
-      if (inner.is !== 'string') return this.fail(STORED_DOCUMENT_RULES.L7, listAt, `${describeValue(inner)} where a port list written as a string is required`)
-      if (inner.value.length === 0) this.fail(STORED_DOCUMENT_RULES.L7, listAt, 'an empty port list where the empty array string is required')
-      this.embedded(inner.value, site, listAt)
+    for (const [key, inner] of value.entries) this.configEntry(key, inner, at)
+  }
+
+  private configEntry(key: string, inner: Json, at: string): void {
+    const site = key === INPUT_PORTS_KEY ? 'DynamicInputPort' : key === OUTPUT_PORTS_KEY ? 'DynamicOutputPort' : undefined
+    if (site === undefined) {
+      if (inner.is === 'null') this.fail(STORED_DOCUMENT_RULES.L7, append(at, key), 'null where removing the configuration key is required')
+      this.numbers(inner, append(at, key))
+      return
     }
+    const listAt = append(at, key)
+    if (inner.is !== 'string') return this.fail(STORED_DOCUMENT_RULES.L7, listAt, `${describeValue(inner)} where a port list written as a string is required`)
+    if (inner.value.length === 0) this.fail(STORED_DOCUMENT_RULES.L7, listAt, 'an empty port list where the empty array string is required')
+    this.embedded(inner.value, site, listAt)
   }
 
   private object(value: Json, kind: ObjectKind, at: string): void {
@@ -483,6 +505,21 @@ class Walk {
     const outerNodeId = this.nodeId
     const outerBlockTypeId = this.nodeBlockTypeId
     const outerTarget = this.connectionTarget
+    this.enterObject(value, kind)
+    try {
+      this.members(value, kind, at)
+      this.connectionEdgeId(value, kind, at)
+      this.portSite(value, kind, at, entryIndex)
+      this.projectionSite(value, kind, at)
+    } finally {
+      this.nodeId = outerNodeId
+      this.nodeBlockTypeId = outerBlockTypeId
+      this.connectionTarget = outerTarget
+      this.leaveObject(kind)
+    }
+  }
+
+  private enterObject(value: Json & { is: 'object' }, kind: ObjectKind): void {
     if (kind.role === 'canvas') {
       this.canvasNodeIds.push(new Set())
       this.canvasEdgeIds.push(new Set())
@@ -498,81 +535,98 @@ class Walk {
       const blockType = member(value, 'blockTypeId')
       this.nodeBlockTypeId = blockType?.is === 'string' ? blockType.value : ''
     }
-    try {
-      const present = new Set<string>()
-      for (const [key, inner] of value.entries) {
-        const exact = kind.fields.find((f) => f.key === key)
-        if (exact) {
-          present.add(exact.key)
-          if (exact.refusedRule) this.fail(exact.refusedRule, append(at, key), exact.refusedDetail ?? 'this member is refused')
-          this.value(inner, exact.kind, exact.nullable, append(at, key))
-          const isAddressableName = kind.role === 'node'
-            ? exact.key === 'id'
-            : (kind.role === 'declaredOutput' || kind.role === 'portEntry' || kind.role === 'parameter') && exact.key === 'name'
-          if (isAddressableName) {
-            if (inner.is === 'string' && inner.value.includes('.')) {
-              this.fail(STORED_DOCUMENT_RULES.DottedName, append(at, key), `name '${inner.value}' contains a dot`)
-            }
-          }
-          if (kind.role === 'node' && exact.key === 'passthrough' && inner.is === 'array') {
-            inner.items.forEach((name, i) => {
-              if (name.is === 'string' && name.value.includes('.')) this.fail(STORED_DOCUMENT_RULES.DottedName, append(append(at, key), i), `name '${name.value}' contains a dot`)
-            })
-          }
-          if (kind.role === 'node' && exact.key === 'id' && inner.is === 'string') {
-            const ids = this.canvasNodeIds.at(-1)
-            if (ids?.has(inner.value)) this.fail(STORED_DOCUMENT_RULES.DuplicateNodeId, append(at, key), `a second node with id '${inner.value}' on this canvas`)
-            ids?.add(inner.value)
-          }
-          continue
-        }
-        const variant = kind.fields.find((f) => foldAsciiCase(f.key) === foldAsciiCase(key))
-        if (variant) this.fail(STORED_DOCUMENT_RULES.L5, append(at, key), `a key '${key}' where '${variant.key}' is meant; keys match exactly`)
-        this.fail(STORED_DOCUMENT_RULES.UnknownKey, append(at, key), `unlisted key '${key}' on ${kind.name}`)
-      }
-      for (const f of kind.fields) {
-        if (f.required && !present.has(f.key)) this.fail(STORED_DOCUMENT_RULES.L7, append(at, f.key), `${describeKind(kind)} with no '${f.key}'`)
-      }
-      if (kind.role === 'connection') {
-        const id = member(value, 'id')
-        if (id?.is === 'string' && this.canvasEdgeIds.at(-1)?.has(id.value)) {
-          this.fail(STORED_DOCUMENT_RULES.DuplicateEdgeId, append(at, 'id'), `a second connection with id '${id.value}' on this canvas`)
-        }
-        if (id?.is === 'string') this.canvasEdgeIds.at(-1)?.add(id.value)
-      }
-      if (kind.role === 'declaredOutput' || kind.role === 'portEntry' || kind.role === 'parameter') {
-        const name = member(value, 'name')
-        const type = member(value, 'type')
-        const required = member(value, 'isRequired')
-        this.sites.push({
-          site: kind.role === 'declaredOutput' ? 'DeclaredOutput' : this.listSite,
-          location: this.prefix + append(at, 'type'),
-          nodeId: this.nodeId,
-          portName: name?.is === 'string' ? name.value : '',
-          index: entryIndex,
-          rawType: type?.is === 'string' ? type.value : null,
-          isRequired: required?.is === 'boolean' && required.value,
-        })
-      }
-      const projectionType = kind.role === 'projection' && this.canvasProjectionCounts.length > 0 ? member(value, 'type') : undefined
-      if (projectionType?.is === 'string') {
-        const count = this.canvasProjectionCounts.length - 1
-        this.sites.push({
-          site: 'ProjectionType', location: this.prefix + append(at, 'type'), nodeId: this.connectionTarget, portName: this.mapKey,
-          index: this.canvasProjectionCounts[count] ?? 0, rawType: projectionType.value, isRequired: false,
-        })
-        this.canvasProjectionCounts[count] = (this.canvasProjectionCounts[count] ?? 0) + 1
-      }
-    } finally {
-      this.nodeId = outerNodeId
-      this.nodeBlockTypeId = outerBlockTypeId
-      this.connectionTarget = outerTarget
-      if (kind.role === 'canvas') {
-        this.canvasNodeIds.pop()
-        this.canvasEdgeIds.pop()
-        this.canvasProjectionCounts.pop()
+  }
+
+  private leaveObject(kind: ObjectKind): void {
+    if (kind.role === 'canvas') {
+      this.canvasNodeIds.pop()
+      this.canvasEdgeIds.pop()
+      this.canvasProjectionCounts.pop()
+    }
+  }
+
+  private members(value: Json & { is: 'object' }, kind: ObjectKind, at: string): void {
+    const present = new Set<string>()
+    for (const [key, inner] of value.entries) {
+      const exact = kind.fields.find((f) => f.key === key)
+      if (exact) {
+        present.add(exact.key)
+        this.exactMember(kind, exact, inner, at)
+      } else {
+        this.unlistedMember(kind, key, at)
       }
     }
+    for (const f of kind.fields) {
+      if (f.required && !present.has(f.key)) this.fail(STORED_DOCUMENT_RULES.L7, append(at, f.key), `${describeKind(kind)} with no '${f.key}'`)
+    }
+  }
+
+  private exactMember(kind: ObjectKind, exact: Field, inner: Json, at: string): void {
+    const key = exact.key
+    if (exact.refusedRule) this.fail(exact.refusedRule, append(at, key), exact.refusedDetail ?? 'this member is refused')
+    this.value(inner, exact.kind, exact.nullable, append(at, key))
+    this.dottedNames(kind, key, inner, at)
+    if (kind.role === 'node' && key === 'id' && inner.is === 'string') {
+      const ids = this.canvasNodeIds.at(-1)
+      if (ids?.has(inner.value)) this.fail(STORED_DOCUMENT_RULES.DuplicateNodeId, append(at, key), `a second node with id '${inner.value}' on this canvas`)
+      ids?.add(inner.value)
+    }
+  }
+
+  private dottedNames(kind: ObjectKind, key: string, inner: Json, at: string): void {
+    const isAddressableName = kind.role === 'node'
+      ? key === 'id'
+      : (kind.role === 'declaredOutput' || kind.role === 'portEntry' || kind.role === 'parameter') && key === 'name'
+    if (isAddressableName && inner.is === 'string' && inner.value.includes('.')) {
+      this.fail(STORED_DOCUMENT_RULES.DottedName, append(at, key), `name '${inner.value}' contains a dot`)
+    }
+    if (kind.role === 'node' && key === 'passthrough' && inner.is === 'array') {
+      inner.items.forEach((name, i) => {
+        if (name.is === 'string' && name.value.includes('.')) this.fail(STORED_DOCUMENT_RULES.DottedName, append(append(at, key), i), `name '${name.value}' contains a dot`)
+      })
+    }
+  }
+
+  private unlistedMember(kind: ObjectKind, key: string, at: string): never {
+    const variant = kind.fields.find((f) => foldAsciiCase(f.key) === foldAsciiCase(key))
+    if (variant) this.fail(STORED_DOCUMENT_RULES.L5, append(at, key), `a key '${key}' where '${variant.key}' is meant; keys match exactly`)
+    return this.fail(STORED_DOCUMENT_RULES.UnknownKey, append(at, key), `unlisted key '${key}' on ${kind.name}`)
+  }
+
+  private connectionEdgeId(value: Json & { is: 'object' }, kind: ObjectKind, at: string): void {
+    if (kind.role !== 'connection') return
+    const id = member(value, 'id')
+    if (id?.is === 'string' && this.canvasEdgeIds.at(-1)?.has(id.value)) {
+      this.fail(STORED_DOCUMENT_RULES.DuplicateEdgeId, append(at, 'id'), `a second connection with id '${id.value}' on this canvas`)
+    }
+    if (id?.is === 'string') this.canvasEdgeIds.at(-1)?.add(id.value)
+  }
+
+  private portSite(value: Json & { is: 'object' }, kind: ObjectKind, at: string, entryIndex: number): void {
+    if (kind.role !== 'declaredOutput' && kind.role !== 'portEntry' && kind.role !== 'parameter') return
+    const name = member(value, 'name')
+    const type = member(value, 'type')
+    const required = member(value, 'isRequired')
+    this.sites.push({
+      site: kind.role === 'declaredOutput' ? 'DeclaredOutput' : this.listSite,
+      location: this.prefix + append(at, 'type'),
+      nodeId: this.nodeId,
+      portName: name?.is === 'string' ? name.value : '',
+      index: entryIndex,
+      rawType: type?.is === 'string' ? type.value : null,
+      isRequired: required?.is === 'boolean' && required.value,
+    })
+  }
+
+  private projectionSite(value: Json & { is: 'object' }, kind: ObjectKind, at: string): void {
+    const projectionType = kind.role === 'projection' && this.canvasProjectionCounts.length > 0 ? member(value, 'type') : undefined
+    if (projectionType?.is !== 'string') return
+    const count = this.canvasProjectionCounts.length - 1
+    this.sites.push({
+      site: 'ProjectionType', location: this.prefix + append(at, 'type'), nodeId: this.connectionTarget, portName: this.mapKey,
+      index: this.canvasProjectionCounts[count] ?? 0, rawType: projectionType.value, isRequired: false,
+    })
+    this.canvasProjectionCounts[count] = (this.canvasProjectionCounts[count] ?? 0) + 1
   }
 
   private numbers(value: Json, at: string): void {
