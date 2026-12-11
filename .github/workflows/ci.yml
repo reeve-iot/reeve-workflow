@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.ALL != 'true'
         with:
-          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
       - name: Find the last green run on main
         id: base
         if: env.ALL != 'true' && github.event_name == 'push'
@@ -69,7 +69,9 @@ jobs:
               - *npm
               - '.github/workflows/release.yml'
               - 'contracts/**'
+              - 'dotnet/src/ReeveWorkflow.AspNetCore/workflow-api-surface.json'
               - 'dotnet/src/ReeveWorkflow.Core/Compilation/CompilationRules.cs'
+              - 'dotnet/src/ReeveWorkflow.Editor/workflow-editor-api-surface.json'
               - 'eslint.config.js'
               - 'examples/adopter/**'
               - 'examples/dispatch/**'
@@ -88,6 +90,14 @@ jobs:
               - *workflows
               - *dotnet-files
               - '.github/sonarqube/**'
+              - '.nvmrc'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'packages/adapters/src/port-type-vocabulary.wire.json'
+              - 'packages/adapters/src/standard-catalogue.wire.json'
+              - 'packages/core/src/portTypes/builtins.ts'
+              - 'vitest.config.ts'
+              - 'vitest.setup.ts'
             e2e:
               - *workflows
               - *dotnet-files
