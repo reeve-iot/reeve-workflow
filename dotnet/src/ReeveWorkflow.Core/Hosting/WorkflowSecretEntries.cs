@@ -51,25 +51,33 @@ internal static class WorkflowSecretEntries
 
             var edgeIndex = 0;
             foreach (var edge in edges.EnumerateArray())
-            {
-                var edgeAt = JsonPointer.Append(JsonPointer.Append(at, "edges"), edgeIndex++);
-                if (Text(edge, "targetNodeId") is not { } target || !secretNodes.TryGetValue(target, out var targetNode)
-                    || !edge.TryGetProperty("mappings", out var mappings) || mappings.ValueKind != JsonValueKind.Object)
-                    continue;
+                Edge(edge, JsonPointer.Append(JsonPointer.Append(at, "edges"), edgeIndex++), path, secretNodes);
+        }
 
-                var edgeId = Text(edge, "id") ?? "";
-                foreach (var input in targetNode.Inputs)
+        private void Edge(
+            JsonElement edge, string edgeAt, CanvasPath path, Dictionary<string, (string BlockTypeId, IReadOnlyList<string> Inputs)> secretNodes)
+        {
+            if (Text(edge, "targetNodeId") is not { } target || !secretNodes.TryGetValue(target, out var targetNode)
+                || !edge.TryGetProperty("mappings", out var mappings) || mappings.ValueKind != JsonValueKind.Object)
+                return;
+
+            var edgeId = Text(edge, "id") ?? "";
+            foreach (var input in targetNode.Inputs)
+            {
+                if (LiteralMapping(mappings, input) is { } literal)
                 {
-                    if (mappings.TryGetProperty(input, out var mapping) && mapping.ValueKind == JsonValueKind.Object
-                        && string.Equals(Text(mapping, "type"), "literal", StringComparison.OrdinalIgnoreCase)
-                        && mapping.TryGetProperty("literalValue", out var literal))
-                    {
-                        Entries(literal, JsonPointer.Append(JsonPointer.Append(JsonPointer.Append(edgeAt, "mappings"), input), "literalValue"),
-                            path, target, input, edgeId, targetNode.BlockTypeId);
-                    }
+                    Entries(literal, JsonPointer.Append(JsonPointer.Append(JsonPointer.Append(edgeAt, "mappings"), input), "literalValue"),
+                        path, target, input, edgeId, targetNode.BlockTypeId);
                 }
             }
         }
+
+        private static JsonElement? LiteralMapping(JsonElement mappings, string input) =>
+            mappings.TryGetProperty(input, out var mapping) && mapping.ValueKind == JsonValueKind.Object
+            && string.Equals(Text(mapping, "type"), "literal", StringComparison.OrdinalIgnoreCase)
+            && mapping.TryGetProperty("literalValue", out var literal)
+                ? literal
+                : null;
 
         private void Node(
             JsonElement node, string at, CanvasPath path, Dictionary<string, (string BlockTypeId, IReadOnlyList<string> Inputs)> secretNodes)
@@ -83,23 +91,34 @@ internal static class WorkflowSecretEntries
             if (inputs.Count > 0)
             {
                 secretNodes.TryAdd(id, (blockTypeId!, inputs));
-                if (node.TryGetProperty("configuration", out var configuration) && configuration.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var input in inputs)
-                    {
-                        if (configuration.TryGetProperty(input, out var literal))
-                            Entries(literal, JsonPointer.Append(JsonPointer.Append(at, "configuration"), input), path, id, input, null, blockTypeId!);
-                    }
-                }
+                ConfiguredEntries(node, at, path, id, inputs, blockTypeId!);
             }
 
-            if (node.TryGetProperty("subCanvases", out var subCanvases) && subCanvases.ValueKind == JsonValueKind.Object)
+            SubCanvases(node, at, path, id);
+        }
+
+        private void ConfiguredEntries(
+            JsonElement node, string at, CanvasPath path, string id, IReadOnlyList<string> inputs, string blockTypeId)
+        {
+            if (!node.TryGetProperty("configuration", out var configuration) || configuration.ValueKind != JsonValueKind.Object)
+                return;
+
+            foreach (var input in inputs)
             {
-                foreach (var sub in subCanvases.EnumerateObject())
-                {
-                    if (sub.Value.ValueKind == JsonValueKind.Object)
-                        Canvas(sub.Value, JsonPointer.Append(JsonPointer.Append(at, "subCanvases"), sub.Name), path.Child(id, sub.Name));
-                }
+                if (configuration.TryGetProperty(input, out var literal))
+                    Entries(literal, JsonPointer.Append(JsonPointer.Append(at, "configuration"), input), path, id, input, null, blockTypeId);
+            }
+        }
+
+        private void SubCanvases(JsonElement node, string at, CanvasPath path, string id)
+        {
+            if (!node.TryGetProperty("subCanvases", out var subCanvases) || subCanvases.ValueKind != JsonValueKind.Object)
+                return;
+
+            foreach (var sub in subCanvases.EnumerateObject())
+            {
+                if (sub.Value.ValueKind == JsonValueKind.Object)
+                    Canvas(sub.Value, JsonPointer.Append(JsonPointer.Append(at, "subCanvases"), sub.Name), path.Child(id, sub.Name));
             }
         }
 
