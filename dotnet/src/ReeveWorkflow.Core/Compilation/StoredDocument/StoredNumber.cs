@@ -33,26 +33,9 @@ internal static class StoredNumber
         var negative = text.StartsWith('-');
         var body = negative ? text.AsSpan(1) : text.AsSpan();
         var e = body.IndexOfAny('e', 'E');
-        long exponent = 0;
-        var beyond = 0;
-        if (e >= 0)
-        {
-            var power = body[(e + 1)..];
-            var negativePower = power.Length > 0 && power[0] == '-';
-            if (power.Length > 0 && power[0] is '+' or '-')
-                power = power[1..];
-            power = power.TrimStart('0');
-            if (power.Length > ExponentDigits)
-                beyond = negativePower ? -1 : 1;
-            else if (power.Length > 0)
-                exponent = (negativePower ? -1 : 1) * long.Parse(power, NumberStyles.None, CultureInfo.InvariantCulture);
-        }
-
+        var (exponent, beyond) = e >= 0 ? ReadExponent(body[(e + 1)..]) : (0L, 0);
         var mantissa = e < 0 ? body : body[..e];
-        var dot = mantissa.IndexOf('.');
-        var digits = dot < 0 ? mantissa.ToString() : string.Concat(mantissa[..dot], mantissa[(dot + 1)..]);
-        if (dot >= 0)
-            exponent -= mantissa.Length - dot - 1;
+        var digits = JoinDigits(mantissa, ref exponent);
 
         var significant = digits.AsSpan().TrimStart('0');
         var trailing = significant.Length - significant.TrimEnd('0').Length;
@@ -61,5 +44,28 @@ internal static class StoredNumber
         return significant.Length == 0
             ? new DecimalValue(false, "", 0, 0)
             : new DecimalValue(negative, significant.ToString(), beyond == 0 ? exponent : 0, beyond);
+    }
+
+    private static (long Exponent, int Beyond) ReadExponent(ReadOnlySpan<char> power)
+    {
+        var negativePower = power.Length > 0 && power[0] == '-';
+        if (power.Length > 0 && power[0] is '+' or '-')
+            power = power[1..];
+        power = power.TrimStart('0');
+        if (power.Length > ExponentDigits)
+            return (0, negativePower ? -1 : 1);
+        if (power.Length == 0)
+            return (0, 0);
+        return ((negativePower ? -1 : 1) * long.Parse(power, NumberStyles.None, CultureInfo.InvariantCulture), 0);
+    }
+
+    private static string JoinDigits(ReadOnlySpan<char> mantissa, ref long exponent)
+    {
+        var dot = mantissa.IndexOf('.');
+        if (dot < 0)
+            return mantissa.ToString();
+
+        exponent -= mantissa.Length - dot - 1;
+        return string.Concat(mantissa[..dot], mantissa[(dot + 1)..]);
     }
 }

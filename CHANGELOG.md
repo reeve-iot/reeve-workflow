@@ -7,6 +7,13 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- `ReeveWorkflow.Core` reads a stored document in smaller internal steps: the walk over the kind table checks one
+  member, one value kind and one configuration entry at a time instead of in three long methods, the lexer scans one
+  token and one escaped string through separate steps, and the number check reads the exponent and the digits
+  separately. Nothing a read refuses, accepts or reports changes.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed
