@@ -42,18 +42,22 @@ function containsParameter(term: PortTerm): boolean {
   return false
 }
 
-function resolveClosedLevel(node: PortTerm, capability: PortCapabilityName, vocabulary: PortTermClaims): boolean | PortTerm {
+interface Answer {
+  readonly answer: boolean
+}
+
+function resolveClosedLevel(node: PortTerm, capability: PortCapabilityName, vocabulary: PortTermClaims): Answer | PortTerm {
   const isCollection = node.kind === 'constructor' && node.name === 'Collection'
-  if (node.kind !== 'constructor' || (!isCollection && node.name !== 'Map')) return vocabulary.claims(node, capability)
-  if (capability === 'Iterable') return isCollection
-  if (capability !== 'Equatable' && capability !== 'JsonSerializable') return false
+  if (node.kind !== 'constructor' || (!isCollection && node.name !== 'Map')) return { answer: vocabulary.claims(node, capability) }
+  if (capability === 'Iterable') return { answer: isCollection }
+  if (capability !== 'Equatable' && capability !== 'JsonSerializable') return { answer: false }
   return node.argument
 }
 
-function resolveLevel(node: PortTerm, capability: PortCapabilityName, vocabulary: PortTermClaims): boolean | PortTerm {
-  if (node.kind === 'null') return false
+function resolveLevel(node: PortTerm, capability: PortCapabilityName, vocabulary: PortTermClaims): Answer | PortTerm {
+  if (node.kind === 'null') return { answer: false }
   if (!node.nullable) return resolveClosedLevel(node, capability, vocabulary)
-  if (capability !== 'JsonSerializable') return false
+  if (capability !== 'JsonSerializable') return { answer: false }
   return resolveClosedLevel({ ...node, nullable: false }, capability, vocabulary)
 }
 
@@ -64,7 +68,7 @@ export function termImplements(term: PortTerm, capability: PortCapabilityName, v
   let node: PortTerm = term
   for (;;) {
     const next = resolveLevel(node, capability, vocabulary)
-    if (typeof next === 'boolean') return next
+    if ('answer' in next) return next.answer
     node = next
   }
 }
