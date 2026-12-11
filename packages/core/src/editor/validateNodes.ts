@@ -76,8 +76,7 @@ function configSiteTerms(node: WorkflowNode, blockType: BlockTypeDescriptor, por
   return new Map([...terms].filter(([name]) => mergesConfigKey(node, name)))
 }
 
-function portNames(node: WorkflowNode, blockType: BlockTypeDescriptor | undefined, side: 'inputs' | 'outputs', canvasPorts: CanvasPortNames, trace: TraceCanvas): Set<string> {
-  const names = tracedPassthrough(trace, node)
+function addCanvasNames(names: Set<string>, node: WorkflowNode, side: 'inputs' | 'outputs', canvasPorts: CanvasPortNames): void {
   if (side === 'outputs') {
     for (const p of node.outputPorts ?? []) names.add(p.name)
     if (offersErrorOutput(node)) names.add(ERROR_OUTPUT_NAME)
@@ -85,10 +84,184 @@ function portNames(node: WorkflowNode, blockType: BlockTypeDescriptor | undefine
   } else if (node.blockTypeId === WORKFLOW_OUTPUT_BLOCK_TYPE_ID) {
     for (const n of canvasPorts.exit) names.add(n)
   }
+}
+
+function portNames(node: WorkflowNode, blockType: BlockTypeDescriptor | undefined, side: 'inputs' | 'outputs', canvasPorts: CanvasPortNames, trace: TraceCanvas): Set<string> {
+  const names = tracedPassthrough(trace, node)
+  addCanvasNames(names, node, side, canvasPorts)
   if (isBoundary(node)) return names
   for (const p of blockType?.[side] ?? []) names.add(p.name)
   for (const p of dynamicPorts(node, blockType, side === 'inputs' ? INPUT_PORTS_KEY : OUTPUT_PORTS_KEY)) names.add(p.name)
   return names
+}
+
+interface NodeCheck {
+  readonly edges: WorkflowEdge[]
+  readonly blockTypes: BlockTypeDescriptor[]
+  readonly workflowOutputParams: readonly ExitPort[]
+  readonly portTypes: PortTypeRegistry
+  readonly resolveOutputType: (nodeId: string, portName: string) => PortTypeName | undefined
+  readonly rules: readonly NodeValidationRule[]
+  readonly signatureKnown: boolean
+  readonly portsKnown: boolean
+  readonly exitNoun: string
+  readonly nodeLabel: (node: WorkflowNode) => string
+  readonly bound: ReadonlyMap<string, BlockTypeDescriptor>
+  readonly isFed: (node: WorkflowNode, port: string) => boolean
+}
+
+function boundaryFindings(node: WorkflowNode, check: NodeCheck): ValidationFinding[] {
+  const findings = undeclaredPortShapeFindings(node, NO_DECLARATIONS, node.blockTypeId)
+  if (node.blockTypeId !== WORKFLOW_OUTPUT_BLOCK_TYPE_ID || !check.portsKnown) return findings
+  const { exitNoun } = check
+  for (const port of check.workflowOutputParams.filter((p) => p.isRequired && !check.isFed(node, p.name))) {
+    findings.push({ code: 'required-input-unfed.exit', params: { exitNoun, portName: port.name, portLabel: port.displayName }, ruleId: 'required-input-unfed', nodeId: node.id, portName: port.name, message: `${exitNoun} '${port.displayName}' is not connected` })
+  }
+  return findings
+}
+
+function referenceFindings(node: WorkflowNode, label: string, reference: string | undefined, edges: readonly WorkflowEdge[]): ValidationFinding[] {
+  if (!reference) return []
+  if (edges.some((e) => e.targetNodeId === node.id && isActiveMapping(e, reference))) {
+    return [{
+      code: 'reference-input-mapped', ruleId: 'reference-input-mapped', nodeId: node.id, portName: reference,
+      params: { nodeLabel: label, reference },
+      message: `Node '${label}' takes the workflow it runs from its '${reference}' setting only; a mapping into it is refused`,
+    }]
+  }
+  const value = own(node.configuration, reference)
+  if (typeof value === 'string' && value !== '') return []
+  return [{ code: 'node-ports-unresolved', ruleId: 'node-ports-unresolved', params: { nodeLabel: label, reference }, nodeId: node.id, message: `Node '${label}' names no workflow to run in '${reference}'` }]
+}
+
+function requiredInputFindings(node: WorkflowNode, blockType: BlockTypeDescriptor, label: string, reference: string | undefined, check: NodeCheck): ValidationFinding[] {
+  const findings: ValidationFinding[] = []
+  if (!check.portsKnown) return findings
+  for (const port of [...(blockType.inputs ?? []), ...dynamicPorts(node, blockType, INPUT_PORTS_KEY)]) {
+    if (!port.isRequired || port.name === reference || check.isFed(node, port.name)) continue
+    findings.push({ code: 'required-input-unfed', ruleId: 'required-input-unfed', params: { nodeLabel: label, portName: port.name, portLabel: port.displayName }, nodeId: node.id, portName: port.name, message: `Node '${label}' is missing required mapping for '${port.displayName}'` })
+  }
+  return findings
+}
+
+function branchNameFindings(node: WorkflowNode, blockType: BlockTypeDescriptor, label: string, signatureKnown: boolean): ValidationFinding[] {
+  const findings: ValidationFinding[] = []
+  if (!signatureKnown) return findings
+  for (const branch of Object.keys(node.subCanvases ?? {})) {
+    if ((blockType.subCanvasNames ?? []).includes(branch)) continue
+    findings.push({ code: 'sub-canvas-name-unknown', ruleId: 'sub-canvas-name-unknown', params: { nodeLabel: label, branchName: branch }, nodeId: node.id, portName: branch, message: `Node '${label}' has a branch '${branch}' its block does not declare` })
+  }
+  return findings
+}
+
+function requiredConfigFindings(node: WorkflowNode, blockType: BlockTypeDescriptor, label: string): ValidationFinding[] {
+  const findings: ValidationFinding[] = []
+  for (const field of blockType.configurationSchema?.filter((f) => f.required) ?? []) {
+    if (!isFilled(own(node.configuration, field.name))) {
+      findings.push({ code: 'required-config-missing', ruleId: 'required-config-missing', params: { nodeLabel: label, fieldName: field.name, fieldLabel: field.label }, nodeId: node.id, portName: field.name, message: `Node '${label}' is missing required configuration field '${field.label}'` })
+    }
+  }
+  return findings
+}
+
+type ConfigurationField = NonNullable<BlockTypeDescriptor['configurationSchema']>[number]
+
+function fieldLiteralType(field: ConfigurationField, siteTerms: ReadonlyMap<string, PortTypeName | undefined>): string | undefined {
+  if (siteTerms.has(field.name)) return siteTerms.get(field.name)
+  return field.type === 'Int' ? 'Int' : field.type === 'Number' ? 'Number' : field.type === 'Boolean' ? 'Boolean' : 'String'
+}
+
+function configFieldFinding(
+  node: WorkflowNode, label: string, field: ConfigurationField, siteTerms: ReadonlyMap<string, PortTypeName | undefined>, portTypes: PortTypeRegistry,
+): ValidationFinding | undefined {
+  const value = own(node.configuration, field.name)
+  if (!isConfigured(value) || isExpressionText(value)) return undefined
+  if (field.type === 'Enum') return value === '' ? undefined : enumLiteralFinding(node, label, field.name, field.allowedValues ?? [], value)
+  const type = fieldLiteralType(field, siteTerms)
+  if (type === undefined || portTypes.isLiteralOf(value, type as PortTypeName)) return undefined
+  return {
+    code: 'literal-port-value-invalid', ruleId: 'literal-port-value-invalid', nodeId: node.id, portName: field.name,
+    params: { nodeLabel: label, portName: field.name, expectedType: type },
+    message: `Node '${label}' has a value for '${field.name}' that cannot be read as ${type}.`,
+  }
+}
+
+function siteLiteralFindings(
+  node: WorkflowNode, blockType: BlockTypeDescriptor, label: string, siteTerms: ReadonlyMap<string, PortTypeName | undefined>, portTypes: PortTypeRegistry,
+): ValidationFinding[] {
+  const findings: ValidationFinding[] = []
+  const fieldNames = new Set((blockType.configurationSchema ?? []).map((f) => f.name))
+  for (const [name, type] of siteTerms) {
+    const value = own(node.configuration, name)
+    if (type === undefined || fieldNames.has(name) || !isConfigured(value) || isExpressionText(value)) continue
+    if (!portTypes.isLiteralOf(value, type)) {
+      findings.push({
+        code: 'literal-port-value-invalid', ruleId: 'literal-port-value-invalid', nodeId: node.id, portName: name,
+        params: { nodeLabel: label, portName: name, expectedType: String(type) },
+        message: `Node '${label}' has a value for '${name}' that cannot be read as ${String(type)}.`,
+      })
+    }
+  }
+  return findings
+}
+
+function configurationLiteralFindings(node: WorkflowNode, blockType: BlockTypeDescriptor, label: string, check: NodeCheck): ValidationFinding[] {
+  const findings: ValidationFinding[] = []
+  const siteTerms = check.portsKnown ? configSiteTerms(node, blockType, check.portTypes) : new Map<string, PortTypeName | undefined>()
+  for (const field of blockType.configurationSchema ?? []) {
+    const finding = configFieldFinding(node, label, field, siteTerms, check.portTypes)
+    if (finding) findings.push(finding)
+  }
+  findings.push(...siteLiteralFindings(node, blockType, label, siteTerms, check.portTypes))
+  return findings
+}
+
+function resilienceFindings(node: WorkflowNode, label: string): ValidationFinding[] {
+  const findings: ValidationFinding[] = []
+  for (const [key, kind] of RESILIENCE) {
+    const value = own(node.configuration, key)
+    if (!isConfigured(value)) continue
+    if (!readsAs(value, kind)) {
+      findings.push({ code: 'resilience-config-invalid', ruleId: 'resilience-config-invalid', params: { nodeLabel: label, key, value: JSON.stringify(value), expectation: READS_AS[kind] }, nodeId: node.id, portName: key, message: `Node '${label}' has '${key}' set to ${JSON.stringify(value)}, which the engine cannot read as ${READS_AS[kind]}` })
+    } else if (key === 'timeoutSeconds' && (value as number) > LONGEST_ENGINE_WAIT_SECONDS) {
+      findings.push({ code: 'resilience-config-invalid.timeout-too-long', ruleId: 'resilience-config-invalid', params: { nodeLabel: label, key, value: String(value), maxSeconds: LONGEST_ENGINE_WAIT_SECONDS }, nodeId: node.id, portName: key, message: `Node '${label}' sets '${key}' to ${String(value)}, and the longest deadline the engine applies is ${LONGEST_ENGINE_WAIT_SECONDS} seconds (one day)` })
+    }
+  }
+  return findings
+}
+
+function shadowedOutputFindings(node: WorkflowNode, blockType: BlockTypeDescriptor, label: string): ValidationFinding[] {
+  const staticOutputNames = new Set((blockType.outputs ?? []).map((o) => o.name))
+  return (node.outputPorts ?? []).filter((p) => staticOutputNames.has(p.name)).map((port) => ({
+    code: 'declared-output-shadows-static', ruleId: 'declared-output-shadows-static', nodeId: node.id, portName: port.name,
+    params: { nodeLabel: label, portName: port.name },
+    message: `Node '${label}' declared output '${port.name}' shadows a static output — rename it to avoid collision`,
+  }))
+}
+
+function nodeFindings(node: WorkflowNode, check: NodeCheck): ValidationFinding[] {
+  const findings: ValidationFinding[] = []
+  if (isBoundary(node) || check.bound.has(node.id)) findings.push(...errorPolicyFindings(node, check.nodeLabel(node)))
+  if (isBoundary(node)) return [...findings, ...boundaryFindings(node, check)]
+
+  const ownType = check.blockTypes.find((bt) => bt.blockTypeId === node.blockTypeId)
+  const label = check.nodeLabel(node)
+  findings.push(...runNodeRules(check.rules, { node, edges: check.edges, blockType: ownType, label, resolveOutputType: check.resolveOutputType, portTypes: check.portTypes }))
+  const blockType = check.bound.get(node.id)
+  if (!blockType) return findings
+
+  const reference = blockType.runsWorkflowFrom || undefined
+  findings.push(
+    ...referenceFindings(node, label, reference, check.edges),
+    ...requiredInputFindings(node, blockType, label, reference, check),
+    ...branchNameFindings(node, blockType, label, check.signatureKnown),
+    ...requiredConfigFindings(node, blockType, label),
+    ...configurationLiteralFindings(node, blockType, label, check),
+    ...resilienceFindings(node, label),
+    ...undeclaredPortShapeFindings(node, blockType, label),
+    ...shadowedOutputFindings(node, blockType, label),
+  )
+  return findings
 }
 
 /** Per-node errors that block a save, as the compiler grades a node on this canvas: its required inputs, configuration,
@@ -123,112 +296,8 @@ export function validateNodes(input: {
   const isFed = (node: WorkflowNode, port: string) =>
     edges.some((e) => e.targetNodeId === node.id && feedsInput(e, port, nodeIds)) || isFedByConfigValue(node, port)
 
-  for (const node of nodes) {
-    if (isBoundary(node) || bound.has(node.id)) errors.push(...errorPolicyFindings(node, nodeLabel(node)))
-    if (isBoundary(node)) {
-      errors.push(...undeclaredPortShapeFindings(node, NO_DECLARATIONS, node.blockTypeId))
-      if (node.blockTypeId !== WORKFLOW_OUTPUT_BLOCK_TYPE_ID || !portsKnown) continue
-      for (const port of workflowOutputParams.filter((p) => p.isRequired && !isFed(node, p.name))) {
-        errors.push({ code: 'required-input-unfed.exit', params: { exitNoun, portName: port.name, portLabel: port.displayName }, ruleId: 'required-input-unfed', nodeId: node.id, portName: port.name, message: `${exitNoun} '${port.displayName}' is not connected` })
-      }
-      continue
-    }
-
-    const ownType = blockTypes.find((bt) => bt.blockTypeId === node.blockTypeId)
-    const label = nodeLabel(node)
-    errors.push(...runNodeRules(rules, { node, edges, blockType: ownType, label, resolveOutputType, portTypes }))
-    const blockType = bound.get(node.id)
-    if (!blockType) continue
-
-    const reference = blockType.runsWorkflowFrom || undefined
-    if (reference && edges.some((e) => e.targetNodeId === node.id && isActiveMapping(e, reference))) {
-      errors.push({
-        code: 'reference-input-mapped', ruleId: 'reference-input-mapped', nodeId: node.id, portName: reference,
-        params: { nodeLabel: label, reference },
-        message: `Node '${label}' takes the workflow it runs from its '${reference}' setting only; a mapping into it is refused`,
-      })
-    } else if (reference) {
-      const value = own(node.configuration, reference)
-      if (typeof value !== 'string' || value === '') {
-        errors.push({ code: 'node-ports-unresolved', ruleId: 'node-ports-unresolved', params: { nodeLabel: label, reference }, nodeId: node.id, message: `Node '${label}' names no workflow to run in '${reference}'` })
-      }
-    }
-
-    if (portsKnown) {
-      for (const port of [...(blockType.inputs ?? []), ...dynamicPorts(node, blockType, INPUT_PORTS_KEY)]) {
-        if (!port.isRequired || port.name === reference || isFed(node, port.name)) continue
-        errors.push({ code: 'required-input-unfed', ruleId: 'required-input-unfed', params: { nodeLabel: label, portName: port.name, portLabel: port.displayName }, nodeId: node.id, portName: port.name, message: `Node '${label}' is missing required mapping for '${port.displayName}'` })
-      }
-    }
-
-    if (signatureKnown) {
-      for (const branch of Object.keys(node.subCanvases ?? {})) {
-        if ((blockType.subCanvasNames ?? []).includes(branch)) continue
-        errors.push({ code: 'sub-canvas-name-unknown', ruleId: 'sub-canvas-name-unknown', params: { nodeLabel: label, branchName: branch }, nodeId: node.id, portName: branch, message: `Node '${label}' has a branch '${branch}' its block does not declare` })
-      }
-    }
-
-    for (const field of blockType.configurationSchema?.filter((f) => f.required) ?? []) {
-      if (!isFilled(own(node.configuration, field.name))) {
-        errors.push({ code: 'required-config-missing', ruleId: 'required-config-missing', params: { nodeLabel: label, fieldName: field.name, fieldLabel: field.label }, nodeId: node.id, portName: field.name, message: `Node '${label}' is missing required configuration field '${field.label}'` })
-      }
-    }
-
-    const siteTerms = portsKnown ? configSiteTerms(node, blockType, portTypes) : new Map<string, PortTypeName | undefined>()
-    for (const field of blockType.configurationSchema ?? []) {
-      const value = own(node.configuration, field.name)
-      if (!isConfigured(value) || isExpressionText(value)) continue
-      if (field.type === 'Enum') {
-        if (value === '') continue
-        const refused = enumLiteralFinding(node, label, field.name, field.allowedValues ?? [], value)
-        if (refused) errors.push(refused)
-        continue
-      }
-      const type = siteTerms.has(field.name) ? siteTerms.get(field.name) : field.type === 'Int' ? 'Int' : field.type === 'Number' ? 'Number'
-        : field.type === 'Boolean' ? 'Boolean' : 'String'
-      if (type !== undefined && !portTypes.isLiteralOf(value, type)) {
-        errors.push({
-          code: 'literal-port-value-invalid', ruleId: 'literal-port-value-invalid', nodeId: node.id, portName: field.name,
-          params: { nodeLabel: label, portName: field.name, expectedType: type },
-          message: `Node '${label}' has a value for '${field.name}' that cannot be read as ${type}.`,
-        })
-      }
-    }
-
-    const fieldNames = new Set((blockType.configurationSchema ?? []).map((f) => f.name))
-    for (const [name, type] of siteTerms) {
-      const value = own(node.configuration, name)
-      if (type === undefined || fieldNames.has(name) || !isConfigured(value) || isExpressionText(value)) continue
-      if (!portTypes.isLiteralOf(value, type)) {
-        errors.push({
-          code: 'literal-port-value-invalid', ruleId: 'literal-port-value-invalid', nodeId: node.id, portName: name,
-          params: { nodeLabel: label, portName: name, expectedType: String(type) },
-          message: `Node '${label}' has a value for '${name}' that cannot be read as ${String(type)}.`,
-        })
-      }
-    }
-
-    for (const [key, kind] of RESILIENCE) {
-      const value = own(node.configuration, key)
-      if (!isConfigured(value)) continue
-      if (!readsAs(value, kind)) {
-        errors.push({ code: 'resilience-config-invalid', ruleId: 'resilience-config-invalid', params: { nodeLabel: label, key, value: JSON.stringify(value), expectation: READS_AS[kind] }, nodeId: node.id, portName: key, message: `Node '${label}' has '${key}' set to ${JSON.stringify(value)}, which the engine cannot read as ${READS_AS[kind]}` })
-      } else if (key === 'timeoutSeconds' && (value as number) > LONGEST_ENGINE_WAIT_SECONDS) {
-        errors.push({ code: 'resilience-config-invalid.timeout-too-long', ruleId: 'resilience-config-invalid', params: { nodeLabel: label, key, value: String(value), maxSeconds: LONGEST_ENGINE_WAIT_SECONDS }, nodeId: node.id, portName: key, message: `Node '${label}' sets '${key}' to ${String(value)}, and the longest deadline the engine applies is ${LONGEST_ENGINE_WAIT_SECONDS} seconds (one day)` })
-      }
-    }
-
-    errors.push(...undeclaredPortShapeFindings(node, blockType, label))
-
-    const staticOutputNames = new Set((blockType.outputs ?? []).map((o) => o.name))
-    for (const port of (node.outputPorts ?? []).filter((p) => staticOutputNames.has(p.name))) {
-      errors.push({
-        code: 'declared-output-shadows-static', ruleId: 'declared-output-shadows-static', nodeId: node.id, portName: port.name,
-        params: { nodeLabel: label, portName: port.name },
-        message: `Node '${label}' declared output '${port.name}' shadows a static output — rename it to avoid collision`,
-      })
-    }
-  }
+  const check: NodeCheck = { edges, blockTypes, workflowOutputParams, portTypes, resolveOutputType, rules, signatureKnown, portsKnown, exitNoun, nodeLabel, bound, isFed }
+  for (const node of nodes) errors.push(...nodeFindings(node, check))
 
   if (portsKnown && canvasPorts) errors.push(...wirePortFindings(nodes, edges, nodeLabel, bound, canvasPorts, workflowOutputParams, portTypes))
   return errors
@@ -299,6 +368,88 @@ function errorPolicyFindings(node: WorkflowNode, label: string): ValidationFindi
   return findings
 }
 
+interface WireCheck {
+  readonly label: (node: WorkflowNode) => string
+  readonly bound: ReadonlyMap<string, BlockTypeDescriptor>
+  readonly canvasPorts: CanvasPortNames
+  readonly workflowOutputParams: readonly ExitPort[]
+  readonly portTypes: PortTypeRegistry
+  readonly trace: TraceCanvas
+}
+
+function knowsPorts(bound: ReadonlyMap<string, BlockTypeDescriptor>, n: WorkflowNode): boolean {
+  const blockType = bound.get(n.id)
+  return !(blockType?.runsWorkflowFrom) && !hasMalformedStoredPortType(n, blockType)
+}
+
+function effectiveInputPort(target: WorkflowNode, inputName: string, wire: WireCheck): Pick<BlockPort, 'name' | 'type'> | undefined {
+  if (target.blockTypeId === WORKFLOW_OUTPUT_BLOCK_TYPE_ID) return wire.workflowOutputParams.find((candidate) => candidate.name === inputName)
+  if (isBoundary(target)) return undefined
+  const targetType = wire.bound.get(target.id)
+  return [...(targetType?.inputs ?? []), ...dynamicPorts(target, targetType, INPUT_PORTS_KEY)].find((candidate) => candidate.name === inputName)
+}
+
+function wireLiteralFinding(target: WorkflowNode, inputName: string, value: unknown, wire: WireCheck): ValidationFinding | undefined {
+  const effectivePort = effectiveInputPort(target, inputName, wire)
+  if (!effectivePort || isExpressionText(value)) return undefined
+  if (isGradableTerm(effectivePort.type, wire.portTypes) && !wire.portTypes.isLiteralOf(value, effectivePort.type)) {
+    const expectedType = String(effectivePort.type)
+    return {
+      code: 'literal-port-value-invalid', ruleId: 'literal-port-value-invalid', nodeId: target.id, portName: inputName,
+      params: { nodeLabel: wire.label(target), portName: inputName, expectedType },
+      message: `Node '${wire.label(target)}' has a value for '${inputName}' that cannot be read as ${expectedType}.`,
+    }
+  }
+  if (value === '') return undefined
+  const enumField = wire.bound.get(target.id)?.configurationSchema?.find((f) => f.type === 'Enum' && f.name === inputName)
+  return enumField ? enumLiteralFinding(target, wire.label(target), inputName, enumField.allowedValues ?? [], value) : undefined
+}
+
+function unknownOutputFinding(e: WorkflowEdge, source: WorkflowNode, outputName: string, label: (node: WorkflowNode) => string): ValidationFinding {
+  return {
+    code: 'wire-port-unknown.output', ruleId: 'wire-port-unknown', params: { nodeLabel: label(source), portName: outputName, edgeId: e.id ?? '' }, nodeId: source.id, portName: outputName, edgeId: e.id,
+    message: `Node '${label(source)}' has no output '${outputName}' for connection '${e.id ?? ''}' to map`,
+  }
+}
+
+function unknownInputFinding(e: WorkflowEdge, target: WorkflowNode, inputName: string, label: (node: WorkflowNode) => string): ValidationFinding {
+  return {
+    code: 'wire-port-unknown.input', ruleId: 'wire-port-unknown', params: { nodeLabel: label(target), portName: inputName, edgeId: e.id ?? '' }, nodeId: target.id, portName: inputName, edgeId: e.id,
+    message: `Node '${label(target)}' has no input '${inputName}' for connection '${e.id ?? ''}' to feed`,
+  }
+}
+
+interface WireEnds {
+  readonly source: WorkflowNode
+  readonly target: WorkflowNode
+  readonly outputs: ReadonlySet<string> | undefined
+  readonly inputs: ReadonlySet<string> | undefined
+}
+
+function mappingWireFindings(e: WorkflowEdge, inputName: string, mapping: WorkflowEdge['mappings'][string], ends: WireEnds, wire: WireCheck): ValidationFinding[] {
+  const findings: ValidationFinding[] = []
+  const { source, target, outputs, inputs } = ends
+  const read = readMapping(mapping)
+  if (read.literal && inputs) {
+    const literal = wireLiteralFinding(target, inputName, read.value, wire)
+    if (literal) findings.push(literal)
+  }
+  if (outputs && !read.literal && !outputs.has(read.source)) findings.push(unknownOutputFinding(e, source, read.source, wire.label))
+  if (inputs && !inputs.has(inputName)) findings.push(unknownInputFinding(e, target, inputName, wire.label))
+  return findings
+}
+
+function edgeWireFindings(e: WorkflowEdge, source: WorkflowNode, target: WorkflowNode, wire: WireCheck): ValidationFinding[] {
+  const findings: ValidationFinding[] = []
+  const { bound } = wire
+  const outputs = knowsPorts(bound, source) ? portNames(source, bound.get(source.id), 'outputs', wire.canvasPorts, wire.trace) : undefined
+  const inputs = knowsPorts(bound, target) ? portNames(target, bound.get(target.id), 'inputs', wire.canvasPorts, wire.trace) : undefined
+  for (const [inputName, mapping] of Object.entries(e.mappings ?? {})) {
+    if (isActiveMapping(e, inputName)) findings.push(...mappingWireFindings(e, inputName, mapping, { source, target, outputs, inputs }, wire))
+  }
+  return findings
+}
+
 function wirePortFindings(
   nodes: readonly WorkflowNode[],
   edges: readonly WorkflowEdge[],
@@ -310,54 +461,13 @@ function wirePortFindings(
 ): ValidationFinding[] {
   const findings: ValidationFinding[] = []
   const byId = new Map(nodes.map((n) => [n.id, n]))
-  const trace: TraceCanvas = { nodes, edges, bound, entryPorts: canvasPorts.entry }
-  const knows = (n: WorkflowNode) => {
-    const blockType = bound.get(n.id)
-    return !(blockType?.runsWorkflowFrom) && !hasMalformedStoredPortType(n, blockType)
-  }
+  const wire: WireCheck = { label, bound, canvasPorts, workflowOutputParams, portTypes, trace: { nodes, edges, bound, entryPorts: canvasPorts.entry } }
   for (const e of edges) {
     const source = byId.get(e.sourceNodeId)
     const target = byId.get(e.targetNodeId)
     if (!source || !target) continue
     if (!(isBoundary(source) || bound.has(source.id)) || !(isBoundary(target) || bound.has(target.id))) continue
-    const outputs = knows(source) ? portNames(source, bound.get(source.id), 'outputs', canvasPorts, trace) : undefined
-    const inputs = knows(target) ? portNames(target, bound.get(target.id), 'inputs', canvasPorts, trace) : undefined
-    for (const [inputName, mapping] of Object.entries(e.mappings ?? {})) {
-      if (!isActiveMapping(e, inputName)) continue
-      const read = readMapping(mapping)
-      const outputName = read.literal ? '' : read.source
-      if (read.literal && inputs) {
-        const targetType = bound.get(target.id)
-        const effectivePort: Pick<BlockPort, 'name' | 'type'> | undefined = target.blockTypeId === WORKFLOW_OUTPUT_BLOCK_TYPE_ID
-          ? workflowOutputParams.find((candidate) => candidate.name === inputName)
-          : isBoundary(target) ? undefined
-            : [...(targetType?.inputs ?? []), ...dynamicPorts(target, targetType, INPUT_PORTS_KEY)].find((candidate) => candidate.name === inputName)
-        if (effectivePort && !isExpressionText(read.value) && isGradableTerm(effectivePort.type, portTypes) && !portTypes.isLiteralOf(read.value, effectivePort.type)) {
-          const expectedType = String(effectivePort.type)
-          findings.push({
-            code: 'literal-port-value-invalid', ruleId: 'literal-port-value-invalid', nodeId: target.id, portName: inputName,
-            params: { nodeLabel: label(target), portName: inputName, expectedType },
-            message: `Node '${label(target)}' has a value for '${inputName}' that cannot be read as ${expectedType}.`,
-          })
-        } else if (effectivePort && !isExpressionText(read.value) && read.value !== '') {
-          const enumField = targetType?.configurationSchema?.find((f) => f.type === 'Enum' && f.name === inputName)
-          const refused = enumField && enumLiteralFinding(target, label(target), inputName, enumField.allowedValues ?? [], read.value)
-          if (refused) findings.push(refused)
-        }
-      }
-      if (outputs && !read.literal && !outputs.has(outputName)) {
-        findings.push({
-          code: 'wire-port-unknown.output', ruleId: 'wire-port-unknown', params: { nodeLabel: label(source), portName: outputName, edgeId: e.id ?? '' }, nodeId: source.id, portName: outputName, edgeId: e.id,
-          message: `Node '${label(source)}' has no output '${outputName}' for connection '${e.id ?? ''}' to map`,
-        })
-      }
-      if (inputs && !inputs.has(inputName)) {
-        findings.push({
-          code: 'wire-port-unknown.input', ruleId: 'wire-port-unknown', params: { nodeLabel: label(target), portName: inputName, edgeId: e.id ?? '' }, nodeId: target.id, portName: inputName, edgeId: e.id,
-          message: `Node '${label(target)}' has no input '${inputName}' for connection '${e.id ?? ''}' to feed`,
-        })
-      }
-    }
+    findings.push(...edgeWireFindings(e, source, target, wire))
   }
   return findings
 }
