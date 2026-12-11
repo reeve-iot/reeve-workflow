@@ -166,15 +166,7 @@ public sealed record WorkflowRunEnding
         var hasRow = exit.RunRow is not null;
 
         if (exit.WalkDone)
-            return new WorkflowRunEnding
-            {
-                Phase = WorkflowRunPhase.Finished,
-                Outcome = WorkflowAttemptOutcome.Succeeded,
-                JournalStatus = WorkflowExecutionStatus.Succeeded,
-                Row = hasRow ? WorkflowRunRowEnding.EndIfOwned : WorkflowRunRowEnding.Leave,
-                RowStatus = WorkflowRunStateStatus.Completed,
-                Error = thrown is null ? null : new WorkflowRunNotRecordedException(exit.WorkflowId, thrown)
-            };
+            return WalkFinished(exit, thrown, hasRow);
 
         if (exit.RowLostByBeat is { } loss && hasRow)
             return LostToPeer(new WorkflowRunOwnershipLostException(exit.RunRow!.Value, string.Empty, loss));
@@ -186,12 +178,7 @@ public sealed record WorkflowRunEnding
             return Stopped(thrown ?? new OperationCanceledException(), CancelledMessage, closesWaits: true, hasRow);
 
         if (exit.BudgetLostByBeat)
-        {
-            var budgetLost = new WorkflowRunBudgetLostException(exit.WorkflowId, exit.Mode.ToString());
-            return exit.MayHandOver && hasRow
-                ? HandedOver(budgetLost, WorkflowRunHandover.LeaseLostReason, closesWaits: false)
-                : Stopped(budgetLost, budgetLost.Message, closesWaits: false, hasRow);
-        }
+            return BudgetLost(exit, hasRow);
 
         if (thrown is WorkflowRunOwnershipLostException or WorkflowRunNotRecordedException)
             return Failed(thrown, WorkflowAttemptOutcome.Failed, tryAgain: false, hasRow);
@@ -203,36 +190,67 @@ public sealed record WorkflowRunEnding
             };
 
         if (exit.CallerCancelled)
-            return exit.HostStopping && exit.MayHandOver && hasRow
-                ? HandedOver(thrown ?? new OperationCanceledException(), WorkflowRunHandover.StoppedReason, closesWaits: true)
-                : Stopped(thrown ?? new OperationCanceledException(), CancelledMessage, closesWaits: true, hasRow);
+            return CallerCancelled(exit, thrown, hasRow);
 
         if (exit.LeaseCancelled)
-            return exit.Mode == WorkflowMode.Restart
-                ? Stopped(new WorkflowSupersededException(exit.WorkflowId, WorkflowMode.Restart.ToString(), thrown),
-                    CancelledMessage, closesWaits: true, hasRow) with { Phase = WorkflowRunPhase.Superseded }
-                : Stopped(thrown ?? new OperationCanceledException(), CancelledMessage, closesWaits: true, hasRow) with
-                {
-                    Phase = WorkflowRunPhase.Cancelled
-                };
+            return LeaseCancelled(exit, thrown, hasRow);
 
         if (exit.TimeoutFired)
-        {
-            var timedOut = $"Workflow execution timed out after {exit.TimeoutSeconds} seconds.";
-            return new WorkflowRunEnding
-            {
-                Phase = WorkflowRunPhase.TimedOut,
-                Outcome = WorkflowAttemptOutcome.TimedOut,
-                JournalStatus = WorkflowExecutionStatus.TimedOut,
-                JournalMessage = timedOut,
-                Row = hasRow ? WorkflowRunRowEnding.EndIfOwned : WorkflowRunRowEnding.Leave,
-                RowStatus = WorkflowRunStateStatus.Failed,
-                RowReason = Cut(timedOut, RowReasonLimit),
-                Error = thrown ?? new OperationCanceledException()
-            };
-        }
+            return TimedOut(exit, thrown, hasRow);
 
-        thrown ??= new InvalidOperationException("Workflow execution failed");
+        return Thrown(exit, thrown ?? new InvalidOperationException("Workflow execution failed"), hasRow);
+    }
+
+    private static WorkflowRunEnding WalkFinished(WorkflowRunExit exit, Exception? thrown, bool hasRow) => new()
+    {
+        Phase = WorkflowRunPhase.Finished,
+        Outcome = WorkflowAttemptOutcome.Succeeded,
+        JournalStatus = WorkflowExecutionStatus.Succeeded,
+        Row = hasRow ? WorkflowRunRowEnding.EndIfOwned : WorkflowRunRowEnding.Leave,
+        RowStatus = WorkflowRunStateStatus.Completed,
+        Error = thrown is null ? null : new WorkflowRunNotRecordedException(exit.WorkflowId, thrown)
+    };
+
+    private static WorkflowRunEnding BudgetLost(WorkflowRunExit exit, bool hasRow)
+    {
+        var budgetLost = new WorkflowRunBudgetLostException(exit.WorkflowId, exit.Mode.ToString());
+        return exit.MayHandOver && hasRow
+            ? HandedOver(budgetLost, WorkflowRunHandover.LeaseLostReason, closesWaits: false)
+            : Stopped(budgetLost, budgetLost.Message, closesWaits: false, hasRow);
+    }
+
+    private static WorkflowRunEnding CallerCancelled(WorkflowRunExit exit, Exception? thrown, bool hasRow) =>
+        exit.HostStopping && exit.MayHandOver && hasRow
+            ? HandedOver(thrown ?? new OperationCanceledException(), WorkflowRunHandover.StoppedReason, closesWaits: true)
+            : Stopped(thrown ?? new OperationCanceledException(), CancelledMessage, closesWaits: true, hasRow);
+
+    private static WorkflowRunEnding LeaseCancelled(WorkflowRunExit exit, Exception? thrown, bool hasRow) =>
+        exit.Mode == WorkflowMode.Restart
+            ? Stopped(new WorkflowSupersededException(exit.WorkflowId, WorkflowMode.Restart.ToString(), thrown),
+                CancelledMessage, closesWaits: true, hasRow) with { Phase = WorkflowRunPhase.Superseded }
+            : Stopped(thrown ?? new OperationCanceledException(), CancelledMessage, closesWaits: true, hasRow) with
+            {
+                Phase = WorkflowRunPhase.Cancelled
+            };
+
+    private static WorkflowRunEnding TimedOut(WorkflowRunExit exit, Exception? thrown, bool hasRow)
+    {
+        var timedOut = $"Workflow execution timed out after {exit.TimeoutSeconds} seconds.";
+        return new WorkflowRunEnding
+        {
+            Phase = WorkflowRunPhase.TimedOut,
+            Outcome = WorkflowAttemptOutcome.TimedOut,
+            JournalStatus = WorkflowExecutionStatus.TimedOut,
+            JournalMessage = timedOut,
+            Row = hasRow ? WorkflowRunRowEnding.EndIfOwned : WorkflowRunRowEnding.Leave,
+            RowStatus = WorkflowRunStateStatus.Failed,
+            RowReason = Cut(timedOut, RowReasonLimit),
+            Error = thrown ?? new OperationCanceledException()
+        };
+    }
+
+    private static WorkflowRunEnding Thrown(WorkflowRunExit exit, Exception thrown, bool hasRow)
+    {
         if (thrown is OperationCanceledException)
             return Stopped(thrown, CancelledMessage, closesWaits: true, hasRow) with { Phase = WorkflowRunPhase.Cancelled };
 

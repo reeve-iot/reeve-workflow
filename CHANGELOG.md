@@ -20,6 +20,10 @@ version number. Removing or renaming a public member is a major change.
   and the watch that stops a Restart run for a newer trigger. Nothing a caller sees changes.
 - `WorkflowSuspensionWaker` runs a pass, a retake of an abandoned take and the check of a parked condition in internal
   steps instead of single long methods. Nothing a pass reads, takes, resumes or logs changes.
+- The ending decision (`WorkflowRunEnding.Decide`), the run-state row ending (`WorkflowRunEndings.EndRowAsync`), the
+  checkpoint builder (`WorkflowRunCheckpoint.BuildCached`), the continuation frame writer, the trigger envelope
+  reader, the wait outcome reader, the output size measure and the payload sanitiser run in smaller internal steps
+  instead of one method each. Nothing a run stores or a caller sees changes.
 
 ## [1.3.5] - 2026-12-11
 

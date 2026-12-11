@@ -163,9 +163,22 @@ internal static class WorkflowRunFrames
 
     public static string? Checkpointed(IReadOnlyList<LiveFrame> frames, int maxBytes)
     {
-        if (frames.Count == 0)
+        if (frames.Count == 0 || !RecordsWithin(frames, maxBytes))
             return null;
 
+        var written = new List<WorkflowContinuationFrame>(frames.Count);
+        foreach (var frame in frames)
+        {
+            if (Written(frame) is not { } writtenFrame)
+                return null;
+            written.Add(writtenFrame);
+        }
+
+        return WorkflowContinuation.Write(written);
+    }
+
+    private static bool RecordsWithin(IReadOnlyList<LiveFrame> frames, int maxBytes)
+    {
         const int PerCall = 34;
         const int PerFrame = 128;
 
@@ -173,7 +186,7 @@ internal static class WorkflowRunFrames
         foreach (var frame in frames)
         {
             if (frame.Completed is null)
-                return null;
+                return false;
 
             recorded += PerFrame;
             foreach (var calls in frame.Completed.Values)
@@ -183,27 +196,26 @@ internal static class WorkflowRunFrames
             }
 
             if (recorded > maxBytes)
-                return null;
+                return false;
         }
 
-        var written = new List<WorkflowContinuationFrame>(frames.Count);
-        foreach (var frame in frames)
+        return true;
+    }
+
+    private static WorkflowContinuationFrame? Written(LiveFrame frame)
+    {
+        if (!frame.ContainerOnlyDrives || frame.NodeInFlight is null || frame.PreviousOutputs is null
+            || frame.Completed is null)
+            return null;
+        if (Written(frame.PreviousOutputs, frame.Level) is not { } previousOutputsJson)
+            return null;
+        return new WorkflowContinuationFrame
         {
-            if (!frame.ContainerOnlyDrives || frame.NodeInFlight is null || frame.PreviousOutputs is null
-                || frame.Completed is null)
-                return null;
-            if (Written(frame.PreviousOutputs, frame.Level) is not { } previousOutputsJson)
-                return null;
-            written.Add(new WorkflowContinuationFrame
-            {
-                SubCanvas = frame.SubCanvas,
-                CompletedBySubCanvas = frame.Completed,
-                PreviousOutputsJson = previousOutputsJson,
-                NodeInFlight = frame.NodeInFlight
-            });
-        }
-
-        return WorkflowContinuation.Write(written);
+            SubCanvas = frame.SubCanvas,
+            CompletedBySubCanvas = frame.Completed,
+            PreviousOutputsJson = previousOutputsJson,
+            NodeInFlight = frame.NodeInFlight
+        };
     }
 
     private static string? Written(IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> outputs, CompiledWalk level)
