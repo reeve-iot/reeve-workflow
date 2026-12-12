@@ -599,20 +599,7 @@ export function createWorkflowEditorStore(options: WorkflowEditorStoreOptions) {
 
     validateWorkflowFindings: () => {
       const { blockTypes, workflowInputParams, workflowOutputParams, loadedDocumentFault } = get()
-      if (loadedDocumentFault) {
-        const fault = describeStoredDocumentFault(loadedDocumentFault)
-        if (loadedDocumentFault.rule !== 'undrawable') {
-          return [storedDocumentFaultFinding(loadedDocumentFault, 'The stored workflow', 'definition-unreadable', {
-            labelOf: (type) => blockTypes.find((b) => b.blockTypeId === type)?.displayName ?? type,
-          })]
-        }
-        const undrawable: ValidationFinding = {
-          code: 'definition-undrawable', ruleId: 'definition-undrawable', params: { fault },
-          nodeId: loadedDocumentFault.nodeId, message: `The editor cannot draw this workflow: ${fault}.`,
-        }
-        if (loadedDocumentFault.edgeId !== null) undrawable.edgeId = loadedDocumentFault.edgeId
-        return [undrawable]
-      }
+      if (loadedDocumentFault) return loadedFaultFindings(loadedDocumentFault, blockTypes)
       const definition = currentDefinition()
       const findings: ValidationFinding[] = []
       const frames = documentCanvases(definition, blockTypes)
@@ -761,6 +748,21 @@ function differsOnlyInPosition(node: WorkflowNode, was: WorkflowNode): boolean {
   return [...keys].every((key) => key === 'position' || now[key] === before[key])
 }
 
+function loadedFaultFindings(loadedDocumentFault: LoadedDocumentFault, blockTypes: readonly BlockTypeDescriptor[]): ValidationFinding[] {
+  const fault = describeStoredDocumentFault(loadedDocumentFault)
+  if (loadedDocumentFault.rule !== 'undrawable') {
+    return [storedDocumentFaultFinding(loadedDocumentFault, 'The stored workflow', 'definition-unreadable', {
+      labelOf: (type) => blockTypes.find((b) => b.blockTypeId === type)?.displayName ?? type,
+    })]
+  }
+  const undrawable: ValidationFinding = {
+    code: 'definition-undrawable', ruleId: 'definition-undrawable', params: { fault },
+    nodeId: loadedDocumentFault.nodeId, message: `The editor cannot draw this workflow: ${fault}.`,
+  }
+  if (loadedDocumentFault.edgeId !== null) undrawable.edgeId = loadedDocumentFault.edgeId
+  return [undrawable]
+}
+
 function canvasPathKey(canvasStack: readonly CanvasFrame[]): string {
   return canvasStack.map((f) => `${f.parentNodeId}\u0001${f.subCanvasName}`).join('\u0002')
 }
@@ -771,26 +773,30 @@ function readProjection(target: string, raw: unknown): MappingProjection {
   return read.projection
 }
 
+const MAPPING_KEYS = ['type', 'sourceOutputName', 'literalValue', 'projection']
+
+function canonicalMapping(target: string, raw: VariableMapping): VariableMapping | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new TypeError(`Mapping '${target}' must be an object`)
+  if (Object.keys(raw).some((key) => !MAPPING_KEYS.includes(key))) {
+    throw new TypeError(`Mapping '${target}' contains an unlisted key`)
+  }
+  const literal = typeof raw.type === 'string' && raw.type.toLowerCase() === 'literal'
+  if (Object.hasOwn(raw, 'literalValue') && raw.literalValue === null) {
+    throw new TypeError(`Mapping '${target}' cannot have a null literalValue`)
+  }
+  const projection = Object.hasOwn(raw, 'projection') ? { projection: readProjection(target, raw.projection) } : {}
+  if (literal) return { type: 'literal', ...(Object.hasOwn(raw, 'literalValue') ? { literalValue: raw.literalValue } : {}), ...projection }
+  const source = raw.sourceOutputName
+  if (typeof source !== 'string' || source.length === 0) return undefined
+  return { type: 'direct', sourceOutputName: source, ...projection }
+}
+
 function canonicalizeEdgeMappings(mappings: Record<string, VariableMapping>): Record<string, VariableMapping> {
   const canonical: Record<string, VariableMapping> = {}
   if (Array.isArray(mappings)) throw new TypeError('Mappings must be an object, not an array (rule L7)')
   for (const [target, raw] of Object.entries(mappings)) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new TypeError(`Mapping '${target}' must be an object`)
-    if (Object.keys(raw).some((key) => !['type', 'sourceOutputName', 'literalValue', 'projection'].includes(key))) {
-      throw new TypeError(`Mapping '${target}' contains an unlisted key`)
-    }
-    const literal = typeof raw.type === 'string' && raw.type.toLowerCase() === 'literal'
-    if (Object.hasOwn(raw, 'literalValue') && raw.literalValue === null) {
-      throw new TypeError(`Mapping '${target}' cannot have a null literalValue`)
-    }
-    const projection = Object.hasOwn(raw, 'projection') ? { projection: readProjection(target, raw.projection) } : {}
-    if (literal) {
-      canonical[target] = { type: 'literal', ...(Object.hasOwn(raw, 'literalValue') ? { literalValue: raw.literalValue } : {}), ...projection }
-      continue
-    }
-    const source = raw.sourceOutputName
-    if (typeof source !== 'string' || source.length === 0) continue
-    canonical[target] = { type: 'direct', sourceOutputName: source, ...projection }
+    const mapping = canonicalMapping(target, raw)
+    if (mapping !== undefined) canonical[target] = mapping
   }
   return canonical
 }

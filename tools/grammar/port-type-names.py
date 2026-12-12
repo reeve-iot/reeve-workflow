@@ -30,95 +30,116 @@ def ident_part(c):
     return ident_start(c) or '0' <= c <= '9'
 
 
-def parse(text, declaration=False):
-    if text == '':
-        return ('err', 'Empty', 0)
-    n = len(text)
+class Reader:
+    def __init__(self, text, declaration):
+        self.text = text
+        self.n = len(text)
+        self.declaration = declaration
 
-    def ident(i):
-        if i >= n or not ident_start(text[i]):
-            raise Fault('IllegalCharacter', i)
+    def opens_at(self, i):
+        return i < self.n and self.text[i] == '<'
+
+    def stops_at(self, i):
+        return i >= self.n or self.text[i] in '<>?'
+
+    def ident_end(self, i, follow):
         j = i + 1
-        while j < n and ident_part(text[j]):
+        while j < self.n and ident_part(self.text[j]):
             j += 1
-        if j < n and text[j] not in '<>?':
+        if j < self.n and self.text[j] not in follow:
             raise Fault('IllegalCharacter', j)
-        return text[i:j], j
+        return j
 
-    def nullable(i):
-        if i < n and text[i] == '?':
-            if i + 1 < n and text[i + 1] == '?':
+    def ident(self, i):
+        if i >= self.n or not ident_start(self.text[i]):
+            raise Fault('IllegalCharacter', i)
+        j = self.ident_end(i, '<>?')
+        return self.text[i:j], j
+
+    def nullable(self, i):
+        if i < self.n and self.text[i] == '?':
+            if i + 1 < self.n and self.text[i + 1] == '?':
                 raise Fault('DoubleNullable', i + 1)
             return True, i + 1
         return False, i
 
-    def map_key(i):
-        if i >= n or text[i] in '<>?':
+    def map_key(self, i):
+        if self.stops_at(i):
             raise Fault('ExpectedTypeName', i)
-        if text[i] == '$':
-            raise Fault('MapKey' if declaration else 'IllegalCharacter', i)
-        if not ident_start(text[i]):
+        if self.text[i] == '$':
+            raise Fault('MapKey' if self.declaration else 'IllegalCharacter', i)
+        if not ident_start(self.text[i]):
             raise Fault('IllegalCharacter', i)
-        j = i + 1
-        while j < n and ident_part(text[j]):
-            j += 1
-        if j < n and text[j] not in '<>?,':
-            raise Fault('IllegalCharacter', j)
-        if text[i:j].lower() != 'string' or (j < n and text[j] in '<?'):
+        j = self.ident_end(i, '<>?,')
+        if self.text[i:j].lower() != 'string' or (j < self.n and self.text[j] in '<?'):
             raise Fault('MapKey', i)
-        if j >= n or text[j] == '>':
+        if j >= self.n or self.text[j] == '>':
             raise Fault('MapWithoutValue', j)
-        return text[i:j], j + 1
+        return self.text[i:j], j + 1
 
-    def base(i):
-        if i >= n or text[i] in '<>?':
+    def parameter(self, i):
+        if not self.declaration:
+            raise Fault('IllegalCharacter', i)
+        i += 1
+        if self.stops_at(i):
             raise Fault('ExpectedTypeName', i)
-        if text[i] == '$':
-            if not declaration:
-                raise Fault('IllegalCharacter', i)
-            i += 1
-            if i >= n or text[i] in '<>?':
-                raise Fault('ExpectedTypeName', i)
-            name, j = ident(i)
-            if j < n and text[j] == '<':
-                raise Fault('UnexpectedOpen', j)
-            return ('$' + name, None, None), j
-        name, j = ident(i)
-        if name == 'Collection' and not (j < n and text[j] == '<'):
+        name, j = self.ident(i)
+        if self.opens_at(j):
+            raise Fault('UnexpectedOpen', j)
+        return ('$' + name, None, None), j
+
+    def constructor(self, name, key, start):
+        argument, k = self.term(start)
+        if k >= self.n:
+            raise Fault('MissingClose', k)
+        if self.text[k] != '>':
+            raise Fault('UnexpectedOpen' if self.text[k] == '<' else 'IllegalCharacter', k)
+        return (name, argument, key), k + 1
+
+    def base(self, i):
+        if self.stops_at(i):
+            raise Fault('ExpectedTypeName', i)
+        if self.text[i] == '$':
+            return self.parameter(i)
+        name, j = self.ident(i)
+        if name == 'Collection' and not self.opens_at(j):
             raise Fault('CollectionWithoutBracket', i)
         if name != 'Collection' and name.lower().startswith('collection'):
             raise Fault('ReservedCollectionPrefix', i)
         key, start = None, j + 1
         if name == 'Map':
-            if not (j < n and text[j] == '<'):
+            if not self.opens_at(j):
                 raise Fault('MapWithoutBracket', i)
-            key, start = map_key(j + 1)
-        if j < n and text[j] == '<':
-            argument, k = term(start)
-            if k >= n:
-                raise Fault('MissingClose', k)
-            if text[k] != '>':
-                raise Fault('UnexpectedOpen' if text[k] == '<' else 'IllegalCharacter', k)
-            return (name, argument, key), k + 1
+            key, start = self.map_key(j + 1)
+        if self.opens_at(j):
+            return self.constructor(name, key, start)
         return (name, None, None), j
 
-    def term(i):
-        (name, argument, key), j = base(i)
-        question, k = nullable(j)
+    def term(self, i):
+        (name, argument, key), j = self.base(i)
+        question, k = self.nullable(j)
         return (question, name, argument, key), k
 
+
+TRAILING_FAULTS = {'>': 'UnexpectedClose', '<': 'UnexpectedOpen'}
+
+
+def shape(t):
+    question, name, argument, key = t
+    return ('?' if question else '') + name + (
+        '' if argument is None else '(' + ('' if key is None else key + ',') + shape(argument) + ')')
+
+
+def parse(text, declaration=False):
+    if text == '':
+        return ('err', 'Empty', 0)
+    reader = Reader(text, declaration)
     try:
-        root, end = term(0)
-        if end != n:
-            raise Fault({'>': 'UnexpectedClose', '<': 'UnexpectedOpen'}.get(text[end], 'IllegalCharacter'), end)
+        root, end = reader.term(0)
+        if end != len(text):
+            raise Fault(TRAILING_FAULTS.get(text[end], 'IllegalCharacter'), end)
     except Fault as f:
         return ('err', f.fault, f.position)
-
-    def shape(t):
-        question, name, argument, key = t
-        return ('?' if question else '') + name + (
-            '' if argument is None else '(' + ('' if key is None else key + ',') + shape(argument) + ')')
-
     return ('ok', shape(root), None)
 
 
@@ -249,34 +270,65 @@ def rewrite_canonical(line):
     return '\t'.join(f)
 
 
+def outcome(parsed):
+    return 'ok' if parsed[0] == 'ok' else FAULT_AT % (parsed[1], parsed[2])
+
+
+def row_reserved(name, f, d, c):
+    return d[0] == 'ok' and c == d and reserved_name(name) == f[2]
+
+
+def row_term(name, f, d, c):
+    return (d[0] == 'ok' and c[0] == 'ok' and f[3] == escape(element_of(name, int(f[2])))
+            and f[4] == canonical_of(int(f[2]), f[3]))
+
+
+def row_syntax(name, f, d, c):
+    return outcome(d) == FAULT_AT % (f[2], f[3]) and ('$' in name or c == d)
+
+
+def row_doc(name, f, d, c):
+    return d == ('ok', f[2], None) and c == d
+
+
+def row_decl(name, f, d, c):
+    return c == ('ok', f[2], None) and outcome(d) == FAULT_AT % (f[3], f[4])
+
+
+def row_refused(name, f, d, c):
+    return outcome(d) == FAULT_AT % (f[2], f[3]) and c == d
+
+
+def row_declrefused(name, f, d, c):
+    return outcome(c) == FAULT_AT % (f[2], f[3]) and outcome(d) == FAULT_AT % (f[4], f[5])
+
+
+ROW_CHECKS = {
+    'reserved': row_reserved,
+    'term': row_term,
+    'syntax': row_syntax,
+    'doc': row_doc,
+    'decl': row_decl,
+    'refused': row_refused,
+    'declrefused': row_declrefused,
+}
+
+
+def row_agrees(name, kind, f):
+    if kind.startswith('map:'):
+        kind = kind[4:]
+    d, c = parse(name), parse(name, True)
+    check_row = ROW_CHECKS.get(kind)
+    return d, c, check_row is not None and check_row(name, f, d, c)
+
+
 def check(lines):
     bad = 0
     for number, line in enumerate(lines, 1):
         if not line or line[0] == '#':
             continue
         f = line.split('\t')
-        name, kind = unescape(f[0]), f[1]
-        if kind.startswith('map:'):
-            kind = kind[4:]
-        d, c = parse(name), parse(name, True)
-        err = lambda r: 'ok' if r[0] == 'ok' else FAULT_AT % (r[1], r[2])
-        if kind == 'reserved':
-            ok = d[0] == 'ok' and c == d and reserved_name(name) == f[2]
-        elif kind == 'term':
-            ok = (d[0] == 'ok' and c[0] == 'ok' and f[3] == escape(element_of(name, int(f[2])))
-                  and f[4] == canonical_of(int(f[2]), f[3]))
-        elif kind == 'syntax':
-            ok = err(d) == FAULT_AT % (f[2], f[3]) and ('$' in name or c == d)
-        elif kind == 'doc':
-            ok = d == ('ok', f[2], None) and c == d
-        elif kind == 'decl':
-            ok = c == ('ok', f[2], None) and err(d) == FAULT_AT % (f[3], f[4])
-        elif kind == 'refused':
-            ok = err(d) == FAULT_AT % (f[2], f[3]) and c == d
-        elif kind == 'declrefused':
-            ok = err(c) == FAULT_AT % (f[2], f[3]) and err(d) == FAULT_AT % (f[4], f[5])
-        else:
-            ok = False
+        d, c, ok = row_agrees(unescape(f[0]), f[1], f)
         if not ok:
             bad += 1
             print('line %d differs: %r  doc=%s decl=%s' % (number, line[:100], d, c))

@@ -77,6 +77,37 @@ version number. Removing or renaming a public member is a major change.
   issues a Restart generation and maps its JSON functions in internal steps instead of one method each. The same options
   are refused with the same messages, the same SQL is sent and the same rows are stored. A stored step stack trace
   names the new internal methods instead of the old ones.
+- The grammar contract check in `tools/grammar` (`checkCoverage`), the `read-only-e2e` lint rule (client factory and import
+  judging) and the Python port-type name generator (`parse`, `check`) are split into smaller named steps. Nothing a
+  caller sees changes: same findings, same messages and same generated `contracts/port-type-names.tsv`.
+- The port-type grammar reader (`parsePortTerm`), `portTermsEqual`, `termImplements`, `isLiteralOfTerm`, the registry's
+  registration and canonical-term steps and the repeated-member scan (`findRepeatedMember`) are split into smaller named
+  steps. Nothing a caller sees changes: same terms, same faults and positions, same answers and the same error messages.
+- The stored-document reader in `@reeve-iot/workflow-core` reads in smaller named steps: the number digits, the string
+  escapes, the value holder, and the object, key and port-list steps of the walk. Nothing a caller sees changes: same
+  faults, locations and details, and the same port type sites in the same order.
+- The editor's enum field check (`enumFieldFault`), node labels (`documentNodeLabels`), incoming variable listing
+  (`computeIncomingVariables`), typed literal rewrite (`retypeNodeLiterals`), the loaded-document findings of
+  `validateWorkflowFindings` and the edge mapping canonicalisation in the store are split into smaller named steps.
+  Nothing a caller sees changes: same findings, labels, variables, rewrites and error messages.
+- The editor's node validation (`validateNodes`) and branch output warnings (`validateBranchOutputs`) run as one named
+  step per kind of finding and per wire instead of one long function each. Nothing a caller sees changes: the same
+  findings, in the same order, with the same messages.
+- `BlockNode` in `@reeve-iot/workflow-mui` derives the ports it draws in internal steps (the entry and exit anchors of
+  the workflow and of a sub-canvas, a catalogued block type, a placeholder for an unknown one) and draws its ports,
+  clip paths, header, flash ring, markers and sub-canvas buttons in internal components instead of one function. The
+  rendered output and the props are unchanged.
+- `NodeConfigPanel` in `@reeve-iot/workflow-mui` draws a configuration field with the control type of the shared
+  `editorFieldType` rule and reads an expression body in a helper, instead of repeating both inline in its field
+  renderer. What the panel draws and its props are unchanged.
+- `MappingDialog` in `@reeve-iot/workflow-mui` draws each target input in internal row components (the label, the
+  mapping type, the source selector with its projection control, and one editor per kind of literal) instead of one
+  callback, and picks the literal editor kind from a form and from a port type in two steps. What the dialog draws and
+  its props are unchanged.
+- `PortValueEditor` in `@reeve-iot/workflow-mui` picks its control in internal steps (the connection note, the host's
+  expression editor, the refused literal, the host's type editor, then a map, enum, boolean, number, no-literal or text
+  control) instead of one conditional chain, and works out the text an expression mode writes in a helper instead of
+  inside the mode handler. What the editor draws, writes and its props are unchanged.
 
 ## [1.3.5] - 2026-12-11
 

@@ -26,7 +26,9 @@ import { readExactNumber } from '../ports/PortValueEditor.js'
 import { RefusedLiteral } from '../ports/refusedLiteral.js'
 import { storedText } from '../storedText.js'
 import { inputWriteTerm } from '../ports/writeTerm.js'
+import type { MappingCustomization } from './mappingCustomization.js'
 import { useMappingCustomization } from './mappingCustomization.js'
+import type { WireSourceOutput } from './wireSourceOutputs.js'
 import { isJsonTerm, useWireSourceOutputs } from './wireSourceOutputs.js'
 
 interface MappableInput {
@@ -48,16 +50,31 @@ function isExpressionLiteral(value: unknown): boolean {
   return typeof value === 'string' && value.startsWith(EXPRESSION_PREFIX)
 }
 
+function literalCellKindOfForm(form: PortLiteralForm): LiteralCellKind {
+  switch (form.gradedAs) {
+    case 'Int':
+    case 'Number':
+      return 'number'
+    case 'Boolean':
+      return 'boolean'
+    case 'Json':
+      return 'json'
+    default:
+      return 'text'
+  }
+}
+
+function literalCellKindOfType(type: PortTypeName | undefined): LiteralCellKind {
+  if (type === 'Number' || type === 'Int') return 'number'
+  if (type === 'Boolean') return 'boolean'
+  return type === 'Json' || (type !== undefined && openTermLiteralType(type) === 'Json') ? 'json' : 'text'
+}
+
 function literalCellKind(input: MappableInput, form: PortLiteralForm | null | undefined): LiteralCellKind {
   if (input.allowedValues && input.allowedValues.length > 0) return 'allowed'
   if (form === null) return 'none'
-  if (form !== undefined) {
-    return form.gradedAs === 'Int' || form.gradedAs === 'Number' ? 'number'
-      : form.gradedAs === 'Boolean' ? 'boolean' : form.gradedAs === 'Json' ? 'json' : 'text'
-  }
-  if (input.type === 'Number' || input.type === 'Int') return 'number'
-  if (input.type === 'Boolean') return 'boolean'
-  return input.type === 'Json' || (input.type !== undefined && openTermLiteralType(input.type) === 'Json') ? 'json' : 'text'
+  if (form !== undefined) return literalCellKindOfForm(form)
+  return literalCellKindOfType(input.type)
 }
 
 const LITERAL_JSON_ERROR = 'Must be valid JSON'
@@ -79,6 +96,270 @@ function readJsonLiteral(text: string): { value: unknown; error: string } {
 
 function literalJsonText(value: unknown): string {
   return value === undefined || value === null ? '' : JSON.stringify(value, null, 2)
+}
+
+interface MappingRowContext {
+  edgeId: string
+  sourceNodeId: string
+  targetNodeId: string
+  availableOutputs: WireSourceOutput[]
+  jsonOutputs: { name: string; type: PortTypeName }[]
+  custom: MappingCustomization
+  mappings: Record<string, VariableMapping>
+  change: (inputName: string, field: keyof VariableMapping, value: string) => void
+  changeProjection: (inputName: string, projection: MappingProjection | null) => void
+  changeLiteral: (inputName: string, value: unknown) => void
+  changeNumber: (inputName: string, shape: string | undefined, raw: string) => void
+  changeJson: (input: MappableInput, text: string) => void
+  replaceStored: (input: MappableInput) => void
+  switchMode: (input: MappableInput, next: LiteralCellMode | null) => void
+  formOf: (input: MappableInput) => PortLiteralForm | null | undefined
+  kindOf: (input: MappableInput) => LiteralCellKind
+  modeOf: (input: MappableInput) => LiteralCellMode
+  valueStored: (input: MappableInput) => unknown
+  valueTextOf: (input: MappableInput) => string
+  jsonTextOf: (input: MappableInput) => string
+  expressionTextOf: (input: MappableInput) => string
+  refusalOf: (input: MappableInput) => string
+  storedRefusalOf: (input: MappableInput) => string | undefined
+  numberInvalid: (input: MappableInput) => boolean
+}
+
+interface MappingCellProps {
+  input: MappableInput
+  ctx: MappingRowContext
+}
+
+const outputTypeSuffix = (out: WireSourceOutput): string =>
+  out.type === undefined && out.shown === undefined ? '' : ` (${out.type ?? (out.shown === undefined ? '' : termText(out.shown))})`
+
+function InputLabelCell({ input }: { input: MappableInput }) {
+  return (
+    <TableCell>
+      <Typography variant="body2" sx={{ fontWeight: input.isRequired ? 'bold' : 'normal' }}>
+        {input.displayName} {input.isRequired && '*'}
+      </Typography>
+      {input.type !== undefined && <Typography variant="caption" color="textSecondary">({input.type})</Typography>}
+      {input.type === undefined && input.shown !== undefined && (
+        <Typography
+          variant="caption" color={input.shown.knowledge === 'refused' ? 'error' : 'textSecondary'}
+          data-testid={`mapping-term-${input.name}`} data-term-knowledge={input.shown.knowledge}
+          data-analysis={input.shown.stale ? 'stale' : 'current'}
+          sx={input.shown.stale ? { fontStyle: 'italic' } : undefined}
+        >({input.shown.text})</Typography>
+      )}
+    </TableCell>
+  )
+}
+
+function MappingTypeCell({ input, isLiteral, ctx }: MappingCellProps & { isLiteral: boolean }) {
+  return (
+    <TableCell>
+      <FormControl fullWidth size="small">
+        <Select
+          value={isLiteral ? 'literal' : 'direct'}
+          inputProps={{ 'aria-label': `${input.displayName} mapping type` }}
+          onChange={(e) => { ctx.change(input.name, 'type', e.target.value) }}
+        >
+          <MenuItem value="direct">Direct</MenuItem>
+          <MenuItem value="literal">Literal</MenuItem>
+        </Select>
+      </FormControl>
+    </TableCell>
+  )
+}
+
+function wireProjectionControl(input: MappableInput, source: string, ctx: MappingRowContext) {
+  const sourceType = ctx.availableOutputs.find((out) => out.name === source)?.type
+  const stored = ctx.mappings[input.name]?.projection
+  if (!ctx.custom.renderProjectionControl || (stored === undefined && !(sourceType && isJsonTerm(sourceType)))) return null
+  return ctx.custom.renderProjectionControl({
+    placement: 'wire', edgeId: ctx.edgeId, targetNodeId: ctx.targetNodeId, inputName: input.name,
+    sourceNodeId: ctx.sourceNodeId, sourceOutputName: source, sourceType,
+    targetType: input.type, projection: stored,
+    onChange: (projection) => { ctx.changeProjection(input.name, projection) },
+  })
+}
+
+function DirectSourceEditors({ input, source, ctx }: MappingCellProps & { source: string }) {
+  return (
+    <>
+      <FormControl fullWidth size="small">
+        <Select
+          value={source}
+          inputProps={{ 'aria-label': `${input.displayName} source` }}
+          onChange={(e) => { ctx.change(input.name, 'sourceOutputName', e.target.value) }}
+        >
+          <MenuItem value=""><em>None</em></MenuItem>
+          {ctx.availableOutputs.map((out) => (
+            <MenuItem key={out.name} value={out.name}>{out.displayName}{outputTypeSuffix(out)}</MenuItem>
+          ))}
+        </Select>
+      </FormControl>
+      {source !== '' && wireProjectionControl(input, source, ctx)}
+    </>
+  )
+}
+
+function AllowedLiteralSelect({ input, value, ctx }: MappingCellProps & { value: unknown }) {
+  return (
+    <FormControl fullWidth size="small">
+      <Select
+        value={String(value ?? '')}
+        inputProps={{ 'aria-label': `${input.displayName} literal` }}
+        onChange={(e) => { ctx.change(input.name, 'literalValue', e.target.value) }}
+      >
+        <MenuItem value=""><em>None</em></MenuItem>
+        {(input.allowedValues ?? []).map((val) => <MenuItem key={val} value={val}>{val}</MenuItem>)}
+      </Select>
+    </FormControl>
+  )
+}
+
+function PlainTextLiteral({ input, value, ctx }: MappingCellProps & { value: unknown }) {
+  return (
+    <TextField
+      fullWidth size="small" multiline rows={4} placeholder="Literal value"
+      value={String(value ?? '')}
+      helperText={input.type !== undefined && namesTypeParameter(input.type)
+        ? 'The type of this input is not chosen yet; the value is checked once it is.' : undefined}
+      slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal` } }}
+      onChange={(e) => { ctx.change(input.name, 'literalValue', e.target.value) }}
+    />
+  )
+}
+
+function ExpressionLiteralEditor({ input, ctx }: MappingCellProps) {
+  return (
+    <>
+      <TextField
+        fullWidth size="small" placeholder="Expression"
+        value={ctx.expressionTextOf(input)}
+        error={ctx.refusalOf(input) !== ''}
+        helperText={ctx.refusalOf(input) || undefined}
+        slotProps={{ htmlInput: { 'aria-label': `${input.displayName} expression`, style: { fontFamily: 'monospace', fontSize: 11 } } }}
+        onChange={(e) => { ctx.changeLiteral(input.name, `${EXPRESSION_PREFIX}${e.target.value}`) }}
+      />
+      {ctx.jsonOutputs.length > 0 && ctx.custom.renderProjectionControl?.({
+        placement: 'expression', edgeId: ctx.edgeId, targetNodeId: ctx.targetNodeId, inputName: input.name,
+        sourceNodeId: ctx.sourceNodeId, jsonOutputs: ctx.jsonOutputs, targetType: input.type,
+        expressionBody: ctx.expressionTextOf(input),
+        onExpressionChange: (body) => { ctx.changeLiteral(input.name, `${EXPRESSION_PREFIX}${body}`) },
+      })}
+    </>
+  )
+}
+
+function NumberLiteralField({ input, ctx }: MappingCellProps) {
+  const invalid = ctx.numberInvalid(input)
+  const shape = ctx.formOf(input)?.gradedAs ?? input.type
+  return (
+    <TextField
+      fullWidth size="small" type="text" placeholder="Literal value"
+      value={ctx.valueTextOf(input)}
+      error={invalid}
+      helperText={invalid ? (
+        <span data-testid={`literal-error-${input.name}`} data-rule-id="literal-port-value-invalid">
+          This value cannot be read as {shape}.
+        </span>
+      ) : undefined}
+      slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${input.displayName} literal` } }}
+      onChange={(e) => { ctx.changeNumber(input.name, shape, e.target.value) }}
+    />
+  )
+}
+
+function JsonLiteralField({ input, ctx }: MappingCellProps) {
+  return (
+    <TextField
+      fullWidth size="small" multiline rows={4} placeholder="[1, 2, 3]"
+      value={ctx.jsonTextOf(input)}
+      error={ctx.refusalOf(input) !== ''}
+      helperText={ctx.refusalOf(input) || undefined}
+      slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal`, style: { fontFamily: 'monospace', fontSize: 11 } } }}
+      onChange={(e) => { ctx.changeJson(input, e.target.value) }}
+    />
+  )
+}
+
+function ValueLiteralEditor({ input, kind, ctx }: MappingCellProps & { kind: LiteralCellKind }) {
+  const refusedAs = ctx.storedRefusalOf(input)
+  if (refusedAs !== undefined) {
+    return (
+      <RefusedLiteral
+        testId={`literal-refused-${input.name}`} value={ctx.valueStored(input)} expected={refusedAs}
+        onReplace={() => { ctx.replaceStored(input) }}
+      />
+    )
+  }
+  if (kind === 'number') return <NumberLiteralField input={input} ctx={ctx} />
+  if (kind === 'text') {
+    return (
+      <TextField
+        fullWidth size="small" multiline rows={4} placeholder="Literal value"
+        value={storedText(ctx.valueStored(input))}
+        slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal` } }}
+        onChange={(e) => { ctx.change(input.name, 'literalValue', e.target.value) }}
+      />
+    )
+  }
+  if (kind === 'none') {
+    return (
+      <Typography variant="caption" color="textSecondary" data-testid={`literal-none-${input.name}`}>
+        This type takes no literal value. Connect a wire or write an expression.
+      </Typography>
+    )
+  }
+  if (kind === 'boolean') {
+    return (
+      <Switch
+        size="small"
+        checked={ctx.valueStored(input) === true}
+        slotProps={{ input: { 'aria-label': `${input.displayName} literal` } }}
+        onChange={(e) => { ctx.changeLiteral(input.name, e.target.checked) }}
+      />
+    )
+  }
+  return <JsonLiteralField input={input} ctx={ctx} />
+}
+
+function LiteralModeEditor({ input, kind, ctx }: MappingCellProps & { kind: LiteralCellKind }) {
+  const mode = ctx.modeOf(input)
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 220 }}>
+      <ToggleButtonGroup
+        size="small" exclusive value={mode}
+        aria-label={`${input.displayName} literal mode`}
+        onChange={(_, next: LiteralCellMode | null) => { ctx.switchMode(input, next) }}
+      >
+        <ToggleButton value="value" data-testid={`literal-value-${input.name}`}>Value</ToggleButton>
+        <ToggleButton value="expression" data-testid={`literal-expression-${input.name}`}>Expression</ToggleButton>
+      </ToggleButtonGroup>
+      {mode === 'expression' ? <ExpressionLiteralEditor input={input} ctx={ctx} /> : <ValueLiteralEditor input={input} kind={kind} ctx={ctx} />}
+    </Box>
+  )
+}
+
+function LiteralEditors({ input, value, ctx }: MappingCellProps & { value: unknown }) {
+  const kind = ctx.kindOf(input)
+  if (kind === 'allowed') return <AllowedLiteralSelect input={input} value={value} ctx={ctx} />
+  if (kind === 'text' && ctx.formOf(input) === undefined) return <PlainTextLiteral input={input} value={value} ctx={ctx} />
+  return <LiteralModeEditor input={input} kind={kind} ctx={ctx} />
+}
+
+function MappingRow({ input, ctx }: MappingCellProps) {
+  const read = readMapping(ctx.mappings[input.name] ?? { type: 'direct' })
+  return (
+    <TableRow>
+      <InputLabelCell input={input} />
+      <MappingTypeCell input={input} isLiteral={read.literal} ctx={ctx} />
+      <TableCell>
+        {read.literal
+          ? <LiteralEditors input={input} value={read.value} ctx={ctx} />
+          : <DirectSourceEditors input={input} source={read.source} ctx={ctx} />}
+      </TableCell>
+    </TableRow>
+  )
 }
 
 export interface MappingDialogProps {
@@ -335,6 +616,12 @@ export function MappingDialog({ edgeId, onClose, entryNodeLabel = 'Workflow Inpu
     onClose()
   }
 
+  const rowContext: MappingRowContext = {
+    edgeId, sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, availableOutputs, jsonOutputs, custom, mappings,
+    change, changeProjection, changeLiteral, changeNumber, changeJson, replaceStored, switchMode,
+    formOf, kindOf, modeOf, valueStored, valueTextOf, jsonTextOf, expressionTextOf, refusalOf, storedRefusalOf, numberInvalid,
+  }
+
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>Map Variables: {sourceDisplayName} &rarr; {targetDisplayName}</DialogTitle>
@@ -361,164 +648,7 @@ export function MappingDialog({ edgeId, onClose, entryNodeLabel = 'Workflow Inpu
                 </TableRow>
               </TableHead>
               <TableBody>
-                {targetInputs.map((input) => {
-                  const read = readMapping(mappings[input.name] ?? { type: 'direct' })
-                  const kind = kindOf(input)
-                  return (
-                    <TableRow key={input.name}>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: input.isRequired ? 'bold' : 'normal' }}>
-                          {input.displayName} {input.isRequired && '*'}
-                        </Typography>
-                        {input.type !== undefined && <Typography variant="caption" color="textSecondary">({input.type})</Typography>}
-                        {input.type === undefined && input.shown !== undefined && (
-                          <Typography
-                            variant="caption" color={input.shown.knowledge === 'refused' ? 'error' : 'textSecondary'}
-                            data-testid={`mapping-term-${input.name}`} data-term-knowledge={input.shown.knowledge}
-                            data-analysis={input.shown.stale ? 'stale' : 'current'}
-                            sx={input.shown.stale ? { fontStyle: 'italic' } : undefined}
-                          >({input.shown.text})</Typography>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <FormControl fullWidth size="small">
-                          <Select
-                            value={read.literal ? 'literal' : 'direct'}
-                            inputProps={{ 'aria-label': `${input.displayName} mapping type` }}
-                            onChange={(e) => { change(input.name, 'type', e.target.value) }}
-                          >
-                            <MenuItem value="direct">Direct</MenuItem>
-                            <MenuItem value="literal">Literal</MenuItem>
-                          </Select>
-                        </FormControl>
-                      </TableCell>
-                      <TableCell>
-                        {!read.literal && (
-                          <FormControl fullWidth size="small">
-                            <Select
-                              value={read.source}
-                              inputProps={{ 'aria-label': `${input.displayName} source` }}
-                              onChange={(e) => { change(input.name, 'sourceOutputName', e.target.value) }}
-                            >
-                              <MenuItem value=""><em>None</em></MenuItem>
-                              {availableOutputs.map((out) => (
-                                <MenuItem key={out.name} value={out.name}>{out.displayName}{out.type === undefined && out.shown === undefined ? '' : ` (${out.type ?? (out.shown === undefined ? '' : termText(out.shown))})`}</MenuItem>
-                              ))}
-                            </Select>
-                          </FormControl>
-                        )}
-                        {!read.literal && read.source !== '' && (() => {
-                          const sourceType = availableOutputs.find((out) => out.name === read.source)?.type
-                          const stored = mappings[input.name]?.projection
-                          if (!custom.renderProjectionControl || (stored === undefined && !(sourceType && isJsonTerm(sourceType)))) return null
-                          return custom.renderProjectionControl({
-                            placement: 'wire', edgeId, targetNodeId: edge.targetNodeId, inputName: input.name,
-                            sourceNodeId: edge.sourceNodeId, sourceOutputName: read.source, sourceType,
-                            targetType: input.type, projection: stored,
-                            onChange: (projection) => { changeProjection(input.name, projection) },
-                          })
-                        })()}
-                        {read.literal && kind === 'allowed' && (
-                          <FormControl fullWidth size="small">
-                            <Select
-                              value={String(read.value ?? '')}
-                              inputProps={{ 'aria-label': `${input.displayName} literal` }}
-                              onChange={(e) => { change(input.name, 'literalValue', e.target.value) }}
-                            >
-                              <MenuItem value=""><em>None</em></MenuItem>
-                              {(input.allowedValues ?? []).map((val) => <MenuItem key={val} value={val}>{val}</MenuItem>)}
-                            </Select>
-                          </FormControl>
-                        )}
-                        {read.literal && kind === 'text' && formOf(input) === undefined && (
-                          <TextField
-                            fullWidth size="small" multiline rows={4} placeholder="Literal value"
-                            value={String(read.value ?? '')}
-                            helperText={input.type !== undefined && namesTypeParameter(input.type)
-                              ? 'The type of this input is not chosen yet; the value is checked once it is.' : undefined}
-                            slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal` } }}
-                            onChange={(e) => { change(input.name, 'literalValue', e.target.value) }}
-                          />
-                        )}
-                        {read.literal && (kind === 'number' || kind === 'boolean' || kind === 'json' || (kind === 'text' && formOf(input) !== undefined) || kind === 'none') && (
-                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 220 }}>
-                            <ToggleButtonGroup
-                              size="small" exclusive value={modeOf(input)}
-                              aria-label={`${input.displayName} literal mode`}
-                              onChange={(_, next: LiteralCellMode | null) => { switchMode(input, next) }}
-                            >
-                              <ToggleButton value="value" data-testid={`literal-value-${input.name}`}>Value</ToggleButton>
-                              <ToggleButton value="expression" data-testid={`literal-expression-${input.name}`}>Expression</ToggleButton>
-                            </ToggleButtonGroup>
-                            {modeOf(input) === 'expression' ? (
-                              <>
-                                <TextField
-                                  fullWidth size="small" placeholder="Expression"
-                                  value={expressionTextOf(input)}
-                                  error={refusalOf(input) !== ''}
-                                  helperText={refusalOf(input) || undefined}
-                                  slotProps={{ htmlInput: { 'aria-label': `${input.displayName} expression`, style: { fontFamily: 'monospace', fontSize: 11 } } }}
-                                  onChange={(e) => { changeLiteral(input.name, `${EXPRESSION_PREFIX}${e.target.value}`) }}
-                                />
-                                {jsonOutputs.length > 0 && custom.renderProjectionControl?.({
-                                  placement: 'expression', edgeId, targetNodeId: edge.targetNodeId, inputName: input.name,
-                                  sourceNodeId: edge.sourceNodeId, jsonOutputs, targetType: input.type,
-                                  expressionBody: expressionTextOf(input),
-                                  onExpressionChange: (body) => { changeLiteral(input.name, `${EXPRESSION_PREFIX}${body}`) },
-                                })}
-                              </>
-                            ) : storedRefusalOf(input) !== undefined ? (
-                              <RefusedLiteral
-                                testId={`literal-refused-${input.name}`} value={valueStored(input)} expected={storedRefusalOf(input) ?? ''}
-                                onReplace={() => { replaceStored(input) }}
-                              />
-                            ) : kind === 'number' ? (
-                              <TextField
-                                fullWidth size="small" type="text" placeholder="Literal value"
-                                value={valueTextOf(input)}
-                                error={numberInvalid(input)}
-                                helperText={numberInvalid(input) ? (
-                                  <span data-testid={`literal-error-${input.name}`} data-rule-id="literal-port-value-invalid">
-                                    This value cannot be read as {formOf(input)?.gradedAs ?? input.type}.
-                                  </span>
-                                ) : undefined}
-                                slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${input.displayName} literal` } }}
-                                onChange={(e) => { changeNumber(input.name, formOf(input)?.gradedAs ?? input.type, e.target.value) }}
-                              />
-                            ) : kind === 'text' ? (
-                              <TextField
-                                fullWidth size="small" multiline rows={4} placeholder="Literal value"
-                                value={storedText(valueStored(input))}
-                                slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal` } }}
-                                onChange={(e) => { change(input.name, 'literalValue', e.target.value) }}
-                              />
-                            ) : kind === 'none' ? (
-                              <Typography variant="caption" color="textSecondary" data-testid={`literal-none-${input.name}`}>
-                                This type takes no literal value. Connect a wire or write an expression.
-                              </Typography>
-                            ) : kind === 'boolean' ? (
-                              <Switch
-                                size="small"
-                                checked={valueStored(input) === true}
-                                slotProps={{ input: { 'aria-label': `${input.displayName} literal` } }}
-                                onChange={(e) => { changeLiteral(input.name, e.target.checked) }}
-                              />
-                            ) : (
-                              <TextField
-                                fullWidth size="small" multiline rows={4} placeholder="[1, 2, 3]"
-                                value={jsonTextOf(input)}
-                                error={refusalOf(input) !== ''}
-                                helperText={refusalOf(input) || undefined}
-                                slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal`, style: { fontFamily: 'monospace', fontSize: 11 } } }}
-                                onChange={(e) => { changeJson(input, e.target.value) }}
-                              />
-                            )}
-                          </Box>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
+                {targetInputs.map((input) => <MappingRow key={input.name} input={input} ctx={rowContext} />)}
               </TableBody>
             </Table>
           </TableContainer>

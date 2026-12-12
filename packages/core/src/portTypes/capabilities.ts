@@ -42,21 +42,33 @@ function containsParameter(term: PortTerm): boolean {
   return false
 }
 
+interface Answer {
+  readonly answer: boolean
+}
+
+function resolveClosedLevel(node: PortTerm, capability: PortCapabilityName, vocabulary: PortTermClaims): Answer | PortTerm {
+  const isCollection = node.kind === 'constructor' && node.name === 'Collection'
+  if (node.kind !== 'constructor' || (!isCollection && node.name !== 'Map')) return { answer: vocabulary.claims(node, capability) }
+  if (capability === 'Iterable') return { answer: isCollection }
+  if (capability !== 'Equatable' && capability !== 'JsonSerializable') return { answer: false }
+  return node.argument
+}
+
+function resolveLevel(node: PortTerm, capability: PortCapabilityName, vocabulary: PortTermClaims): Answer | PortTerm {
+  if (node.kind === 'null') return { answer: false }
+  if (!node.nullable) return resolveClosedLevel(node, capability, vocabulary)
+  if (capability !== 'JsonSerializable') return { answer: false }
+  return resolveClosedLevel({ ...node, nullable: false }, capability, vocabulary)
+}
+
 /** Whether the closed `term` implements `capability` (see `implementsCapability`). Iterative, so a term of any depth is
  * answered without growing the stack. Throws when the term holds a type parameter. */
 export function termImplements(term: PortTerm, capability: PortCapabilityName, vocabulary: PortTermClaims): boolean {
   if (containsParameter(term)) throw new Error('Capability membership is defined on closed terms; a type parameter must be bound first.')
   let node: PortTerm = term
   for (;;) {
-    if (node.kind === 'null') return false
-    if (node.nullable) {
-      if (capability !== 'JsonSerializable') return false
-      node = { ...node, nullable: false }
-    }
-    const isCollection = node.kind === 'constructor' && node.name === 'Collection'
-    if (node.kind !== 'constructor' || (!isCollection && node.name !== 'Map')) return vocabulary.claims(node, capability)
-    if (capability === 'Iterable') return isCollection
-    if (capability !== 'Equatable' && capability !== 'JsonSerializable') return false
-    node = node.argument
+    const next = resolveLevel(node, capability, vocabulary)
+    if ('answer' in next) return next.answer
+    node = next
   }
 }

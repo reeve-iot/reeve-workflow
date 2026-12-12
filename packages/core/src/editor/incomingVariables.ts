@@ -32,14 +32,34 @@ export interface IncomingVariablesInput {
   freshness?: DraftAnalysisFreshness
 }
 
+function workflowInputNames(input: IncomingVariablesInput): string[] {
+  const frame = input.canvasStack.at(-1)
+  if (!frame) return input.workflowInputParams.map((p) => p.name)
+  const parentNode = frame.nodes.find((n) => n.id === frame.parentNodeId)
+  const parentBlockType = input.blockTypes.find((bt) => bt.blockTypeId === parentNode?.blockTypeId)
+  if (!parentBlockType) return []
+  const declared = parentBlockType.subCanvasInputs?.[frame.subCanvasName] ?? []
+  const forwarded = (parentNode?.passthrough ?? []).filter((name) => !declared.some((p) => p.name === name))
+  return [...declared.map((p) => p.name), ...forwarded]
+}
+
+function offeredNames(source: WorkflowNode, input: IncomingVariablesInput): string[] {
+  if (source.blockTypeId === WORKFLOW_INPUT_BLOCK_TYPE_ID) return workflowInputNames(input)
+  const blockType = input.blockTypes.find((bt) => bt.blockTypeId === source.blockTypeId)
+  if (!blockType) return []
+  const outputs = blockType.hasDynamicPorts
+    ? parseDynamicPorts(source.configuration['OutputPorts'] as string)
+    : blockType.outputs
+  return [...outputs.map((output) => output.name), ...(source.passthrough ?? [])]
+}
+
 /** Everything reaching `node` over its incoming wires, whatever the wires currently map. A name is listed
  * once; the first source to offer it decides its type, because a passthrough carries one value per name.
  *
  * The type is the resolver's closed declared term; for a name only a passthrough entry gives it is the term the analysis
  * answers for that output. Where neither has one it is undefined. */
-export function computeIncomingVariables({
-  node, nodes, edges, blockTypes, canvasStack, workflowInputParams, resolver, analysis, freshness,
-}: IncomingVariablesInput): IncomingVariable[] {
+export function computeIncomingVariables(input: IncomingVariablesInput): IncomingVariable[] {
+  const { node, nodes, edges, canvasStack, resolver, analysis, freshness } = input
   const variables = new Map<string, { type: PortTypeName | undefined; stale: boolean }>()
   const offeredBy = new Map<string, string>()
   const canvasPath = canvasStack.map((f) => ({ nodeId: f.parentNodeId, branchName: f.subCanvasName }))
@@ -57,29 +77,7 @@ export function computeIncomingVariables({
     const source = nodes.find((n) => n.id === edge.sourceNodeId)
     if (!source) continue
     currentEdgeId = edge.id
-
-    if (source.blockTypeId === WORKFLOW_INPUT_BLOCK_TYPE_ID) {
-      const frame = canvasStack.at(-1)
-      if (!frame) {
-        for (const p of workflowInputParams) add(source.id, p.name)
-        continue
-      }
-      const parentNode = frame.nodes.find((n) => n.id === frame.parentNodeId)
-      const parentBlockType = blockTypes.find((bt) => bt.blockTypeId === parentNode?.blockTypeId)
-      if (!parentBlockType) continue
-      const declared = parentBlockType.subCanvasInputs?.[frame.subCanvasName] ?? []
-      const forwarded = (parentNode?.passthrough ?? []).filter((name) => !declared.some((p) => p.name === name))
-      for (const name of [...declared.map((p) => p.name), ...forwarded]) add(source.id, name)
-      continue
-    }
-
-    const blockType = blockTypes.find((bt) => bt.blockTypeId === source.blockTypeId)
-    if (!blockType) continue
-    const outputs = blockType.hasDynamicPorts
-      ? parseDynamicPorts(source.configuration['OutputPorts'] as string)
-      : blockType.outputs
-    for (const output of outputs) add(source.id, output.name)
-    for (const name of source.passthrough ?? []) add(source.id, name)
+    for (const name of offeredNames(source, input)) add(source.id, name)
   }
 
   return [...variables.entries()].map(([name, { type, stale }]) => ({ name, type, ...(stale ? { stale } : {}), edgeId: offeredBy.get(name) }))
