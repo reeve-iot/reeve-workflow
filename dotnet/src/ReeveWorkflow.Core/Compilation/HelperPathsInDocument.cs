@@ -1,4 +1,3 @@
-using System.Text.Json;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Model;
 
@@ -38,35 +37,5 @@ internal static class HelperPathsInDocument
                     break;
             }
         }
-    }
-
-    internal static IReadOnlyCollection<HelperPath> CollectTexts(IEnumerable<string?> texts, ExpressionKeyShapes shapes)
-    {
-        var expressions = new List<string>();
-        foreach (var text in texts.Where(text => text is not null))
-        {
-            try { using var document = JsonDocument.Parse(text!); AddExpressions(document.RootElement, expressions); }
-            catch (JsonException) { }
-        }
-        return CollectExpressions(expressions, shapes);
-    }
-
-    private static void AddExpressions(JsonElement element, List<string> expressions)
-    {
-        if (element.ValueKind == JsonValueKind.String)
-        {
-            if (StringValue(element) is { } value && ExpressionSource.IsExpression(value))
-                expressions.Add(ExpressionSource.Strip(value));
-        }
-        else if (element.ValueKind == JsonValueKind.Object)
-            foreach (var property in element.EnumerateObject()) AddExpressions(property.Value, expressions);
-        else if (element.ValueKind == JsonValueKind.Array)
-            foreach (var item in element.EnumerateArray()) AddExpressions(item, expressions);
-    }
-
-    private static string? StringValue(JsonElement element)
-    {
-        try { return element.GetString(); }
-        catch (InvalidOperationException) { return null; }
     }
 }
