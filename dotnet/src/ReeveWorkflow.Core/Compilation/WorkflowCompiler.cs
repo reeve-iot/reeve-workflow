@@ -279,18 +279,7 @@ public static partial class WorkflowCompiler
             var shape = context.Prebound.TryGetValue(node, out var known)
                 ? known
                 : CompilationFault.AtNode(frame.Path.Segments, node.Id, () => BindNode(node, context.Shapes));
-            foreach (var site in context.Document.SitesOf(node))
-            {
-                if (site.Error is not null)
-                    context.Diagnostics.Add(PortTypeNameSites.Diagnostic(site, shape?.Source));
-                else if (PortTypeNameSites.Graded(site, context.Options.Vocabulary.Table, shape?.Source) is { } refused)
-                    context.Diagnostics.Add(refused);
-                else if (site.Site == PortTypeNameSite.DeclaredOutput
-                         && BindingPass.HoldsCollectedJson(shape?.Flags.DeclaredOutputsCollect == true, site.RawType))
-                    context.Diagnostics.Add(new CompilationDiagnostic(CompilationRules.PortTypeJsonPosition,
-                        $"Port type '{site.PortName}' contains Json, which is not allowed here.",
-                        node.Id, site.PortName, frame.Path.Segments, shape?.Source));
-            }
+            ReportPortTypeSites(frame, node, shape, context);
 
             if (shape is null)
             {
@@ -302,28 +291,58 @@ public static partial class WorkflowCompiler
             }
 
             ReportDeclaredVocabulary(frame, node, shape, context);
+            ReportUnknownTypeArguments(frame, node, shape, context);
 
-            if (node.TypeArguments is { } typeArguments)
-                foreach (var name in typeArguments.Keys)
-                    if (!shape.TypeParameters.Any(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal)))
-                        context.Diagnostics.Add(new CompilationDiagnostic(CompilationRules.TypeArgumentUnknown,
-                            $"Type argument '{name}' names no type parameter of block '{shape.BlockTypeId}'.",
-                            node.Id, name, frame.Path.Segments, shape.Source));
-
-            if (EffectivePorts.TrustworthyResolution(
-                    frame, node, shape, context.Environment) is { } resolvedSignature
-                && resolvedSignature.Inputs.Select(p => p.Name).Concat(resolvedSignature.Outputs.Select(p => p.Name))
-                    .FirstOrDefault(name => name.Contains('.')) is { } dottedPort)
-            {
-                context.Diagnostics.Add(new CompilationDiagnostic(
-                    CompilationRules.DottedName,
-                    $"The resolved node signature declares name '{dottedPort}' containing a dot.",
-                    node.Id, CanvasPath: frame.Path.Segments, BlockSource: shape.Source));
+            if (ReportDottedResolvedPort(frame, node, shape, context))
                 continue;
-            }
 
             context.Bound[new NodeKey(frame.Path, node.Id)] = shape;
         }
+    }
+
+    private static void ReportPortTypeSites(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape? shape, CompilationContext context)
+    {
+        foreach (var site in context.Document.SitesOf(node))
+        {
+            if (site.Error is not null)
+                context.Diagnostics.Add(PortTypeNameSites.Diagnostic(site, shape?.Source));
+            else if (PortTypeNameSites.Graded(site, context.Options.Vocabulary.Table, shape?.Source) is { } refused)
+                context.Diagnostics.Add(refused);
+            else if (site.Site == PortTypeNameSite.DeclaredOutput
+                     && BindingPass.HoldsCollectedJson(shape?.Flags.DeclaredOutputsCollect == true, site.RawType))
+                context.Diagnostics.Add(new CompilationDiagnostic(CompilationRules.PortTypeJsonPosition,
+                    $"Port type '{site.PortName}' contains Json, which is not allowed here.",
+                    node.Id, site.PortName, frame.Path.Segments, shape?.Source));
+        }
+    }
+
+    private static void ReportUnknownTypeArguments(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)
+    {
+        if (node.TypeArguments is not { } typeArguments)
+            return;
+
+        foreach (var name in typeArguments.Keys)
+            if (!shape.TypeParameters.Any(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal)))
+                context.Diagnostics.Add(new CompilationDiagnostic(CompilationRules.TypeArgumentUnknown,
+                    $"Type argument '{name}' names no type parameter of block '{shape.BlockTypeId}'.",
+                    node.Id, name, frame.Path.Segments, shape.Source));
+    }
+
+    private static bool ReportDottedResolvedPort(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)
+    {
+        if (EffectivePorts.TrustworthyResolution(frame, node, shape, context.Environment) is not { } resolvedSignature
+            || resolvedSignature.Inputs.Select(p => p.Name).Concat(resolvedSignature.Outputs.Select(p => p.Name))
+                .FirstOrDefault(name => name.Contains('.')) is not { } dottedPort)
+            return false;
+
+        context.Diagnostics.Add(new CompilationDiagnostic(
+            CompilationRules.DottedName,
+            $"The resolved node signature declares name '{dottedPort}' containing a dot.",
+            node.Id, CanvasPath: frame.Path.Segments, BlockSource: shape.Source));
+        return true;
     }
 
     private static void ReportDeclaredVocabulary(CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)
@@ -468,110 +487,152 @@ public static partial class WorkflowCompiler
             if (!context.Bound.TryGetValue(nodeKey, out var shape))
                 continue;
 
-            if (PortTypeNameSites.HasMalformedStoredPortType(node, shape))
-                context.PortsUnresolved.Add(nodeKey);
+            CheckNode(frame, node, shape, nodeKey, context);
+        }
+    }
 
-            if (shape.Flags.PortsAreResolvedElsewhere)
+    private static void CheckNode(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodeKey nodeKey, CompilationContext context)
+    {
+        if (PortTypeNameSites.HasMalformedStoredPortType(node, shape))
+            context.PortsUnresolved.Add(nodeKey);
+
+        if (shape.Flags.PortsAreResolvedElsewhere)
+            CheckPortsResolvedElsewhere(frame, node, shape, nodeKey, context);
+
+        CheckRequiredConfig(frame, node, shape, context);
+        CheckConfigValues(frame, node, shape, context);
+
+        CheckResilienceConfig(frame, node, shape, context);
+        CheckErrorPolicy(frame, node, shape, context);
+
+        CheckUndeclaredPortShapes(frame, node, shape, context);
+        CheckDeclaredOutputShadows(frame, node, shape, context);
+        CheckSubCanvasNames(frame, node, shape, context);
+    }
+
+    private static void CheckPortsResolvedElsewhere(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodeKey nodeKey, CompilationContext context)
+    {
+        if (shape.RunsWorkflowFrom is { } referenceInput
+            && EffectivePorts.IsReferenceInputMapped(frame.Canvas, node.Id, referenceInput))
+        {
+            context.Diagnostics.Add(new CompilationDiagnostic(
+                CompilationRules.ReferenceInputMapped,
+                $"Node {context.NodeName(frame.Canvas, node.Id)} selects its callee through '{referenceInput}' by a fixed "
+                + "configuration value only; a mapping into it — literal or wired — is refused.",
+                node.Id, CanvasPath: frame.Path.Segments, BlockSource: shape.Source));
+            context.PortsUnresolved.Add(nodeKey);
+        }
+        else if (RefuseUnresolvedPorts(frame, node, shape, context) is { } unresolved)
+        {
+            context.Diagnostics.Add(unresolved);
+            context.PortsUnresolved.Add(nodeKey);
+        }
+        else if (RefuseAnsweredTerms(frame, node, shape, context))
+        {
+            context.PortsUnresolved.Add(nodeKey);
+        }
+    }
+
+    private static void CheckRequiredConfig(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)
+    {
+        foreach (var field in shape.ConfigurationFields.Where(f => f.Required))
+        {
+            if (!IsConfigValueFilled(node, field.Name))
             {
-                if (shape.RunsWorkflowFrom is { } referenceInput
-                    && EffectivePorts.IsReferenceInputMapped(frame.Canvas, node.Id, referenceInput))
-                {
-                    context.Diagnostics.Add(new CompilationDiagnostic(
-                        CompilationRules.ReferenceInputMapped,
-                        $"Node {context.NodeName(frame.Canvas, node.Id)} selects its callee through '{referenceInput}' by a fixed "
-                        + "configuration value only; a mapping into it — literal or wired — is refused.",
-                        node.Id, CanvasPath: frame.Path.Segments, BlockSource: shape.Source));
-                    context.PortsUnresolved.Add(nodeKey);
-                }
-                else if (RefuseUnresolvedPorts(frame, node, shape, context) is { } unresolved)
-                {
-                    context.Diagnostics.Add(unresolved);
-                    context.PortsUnresolved.Add(nodeKey);
-                }
-                else if (RefuseAnsweredTerms(frame, node, shape, context))
-                {
-                    context.PortsUnresolved.Add(nodeKey);
-                }
+                context.Diagnostics.Add(new CompilationDiagnostic(
+                    CompilationRules.RequiredConfigMissing,
+                    $"Configuration field '{field.Name}' of node {context.NodeName(frame.Canvas, node.Id)} is required but has no value.",
+                    node.Id, field.Name, frame.Path.Segments, shape.Source));
             }
+        }
+    }
 
-            foreach (var field in shape.ConfigurationFields.Where(f => f.Required))
+    private static void CheckConfigValues(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)
+    {
+        var configSites = ConfigSites.Of(frame, node, shape, context);
+        foreach (var field in shape.ConfigurationFields)
+            CheckConfigValue(frame, node, shape, field, configSites, context);
+    }
+
+    private static void CheckConfigValue(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, ConfigFieldShape field,
+        ConfigSites configSites, CompilationContext context)
+    {
+        if (node.Config is null || !node.Config.TryGetValue(field.Name, out var raw)
+            || raw.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+            || IsExpressionText(raw.ValueKind == JsonValueKind.String ? raw.GetString() : null))
+            return;
+        if (field.Type == ConfigFieldType.Enum && raw.ValueKind == JsonValueKind.String && raw.GetString() == string.Empty)
+            return;
+        if (field.Type == ConfigFieldType.Enum)
+        {
+            CheckEnumConfigValue(frame, node, shape, field, raw, context);
+            return;
+        }
+
+        if (configSites.GradedAsSite(field.Name))
+            return;
+        var type = field.Type switch
+        {
+            ConfigFieldType.Int => PortValueType.Int,
+            ConfigFieldType.Number => PortValueType.Number,
+            ConfigFieldType.Boolean => PortValueType.Boolean,
+            _ => PortValueType.String,
+        };
+        if (!context.Options.Vocabulary.IsLiteralOf(raw, type))
+        {
+            context.Diagnostics.Add(new CompilationDiagnostic(
+                CompilationRules.LiteralPortValueInvalid,
+                $"Configuration field '{field.Name}' of {context.NodeName(frame.Canvas, node.Id)} cannot be read as {type.Name}.",
+                node.Id, field.Name, frame.Path.Segments, shape.Source));
+        }
+    }
+
+    private static void CheckEnumConfigValue(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, ConfigFieldShape field, JsonElement raw,
+        CompilationContext context)
+    {
+        var allowed = field.AllowedValues ?? [];
+        if (raw.ValueKind == JsonValueKind.String && allowed.Contains(raw.GetString(), StringComparer.Ordinal))
+            return;
+
+        context.Diagnostics.Add(new CompilationDiagnostic(
+            CompilationRules.LiteralPortValueInvalid,
+            $"Configuration field '{field.Name}' of {context.NodeName(frame.Canvas, node.Id)} must be a string equal to one of "
+            + $"{string.Join(", ", allowed.Select(name => "'" + name + "'"))}; found {(raw.ValueKind == JsonValueKind.String ? "'" + raw.GetString() + "'" : raw.ValueKind.ToString())}.",
+            node.Id, field.Name, frame.Path.Segments, shape.Source));
+    }
+
+    private static void CheckDeclaredOutputShadows(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)
+    {
+        foreach (var declared in node.OutputPorts ?? [])
+        {
+            if (shape.Outputs.Any(o => string.Equals(o.Name, declared.Name, StringComparison.Ordinal)))
             {
-                if (!IsConfigValueFilled(node, field.Name))
-                {
-                    context.Diagnostics.Add(new CompilationDiagnostic(
-                        CompilationRules.RequiredConfigMissing,
-                        $"Configuration field '{field.Name}' of node {context.NodeName(frame.Canvas, node.Id)} is required but has no value.",
-                        node.Id, field.Name, frame.Path.Segments, shape.Source));
-                }
+                context.Diagnostics.Add(new CompilationDiagnostic(
+                    CompilationRules.DeclaredOutputShadowsStatic,
+                    $"Declared output '{declared.Name}' on node {context.NodeName(frame.Canvas, node.Id)} shadows a static output of the block.",
+                    node.Id, declared.Name, frame.Path.Segments, shape.Source));
             }
+        }
+    }
 
-            var configSites = ConfigSites.Of(frame, node, shape, context);
-            foreach (var field in shape.ConfigurationFields)
+    private static void CheckSubCanvasNames(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)
+    {
+        foreach (var name in IsSigned(frame.Path, context) ? node.SubCanvases?.Keys ?? Enumerable.Empty<string>() : [])
+        {
+            if (!shape.SubCanvasNames.Contains(name, StringComparer.Ordinal))
             {
-                if (node.Config is null || !node.Config.TryGetValue(field.Name, out var raw)
-                    || raw.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
-                    || IsExpressionText(raw.ValueKind == JsonValueKind.String ? raw.GetString() : null))
-                    continue;
-                if (field.Type == ConfigFieldType.Enum && raw.ValueKind == JsonValueKind.String && raw.GetString() == string.Empty)
-                    continue;
-                if (field.Type == ConfigFieldType.Enum)
-                {
-                    var allowed = field.AllowedValues ?? [];
-                    if (raw.ValueKind != JsonValueKind.String || !allowed.Contains(raw.GetString(), StringComparer.Ordinal))
-                    {
-                        context.Diagnostics.Add(new CompilationDiagnostic(
-                            CompilationRules.LiteralPortValueInvalid,
-                            $"Configuration field '{field.Name}' of {context.NodeName(frame.Canvas, node.Id)} must be a string equal to one of "
-                            + $"{string.Join(", ", allowed.Select(name => "'" + name + "'"))}; found {(raw.ValueKind == JsonValueKind.String ? "'" + raw.GetString() + "'" : raw.ValueKind.ToString())}.",
-                            node.Id, field.Name, frame.Path.Segments, shape.Source));
-                    }
-
-                    continue;
-                }
-
-                if (configSites.GradedAsSite(field.Name))
-                    continue;
-                var type = field.Type switch
-                {
-                    ConfigFieldType.Int => PortValueType.Int,
-                    ConfigFieldType.Number => PortValueType.Number,
-                    ConfigFieldType.Boolean => PortValueType.Boolean,
-                    _ => PortValueType.String,
-                };
-                if (!context.Options.Vocabulary.IsLiteralOf(raw, type))
-                {
-                    context.Diagnostics.Add(new CompilationDiagnostic(
-                        CompilationRules.LiteralPortValueInvalid,
-                        $"Configuration field '{field.Name}' of {context.NodeName(frame.Canvas, node.Id)} cannot be read as {type.Name}.",
-                        node.Id, field.Name, frame.Path.Segments, shape.Source));
-                }
-            }
-
-            CheckResilienceConfig(frame, node, shape, context);
-            CheckErrorPolicy(frame, node, shape, context);
-
-            CheckUndeclaredPortShapes(frame, node, shape, context);
-
-            foreach (var declared in node.OutputPorts ?? [])
-            {
-                if (shape.Outputs.Any(o => string.Equals(o.Name, declared.Name, StringComparison.Ordinal)))
-                {
-                    context.Diagnostics.Add(new CompilationDiagnostic(
-                        CompilationRules.DeclaredOutputShadowsStatic,
-                        $"Declared output '{declared.Name}' on node {context.NodeName(frame.Canvas, node.Id)} shadows a static output of the block.",
-                        node.Id, declared.Name, frame.Path.Segments, shape.Source));
-                }
-            }
-
-            foreach (var name in IsSigned(frame.Path, context) ? node.SubCanvases?.Keys ?? Enumerable.Empty<string>() : [])
-            {
-                if (!shape.SubCanvasNames.Contains(name, StringComparer.Ordinal))
-                {
-                    context.Diagnostics.Add(new CompilationDiagnostic(
-                        CompilationRules.SubCanvasNameUnknown,
-                        $"Block type '{shape.BlockTypeId}' does not declare a sub-canvas named '{name}'.",
-                        node.Id, CanvasPath: frame.Path.Segments, BlockSource: shape.Source));
-                }
+                context.Diagnostics.Add(new CompilationDiagnostic(
+                    CompilationRules.SubCanvasNameUnknown,
+                    $"Block type '{shape.BlockTypeId}' does not declare a sub-canvas named '{name}'.",
+                    node.Id, CanvasPath: frame.Path.Segments, BlockSource: shape.Source));
             }
         }
     }

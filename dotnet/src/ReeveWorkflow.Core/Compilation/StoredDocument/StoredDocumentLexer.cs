@@ -120,36 +120,8 @@ internal static class StoredDocumentLexer
         {
             while (reader.Read())
             {
-                switch (reader.TokenType)
-                {
-                    case JsonTokenType.StartObject or JsonTokenType.StartArray:
-                        var at = ValuePointer(stack);
-                        if (reader.CurrentDepth + 1 > MaxNesting)
-                            return new StoredDocumentFault(StoredDocumentRules.L2, at, $"more than {MaxNesting} nested arrays and objects");
-                        stack.Add(new Container(reader.TokenType == JsonTokenType.StartArray, at));
-                        break;
-                    case JsonTokenType.EndObject or JsonTokenType.EndArray:
-                        stack.RemoveAt(stack.Count - 1);
-                        AfterValue(stack);
-                        break;
-                    case JsonTokenType.PropertyName:
-                        var owner = stack[^1];
-                        if (!IsWellFormed(ref reader))
-                            return new StoredDocumentFault(StoredDocumentRules.L4, owner.Pointer, "a property name with an unpaired surrogate");
-                        var name = reader.GetString()!;
-                        if (!owner.Keys.Add(name))
-                            return new StoredDocumentFault(StoredDocumentRules.L3, JsonPointer.Append(owner.Pointer, name), $"a second property named '{name}'");
-                        owner.Key = name;
-                        break;
-                    case JsonTokenType.String:
-                        if (!IsWellFormed(ref reader))
-                            return new StoredDocumentFault(StoredDocumentRules.L4, ValuePointer(stack), "a string with an unpaired surrogate");
-                        AfterValue(stack);
-                        break;
-                    default:
-                        AfterValue(stack);
-                        break;
-                }
+                if (Token(ref reader, stack) is { } fault)
+                    return fault;
             }
         }
         catch (JsonException ex)
@@ -158,6 +130,55 @@ internal static class StoredDocumentLexer
                 StoredDocumentRules.L1, "", $"not one JSON value (line {ex.LineNumber + 1}, byte {ex.BytePositionInLine + 1})");
         }
 
+        return null;
+    }
+
+    private static StoredDocumentFault? Token(ref Utf8JsonReader reader, List<Container> stack)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.StartObject or JsonTokenType.StartArray:
+                return Open(ref reader, stack);
+            case JsonTokenType.EndObject or JsonTokenType.EndArray:
+                stack.RemoveAt(stack.Count - 1);
+                AfterValue(stack);
+                return null;
+            case JsonTokenType.PropertyName:
+                return PropertyName(ref reader, stack);
+            case JsonTokenType.String:
+                return Text(ref reader, stack);
+            default:
+                AfterValue(stack);
+                return null;
+        }
+    }
+
+    private static StoredDocumentFault? Open(ref Utf8JsonReader reader, List<Container> stack)
+    {
+        var at = ValuePointer(stack);
+        if (reader.CurrentDepth + 1 > MaxNesting)
+            return new StoredDocumentFault(StoredDocumentRules.L2, at, $"more than {MaxNesting} nested arrays and objects");
+        stack.Add(new Container(reader.TokenType == JsonTokenType.StartArray, at));
+        return null;
+    }
+
+    private static StoredDocumentFault? PropertyName(ref Utf8JsonReader reader, List<Container> stack)
+    {
+        var owner = stack[^1];
+        if (!IsWellFormed(ref reader))
+            return new StoredDocumentFault(StoredDocumentRules.L4, owner.Pointer, "a property name with an unpaired surrogate");
+        var name = reader.GetString()!;
+        if (!owner.Keys.Add(name))
+            return new StoredDocumentFault(StoredDocumentRules.L3, JsonPointer.Append(owner.Pointer, name), $"a second property named '{name}'");
+        owner.Key = name;
+        return null;
+    }
+
+    private static StoredDocumentFault? Text(ref Utf8JsonReader reader, List<Container> stack)
+    {
+        if (!IsWellFormed(ref reader))
+            return new StoredDocumentFault(StoredDocumentRules.L4, ValuePointer(stack), "a string with an unpaired surrogate");
+        AfterValue(stack);
         return null;
     }
 
@@ -175,12 +196,10 @@ internal static class StoredDocumentLexer
             stack[^1].Index++;
     }
 
-    private static bool IsWellFormed(ref Utf8JsonReader reader)
-    {
-        if (!reader.ValueIsEscaped)
-            return true;
+    private static bool IsWellFormed(ref Utf8JsonReader reader) => !reader.ValueIsEscaped || IsWellFormed(reader.ValueSpan);
 
-        var raw = reader.ValueSpan;
+    private static bool IsWellFormed(ReadOnlySpan<byte> raw)
+    {
         var i = 0;
         while (i < raw.Length)
         {
@@ -198,18 +217,23 @@ internal static class StoredDocumentLexer
 
             var unit = Hex(raw.Slice(i + 2, 4));
             i += 6;
-            if (unit is < 0xD800 or > 0xDFFF)
-                continue;
-            if (unit >= 0xDC00)
+            if (unit is >= 0xD800 and <= 0xDFFF && !PairsWithLowSurrogate(raw, unit, ref i))
                 return false;
-            if (i + 5 >= raw.Length || raw[i] != (byte)'\\' || raw[i + 1] != (byte)'u')
-                return false;
-            var low = Hex(raw.Slice(i + 2, 4));
-            if (low is < 0xDC00 or > 0xDFFF)
-                return false;
-            i += 6;
         }
 
+        return true;
+    }
+
+    private static bool PairsWithLowSurrogate(ReadOnlySpan<byte> raw, int unit, ref int i)
+    {
+        if (unit >= 0xDC00)
+            return false;
+        if (i + 5 >= raw.Length || raw[i] != (byte)'\\' || raw[i + 1] != (byte)'u')
+            return false;
+        var low = Hex(raw.Slice(i + 2, 4));
+        if (low is < 0xDC00 or > 0xDFFF)
+            return false;
+        i += 6;
         return true;
     }
 

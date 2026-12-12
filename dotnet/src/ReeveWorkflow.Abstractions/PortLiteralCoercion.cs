@@ -49,35 +49,43 @@ public static class PortLiteralCoercion
         work.Push((value, term));
         while (work.TryPop(out var item))
         {
-            var (current, node) = item;
-            var shape = ShapeOf(current);
-            if (shape == Shape.Null)
-            {
-                if (!node.IsNullable) return false;
-                continue;
-            }
-
-            if (node.IsCollection)
-            {
-                if (shape != Shape.Array) return false;
-                foreach (var element in ElementsOf(current))
-                    work.Push((element, node.Arguments[0]));
-                continue;
-            }
-
-            if (node.IsMap)
-            {
-                if (shape != Shape.Object || !TryMembersOf(current, out var members)) return false;
-                foreach (var member in members)
-                    work.Push((member, node.Arguments[1]));
-                continue;
-            }
-
-            if (formOf(node.Name) is not { } form || !Fits(current, shape, form)
-                || reads is not null && !reads(node.Name, AsElement(current)))
+            if (!Grade(work, item.Value, item.Term, formOf, reads))
                 return false;
         }
 
+        return true;
+    }
+
+    private static bool Grade(
+        Stack<(object? Value, PortTerm Term)> work, object? current, PortTerm node,
+        Func<string, WorkflowLiteralForm?> formOf, Func<string, JsonElement, bool>? reads)
+    {
+        var shape = ShapeOf(current);
+        if (shape == Shape.Null)
+            return node.IsNullable;
+        if (node.IsCollection)
+            return PushElements(work, current, shape, node);
+        if (node.IsMap)
+            return PushMembers(work, current, shape, node);
+        return formOf(node.Name) is { } form && Fits(current, shape, form)
+            && (reads is null || reads(node.Name, AsElement(current)));
+    }
+
+    private static bool PushElements(Stack<(object? Value, PortTerm Term)> work, object? current, Shape shape, PortTerm node)
+    {
+        if (shape != Shape.Array)
+            return false;
+        foreach (var element in ElementsOf(current))
+            work.Push((element, node.Arguments[0]));
+        return true;
+    }
+
+    private static bool PushMembers(Stack<(object? Value, PortTerm Term)> work, object? current, Shape shape, PortTerm node)
+    {
+        if (shape != Shape.Object || !TryMembersOf(current, out var members))
+            return false;
+        foreach (var member in members)
+            work.Push((member, node.Arguments[1]));
         return true;
     }
 

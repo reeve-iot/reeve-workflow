@@ -294,17 +294,9 @@ public sealed class WorkflowSuspensionWaker(
 
             waitingSince ??= clock.GetTimestamp();
             var stalled = attempt.AsOfUtc <= lastWaitedFrom;
-            var wait = stalled
-                ? lastBackOff is { } previous ? previous * 2 : TimeSpan.FromMilliseconds(1)
-                : TimeSpan.FromMilliseconds(Math.Ceiling(settling.TotalMilliseconds));
-            if (clock.GetElapsedTime(waitingSince.Value) + wait > options.SettleFor * 2)
-                return attempt;
-
-            try
-            {
-                await Task.Delay(wait, clock, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
+            var wait = SettleWait(settling, stalled, lastBackOff);
+            if (clock.GetElapsedTime(waitingSince.Value) + wait > options.SettleFor * 2
+                || !await WaitOutSettleAsync(wait, cancellationToken).ConfigureAwait(false))
             {
                 return attempt;
             }
@@ -312,6 +304,27 @@ public sealed class WorkflowSuspensionWaker(
             lastWaitedFrom = attempt.AsOfUtc;
             lastBackOff = stalled ? wait : null;
             pinned ??= attempt.HoldAs;
+        }
+    }
+
+    private static TimeSpan SettleWait(TimeSpan settling, bool stalled, TimeSpan? lastBackOff)
+    {
+        if (!stalled)
+            return TimeSpan.FromMilliseconds(Math.Ceiling(settling.TotalMilliseconds));
+
+        return lastBackOff is { } previous ? previous * 2 : TimeSpan.FromMilliseconds(1);
+    }
+
+    private async Task<bool> WaitOutSettleAsync(TimeSpan wait, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(wait, clock, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
         }
     }
 
@@ -349,18 +362,28 @@ public sealed class WorkflowSuspensionWaker(
         LastStoreInstant = read.AsOfUtc;
 
         if (read.Row is not { } candidate)
-        {
-            if (read.NoLongerWaiting && wake.Reason == WorkflowSuspensionWakeReasons.Trigger)
-            {
-                Count(WorkflowSuspensionWakeOutcomes.Lost);
-                return Look.Answer(new WakeAttempt(null, Holdable: false, read.AsOfUtc));
-            }
+            return Look.Answer(NoRowToTake(wake, read));
 
-            if (NamesNoWait(wake))
-                return Look.Answer(GivenUp(wake, "its run is parked on no wait it could name", null));
-            return Look.Answer(new WakeAttempt(null, Holdable: true, read.AsOfUtc));
+        return await LookAtRowAsync(wake, read, candidate, resolutions, cancellationToken).ConfigureAwait(false);
+    }
+
+    private WakeAttempt NoRowToTake(WorkflowSuspensionWake wake, WorkflowParkedRowRead read)
+    {
+        if (read.NoLongerWaiting && wake.Reason == WorkflowSuspensionWakeReasons.Trigger)
+        {
+            Count(WorkflowSuspensionWakeOutcomes.Lost);
+            return new WakeAttempt(null, Holdable: false, read.AsOfUtc);
         }
 
+        if (NamesNoWait(wake))
+            return GivenUp(wake, "its run is parked on no wait it could name", null);
+        return new WakeAttempt(null, Holdable: true, read.AsOfUtc);
+    }
+
+    private async Task<Look> LookAtRowAsync(
+        WorkflowSuspensionWake wake, WorkflowParkedRowRead read, WorkflowSuspensionCandidate candidate,
+        SweepResolutionCache? resolutions, CancellationToken cancellationToken)
+    {
         if (options.Kinds is { } kinds && !kinds.Contains(candidate.Kind))
         {
             Count(WorkflowSuspensionWakeOutcomes.NotMine);
@@ -379,6 +402,13 @@ public sealed class WorkflowSuspensionWaker(
                 ExecutionId: candidate.ExecutionLogId));
         }
 
+        return await TakeOnWakeWorkerAsync(wake, read, candidate, resolutions, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<Look> TakeOnWakeWorkerAsync(
+        WorkflowSuspensionWake wake, WorkflowParkedRowRead read, WorkflowSuspensionCandidate candidate,
+        SweepResolutionCache? resolutions, CancellationToken cancellationToken)
+    {
         var handedOff = false;
         try
         {
@@ -386,15 +416,7 @@ public sealed class WorkflowSuspensionWaker(
             if (await TakeAsync(candidate, read.AsOfUtc, cancellationToken, wake, report, resolutions).ConfigureAwait(false)
                 is not { } take)
             {
-                var outcome = report.Outcome ?? WorkflowSuspensionWakeOutcomes.NotReady;
-                Count(outcome);
-                if (outcome == WorkflowSuspensionWakeOutcomes.Failed)
-                {
-                    return Look.Answer(new WakeAttempt(null, Holdable: true, read.AsOfUtc, HoldAs: Pinned(wake, candidate),
-                        ExecutionId: candidate.ExecutionLogId, Cause: report.Cause));
-                }
-
-                return Look.Answer(new WakeAttempt(null, Holdable: false, read.AsOfUtc));
+                return Look.Answer(NotTaken(wake, read, candidate, report));
             }
 
             Count(WorkflowSuspensionWakeOutcomes.Taken);
@@ -409,6 +431,18 @@ public sealed class WorkflowSuspensionWaker(
             if (!handedOff)
                 wakeWorkers.Release();
         }
+    }
+
+    private WakeAttempt NotTaken(
+        WorkflowSuspensionWake wake, WorkflowParkedRowRead read, WorkflowSuspensionCandidate candidate, TakeReport report)
+    {
+        var outcome = report.Outcome ?? WorkflowSuspensionWakeOutcomes.NotReady;
+        Count(outcome);
+        if (outcome != WorkflowSuspensionWakeOutcomes.Failed)
+            return new WakeAttempt(null, Holdable: false, read.AsOfUtc);
+
+        return new WakeAttempt(null, Holdable: true, read.AsOfUtc, HoldAs: Pinned(wake, candidate),
+            ExecutionId: candidate.ExecutionLogId, Cause: report.Cause);
     }
 
     private static bool NamesNoWait(WorkflowSuspensionWake wake) =>
@@ -490,10 +524,7 @@ public sealed class WorkflowSuspensionWaker(
 
             if (entry.Tried && now - entry.HeldSinceUtc >= HoldWakesFor)
             {
-                Forget(entry);
-                Count(WorkflowSuspensionWakeOutcomes.Dropped);
-                LogTheDroppedWake(entry);
-                await TellTheRunAsync(entry).ConfigureAwait(false);
+                await DropLapsedHeldWakeAsync(entry).ConfigureAwait(false);
                 continue;
             }
 
@@ -502,35 +533,52 @@ public sealed class WorkflowSuspensionWaker(
             budget--;
             replayCursor = entry.Sequence + 1;
 
-            lock (heldGate)
-                attempting = entry.Sequence;
-
-            WakeAttempt attempt;
-            try
-            {
-                attempt = await AttemptAsync(entry.Wake, mayWaitOutTheWindow: false, cancellationToken, resolutions)
-                    .ConfigureAwait(false);
-            }
-            finally
-            {
-                lock (heldGate)
-                    attempting = -1;
-            }
-
-            if (attempt.Holdable)
-            {
-                if (attempt.Read)
-                    MarkTried(entry, attempt.Cause);
-
-                if (!StillHeld(entry))
-                    Count(WorkflowSuspensionWakeOutcomes.Dropped);
-                continue;
-            }
-
-            Forget(entry);
-            if (attempt.Started is { } resume)
-                started.Add(resume);
+            var attempt = await AttemptHeldWakeAsync(entry, resolutions, cancellationToken).ConfigureAwait(false);
+            SettleHeldWake(entry, attempt, started);
         }
+    }
+
+    private async Task DropLapsedHeldWakeAsync(HeldWake entry)
+    {
+        Forget(entry);
+        Count(WorkflowSuspensionWakeOutcomes.Dropped);
+        LogTheDroppedWake(entry);
+        await TellTheRunAsync(entry).ConfigureAwait(false);
+    }
+
+    private async Task<WakeAttempt> AttemptHeldWakeAsync(
+        HeldWake entry, SweepResolutionCache resolutions, CancellationToken cancellationToken)
+    {
+        lock (heldGate)
+            attempting = entry.Sequence;
+
+        try
+        {
+            return await AttemptAsync(entry.Wake, mayWaitOutTheWindow: false, cancellationToken, resolutions)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (heldGate)
+                attempting = -1;
+        }
+    }
+
+    private void SettleHeldWake(HeldWake entry, WakeAttempt attempt, List<Task<bool>> started)
+    {
+        if (attempt.Holdable)
+        {
+            if (attempt.Read)
+                MarkTried(entry, attempt.Cause);
+
+            if (!StillHeld(entry))
+                Count(WorkflowSuspensionWakeOutcomes.Dropped);
+            return;
+        }
+
+        Forget(entry);
+        if (attempt.Started is { } resume)
+            started.Add(resume);
     }
 
     private void Count(string outcome)
@@ -673,35 +721,9 @@ public sealed class WorkflowSuspensionWaker(
     {
         var started = new List<Task<bool>>();
         var resolutions = new SweepResolutionCache();
-        try
-        {
-            var probe = probeNextPass
-                ? await store.ProbeWakeAsync(options.RetakeAbandonedTakesAfter, abandonedCursor, cancellationToken)
-                    .ConfigureAwait(false)
-                : null;
-            if (probe is { HasTemplateOrSubWorkflow: false, HasAbandonedTake: false }
-                && (probe.NextTimeoutAtUtc is null || probe.NextTimeoutAtUtc > probe.AsOfUtc))
-            {
-                LastStoreInstant = probe.AsOfUtc;
-                if (options.RetakeAbandonedTakesAfter is { } retakeAfter)
-                    abandonedCursor = new WorkflowAbandonedTakeCursor
-                    {
-                        AfterTakenAtUtc = probe.AsOfUtc - retakeAfter
-                    };
-                var untilDue = probe.NextTimeoutAtUtc is { } due
-                    ? due - probe.AsOfUtc + TimeSpan.FromMilliseconds(1)
-                    : options.PollInterval;
-                Interlocked.Exchange(ref nextPassDelayTicks,
-                    Math.Clamp(untilDue.Ticks, 1, options.PollInterval.Ticks));
-                await ReplayHeldWakesAsync(started, probe.AsOfUtc, resolutions, cancellationToken).ConfigureAwait(false);
-                await WarnOfUnwokenSleepsAsync(cancellationToken).ConfigureAwait(false);
-                return started;
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogDebug(ex, "The suspension waker's cheap probe failed; reading the normal pages.");
-        }
+        if (await TryProbeIdlePassAsync(started, resolutions, cancellationToken).ConfigureAwait(false))
+            return started;
+
         Interlocked.Exchange(ref nextPassDelayTicks, options.PollInterval.Ticks);
         await WarnOfUnwokenSleepsAsync(cancellationToken).ConfigureAwait(false);
 
@@ -723,94 +745,7 @@ public sealed class WorkflowSuspensionWaker(
 
         try
         {
-            await ReplayHeldWakesAsync(started, now, resolutions, cancellationToken).ConfigureAwait(false);
-
-            foreach (var candidate in scan.Candidates)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var age = now - candidate.SuspendedAtUtc;
-                if (age < options.SettleFor)
-                {
-                    var untilSettled = options.SettleFor - age + TimeSpan.FromMilliseconds(1);
-                    var currentDelay = NextPassDelay;
-                    if (untilSettled < currentDelay)
-                        Interlocked.Exchange(ref nextPassDelayTicks, Math.Max(1, untilSettled.Ticks));
-                    continue;
-                }
-
-                if (options.Kinds is { } kinds && !kinds.Contains(candidate.Kind))
-                    continue;
-
-                if (!await workers.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
-                {
-                    logger.LogDebug("Every resume worker on this replica is busy; the rest of this pass waits for the next.");
-                    return started;
-                }
-
-                var handedOff = false;
-                try
-                {
-                    if (await TakeAsync(candidate, now, cancellationToken, resolutions: resolutions).ConfigureAwait(false) is { } take)
-                    {
-                        started.Add(StartOnWorker(
-                            candidate, take.Status, take.Context, retake: false, workers, wake: null, cancellationToken));
-                        handedOff = true;
-                    }
-                }
-                finally
-                {
-                    if (!handedOff)
-                        workers.Release();
-                }
-            }
-
-            cursor = scan.NextCursor;
-
-            if (options.RetakeAbandonedTakesAfter is { } abandonedAfter
-                && await ScanAbandonedTakesAsync(abandonedAfter, cancellationToken).ConfigureAwait(false) is { } look)
-            {
-                WorkflowAbandonedTakeCursor? rereadFrom = null;
-                var readUpTo = abandonedCursor;
-                foreach (var abandoned in look.Candidates)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (options.Kinds is { } retakeKinds && !retakeKinds.Contains(abandoned.Kind))
-                        continue;
-
-                    if (!await workers.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
-                    {
-                        abandonedCursor = rereadFrom ?? abandonedCursor;
-                        return started;
-                    }
-
-                    var handedOff = false;
-                    try
-                    {
-                        var retake = await RetakeAsync(abandoned).ConfigureAwait(false);
-                        if (retake.Failed)
-                            rereadFrom ??= readUpTo;
-                        if (retake.Context is { } context)
-                        {
-                            started.Add(StartOnWorker(
-                            abandoned, abandoned.Status, context, retake: true, workers, wake: null, cancellationToken));
-                            handedOff = true;
-                        }
-                    }
-                    finally
-                    {
-                        if (!handedOff)
-                            workers.Release();
-                    }
-
-                    readUpTo = new WorkflowAbandonedTakeCursor
-                    {
-                        AfterTakenAtUtc = abandoned.TakenAtUtc, AfterSuspensionId = abandoned.SuspensionId
-                    };
-                }
-
-                abandonedCursor = rereadFrom ?? look.NextCursor;
-            }
+            await ResumeScannedAsync(scan, started, resolutions, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -819,6 +754,175 @@ public sealed class WorkflowSuspensionWaker(
         }
 
         return started;
+    }
+
+    private async Task<bool> TryProbeIdlePassAsync(
+        List<Task<bool>> started, SweepResolutionCache resolutions, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var probe = probeNextPass
+                ? await store.ProbeWakeAsync(options.RetakeAbandonedTakesAfter, abandonedCursor, cancellationToken)
+                    .ConfigureAwait(false)
+                : null;
+            if (probe is not { HasTemplateOrSubWorkflow: false, HasAbandonedTake: false }
+                || (probe.NextTimeoutAtUtc is not null && probe.NextTimeoutAtUtc <= probe.AsOfUtc))
+            {
+                return false;
+            }
+
+            LastStoreInstant = probe.AsOfUtc;
+            if (options.RetakeAbandonedTakesAfter is { } retakeAfter)
+                abandonedCursor = new WorkflowAbandonedTakeCursor
+                {
+                    AfterTakenAtUtc = probe.AsOfUtc - retakeAfter
+                };
+            var untilDue = probe.NextTimeoutAtUtc is { } due
+                ? due - probe.AsOfUtc + TimeSpan.FromMilliseconds(1)
+                : options.PollInterval;
+            Interlocked.Exchange(ref nextPassDelayTicks,
+                Math.Clamp(untilDue.Ticks, 1, options.PollInterval.Ticks));
+            await ReplayHeldWakesAsync(started, probe.AsOfUtc, resolutions, cancellationToken).ConfigureAwait(false);
+            await WarnOfUnwokenSleepsAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogDebug(ex, "The suspension waker's cheap probe failed; reading the normal pages.");
+            return false;
+        }
+    }
+
+    private async Task ResumeScannedAsync(
+        WorkflowSuspensionScan scan, List<Task<bool>> started, SweepResolutionCache resolutions,
+        CancellationToken cancellationToken)
+    {
+        var now = scan.AsOfUtc;
+        await ReplayHeldWakesAsync(started, now, resolutions, cancellationToken).ConfigureAwait(false);
+
+        if (!await TakeScannedAsync(scan, started, resolutions, cancellationToken).ConfigureAwait(false))
+            return;
+
+        cursor = scan.NextCursor;
+
+        if (options.RetakeAbandonedTakesAfter is { } abandonedAfter
+            && await ScanAbandonedTakesAsync(abandonedAfter, cancellationToken).ConfigureAwait(false) is { } look)
+        {
+            await RetakeAbandonedAsync(look, started, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<bool> TakeScannedAsync(
+        WorkflowSuspensionScan scan, List<Task<bool>> started, SweepResolutionCache resolutions,
+        CancellationToken cancellationToken)
+    {
+        var now = scan.AsOfUtc;
+        foreach (var candidate in scan.Candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (StillSettling(candidate, now))
+                continue;
+
+            if (options.Kinds is { } kinds && !kinds.Contains(candidate.Kind))
+                continue;
+
+            if (!await workers.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
+            {
+                logger.LogDebug("Every resume worker on this replica is busy; the rest of this pass waits for the next.");
+                return false;
+            }
+
+            await TakeOnWorkerAsync(candidate, now, started, resolutions, cancellationToken).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    private bool StillSettling(WorkflowSuspensionCandidate candidate, DateTimeOffset now)
+    {
+        var age = now - candidate.SuspendedAtUtc;
+        if (age >= options.SettleFor)
+            return false;
+
+        var untilSettled = options.SettleFor - age + TimeSpan.FromMilliseconds(1);
+        var currentDelay = NextPassDelay;
+        if (untilSettled < currentDelay)
+            Interlocked.Exchange(ref nextPassDelayTicks, Math.Max(1, untilSettled.Ticks));
+        return true;
+    }
+
+    private async Task TakeOnWorkerAsync(
+        WorkflowSuspensionCandidate candidate, DateTimeOffset now, List<Task<bool>> started,
+        SweepResolutionCache resolutions, CancellationToken cancellationToken)
+    {
+        var handedOff = false;
+        try
+        {
+            if (await TakeAsync(candidate, now, cancellationToken, resolutions: resolutions).ConfigureAwait(false) is { } take)
+            {
+                started.Add(StartOnWorker(
+                    candidate, take.Status, take.Context, retake: false, workers, wake: null, cancellationToken));
+                handedOff = true;
+            }
+        }
+        finally
+        {
+            if (!handedOff)
+                workers.Release();
+        }
+    }
+
+    private async Task RetakeAbandonedAsync(
+        WorkflowAbandonedTakeScan look, List<Task<bool>> started, CancellationToken cancellationToken)
+    {
+        WorkflowAbandonedTakeCursor? rereadFrom = null;
+        var readUpTo = abandonedCursor;
+        foreach (var abandoned in look.Candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (options.Kinds is { } retakeKinds && !retakeKinds.Contains(abandoned.Kind))
+                continue;
+
+            if (!await workers.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
+            {
+                abandonedCursor = rereadFrom ?? abandonedCursor;
+                return;
+            }
+
+            if (await RetakeOnWorkerAsync(abandoned, started, cancellationToken).ConfigureAwait(false))
+                rereadFrom ??= readUpTo;
+
+            readUpTo = new WorkflowAbandonedTakeCursor
+            {
+                AfterTakenAtUtc = abandoned.TakenAtUtc, AfterSuspensionId = abandoned.SuspensionId
+            };
+        }
+
+        abandonedCursor = rereadFrom ?? look.NextCursor;
+    }
+
+    private async Task<bool> RetakeOnWorkerAsync(
+        WorkflowSuspensionCandidate abandoned, List<Task<bool>> started, CancellationToken cancellationToken)
+    {
+        var handedOff = false;
+        try
+        {
+            var retake = await RetakeAsync(abandoned).ConfigureAwait(false);
+            if (retake.Context is { } context)
+            {
+                started.Add(StartOnWorker(
+                    abandoned, abandoned.Status, context, retake: true, workers, wake: null, cancellationToken));
+                handedOff = true;
+            }
+
+            return retake.Failed;
+        }
+        finally
+        {
+            if (!handedOff)
+                workers.Release();
+        }
     }
 
     private static async Task DrainAsync(List<Task<bool>> resumes)
@@ -982,19 +1086,30 @@ public sealed class WorkflowSuspensionWaker(
                 OutcomeJson(WorkflowWaitOutcomes.TimedOut, wake), now, report).ConfigureAwait(false);
         }
 
-        if (candidate.Kind == WorkflowSuspensionKind.Predicate)
-        {
-            if (wake is null)
-                return null;
-            if (wake.Reason != WorkflowSuspensionWakeReasons.Poll)
-                return Dropped(candidate, report, $"its reason is '{wake.Reason}', where a predicate wait is woken with '{WorkflowSuspensionWakeReasons.Poll}'");
-            if (wake.Variables is null)
-                return Dropped(candidate, report, "it carries no variables for a predicate wait");
-        }
+        if (candidate.Kind == WorkflowSuspensionKind.Predicate && !AnswersPredicateWait(candidate, wake, report))
+            return null;
 
         return await ConditionOutcomeAsync(candidate, now, wake, report, cancellationToken, resolutions).ConfigureAwait(false) is { } answered
             ? await ResolveAsync(candidate, WorkflowSuspensionStatus.Resumed, answered, now, report).ConfigureAwait(false)
             : null;
+    }
+
+    private bool AnswersPredicateWait(WorkflowSuspensionCandidate candidate, WorkflowSuspensionWake? wake, TakeReport? report)
+    {
+        if (wake is null)
+            return false;
+
+        if (wake.Reason != WorkflowSuspensionWakeReasons.Poll)
+        {
+            Dropped(candidate, report, $"its reason is '{wake.Reason}', where a predicate wait is woken with '{WorkflowSuspensionWakeReasons.Poll}'");
+            return false;
+        }
+
+        if (wake.Variables is not null)
+            return true;
+
+        Dropped(candidate, report, "it carries no variables for a predicate wait");
+        return false;
     }
 
     private (WorkflowSuspensionStatus Status, ResumeContext Context)? Dropped(
@@ -1243,6 +1358,40 @@ public sealed class WorkflowSuspensionWaker(
         }
     }
 
+    private sealed class ConditionCheck(
+        WorkflowSuspensionCandidate candidate, DateTimeOffset now, WorkflowSuspensionWake? wake, TakeReport? report,
+        SweepResolutionCache resolutions, bool predicate)
+    {
+        public WorkflowSuspensionCandidate Candidate { get; } = candidate;
+        public DateTimeOffset Now { get; } = now;
+        public WorkflowSuspensionWake? Wake { get; } = wake;
+        public TakeReport? Report { get; } = report;
+        public SweepResolutionCache Resolutions { get; } = resolutions;
+        public bool Predicate { get; } = predicate;
+        public string? Result { get; private set; }
+        public string Input { get; set; } = string.Empty;
+        public WorkflowSuspensionStatePayload Payload { get; set; } = null!;
+        public WorkflowProgram? Program { get; set; }
+        public CompiledNode Node { get; set; } = null!;
+        public IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> Outputs { get; set; } = null!;
+        public IReadOnlyDictionary<string, object?>? Parameters { get; set; }
+        public Guid? TriggerId { get; set; }
+        public TriggerEnvelope? Envelope { get; set; }
+        public CompiledExpression Condition { get; set; } = null!;
+        public IReadOnlyDictionary<string, object?> Variables { get; set; } = NoVariables;
+        public Dictionary<string, JsonElement>? Written { get; set; }
+        public TimeZoneInfo? Zone { get; set; }
+        public IReadOnlyCollection<ExpressionNamespaceBinding> HostNamespaces { get; set; } = [];
+        public WorkflowTypeVocabulary Vocabulary { get; set; } = null!;
+        public IReadOnlyDictionary<HelperPath, object?> HelperValues { get; set; } = EmptyHelperValues;
+
+        public bool Stop(string? result)
+        {
+            Result = result;
+            return true;
+        }
+    }
+
     private async Task<string?> ConditionOutcomeAsync(
         WorkflowSuspensionCandidate candidate, DateTimeOffset now, WorkflowSuspensionWake? wake, TakeReport? report,
         CancellationToken cancellationToken, SweepResolutionCache? resolutions = null)
@@ -1256,13 +1405,30 @@ public sealed class WorkflowSuspensionWaker(
             return null;
         }
 
-        if (predicate)
-            wake = wake! with { Data = null };
+        var check = new ConditionCheck(
+            candidate, now, predicate ? wake! with { Data = null } : wake, report,
+            resolutions ?? new SweepResolutionCache(), predicate);
+        if (ReadConditionInput(check)
+            || ReadStatePayload(check)
+            || await ResolveConditionProgramAsync(check, scopes, cancellationToken).ConfigureAwait(false)
+            || ReadParkedNode(check)
+            || ReadConditionExpression(check)
+            || AdmitPredicateVariables(check)
+            || await ResolveConditionZoneAsync(check, cancellationToken).ConfigureAwait(false)
+            || await ResolveHostScopeAsync(check, cancellationToken).ConfigureAwait(false)
+            || await ReadConditionHelpersAsync(check, cancellationToken).ConfigureAwait(false))
+            return check.Result;
 
+        return AnswerCondition(check);
+    }
+
+    private bool ReadConditionInput(ConditionCheck check)
+    {
+        var candidate = check.Candidate;
         string? input;
         try
         {
-            input = predicate
+            input = check.Predicate
                 ? JsonSerializer.Deserialize(candidate.ConfigJson, CoreJson.Info<WorkflowPredicateWaitConfig>())?.Input
                 : JsonSerializer.Deserialize(candidate.ConfigJson, CoreJson.Info<WorkflowStoredTemplateConfig>())?.Input;
         }
@@ -1270,167 +1436,191 @@ public sealed class WorkflowSuspensionWaker(
         {
             logger.LogWarning(ex, "Parked run {SuspensionId} carries a {Kind} config this waker cannot read; it waits for its timeout.",
                 candidate.SuspensionId, candidate.Kind);
-            return null;
+            return check.Stop(null);
         }
 
         if (string.IsNullOrWhiteSpace(input))
-            return null;
+            return check.Stop(null);
 
-        var resolutionCache = resolutions ?? new SweepResolutionCache();
+        check.Input = input;
+        return false;
+    }
 
-        WorkflowSuspensionStatePayload payload;
+    private bool ReadStatePayload(ConditionCheck check)
+    {
         try
         {
-            payload = JsonSerializer.Deserialize(candidate.StatePayloadJson, CoreJson.Info<WorkflowSuspensionStatePayload>())
+            check.Payload = JsonSerializer.Deserialize(check.Candidate.StatePayloadJson, CoreJson.Info<WorkflowSuspensionStatePayload>())
                 ?? throw new JsonException("The state payload is null.");
+            return false;
         }
         catch (JsonException ex)
         {
-            return Unevaluable(WorkflowAbandonmentReasons.ResumeValueInvalid, ex);
+            return StopUnevaluable(check, WorkflowAbandonmentReasons.ResumeValueInvalid, ex);
         }
+    }
 
-        WorkflowProgram? program;
+    private async Task<bool> ResolveConditionProgramAsync(
+        ConditionCheck check, IWorkflowRunScopeFactory runScopes, CancellationToken cancellationToken)
+    {
         try
         {
-            var resolved = await resolutionCache.ProgramAsync(
-                candidate, payload, scopes, compiler, cancellationToken).ConfigureAwait(false);
-            program = resolved.Failure is { } failure
+            var resolved = await check.Resolutions.ProgramAsync(
+                check.Candidate, check.Payload, runScopes, compiler, cancellationToken).ConfigureAwait(false);
+            check.Program = resolved.Failure is { } failure
                 ? throw new InvalidOperationException("Pinned version resolution failed for this parked row.", failure.SourceException)
                 : resolved.Program;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Parked run {SuspensionId}: its pinned version could not be compiled; the next pass tries again.",
-                candidate.SuspensionId);
-            return null;
+                check.Candidate.SuspensionId);
+            return check.Stop(null);
         }
 
-        if (program is null)
-            return Unevaluable(WorkflowAbandonmentReasons.PinnedVersionUncompilable, null);
+        return check.Program is null
+            && StopUnevaluable(check, WorkflowAbandonmentReasons.PinnedVersionUncompilable, null);
+    }
 
-        CompiledNode node;
-        IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> outputs;
-        IReadOnlyDictionary<string, object?>? parameters;
-        TriggerEnvelope? envelope;
-        Guid? triggerId;
+    private bool ReadParkedNode(ConditionCheck check)
+    {
         try
         {
-            (node, outputs, parameters, triggerId, envelope) = ReadParked(candidate, payload, program);
+            (check.Node, check.Outputs, check.Parameters, check.TriggerId, check.Envelope) =
+                ReadParked(check.Candidate, check.Payload, check.Program!);
+            return false;
         }
         catch (PersistedPayloadException ex)
         {
-            return Unevaluable(WorkflowAbandonmentReasons.ResumeValueInvalid, ex);
+            return StopUnevaluable(check, WorkflowAbandonmentReasons.ResumeValueInvalid, ex);
         }
+    }
 
-        CompiledExpression condition;
+    private bool ReadConditionExpression(ConditionCheck check)
+    {
         try
         {
-            condition = WorkflowParkCheck.ConditionOf(node, input);
+            check.Condition = WorkflowParkCheck.ConditionOf(check.Node, check.Input);
+            return false;
         }
         catch (WorkflowSuspendConfigInvalidException ex)
         {
-            return Unevaluable(WorkflowAbandonmentReasons.ResumeValueInvalid, ex);
+            return StopUnevaluable(check, WorkflowAbandonmentReasons.ResumeValueInvalid, ex);
         }
+    }
 
-        var variables = NoVariables;
-        Dictionary<string, JsonElement>? written = null;
-        if (predicate)
-        {
-            var port = node.Shape.Inputs.First(p => string.Equals(p.Name, input, StringComparison.Ordinal));
-            if (BlockExpressions.Admitted(node, port, wake!.Variables!, out var admitted) is { } refused)
-                return DropWake(refused);
-            try
-            {
-                written = PersistedValueCodec.WriteVariables(admitted, node.ScopeVariables.GetValueOrDefault(input) ?? NoTerms);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                return DropWake($"a variable will not write: {ex.Message}");
-            }
+    private bool AdmitPredicateVariables(ConditionCheck check)
+    {
+        if (!check.Predicate)
+            return false;
 
-            variables = admitted;
-        }
-
-        var zone = condition.Text.Contains("now.local", StringComparison.OrdinalIgnoreCase)
-            ? await ZoneForAsync(candidate, cancellationToken).ConfigureAwait(false)
-            : options.TimeZone;
-        if (zone is null)
-            return null;
-
-        ExpressionEvaluationScope evaluation;
-        IReadOnlyCollection<ExpressionNamespaceBinding> hostNamespaces;
-        WorkflowTypeVocabulary vocabulary;
+        var node = check.Node;
+        var input = check.Input;
+        var port = node.Shape.Inputs.First(p => string.Equals(p.Name, input, StringComparison.Ordinal));
+        if (BlockExpressions.Admitted(node, port, check.Wake!.Variables!, out var admitted) is { } refused)
+            return StopDroppingWake(check, refused);
         try
         {
-            hostNamespaces = [];
+            check.Written = PersistedValueCodec.WriteVariables(admitted, node.ScopeVariables.GetValueOrDefault(input) ?? NoTerms);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return StopDroppingWake(check, $"a variable will not write: {ex.Message}");
+        }
+
+        check.Variables = admitted;
+        return false;
+    }
+
+    private async Task<bool> ResolveConditionZoneAsync(ConditionCheck check, CancellationToken cancellationToken)
+    {
+        check.Zone = check.Condition.Text.Contains("now.local", StringComparison.OrdinalIgnoreCase)
+            ? await ZoneForAsync(check.Candidate, cancellationToken).ConfigureAwait(false)
+            : options.TimeZone;
+        return check.Zone is null && check.Stop(null);
+    }
+
+    private async Task<bool> ResolveHostScopeAsync(ConditionCheck check, CancellationToken cancellationToken)
+    {
+        try
+        {
+            IReadOnlyCollection<ExpressionNamespaceBinding> hostNamespaces = [];
             if (options.ExpressionNamespaces.Count > 0 && options.NamespaceScopeFactory is { } scopeFactory)
             {
                 using var scope = scopeFactory.CreateScope();
                 hostNamespaces = await WorkflowExpressionNamespaces.MergeResolversAsync(
                     options.ExpressionNamespaces,
-                    new ExpressionNamespaceScope(scope.ServiceProvider, candidate.ExecutionLogId, triggerId, envelope),
+                    new ExpressionNamespaceScope(scope.ServiceProvider, check.Candidate.ExecutionLogId, check.TriggerId, check.Envelope),
                     cancellationToken).ConfigureAwait(false);
             }
 
-            vocabulary = options.TypeVocabulary?.Invoke() ?? compiler.Options.Vocabulary;
+            check.HostNamespaces = hostNamespaces;
+            check.Vocabulary = options.TypeVocabulary?.Invoke() ?? compiler.Options.Vocabulary;
+            return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Parked run {SuspensionId}: the host's expression namespaces or vocabulary could not be read; "
-                + "the next pass tries again.", candidate.SuspensionId);
-            return null;
+                + "the next pass tries again.", check.Candidate.SuspensionId);
+            return check.Stop(null);
         }
+    }
 
-        IReadOnlyDictionary<HelperPath, object?> helperValues;
+    private async Task<bool> ReadConditionHelpersAsync(ConditionCheck check, CancellationToken cancellationToken)
+    {
         try
         {
-            var helperPaths = condition.Tree.HelperPaths;
-            helperValues = helperPaths.Count == 0 ? EmptyHelperValues
+            var helperPaths = check.Condition.Tree.HelperPaths;
+            check.HelperValues = helperPaths.Count == 0 ? EmptyHelperValues
                 : await (helperResolver ?? NullHelperResolver.Instance).ReadAsync(helperPaths, cancellationToken).ConfigureAwait(false);
+            return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             var failure = new ExpressionEvaluationException(
                 $"Reading helper values for the parked candidate failed: {ex.GetType().Name}: {ex.Message}",
-                condition.Tree.Position, ex, null);
-            return Faulted(new WorkflowFailureCode(WorkflowErrorCodes.ExpressionRuntimeError, null), failure.Message, wake);
+                check.Condition.Tree.Position, ex, null);
+            return check.Stop(Faulted(new WorkflowFailureCode(WorkflowErrorCodes.ExpressionRuntimeError, null), failure.Message, check.Wake));
         }
+    }
 
-        evaluation = WorkflowGraphExecutor.EvaluationScope(helperValues, outputs, parameters, zone, hostNamespaces, vocabulary, now);
-
+    private static string? AnswerCondition(ConditionCheck check)
+    {
+        var evaluation = WorkflowGraphExecutor.EvaluationScope(
+            check.HelperValues, check.Outputs, check.Parameters, check.Zone!, check.HostNamespaces, check.Vocabulary, check.Now);
         object? answer;
         try
         {
-            answer = new BlockExpressions(node, () => evaluation).Evaluate(input, variables);
+            answer = new BlockExpressions(check.Node, () => evaluation).Evaluate(check.Input, check.Variables);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Faulted(new WorkflowFailureCode(WorkflowErrorCodes.ExpressionRuntimeError, WorkflowFailureCoding.Of(ex).Category),
-                ex.Message, wake);
+                ex.Message, check.Wake);
         }
 
         return answer switch
         {
-            true when written is not null => OutcomeJson(WorkflowWaitOutcomes.Satisfied, wake,
-                extra: written.ToDictionary(pair => pair.Key, pair => (object?)pair.Value, StringComparer.Ordinal)),
-            true => OutcomeJson(WorkflowWaitOutcomes.Satisfied, wake, lastEvaluation: true),
+            true when check.Written is not null => OutcomeJson(WorkflowWaitOutcomes.Satisfied, check.Wake,
+                extra: check.Written.ToDictionary(pair => pair.Key, pair => (object?)pair.Value, StringComparer.Ordinal)),
+            true => OutcomeJson(WorkflowWaitOutcomes.Satisfied, check.Wake, lastEvaluation: true),
             false => null,
             _ => Faulted(new WorkflowFailureCode(WorkflowErrorCodes.ExpressionRuntimeError, null),
-                "the condition answered no Boolean", wake),
+                "the condition answered no Boolean", check.Wake),
         };
+    }
 
-        string Unevaluable(string reason, Exception? ex)
-        {
-            logger.LogWarning(ex, "Parked run {SuspensionId} is unevaluable ({Reason}); the resumer abandons it.",
-                candidate.SuspensionId, reason);
-            return OutcomeJson(WorkflowWaitOutcomes.Unevaluable, wake, extra: new() { ["reason"] = reason });
-        }
+    private bool StopUnevaluable(ConditionCheck check, string reason, Exception? ex)
+    {
+        logger.LogWarning(ex, "Parked run {SuspensionId} is unevaluable ({Reason}); the resumer abandons it.",
+            check.Candidate.SuspensionId, reason);
+        return check.Stop(OutcomeJson(WorkflowWaitOutcomes.Unevaluable, check.Wake, extra: new() { ["reason"] = reason }));
+    }
 
-        string? DropWake(string because)
-        {
-            Dropped(candidate, report, because);
-            return null;
-        }
+    private bool StopDroppingWake(ConditionCheck check, string because)
+    {
+        Dropped(check.Candidate, check.Report, because);
+        return check.Stop(null);
     }
 
     private static readonly IReadOnlyDictionary<string, object?> NoVariables = new Dictionary<string, object?>();

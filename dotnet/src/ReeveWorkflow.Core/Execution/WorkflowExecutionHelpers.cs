@@ -53,32 +53,43 @@ public static class WorkflowExecutionHelpers
         {
             var mapping = mappings[index];
             if (mapping.IsLiteral)
+                ApplyLiteral(inputs, sourceNodeId, mapping, compiled, wired);
+            else
+                ApplyWire(inputs, sourceNodeId, mapping, executedOutputs, compiled, wired);
+        }
+    }
+
+    private static void ApplyLiteral(
+        Dictionary<string, object?> inputs, string sourceNodeId, WorkflowMappingDefinition mapping, CompiledNode compiled,
+        HashSet<string>? wired)
+    {
+        wired?.Remove(mapping.TargetInput);
+        inputs[mapping.TargetInput] = compiled.TryBindLiteral(sourceNodeId, mapping.TargetInput, out var literal)
+            ? literal
+            : FreshLiteral(mapping.LiteralValue);
+    }
+
+    private static void ApplyWire(
+        Dictionary<string, object?> inputs, string sourceNodeId, WorkflowMappingDefinition mapping,
+        Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs, CompiledNode compiled, HashSet<string>? wired)
+    {
+        if (!executedOutputs.TryGetValue(sourceNodeId, out var sourceOutputs) ||
+            !sourceOutputs.TryGetValue(mapping.SourceOutput, out var value))
+            return;
+
+        if (compiled.ProjectionOf(sourceNodeId, mapping.TargetInput) is { } projection)
+        {
+            if (projection.TryBind(value, $"Input '{mapping.TargetInput}' of '{compiled.NodeId}' from '{sourceNodeId}'", out var projected))
             {
-                wired?.Remove(mapping.TargetInput);
-                inputs[mapping.TargetInput] = compiled.TryBindLiteral(sourceNodeId, mapping.TargetInput, out var literal)
-                    ? literal
-                    : FreshLiteral(mapping.LiteralValue);
-                continue;
-            }
-
-            if (executedOutputs.TryGetValue(sourceNodeId, out var sourceOutputs) &&
-                sourceOutputs.TryGetValue(mapping.SourceOutput, out var value))
-            {
-                if (compiled.ProjectionOf(sourceNodeId, mapping.TargetInput) is { } projection)
-                {
-                    if (projection.TryBind(value, $"Input '{mapping.TargetInput}' of '{compiled.NodeId}' from '{sourceNodeId}'", out var projected))
-                    {
-                        inputs[mapping.TargetInput] = projected;
-                        wired?.Add(mapping.TargetInput);
-                    }
-
-                    continue;
-                }
-
-                inputs[mapping.TargetInput] = compiled.BindWire(sourceNodeId, mapping.TargetInput, value);
+                inputs[mapping.TargetInput] = projected;
                 wired?.Add(mapping.TargetInput);
             }
+
+            return;
         }
+
+        inputs[mapping.TargetInput] = compiled.BindWire(sourceNodeId, mapping.TargetInput, value);
+        wired?.Add(mapping.TargetInput);
     }
 
     internal static object? FreshLiteral(object? value) => value switch
@@ -217,12 +228,6 @@ public static class WorkflowExecutionHelpers
             ["suspensionId"] = ctx.SuspensionId.ToString()
         };
 
-        void Emit(string declaredPortName, string camelCaseKey, object? value)
-        {
-            outputs[declaredPortName] = value;
-            outputs[camelCaseKey] = value;
-        }
-
         using var doc = JsonDocument.Parse(ctx.OutcomeJson);
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
@@ -234,36 +239,46 @@ public static class WorkflowExecutionHelpers
             outcome = outcomeEl.ValueKind == JsonValueKind.String
                 ? outcomeEl.GetString()
                 : throw new JsonException("The wait's outcome is not text.");
-            Emit("Outcome", "outcome", outcome);
+            EmitResumeOutput(outputs, "Outcome", "outcome", outcome);
         }
 
-        var timedOut = outcome == WorkflowResumeDecisions.TimedOutOutcome;
-        if (timedOut)
+        if (outcome == WorkflowResumeDecisions.TimedOutOutcome)
         {
-            Emit("TriggerData", "triggerData", null);
-            Emit("LastEvaluation", WorkflowResumeDecisions.LastEvaluationKey, null);
+            EmitResumeOutput(outputs, "TriggerData", "triggerData", null);
+            EmitResumeOutput(outputs, "LastEvaluation", WorkflowResumeDecisions.LastEvaluationKey, null);
         }
         else
         {
-            if (root.TryGetProperty("triggerData", out var tdEl))
-                Emit("TriggerData", "triggerData", tdEl.ValueKind is JsonValueKind.Null ? null : tdEl.Clone());
-
-            if (ctx.Kind is WorkflowSuspensionKind.WaitTemplate or WorkflowSuspensionKind.Predicate
-                && root.TryGetProperty(WorkflowResumeDecisions.LastEvaluationKey, out var leEl))
-            {
-                Emit("LastEvaluation", WorkflowResumeDecisions.LastEvaluationKey, leEl.ValueKind switch
-                {
-                    JsonValueKind.True => true,
-                    JsonValueKind.False => false,
-                    JsonValueKind.Null => null,
-                    _ => throw new JsonException("The wait's lastEvaluation is not a Boolean."),
-                });
-            }
+            EmitAnsweredWait(outputs, root, ctx.Kind);
         }
 
         if (root.TryGetProperty(WorkflowResumeDecisions.ResumeReasonKey, out var rrEl) && rrEl.ValueKind == JsonValueKind.String)
             outputs[WorkflowResumeDecisions.ResumeReasonKey] = rrEl.GetString();
 
         return outputs;
+    }
+
+    private static void EmitResumeOutput(Dictionary<string, object?> outputs, string declaredPortName, string camelCaseKey, object? value)
+    {
+        outputs[declaredPortName] = value;
+        outputs[camelCaseKey] = value;
+    }
+
+    private static void EmitAnsweredWait(Dictionary<string, object?> outputs, JsonElement root, WorkflowSuspensionKind kind)
+    {
+        if (root.TryGetProperty("triggerData", out var tdEl))
+            EmitResumeOutput(outputs, "TriggerData", "triggerData", tdEl.ValueKind is JsonValueKind.Null ? null : tdEl.Clone());
+
+        if (kind is WorkflowSuspensionKind.WaitTemplate or WorkflowSuspensionKind.Predicate
+            && root.TryGetProperty(WorkflowResumeDecisions.LastEvaluationKey, out var leEl))
+        {
+            EmitResumeOutput(outputs, "LastEvaluation", WorkflowResumeDecisions.LastEvaluationKey, leEl.ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                JsonValueKind.Null => null,
+                _ => throw new JsonException("The wait's lastEvaluation is not a Boolean."),
+            });
+        }
     }
 }

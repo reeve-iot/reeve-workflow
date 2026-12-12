@@ -41,27 +41,19 @@ internal sealed class StoredDocumentWalk(PortTypeNameSite listSite)
         switch (kind)
         {
             case StringKind text:
-                if (value.ValueKind != JsonValueKind.String)
-                    return Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where a string is required");
-                return !text.NonEmpty || value.GetString()!.Length > 0 || Fail(StoredDocumentRules.L7, at, "an empty string where a name is required");
+                return Text(value, text, at);
             case NumberKind:
-                if (value.ValueKind != JsonValueKind.Number)
-                    return Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where a number is required");
-                return Numbers(value, at);
+                return Number(value, at);
             case BooleanKind:
-                return value.ValueKind is JsonValueKind.True or JsonValueKind.False
-                    || Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where true or false is required");
+                return Boolean(value, at);
             case AnyKind:
                 return Numbers(value, at);
             case EnumKind names:
-                return (value.ValueKind == JsonValueKind.String && names.Names.Contains(value.GetString()!, StringComparer.Ordinal))
-                    || Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where one of {string.Join(", ", names.Names)} is required");
+                return OneOf(value, names.Names, at);
             case ChoiceKind names:
-                return (value.ValueKind == JsonValueKind.String && names.Names.Contains(value.GetString()!, StringComparer.Ordinal))
-                    || Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where one of {string.Join(", ", names.Names)} is required");
+                return OneOf(value, names.Names, at);
             case PortTypeKind:
-                return value.ValueKind == JsonValueKind.String
-                    || Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where a port type name is required");
+                return PortTypeName(value, at);
             case ArrayKind array:
                 return Array(value, array, at);
             case MapKind map:
@@ -72,6 +64,32 @@ internal sealed class StoredDocumentWalk(PortTypeNameSite listSite)
                 return Object(value, (ObjectKind)kind, at);
         }
     }
+
+    private bool Text(JsonElement value, StringKind kind, string at)
+    {
+        if (value.ValueKind != JsonValueKind.String)
+            return Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where a string is required");
+        return !kind.NonEmpty || value.GetString()!.Length > 0 || Fail(StoredDocumentRules.L7, at, "an empty string where a name is required");
+    }
+
+    private bool Number(JsonElement value, string at)
+    {
+        if (value.ValueKind != JsonValueKind.Number)
+            return Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where a number is required");
+        return Numbers(value, at);
+    }
+
+    private bool Boolean(JsonElement value, string at) =>
+        value.ValueKind is JsonValueKind.True or JsonValueKind.False
+        || Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where true or false is required");
+
+    private bool OneOf(JsonElement value, IReadOnlyList<string> names, string at) =>
+        (value.ValueKind == JsonValueKind.String && names.Contains(value.GetString()!, StringComparer.Ordinal))
+        || Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where one of {string.Join(", ", names)} is required");
+
+    private bool PortTypeName(JsonElement value, string at) =>
+        value.ValueKind == JsonValueKind.String
+        || Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where a port type name is required");
 
     public bool Embedded(string text, PortTypeNameSite site, string at)
     {
@@ -151,33 +169,35 @@ internal sealed class StoredDocumentWalk(PortTypeNameSite listSite)
         if (value.ValueKind != JsonValueKind.Object)
             return Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where an object is required");
 
-        foreach (var property in value.EnumerateObject())
+        return value.EnumerateObject().All(property => ConfigEntry(property, at));
+    }
+
+    private bool ConfigEntry(JsonProperty property, string at)
+    {
+        var entryAt = JsonPointer.Append(at, property.Name);
+        var site = property.Name switch
         {
-            var site = property.Name switch
-            {
-                StoredDocumentSchema.InputPortsKey => PortTypeNameSite.DynamicInputPort,
-                StoredDocumentSchema.OutputPortsKey => PortTypeNameSite.DynamicOutputPort,
-                _ => (PortTypeNameSite?)null,
-            };
-            if (site is null)
-            {
-                if (property.Value.ValueKind == JsonValueKind.Null)
-                    return Fail(StoredDocumentRules.L7, JsonPointer.Append(at, property.Name), "null where removing the configuration key is required");
-                if (!Numbers(property.Value, JsonPointer.Append(at, property.Name)))
-                    return false;
-                continue;
-            }
+            StoredDocumentSchema.InputPortsKey => PortTypeNameSite.DynamicInputPort,
+            StoredDocumentSchema.OutputPortsKey => PortTypeNameSite.DynamicOutputPort,
+            _ => (PortTypeNameSite?)null,
+        };
+        return site is { } portSite ? PortListEntry(property.Value, portSite, entryAt) : Setting(property.Value, entryAt);
+    }
 
-            var listAt = JsonPointer.Append(at, property.Name);
-            if (property.Value.ValueKind != JsonValueKind.String)
-                return Fail(StoredDocumentRules.L7, listAt, $"{Describe(property.Value)} where a port list written as a string is required");
-            if (property.Value.GetString() is not { Length: > 0 } text)
-                return Fail(StoredDocumentRules.L7, listAt, "an empty port list where the empty array string is required");
-            if (!Embedded(text, site.Value, listAt))
-                return false;
-        }
+    private bool Setting(JsonElement value, string at)
+    {
+        if (value.ValueKind == JsonValueKind.Null)
+            return Fail(StoredDocumentRules.L7, at, "null where removing the configuration key is required");
+        return Numbers(value, at);
+    }
 
-        return true;
+    private bool PortListEntry(JsonElement value, PortTypeNameSite site, string at)
+    {
+        if (value.ValueKind != JsonValueKind.String)
+            return Fail(StoredDocumentRules.L7, at, $"{Describe(value)} where a port list written as a string is required");
+        if (value.GetString() is not { Length: > 0 } text)
+            return Fail(StoredDocumentRules.L7, at, "an empty port list where the empty array string is required");
+        return Embedded(text, site, at);
     }
 
     private bool Object(JsonElement value, ObjectKind kind, string at)
@@ -187,6 +207,20 @@ internal sealed class StoredDocumentWalk(PortTypeNameSite listSite)
 
         var entryIndex = index;
         var (outerFrame, outerNodeId, outerSites, outerTarget) = (frame, nodeId, nodeSites, connectionTarget);
+        Enter(value, kind);
+        try
+        {
+            var present = new HashSet<string>(StringComparer.Ordinal);
+            return Members(value, kind, at, present) && Completed(value, kind, at, entryIndex, present);
+        }
+        finally
+        {
+            (frame, nodeId, nodeSites, connectionTarget) = (outerFrame, outerNodeId, outerSites, outerTarget);
+        }
+    }
+
+    private void Enter(JsonElement value, ObjectKind kind)
+    {
         if (kind.Role == StoredRole.Connection)
             connectionTarget = value.TryGetProperty("targetNodeId", out var target) && target.ValueKind == JsonValueKind.String ? target.GetString() : null;
         if (kind.Role == StoredRole.Canvas)
@@ -200,77 +234,101 @@ internal sealed class StoredDocumentWalk(PortTypeNameSite listSite)
             nodeSites = [];
             frame!.Nodes.Add(nodeSites);
         }
+    }
 
-        try
+    private bool Members(JsonElement value, ObjectKind kind, string at, HashSet<string> present)
+    {
+        foreach (var property in value.EnumerateObject())
         {
-            var present = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in value.EnumerateObject())
-            {
-                var propertyAt = JsonPointer.Append(at, property.Name);
-                if (kind.Exact(property.Name) is { } field)
-                {
-                    present.Add(field.Key);
-                    if (field.RefusedRule is { } refused)
-                        return Fail(refused, propertyAt, field.RefusedDetail ?? "this member is refused");
-                    if (!Value(property.Value, field.Kind, field.Nullable, propertyAt))
-                        return false;
-                    if (((kind.Role is StoredRole.Node or StoredRole.DeclaredOutput or StoredRole.PortEntry or StoredRole.Parameter)
-                            && field.Key == (kind.Role == StoredRole.Node ? "id" : "name"))
-                        && property.Value.ValueKind == JsonValueKind.String
-                        && property.Value.GetString()!.Contains('.'))
-                    {
-                        return Fail(StoredDocumentRules.DottedName, propertyAt,
-                            $"name '{property.Value.GetString()}' contains a dot");
-                    }
-                    if (kind.Role == StoredRole.Node && field.Key == "passthrough" && property.Value.ValueKind == JsonValueKind.Array)
-                    {
-                        var nameIndex = 0;
-                        foreach (var name in property.Value.EnumerateArray())
-                        {
-                            if (name.ValueKind == JsonValueKind.String && name.GetString()!.Contains('.'))
-                                return Fail(StoredDocumentRules.DottedName, JsonPointer.Append(propertyAt, nameIndex),
-                                    $"name '{name.GetString()}' contains a dot");
-                            nameIndex++;
-                        }
-                    }
-                    if (kind.Role == StoredRole.Node && field.Key == "id" && property.Value.ValueKind == JsonValueKind.String
-                        && !frame!.NodeIds.Add(property.Value.GetString()!))
-                    {
-                        return Fail(StoredDocumentRules.DuplicateNodeId, propertyAt,
-                            $"a second node with id '{property.Value.GetString()}' on this canvas");
-                    }
-                }
-                else if (kind.IgnoringCase(property.Name) is { } variant)
-                {
-                    return Fail(StoredDocumentRules.L5, propertyAt, $"a key '{property.Name}' where '{variant.Key}' is meant; keys match exactly");
-                }
-                else
-                    return Fail(StoredDocumentRules.UnknownKey, propertyAt, $"unlisted key '{property.Name}' on {kind.Name}");
-            }
-
-            if (kind.Fields.FirstOrDefault(f => f.Required && !present.Contains(f.Key)) is { } missing)
-                return Fail(StoredDocumentRules.L7, JsonPointer.Append(at, missing.Key), $"{Describe(kind)} with no '{missing.Key}'");
-
-            if (kind.Role == StoredRole.Connection && value.TryGetProperty("id", out var edgeId)
-                && edgeId.ValueKind == JsonValueKind.String && !frame!.EdgeIds.Add(edgeId.GetString()!))
-                return Fail(StoredDocumentRules.DuplicateEdgeId, JsonPointer.Append(at, "id"),
-                    $"a second connection with id '{edgeId.GetString()}' on this canvas");
-
-            if (kind.Role is StoredRole.DeclaredOutput or StoredRole.PortEntry or StoredRole.Parameter)
-                AddSite(value, kind.Role == StoredRole.DeclaredOutput ? PortTypeNameSite.DeclaredOutput : listSite, entryIndex, at);
-            if (kind.Role == StoredRole.Projection && value.TryGetProperty("type", out var type))
-            {
-                var added = new StoredPortTypeSite(PortTypeNameSite.ProjectionType, prefix + JsonPointer.Append(at, "type"), [.. canvasPath],
-                    connectionTarget, mapKey ?? "", frame!.Projections.Count, type.GetString(), false);
-                Sites.Add(added);
-                frame.Projections.Add(added);
-            }
-
-            return true;
+            var propertyAt = JsonPointer.Append(at, property.Name);
+            if (kind.Exact(property.Name) is not { } field)
+                return UnlistedKey(kind, property.Name, propertyAt);
+            present.Add(field.Key);
+            if (!Member(kind, field, property.Value, propertyAt))
+                return false;
         }
-        finally
+
+        return true;
+    }
+
+    private bool UnlistedKey(ObjectKind kind, string name, string at) =>
+        kind.IgnoringCase(name) is { } variant
+            ? Fail(StoredDocumentRules.L5, at, $"a key '{name}' where '{variant.Key}' is meant; keys match exactly")
+            : Fail(StoredDocumentRules.UnknownKey, at, $"unlisted key '{name}' on {kind.Name}");
+
+    private bool Member(ObjectKind kind, StoredField field, JsonElement value, string at)
+    {
+        if (field.RefusedRule is { } refused)
+            return Fail(refused, at, field.RefusedDetail ?? "this member is refused");
+        return Value(value, field.Kind, field.Nullable, at)
+            && DotFreeName(kind, field, value, at)
+            && DotFreePassthrough(kind, field, value, at)
+            && UniqueNodeId(kind, field, value, at);
+    }
+
+    private bool DotFreeName(ObjectKind kind, StoredField field, JsonElement value, string at)
+    {
+        var named = (kind.Role is StoredRole.Node or StoredRole.DeclaredOutput or StoredRole.PortEntry or StoredRole.Parameter)
+            && field.Key == (kind.Role == StoredRole.Node ? "id" : "name");
+        if (!named || value.ValueKind != JsonValueKind.String || !value.GetString()!.Contains('.'))
+            return true;
+        return Fail(StoredDocumentRules.DottedName, at, $"name '{value.GetString()}' contains a dot");
+    }
+
+    private bool DotFreePassthrough(ObjectKind kind, StoredField field, JsonElement value, string at)
+    {
+        if (kind.Role != StoredRole.Node || field.Key != "passthrough" || value.ValueKind != JsonValueKind.Array)
+            return true;
+
+        var nameIndex = 0;
+        foreach (var name in value.EnumerateArray())
         {
-            (frame, nodeId, nodeSites, connectionTarget) = (outerFrame, outerNodeId, outerSites, outerTarget);
+            if (name.ValueKind == JsonValueKind.String && name.GetString()!.Contains('.'))
+                return Fail(StoredDocumentRules.DottedName, JsonPointer.Append(at, nameIndex), $"name '{name.GetString()}' contains a dot");
+            nameIndex++;
+        }
+
+        return true;
+    }
+
+    private bool UniqueNodeId(ObjectKind kind, StoredField field, JsonElement value, string at)
+    {
+        if (kind.Role != StoredRole.Node || field.Key != "id" || value.ValueKind != JsonValueKind.String
+            || frame!.NodeIds.Add(value.GetString()!))
+            return true;
+        return Fail(StoredDocumentRules.DuplicateNodeId, at, $"a second node with id '{value.GetString()}' on this canvas");
+    }
+
+    private bool Completed(JsonElement value, ObjectKind kind, string at, int entryIndex, HashSet<string> present)
+    {
+        if (kind.Fields.FirstOrDefault(f => f.Required && !present.Contains(f.Key)) is { } missing)
+            return Fail(StoredDocumentRules.L7, JsonPointer.Append(at, missing.Key), $"{Describe(kind)} with no '{missing.Key}'");
+        if (!UniqueEdgeId(value, kind, at))
+            return false;
+
+        AddSites(value, kind, at, entryIndex);
+        return true;
+    }
+
+    private bool UniqueEdgeId(JsonElement value, ObjectKind kind, string at)
+    {
+        if (kind.Role != StoredRole.Connection || !value.TryGetProperty("id", out var edgeId)
+            || edgeId.ValueKind != JsonValueKind.String || frame!.EdgeIds.Add(edgeId.GetString()!))
+            return true;
+        return Fail(StoredDocumentRules.DuplicateEdgeId, JsonPointer.Append(at, "id"),
+            $"a second connection with id '{edgeId.GetString()}' on this canvas");
+    }
+
+    private void AddSites(JsonElement value, ObjectKind kind, string at, int entryIndex)
+    {
+        if (kind.Role is StoredRole.DeclaredOutput or StoredRole.PortEntry or StoredRole.Parameter)
+            AddSite(value, kind.Role == StoredRole.DeclaredOutput ? PortTypeNameSite.DeclaredOutput : listSite, entryIndex, at);
+        if (kind.Role == StoredRole.Projection && value.TryGetProperty("type", out var type))
+        {
+            var added = new StoredPortTypeSite(PortTypeNameSite.ProjectionType, prefix + JsonPointer.Append(at, "type"), [.. canvasPath],
+                connectionTarget, mapKey ?? "", frame!.Projections.Count, type.GetString(), false);
+            Sites.Add(added);
+            frame.Projections.Add(added);
         }
     }
 

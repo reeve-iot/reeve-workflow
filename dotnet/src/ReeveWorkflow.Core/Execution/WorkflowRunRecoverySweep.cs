@@ -176,30 +176,13 @@ public sealed class WorkflowRunRecoverySweep(
 
             if (row.ParentExecutionId is { } parent)
             {
-                logger.DispatchedRunEndedHere(row.ExecutionId, parent);
-                if (await runState.CompleteIfOwnedAsync(
-                        row.ExecutionId, replicaId, WorkflowRunStateStatus.Failed, DispatchedByAnotherRunReason, cancellationToken)
-                    .ConfigureAwait(false))
-                {
-                    await CloseNamedEntryAsync(row, WorkflowExecutionStatus.Cancelled, DispatchedByAnotherRunReason).ConfigureAwait(false);
-                    await SayEndedAsync(row, DispatchedByAnotherRunReason, ("parentExecutionId", parent))
-                        .ConfigureAwait(false);
-                }
+                await EndDispatchedByAnotherRunAsync(row, parent, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             if (!await IsSafeToReplayAsync(row, cancellationToken).ConfigureAwait(false))
             {
-                logger.LogWarning(
-                    "Run {ExecutionId} of workflow {WorkflowId} cannot be replayed from the start; failing it rather than running a block twice.",
-                    row.ExecutionId, row.WorkflowId);
-                if (await runState.CompleteIfOwnedAsync(
-                        row.ExecutionId, replicaId, WorkflowRunStateStatus.Failed, NotIdempotentReason, cancellationToken)
-                    .ConfigureAwait(false))
-                {
-                    await CloseNamedEntryAsync(row, WorkflowExecutionStatus.Failed, NotIdempotentReason).ConfigureAwait(false);
-                    await SayEndedAsync(row, NotIdempotentReason).ConfigureAwait(false);
-                }
+                await FailNotIdempotentAsync(row, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -214,46 +197,7 @@ public sealed class WorkflowRunRecoverySweep(
                 return;
             }
 
-            switch (replay)
-            {
-                case WorkflowReplayOutcome.NotAdmitted when GivingUpOn(row) is { } age:
-                    logger.LogWarning(
-                        "Run {ExecutionId} of workflow {WorkflowId} was {Age} old when it was claimed and its "
-                        + "replay is refused, past this host's bound of {Bound}; it is given up rather than retried.",
-                        row.ExecutionId, row.WorkflowId, age, options.GiveUpOnRefusalAfter);
-                    if (await CompleteQuietlyAsync(row.ExecutionId, WorkflowRunStateStatus.Failed, NotAdmittedReason)
-                            .ConfigureAwait(false))
-                    {
-                        await CloseNamedEntryAsync(row, WorkflowExecutionStatus.Failed, NotAdmittedReason)
-                            .ConfigureAwait(false);
-                        await SayEndedAsync(row, NotAdmittedReason).ConfigureAwait(false);
-                    }
-                    return;
-                case WorkflowReplayOutcome.NotAdmitted:
-                    logger.AbandonedRunNotAdmitted(row.ExecutionId, row.WorkflowId);
-                    return;
-                case WorkflowReplayOutcome.Stopped:
-                    logger.ReplayStoppedBeforeItsEnd(row.ExecutionId);
-                    return;
-                case WorkflowReplayOutcome.Finished:
-                    if (await CompleteQuietlyAsync(row.ExecutionId, WorkflowRunStateStatus.Completed, ReplayedReason)
-                            .ConfigureAwait(false))
-                    {
-                        await CloseNamedEntryAsync(row, WorkflowExecutionStatus.Cancelled,
-                            $"{ReplayedReason}: the run was replayed from its start under a journal entry of its own.")
-                            .ConfigureAwait(false);
-                        await SayEndedAsync(row, ReplayedReason).ConfigureAwait(false);
-                    }
-                    return;
-                default:
-                    if (await CompleteQuietlyAsync(row.ExecutionId, WorkflowRunStateStatus.Failed, ResumeFailedReason)
-                            .ConfigureAwait(false))
-                    {
-                        await CloseNamedEntryAsync(row, WorkflowExecutionStatus.Failed, ResumeFailedReason).ConfigureAwait(false);
-                        await SayEndedAsync(row, ResumeFailedReason).ConfigureAwait(false);
-                    }
-                    return;
-            }
+            await EndAfterReplayAsync(row, replay).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -267,12 +211,9 @@ public sealed class WorkflowRunRecoverySweep(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to resume abandoned run {ExecutionId}.", row.ExecutionId);
-            if (await CompleteQuietlyAsync(row.ExecutionId, WorkflowRunStateStatus.Failed, ResumeFailedReason)
-                    .ConfigureAwait(false))
-            {
-                await CloseNamedEntryAsync(row, WorkflowExecutionStatus.Failed, ResumeFailedReason).ConfigureAwait(false);
-                await SayEndedAsync(row, ResumeFailedReason).ConfigureAwait(false);
-            }
+            await EndAfterReplayQuietlyAsync(
+                row, WorkflowRunStateStatus.Failed, ResumeFailedReason, WorkflowExecutionStatus.Failed, ResumeFailedReason)
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -280,6 +221,76 @@ public sealed class WorkflowRunRecoverySweep(
                 && await WorkflowRunHandover.ReleaseAsync(runState, row.ExecutionId, replicaId, logger).ConfigureAwait(false))
                 logger.RunReleasedForPeer(row.ExecutionId);
             held.Done(row.ExecutionId);
+        }
+    }
+
+    private async Task EndDispatchedByAnotherRunAsync(WorkflowRunStateRow row, Guid parent, CancellationToken cancellationToken)
+    {
+        logger.DispatchedRunEndedHere(row.ExecutionId, parent);
+        if (await runState.CompleteIfOwnedAsync(
+                row.ExecutionId, replicaId, WorkflowRunStateStatus.Failed, DispatchedByAnotherRunReason, cancellationToken)
+            .ConfigureAwait(false))
+        {
+            await CloseNamedEntryAsync(row, WorkflowExecutionStatus.Cancelled, DispatchedByAnotherRunReason).ConfigureAwait(false);
+            await SayEndedAsync(row, DispatchedByAnotherRunReason, ("parentExecutionId", parent))
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task FailNotIdempotentAsync(WorkflowRunStateRow row, CancellationToken cancellationToken)
+    {
+        logger.LogWarning(
+            "Run {ExecutionId} of workflow {WorkflowId} cannot be replayed from the start; failing it rather than running a block twice.",
+            row.ExecutionId, row.WorkflowId);
+        if (await runState.CompleteIfOwnedAsync(
+                row.ExecutionId, replicaId, WorkflowRunStateStatus.Failed, NotIdempotentReason, cancellationToken)
+            .ConfigureAwait(false))
+        {
+            await CloseNamedEntryAsync(row, WorkflowExecutionStatus.Failed, NotIdempotentReason).ConfigureAwait(false);
+            await SayEndedAsync(row, NotIdempotentReason).ConfigureAwait(false);
+        }
+    }
+
+    private async Task EndAfterReplayAsync(WorkflowRunStateRow row, WorkflowReplayOutcome replay)
+    {
+        switch (replay)
+        {
+            case WorkflowReplayOutcome.NotAdmitted when GivingUpOn(row) is { } age:
+                logger.LogWarning(
+                    "Run {ExecutionId} of workflow {WorkflowId} was {Age} old when it was claimed and its "
+                    + "replay is refused, past this host's bound of {Bound}; it is given up rather than retried.",
+                    row.ExecutionId, row.WorkflowId, age, options.GiveUpOnRefusalAfter);
+                await EndAfterReplayQuietlyAsync(
+                    row, WorkflowRunStateStatus.Failed, NotAdmittedReason, WorkflowExecutionStatus.Failed, NotAdmittedReason)
+                    .ConfigureAwait(false);
+                return;
+            case WorkflowReplayOutcome.NotAdmitted:
+                logger.AbandonedRunNotAdmitted(row.ExecutionId, row.WorkflowId);
+                return;
+            case WorkflowReplayOutcome.Stopped:
+                logger.ReplayStoppedBeforeItsEnd(row.ExecutionId);
+                return;
+            case WorkflowReplayOutcome.Finished:
+                await EndAfterReplayQuietlyAsync(
+                    row, WorkflowRunStateStatus.Completed, ReplayedReason, WorkflowExecutionStatus.Cancelled,
+                    $"{ReplayedReason}: the run was replayed from its start under a journal entry of its own.")
+                    .ConfigureAwait(false);
+                return;
+            default:
+                await EndAfterReplayQuietlyAsync(
+                    row, WorkflowRunStateStatus.Failed, ResumeFailedReason, WorkflowExecutionStatus.Failed, ResumeFailedReason)
+                    .ConfigureAwait(false);
+                return;
+        }
+    }
+
+    private async Task EndAfterReplayQuietlyAsync(
+        WorkflowRunStateRow row, WorkflowRunStateStatus status, string reason, WorkflowExecutionStatus entryStatus, string entryReason)
+    {
+        if (await CompleteQuietlyAsync(row.ExecutionId, status, reason).ConfigureAwait(false))
+        {
+            await CloseNamedEntryAsync(row, entryStatus, entryReason).ConfigureAwait(false);
+            await SayEndedAsync(row, reason).ConfigureAwait(false);
         }
     }
 
@@ -429,46 +440,55 @@ public sealed class WorkflowRunRecoverySweep(
             return false;
 
         var decision = await reentry.DecideReentryAsync(row, checkpoint, cancellationToken).ConfigureAwait(false);
-        switch (decision.Verdict)
+        if (decision.Verdict == WorkflowRunReentryVerdict.Replay)
+            return false;
+        if (decision.Verdict is WorkflowRunReentryVerdict.Abandon or WorkflowRunReentryVerdict.Refuse)
         {
-            case WorkflowRunReentryVerdict.Replay:
-                return false;
-            case WorkflowRunReentryVerdict.Abandon or WorkflowRunReentryVerdict.Refuse:
-                var abandoned = decision.Verdict == WorkflowRunReentryVerdict.Abandon;
-                var reason = abandoned
-                    ? $"{WorkflowAbandonmentReasons.ResumeValueInvalid}: {decision.InvalidValue}"
-                    : $"{NotIdempotentReason}: {decision.RefusedNodeId}";
-                if (reason.Length > RowReasonLength)
-                    reason = reason[..RowReasonLength];
-                if (abandoned)
-                    logger.LogWarning(
-                        "Run {ExecutionId} of workflow {WorkflowId} has a checkpoint that does not read; abandoning it: {Reason}",
-                        row.ExecutionId, row.WorkflowId, reason);
-                else
-                    logger.LogWarning(
-                        "Run {ExecutionId} of workflow {WorkflowId} died inside block {Block}, which may not run twice; failing it.",
-                        row.ExecutionId, row.WorkflowId, decision.RefusedNodeId);
-                if (await runState.CompleteIfOwnedAsync(
-                        row.ExecutionId, replicaId, WorkflowRunStateStatus.Failed, reason, cancellationToken)
-                    .ConfigureAwait(false))
-                {
-                    await CloseNamedEntryAsync(row, WorkflowExecutionStatus.Failed, reason).ConfigureAwait(false);
-                    await (abandoned
-                            ? SayEndedAsync(row, WorkflowAbandonmentReasons.ResumeValueInvalid, ("invalid", decision.InvalidValue))
-                            : SayEndedAsync(row, RefusedAtReentryReason, ("refusedNodeId", decision.RefusedNodeId)))
-                        .ConfigureAwait(false);
-                }
-                return true;
+            await EndUnreenterableAsync(row, decision, cancellationToken).ConfigureAwait(false);
+            return true;
         }
 
         var outcome = await resumer.ReenterFromCheckpointAsync(row, checkpoint, runToken).ConfigureAwait(false);
+        NoteReentryOutcome(row, held, outcome);
+        return true;
+    }
+
+    private async Task EndUnreenterableAsync(WorkflowRunStateRow row, WorkflowRunReentryDecision decision, CancellationToken cancellationToken)
+    {
+        var abandoned = decision.Verdict == WorkflowRunReentryVerdict.Abandon;
+        var reason = abandoned
+            ? $"{WorkflowAbandonmentReasons.ResumeValueInvalid}: {decision.InvalidValue}"
+            : $"{NotIdempotentReason}: {decision.RefusedNodeId}";
+        if (reason.Length > RowReasonLength)
+            reason = reason[..RowReasonLength];
+        if (abandoned)
+            logger.LogWarning(
+                "Run {ExecutionId} of workflow {WorkflowId} has a checkpoint that does not read; abandoning it: {Reason}",
+                row.ExecutionId, row.WorkflowId, reason);
+        else
+            logger.LogWarning(
+                "Run {ExecutionId} of workflow {WorkflowId} died inside block {Block}, which may not run twice; failing it.",
+                row.ExecutionId, row.WorkflowId, decision.RefusedNodeId);
+        if (await runState.CompleteIfOwnedAsync(
+                row.ExecutionId, replicaId, WorkflowRunStateStatus.Failed, reason, cancellationToken)
+            .ConfigureAwait(false))
+        {
+            await CloseNamedEntryAsync(row, WorkflowExecutionStatus.Failed, reason).ConfigureAwait(false);
+            await (abandoned
+                    ? SayEndedAsync(row, WorkflowAbandonmentReasons.ResumeValueInvalid, ("invalid", decision.InvalidValue))
+                    : SayEndedAsync(row, RefusedAtReentryReason, ("refusedNodeId", decision.RefusedNodeId)))
+                .ConfigureAwait(false);
+        }
+    }
+
+    private void NoteReentryOutcome(WorkflowRunStateRow row, HeldRows held, WorkflowResumeOutcome outcome)
+    {
         if (outcome != WorkflowResumeOutcome.Resumed && held.WasLost(row.ExecutionId))
             logger.LogWarning(
                 "A peer reclaimed run {ExecutionId} while it was being re-entered here; the row is theirs to end.",
                 row.ExecutionId);
         else if (outcome is WorkflowResumeOutcome.Deferred or WorkflowResumeOutcome.HeldElsewhere)
             logger.RunNotReentered(row.ExecutionId, outcome);
-        return true;
     }
 
     private Task<bool> IsSafeToReplayAsync(WorkflowRunStateRow row, CancellationToken cancellationToken) =>

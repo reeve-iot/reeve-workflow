@@ -46,20 +46,29 @@ public sealed class WorkflowDefinitionSecrets(IWorkflowBlocks blocks, IWorkflowS
             throw new ArgumentOutOfRangeException(nameof(save), save.Origin, "The save's origin is neither Edited nor Imported.");
 
         var stored = StoredEntries(save, replacedDefinition);
-        var final = new List<Decided>();
-        var edits = new Dictionary<string, string>(StringComparer.Ordinal);
-        var removals = new List<string>();
-        var dropped = new List<WorkflowDroppedSecret>();
+        var admission = new Admission();
         var entries = Read(definition, includeNonText: true);
-        foreach (var entry in entries)
-        {
-            if (FieldNames.FirstNonToken(entry.Key) >= 0)
-            {
-                throw Refusal(WorkflowSaveRefusalCodes.SecretKeyInvalid, PlaceOf(save, entry), entry.Row,
-                    "is not a field name: a name is a token of letters, digits and the marks !#$%&'*+-.^_`|~, so a header written as a line goes in as a key and a value");
-            }
-        }
+        RefuseInvalidKeys(save, entries);
+        await DecideEntriesAsync(save, stored, entries, admission, cancellationToken).ConfigureAwait(false);
+        var (bound, unbound) = await SettleReferencesAsync(save, stored, admission, cancellationToken).ConfigureAwait(false);
+        return new WorkflowSecretAdmission(admission.Apply(definition), bound, unbound) { DroppedSecrets = admission.DroppedSecrets };
+    }
 
+    private static void RefuseInvalidKeys(WorkflowSecretSave save, List<WorkflowSecretEntry> entries)
+    {
+        var invalid = entries.FindIndex(e => FieldNames.FirstNonToken(e.Key) >= 0);
+        if (invalid < 0)
+            return;
+
+        var entry = entries[invalid];
+        throw Refusal(WorkflowSaveRefusalCodes.SecretKeyInvalid, PlaceOf(save, entry), entry.Row,
+            "is not a field name: a name is a token of letters, digits and the marks !#$%&'*+-.^_`|~, so a header written as a line goes in as a key and a value");
+    }
+
+    private async ValueTask DecideEntriesAsync(
+        WorkflowSecretSave save, Dictionary<Place, string> stored, List<WorkflowSecretEntry> entries, Admission admission,
+        CancellationToken cancellationToken)
+    {
         foreach (var entry in entries.Where(e => e.IsText))
         {
             var place = PlaceOf(save, entry);
@@ -67,39 +76,39 @@ public sealed class WorkflowDefinitionSecrets(IWorkflowBlocks blocks, IWorkflowS
             var decision = await DecideAsync(save, place, entry.Value, kept, entry.Row, cancellationToken).ConfigureAwait(false);
             if (decision.DropReason is { } reason)
             {
-                removals.Add(entry.Pointer);
-                dropped.Add(Dropped(place, reason));
+                admission.Removals.Add(entry.Pointer);
+                admission.DroppedSecrets.Add(Dropped(place, reason));
                 continue;
             }
 
-            final.Add(new(place, decision.Value!, entry.Pointer));
+            admission.Final.Add(new(place, decision.Value!, entry.Pointer));
             if (!string.Equals(decision.Value, entry.Value, StringComparison.Ordinal))
-                edits[entry.Pointer] = decision.Value!;
+                admission.Edits[entry.Pointer] = decision.Value!;
         }
+    }
 
-        var (bound, unbound) = ReferenceDelta(stored, final);
-        if (await AskAsync(save, bound, unbound, cancellationToken).ConfigureAwait(false) is { } refused)
+    private async ValueTask<(IReadOnlyList<string> Bound, IReadOnlyList<string> Unbound)> SettleReferencesAsync(
+        WorkflowSecretSave save, Dictionary<Place, string> stored, Admission admission, CancellationToken cancellationToken)
+    {
+        var (bound, unbound) = ReferenceDelta(stored, admission.Final);
+        if (await AskAsync(save, bound, unbound, cancellationToken).ConfigureAwait(false) is not { } refused)
+            return (bound, unbound);
+
+        if (save.Origin != WorkflowDefinitionOrigin.Imported || bound.Count == 0)
+            throw ReferencesRefused(refused);
+
+        foreach (var binding in admission.Final.Where(f => Binds(stored, f)).ToList())
         {
-            if (save.Origin != WorkflowDefinitionOrigin.Imported || bound.Count == 0)
-                throw ReferencesRefused(refused);
-
-            foreach (var binding in final.Where(f => Binds(stored, f)).ToList())
-            {
-                final.Remove(binding);
-                edits.Remove(binding.Pointer);
-                removals.Add(binding.Pointer);
-                dropped.Add(Dropped(binding.Place, $"{WorkflowDroppedSecretReasons.ReferenceRefused}: {refused}"));
-            }
-
-            (bound, unbound) = ReferenceDelta(stored, final);
-            if (await AskAsync(save, bound, unbound, cancellationToken).ConfigureAwait(false) is { } refusedAgain)
-                throw ReferencesRefused(refusedAgain);
+            admission.Final.Remove(binding);
+            admission.Edits.Remove(binding.Pointer);
+            admission.Removals.Add(binding.Pointer);
+            admission.DroppedSecrets.Add(Dropped(binding.Place, $"{WorkflowDroppedSecretReasons.ReferenceRefused}: {refused}"));
         }
 
-        var answered = edits.Count == 0 ? definition : JsonTextSplice.Apply(definition, new Dictionary<string, string>(), edits);
-        if (removals.Count > 0)
-            answered = JsonTextSplice.Edit(answered, removals, []);
-        return new WorkflowSecretAdmission(answered, bound, unbound) { DroppedSecrets = dropped };
+        (bound, unbound) = ReferenceDelta(stored, admission.Final);
+        if (await AskAsync(save, bound, unbound, cancellationToken).ConfigureAwait(false) is { } refusedAgain)
+            throw ReferencesRefused(refusedAgain);
+        return (bound, unbound);
     }
 
     /// <inheritdoc />
@@ -299,6 +308,23 @@ public sealed class WorkflowDefinitionSecrets(IWorkflowBlocks blocks, IWorkflowS
         var edge = place.EdgeId is null ? "" : $" on the literal mapping of edge '{place.EdgeId}'";
         return new WorkflowSecretSaveRefusedException(
             code, $"Input '{site.Input}' {FieldNames.Naming(site.Key, row)} of node '{site.NodeId}'{canvas}{edge} {what}.");
+    }
+
+    private sealed class Admission
+    {
+        public List<Decided> Final { get; } = [];
+
+        public Dictionary<string, string> Edits { get; } = new(StringComparer.Ordinal);
+
+        public List<string> Removals { get; } = [];
+
+        public List<WorkflowDroppedSecret> DroppedSecrets { get; } = [];
+
+        public string Apply(string definition)
+        {
+            var answered = Edits.Count == 0 ? definition : JsonTextSplice.Apply(definition, new Dictionary<string, string>(), Edits);
+            return Removals.Count > 0 ? JsonTextSplice.Edit(answered, Removals, []) : answered;
+        }
     }
 
     private readonly record struct Decided(Place Place, string? Value, string Pointer = "", string? DropReason = null);

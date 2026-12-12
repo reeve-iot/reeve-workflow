@@ -304,41 +304,56 @@ public sealed class WorkflowRunCoordinator : IDisposable
         if (!await _semaphore.WaitAsync(0, cancellationToken).ConfigureAwait(false))
             return null;
 
-        (bool Contended, IWorkflowRunLock? Lock) clusterLock = (false, null);
-        string? slotToken = null;
+        if (await TryTakeResumeSeatAsync(mode, maxConcurrentRuns, cancellationToken).ConfigureAwait(false) is not { } seat)
+            return null;
+
+        if (mode is WorkflowMode.Single)
+            return CreateLeaseLocked(mode, cancellationToken, seat.Lock);
+        if (mode is not WorkflowMode.Restart)
+            return CreateLeaseLocked(mode, cancellationToken, slotToken: seat.SlotToken);
+
+        return await PlaceResumedRestartRunAsync(seat.Lock, cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed record ResumeSeat(IWorkflowRunLock? Lock, string? SlotToken);
+
+    private async Task<ResumeSeat?> TryTakeResumeSeatAsync(
+        WorkflowMode mode, int maxConcurrentRuns, CancellationToken cancellationToken)
+    {
         try
         {
             if (mode is WorkflowMode.Single or WorkflowMode.Restart)
             {
-                clusterLock = await TryAcquireClusterRunBudgetAsync(cancellationToken).ConfigureAwait(false);
+                var clusterLock = await TryAcquireClusterRunBudgetAsync(cancellationToken).ConfigureAwait(false);
                 if (clusterLock.Contended)
                 {
                     ReturnPermit();
                     return null;
                 }
+
+                return new ResumeSeat(clusterLock.Lock, null);
             }
-            else
+
+            var (admitted, slotToken) = await TryAcquireClusterSlotAsync(maxConcurrentRuns, cancellationToken)
+                .ConfigureAwait(false);
+            if (!admitted)
             {
-                (var admitted, slotToken) = await TryAcquireClusterSlotAsync(maxConcurrentRuns, cancellationToken)
-                    .ConfigureAwait(false);
-                if (!admitted)
-                {
-                    ReturnPermit();
-                    return null;
-                }
+                ReturnPermit();
+                return null;
             }
+
+            return new ResumeSeat(null, slotToken);
         }
         catch
         {
             ReturnPermit();
             throw;
         }
+    }
 
-        if (mode is WorkflowMode.Single)
-            return CreateLeaseLocked(mode, cancellationToken, clusterLock.Lock);
-        if (mode is not WorkflowMode.Restart)
-            return CreateLeaseLocked(mode, cancellationToken, slotToken: slotToken);
-
+    private async Task<WorkflowRunLease?> PlaceResumedRestartRunAsync(
+        IWorkflowRunLock? clusterLock, CancellationToken cancellationToken)
+    {
         WorkflowRestartGenerationState? placed;
         try
         {
@@ -346,22 +361,22 @@ public sealed class WorkflowRunCoordinator : IDisposable
         }
         catch
         {
-            if (clusterLock.Lock is not null)
-                await DisposeLockQuietlyAsync(clusterLock.Lock).ConfigureAwait(false);
+            if (clusterLock is not null)
+                await DisposeLockQuietlyAsync(clusterLock).ConfigureAwait(false);
             ReturnPermit();
             throw;
         }
 
         if (placed is { NewestWaiting: not null })
         {
-            if (clusterLock.Lock is not null)
-                await DisposeLockQuietlyAsync(clusterLock.Lock).ConfigureAwait(false);
+            if (clusterLock is not null)
+                await DisposeLockQuietlyAsync(clusterLock).ConfigureAwait(false);
             ReturnPermit();
             return null;
         }
 
         var startedBeforeResume = placed?.Started;
-        var lease = CreateLeaseLocked(mode, cancellationToken, clusterLock.Lock, restartGeneration: 0);
+        var lease = CreateLeaseLocked(WorkflowMode.Restart, cancellationToken, clusterLock, restartGeneration: 0);
         WatchRestartRun(lease.RunId, 0, lease.RunCancellationSource, startedBeforeResume);
         return lease;
     }
@@ -483,157 +498,227 @@ public sealed class WorkflowRunCoordinator : IDisposable
         long generation, bool ordered, bool live, bool promoted, bool hasPermit, bool hadExisting,
         CancellationToken cancellationToken, long? waitingAbove = null)
     {
-        var storeWaitingAbove = waitingAbove ?? generation;
+        var wait = new RestartWait
+        {
+            Generation = generation,
+            Ordered = ordered,
+            Live = live,
+            Promoted = promoted,
+            HadExisting = hadExisting,
+            WaitingAbove = waitingAbove,
+            StoreWaitingAbove = waitingAbove ?? generation,
+            CancellationToken = cancellationToken,
+            HasPermit = hasPermit
+        };
         using var keepalive = live ? CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token) : null;
-        var keeping = Task.CompletedTask;
-        var started = false;
         try
         {
             if (live)
-            {
-                CancelRunsOlderThan(generation);
-                PublishRestartCancel(generation);
-                keeping = KeepWaitingAsync(generation, keepalive!.Token);
-                if (hadExisting)
-                    RecordOutcome(WorkflowMode.Restart, WorkflowAdmissionOutcomes.Restarted);
-            }
+                AnnounceLiveRestart(wait, keepalive!.Token);
 
             while (true)
             {
-                if (!hasPermit && !await WaitForRestartPermitAsync(generation, cancellationToken).ConfigureAwait(false))
-                    return StoodAside();
-                hasPermit = false;
-
-                (RestartLockAnswer Answer, IWorkflowRunLock? Lock) held;
-                try
-                {
-                    held = await WaitForRestartLockAsync(generation, ordered, live, storeWaitingAbove, cancellationToken).ConfigureAwait(false);
-                }
-                catch
-                {
-                    ReturnPermit();
-                    throw;
-                }
-
-                if (held.Answer is RestartLockAnswer.Acquired)
-                {
-                    WorkflowRestartGenerationState? state;
-                    try
-                    {
-                        state = await ReadRestartGenerationsQuietlyAsync(cancellationToken).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        if (held.Lock is not null)
-                            await DisposeLockQuietlyAsync(held.Lock).ConfigureAwait(false);
-                        ReturnPermit();
-                        throw;
-                    }
-
-                    if (state is { } read && ordered && StartedPast(read.Started, generation, live))
-                        held.Answer = RestartLockAnswer.NewerStarted;
-                    else if (state is { NewestWaiting: { } newest } && newest > storeWaitingAbove)
-                        held.Answer = RestartLockAnswer.NewerWaiting;
-                }
-
-                if (held.Answer is RestartLockAnswer.Acquired)
-                {
-                    var runId = Guid.NewGuid();
-                    var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    var disposed = false;
-                    lock (_stateLock)
-                    {
-                        if (_disposed)
-                            disposed = true;
-                        else if (ordered && StartedPast(_newestStartedHere, generation, live))
-                            held.Answer = RestartLockAnswer.NewerStarted;
-                        else if (_waitingHere.Count > 0 && _waitingHere.Max > generation)
-                            held.Answer = RestartLockAnswer.NewerWaiting;
-                        else
-                        {
-                            _activeRuns[runId] = runCts;
-                            _runGenerations[runId] = generation;
-                        }
-                    }
-
-                    if (disposed)
-                    {
-                        runCts.Dispose();
-                        if (held.Lock is not null)
-                            await DisposeLockQuietlyAsync(held.Lock).ConfigureAwait(false);
-                        ReturnPermit();
-                        throw new ObjectDisposedException(nameof(WorkflowRunCoordinator));
-                    }
-
-                    if (held.Answer is RestartLockAnswer.Acquired)
-                    {
-                        var lease = new WorkflowRunLease(this, runId, runCts, WorkflowMode.Restart, held.Lock, slotToken: null);
-                        try
-                        {
-                            if (!promoted)
-                                RecordOutcome(WorkflowMode.Restart, WorkflowAdmissionOutcomes.Started);
-                        }
-                        catch
-                        {
-                            await lease.DisposeAsync().ConfigureAwait(false);
-                            throw;
-                        }
-
-                        lock (_stateLock)
-                        {
-                            if (generation > _newestStartedHere) _newestStartedHere = generation;
-                        }
-
-                        started = true;
-                        if (ordered && generation > 0)
-                        {
-                            await MarkRestartStartedQuietlyAsync(generation).ConfigureAwait(false);
-                            if (Forgotten)
-                            {
-                                await lease.DisposeAsync().ConfigureAwait(false);
-                                throw new ObjectDisposedException(nameof(WorkflowRunCoordinator));
-                            }
-                        }
-                        WatchRestartRun(runId, generation, runCts, startedMark: ordered ? generation : null, waitingAbove: waitingAbove);
-
-                        return promoted
-                            ? new WorkflowRunDecision(WorkflowMode.Queued, WorkflowAdmissionOutcomes.Queued, lease, Reason: null)
-                            : new WorkflowRunDecision(
-                                WorkflowMode.Restart,
-                                hadExisting ? WorkflowAdmissionOutcomes.Restarted : WorkflowAdmissionOutcomes.Started,
-                                lease,
-                                Reason: null);
-                    }
-
-                    runCts.Dispose();
-                }
-
-                if (held.Lock is not null)
-                    await DisposeLockQuietlyAsync(held.Lock).ConfigureAwait(false);
-                ReturnPermit();
-
-                if (held.Answer is RestartLockAnswer.NewerStarted || !live)
-                    return StoodAside();
-                if (await GiveWayAsync(generation, cancellationToken).ConfigureAwait(false))
-                    return StoodAside();
+                if (await RestartRoundAsync(wait).ConfigureAwait(false) is { } decision)
+                    return decision;
             }
         }
         finally
         {
-            if (keepalive is not null)
+            await EndRestartWaitAsync(wait, keepalive).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class RestartWait
+    {
+        public required long Generation { get; init; }
+        public required bool Ordered { get; init; }
+        public required bool Live { get; init; }
+        public required bool Promoted { get; init; }
+        public required bool HadExisting { get; init; }
+        public required long? WaitingAbove { get; init; }
+        public required long StoreWaitingAbove { get; init; }
+        public required CancellationToken CancellationToken { get; init; }
+        public required bool HasPermit { get; set; }
+        public bool Started { get; set; }
+        public Task Keeping { get; set; } = Task.CompletedTask;
+    }
+
+    private sealed class RestartHold(RestartLockAnswer answer, IWorkflowRunLock? held)
+    {
+        public RestartLockAnswer Answer { get; set; } = answer;
+        public IWorkflowRunLock? Lock { get; } = held;
+    }
+
+    private void AnnounceLiveRestart(RestartWait wait, CancellationToken keepaliveToken)
+    {
+        CancelRunsOlderThan(wait.Generation);
+        PublishRestartCancel(wait.Generation);
+        wait.Keeping = KeepWaitingAsync(wait.Generation, keepaliveToken);
+        if (wait.HadExisting)
+            RecordOutcome(WorkflowMode.Restart, WorkflowAdmissionOutcomes.Restarted);
+    }
+
+    private async Task EndRestartWaitAsync(RestartWait wait, CancellationTokenSource? keepalive)
+    {
+        if (keepalive is not null)
+        {
+            await keepalive.CancelAsync().ConfigureAwait(false);
+            try { await wait.Keeping.ConfigureAwait(false); }
+            catch (Exception ex) { _logger?.RestartKeepaliveEndedWithError(ex, _workflowId); }
+        }
+
+        if (wait.Live)
+        {
+            lock (_stateLock) _waitingHere.Remove(wait.Generation);
+            if (!wait.Started)
+                await RetireRestartGenerationQuietlyAsync(wait.Generation).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<WorkflowRunDecision?> RestartRoundAsync(RestartWait wait)
+    {
+        if (!wait.HasPermit && !await WaitForRestartPermitAsync(wait.Generation, wait.CancellationToken).ConfigureAwait(false))
+            return StoodAside();
+        wait.HasPermit = false;
+
+        var hold = await HoldRestartLockAsync(wait).ConfigureAwait(false);
+        if (hold.Answer is RestartLockAnswer.Acquired)
+            await CheckHeldAgainstStoreAsync(wait, hold).ConfigureAwait(false);
+        if (hold.Answer is RestartLockAnswer.Acquired
+            && await PlaceRestartRunAsync(wait, hold).ConfigureAwait(false) is { } started)
+            return started;
+
+        return await LetGoOfRestartLockAsync(wait, hold).ConfigureAwait(false);
+    }
+
+    private async Task<RestartHold> HoldRestartLockAsync(RestartWait wait)
+    {
+        try
+        {
+            var (answer, held) = await WaitForRestartLockAsync(
+                wait.Generation, wait.Ordered, wait.Live, wait.StoreWaitingAbove, wait.CancellationToken).ConfigureAwait(false);
+            return new RestartHold(answer, held);
+        }
+        catch
+        {
+            ReturnPermit();
+            throw;
+        }
+    }
+
+    private async Task CheckHeldAgainstStoreAsync(RestartWait wait, RestartHold hold)
+    {
+        WorkflowRestartGenerationState? state;
+        try
+        {
+            state = await ReadRestartGenerationsQuietlyAsync(wait.CancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (hold.Lock is not null)
+                await DisposeLockQuietlyAsync(hold.Lock).ConfigureAwait(false);
+            ReturnPermit();
+            throw;
+        }
+
+        if (state is { } read && wait.Ordered && StartedPast(read.Started, wait.Generation, wait.Live))
+            hold.Answer = RestartLockAnswer.NewerStarted;
+        else if (state is { NewestWaiting: { } newest } && newest > wait.StoreWaitingAbove)
+            hold.Answer = RestartLockAnswer.NewerWaiting;
+    }
+
+    private async Task<WorkflowRunDecision?> PlaceRestartRunAsync(RestartWait wait, RestartHold hold)
+    {
+        var runId = Guid.NewGuid();
+        var runCts = CancellationTokenSource.CreateLinkedTokenSource(wait.CancellationToken);
+        if (RegisterRestartRunLocked(wait, hold, runId, runCts))
+        {
+            runCts.Dispose();
+            if (hold.Lock is not null)
+                await DisposeLockQuietlyAsync(hold.Lock).ConfigureAwait(false);
+            ReturnPermit();
+            throw new ObjectDisposedException(nameof(WorkflowRunCoordinator));
+        }
+
+        if (hold.Answer is RestartLockAnswer.Acquired)
+            return await StartRestartRunAsync(wait, hold, runId, runCts).ConfigureAwait(false);
+
+        runCts.Dispose();
+        return null;
+    }
+
+    private bool RegisterRestartRunLocked(RestartWait wait, RestartHold hold, Guid runId, CancellationTokenSource runCts)
+    {
+        lock (_stateLock)
+        {
+            if (_disposed)
+                return true;
+
+            if (wait.Ordered && StartedPast(_newestStartedHere, wait.Generation, wait.Live))
+                hold.Answer = RestartLockAnswer.NewerStarted;
+            else if (_waitingHere.Count > 0 && _waitingHere.Max > wait.Generation)
+                hold.Answer = RestartLockAnswer.NewerWaiting;
+            else
             {
-                await keepalive.CancelAsync().ConfigureAwait(false);
-                try { await keeping.ConfigureAwait(false); }
-                catch (Exception ex) { _logger?.RestartKeepaliveEndedWithError(ex, _workflowId); }
+                _activeRuns[runId] = runCts;
+                _runGenerations[runId] = wait.Generation;
             }
 
-            if (live)
+            return false;
+        }
+    }
+
+    private async Task<WorkflowRunDecision> StartRestartRunAsync(
+        RestartWait wait, RestartHold hold, Guid runId, CancellationTokenSource runCts)
+    {
+        var lease = new WorkflowRunLease(this, runId, runCts, WorkflowMode.Restart, hold.Lock, slotToken: null);
+        try
+        {
+            if (!wait.Promoted)
+                RecordOutcome(WorkflowMode.Restart, WorkflowAdmissionOutcomes.Started);
+        }
+        catch
+        {
+            await lease.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        lock (_stateLock)
+        {
+            if (wait.Generation > _newestStartedHere) _newestStartedHere = wait.Generation;
+        }
+
+        wait.Started = true;
+        if (wait.Ordered && wait.Generation > 0)
+        {
+            await MarkRestartStartedQuietlyAsync(wait.Generation).ConfigureAwait(false);
+            if (Forgotten)
             {
-                lock (_stateLock) _waitingHere.Remove(generation);
-                if (!started)
-                    await RetireRestartGenerationQuietlyAsync(generation).ConfigureAwait(false);
+                await lease.DisposeAsync().ConfigureAwait(false);
+                throw new ObjectDisposedException(nameof(WorkflowRunCoordinator));
             }
         }
+        WatchRestartRun(runId, wait.Generation, runCts, startedMark: wait.Ordered ? wait.Generation : null, waitingAbove: wait.WaitingAbove);
+
+        if (wait.Promoted)
+            return new WorkflowRunDecision(WorkflowMode.Queued, WorkflowAdmissionOutcomes.Queued, lease, Reason: null);
+
+        return new WorkflowRunDecision(
+            WorkflowMode.Restart,
+            wait.HadExisting ? WorkflowAdmissionOutcomes.Restarted : WorkflowAdmissionOutcomes.Started,
+            lease,
+            Reason: null);
+    }
+
+    private async Task<WorkflowRunDecision?> LetGoOfRestartLockAsync(RestartWait wait, RestartHold hold)
+    {
+        if (hold.Lock is not null)
+            await DisposeLockQuietlyAsync(hold.Lock).ConfigureAwait(false);
+        ReturnPermit();
+
+        if (hold.Answer is RestartLockAnswer.NewerStarted || !wait.Live)
+            return StoodAside();
+        return await GiveWayAsync(wait.Generation, wait.CancellationToken).ConfigureAwait(false) ? StoodAside() : null;
     }
 
     private enum RestartLockAnswer
@@ -753,20 +838,29 @@ public sealed class WorkflowRunCoordinator : IDisposable
             if (!contended)
                 return (RestartLockAnswer.Acquired, held);
 
-            if (ordered && NewerStartedHere(generation, live))
-                return (RestartLockAnswer.NewerStarted, null);
-            if (++polls % RestartReadEveryPolls == 0
-                && await ReadRestartGenerationsQuietlyAsync(cancellationToken).ConfigureAwait(false) is { } state)
-            {
-                if (ordered && StartedPast(state.Started, generation, live))
-                    return (RestartLockAnswer.NewerStarted, null);
-                if (state.NewestWaiting is { } newest && newest > storeWaitingAbove)
-                    return (RestartLockAnswer.NewerWaiting, null);
-            }
+            if (await SupersededWhileWaitingAsync(
+                    generation, ordered, live, storeWaitingAbove, ++polls % RestartReadEveryPolls == 0, cancellationToken)
+                .ConfigureAwait(false) is { } superseded)
+                return (superseded, null);
 
             await Task.Delay(pause, cancellationToken).ConfigureAwait(false);
             pause = pause * 2 < RestartPollMost ? pause * 2 : RestartPollMost;
         }
+    }
+
+    private async Task<RestartLockAnswer?> SupersededWhileWaitingAsync(
+        long generation, bool ordered, bool live, long storeWaitingAbove, bool readStore,
+        CancellationToken cancellationToken)
+    {
+        if (ordered && NewerStartedHere(generation, live))
+            return RestartLockAnswer.NewerStarted;
+        if (!readStore
+            || await ReadRestartGenerationsQuietlyAsync(cancellationToken).ConfigureAwait(false) is not { } state)
+            return null;
+
+        if (ordered && StartedPast(state.Started, generation, live))
+            return RestartLockAnswer.NewerStarted;
+        return state.NewestWaiting is { } newest && newest > storeWaitingAbove ? RestartLockAnswer.NewerWaiting : null;
     }
 
     private async Task<bool> GiveWayAsync(long generation, CancellationToken cancellationToken)
@@ -900,69 +994,92 @@ public sealed class WorkflowRunCoordinator : IDisposable
         if (!_isMultiReplica)
             return;
 
-        _ = WatchAsync();
+        _ = WatchAsync(runId, generation, runCts, startedMark, newerThan);
+    }
 
-        async Task WatchAsync()
+    private async Task WatchAsync(
+        Guid runId, long generation, CancellationTokenSource runCts, long? startedMark, long newerThan)
+    {
+        while (true)
         {
-            while (true)
-            {
-                try
-                {
-                    await Task.Delay(_restartWatchInterval, _lifetime.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-
-                lock (_stateLock)
-                {
-                    if (!_activeRuns.TryGetValue(runId, out var current) || current != runCts)
-                        return;
-                }
-
-                WorkflowRestartGenerationState state;
-                try
-                {
-                    state = await _restartGenerations.ReadAsync(_workflowId, _lifetime.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    _logger?.RestartWatchCouldNotReadGenerations(ex, _workflowId);
-                    continue;
-                }
-
-                startedMark ??= state.Started;
-                if (state.Started <= startedMark && (state.NewestWaiting is not { } newest || newest <= newerThan))
-                    continue;
-
-                lock (_stateLock)
-                {
-                    if (!_activeRuns.ContainsKey(runId))
-                        return;
-                }
-
-                try
-                {
-                    await runCts.CancelAsync().ConfigureAwait(false);
-                    _logger?.RestartRunStopped(_workflowId, generation);
-                }
-                catch (ObjectDisposedException)
-                {
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogWarning(ex,
-                        "Workflow {WorkflowId}: stopped a Restart run of generation {Generation}; one of its cancellation callbacks threw.",
-                        _workflowId, generation);
-                }
-
+            if (!await WaitWatchIntervalAsync().ConfigureAwait(false) || !IsActiveRun(runId, runCts))
                 return;
-            }
+
+            var (stop, state) = await ReadGenerationsForWatchAsync().ConfigureAwait(false);
+            if (stop)
+                return;
+            if (state is null)
+                continue;
+
+            startedMark ??= state.Started;
+            if (state.Started <= startedMark && (state.NewestWaiting is not { } newest || newest <= newerThan))
+                continue;
+
+            if (ActiveRunExists(runId))
+                await StopWatchedRunAsync(runCts, generation).ConfigureAwait(false);
+            return;
+        }
+    }
+
+    private async Task<bool> WaitWatchIntervalAsync()
+    {
+        try
+        {
+            await Task.Delay(_restartWatchInterval, _lifetime.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private bool IsActiveRun(Guid runId, CancellationTokenSource runCts)
+    {
+        lock (_stateLock)
+        {
+            return _activeRuns.TryGetValue(runId, out var current) && current == runCts;
+        }
+    }
+
+    private bool ActiveRunExists(Guid runId)
+    {
+        lock (_stateLock)
+        {
+            return _activeRuns.ContainsKey(runId);
+        }
+    }
+
+    private async Task<(bool Stop, WorkflowRestartGenerationState? State)> ReadGenerationsForWatchAsync()
+    {
+        try
+        {
+            return (false, await _restartGenerations.ReadAsync(_workflowId, _lifetime.Token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            return (true, null);
+        }
+        catch (Exception ex)
+        {
+            _logger?.RestartWatchCouldNotReadGenerations(ex, _workflowId);
+            return (false, null);
+        }
+    }
+
+    private async Task StopWatchedRunAsync(CancellationTokenSource runCts, long generation)
+    {
+        try
+        {
+            await runCts.CancelAsync().ConfigureAwait(false);
+            _logger?.RestartRunStopped(_workflowId, generation);
+        }
+        catch (Exception ex)
+        {
+            if (ex is not ObjectDisposedException)
+                _logger?.LogWarning(ex,
+                    "Workflow {WorkflowId}: stopped a Restart run of generation {Generation}; one of its cancellation callbacks threw.",
+                    _workflowId, generation);
         }
     }
 
@@ -1193,47 +1310,11 @@ public sealed class WorkflowRunCoordinator : IDisposable
         CancellationToken cancellationToken)
     {
         if (await _semaphore.WaitAsync(0, cancellationToken).ConfigureAwait(false))
-        {
-            string? slotToken;
-            try
-            {
-                var (admitted, token) = await TryAcquireClusterSlotAsync(_maxConcurrentRuns, cancellationToken)
-                    .ConfigureAwait(false);
-                if (!admitted)
-                {
-                    ReturnPermit();
-                    return ApplyOverflow(overflow, WorkflowMode.Queued, "concurrency_limit_reached_cluster_wide");
-                }
-                slotToken = token;
-            }
-            catch
-            {
-                ReturnPermit();
-                throw;
-            }
-
-            var lease = CreateLeaseLocked(WorkflowMode.Queued, cancellationToken, slotToken: slotToken);
-            return await RecordStartedAsync(new WorkflowRunDecision(
-                WorkflowMode.Queued,
-                WorkflowAdmissionOutcomes.Started,
-                lease,
-                Reason: null)).ConfigureAwait(false);
-        }
+            return await StartQueuedAsync(overflow, cancellationToken).ConfigureAwait(false);
 
         var restartIssuedAtQueue = (await ReadRestartGenerationsQuietlyAsync(cancellationToken).ConfigureAwait(false))?.Issued;
 
-        string? refused = null;
-        lock (_stateLock)
-        {
-            if (_maxQueuedRuns == 0)
-                refused = "queue_disabled";
-            else if (_queuedWaiters >= _maxQueuedRuns)
-                refused = "queue_full";
-            else
-                _queuedWaiters++;
-        }
-
-        if (refused is not null)
+        if (ReserveQueueSeatLocked() is { } refused)
             return ApplyOverflow(overflow, WorkflowMode.Queued, refused);
 
         try
@@ -1246,42 +1327,101 @@ public sealed class WorkflowRunCoordinator : IDisposable
             lock (_stateLock) _queuedWaiters--;
         }
 
+        return await PromoteQueuedAsync(overflow, restartIssuedAtQueue, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<WorkflowRunDecision> StartQueuedAsync(
+        WorkflowOverflowBehavior overflow, CancellationToken cancellationToken)
+    {
+        string? slotToken;
+        try
+        {
+            var (admitted, token) = await TryAcquireClusterSlotAsync(_maxConcurrentRuns, cancellationToken)
+                .ConfigureAwait(false);
+            if (!admitted)
+            {
+                ReturnPermit();
+                return ApplyOverflow(overflow, WorkflowMode.Queued, "concurrency_limit_reached_cluster_wide");
+            }
+            slotToken = token;
+        }
+        catch
+        {
+            ReturnPermit();
+            throw;
+        }
+
+        var lease = CreateLeaseLocked(WorkflowMode.Queued, cancellationToken, slotToken: slotToken);
+        return await RecordStartedAsync(new WorkflowRunDecision(
+            WorkflowMode.Queued,
+            WorkflowAdmissionOutcomes.Started,
+            lease,
+            Reason: null)).ConfigureAwait(false);
+    }
+
+    private string? ReserveQueueSeatLocked()
+    {
+        lock (_stateLock)
+        {
+            if (_maxQueuedRuns == 0)
+                return "queue_disabled";
+            if (_queuedWaiters >= _maxQueuedRuns)
+                return "queue_full";
+
+            _queuedWaiters++;
+            return null;
+        }
+    }
+
+    private async Task<WorkflowRunDecision> PromoteQueuedAsync(
+        WorkflowOverflowBehavior overflow, long? restartIssuedAtQueue, CancellationToken cancellationToken)
+    {
         WorkflowMode promotedMode;
         lock (_stateLock) promotedMode = _mode;
         if (promotedMode is WorkflowMode.Restart)
             return await PromoteUnderRestartAsync(restartIssuedAtQueue, cancellationToken).ConfigureAwait(false);
 
         if (promotedMode is WorkflowMode.Single)
+            return await PromoteUnderSingleAsync(promotedMode, cancellationToken).ConfigureAwait(false);
+
+        return await PromoteUnderSlotAsync(overflow, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<WorkflowRunDecision> PromoteUnderSingleAsync(
+        WorkflowMode promotedMode, CancellationToken cancellationToken)
+    {
+        (bool Contended, IWorkflowRunLock? Lock) clusterLock;
+        try
         {
-            (bool Contended, IWorkflowRunLock? Lock) clusterLock;
-            try
-            {
-                clusterLock = await TryAcquireClusterRunBudgetAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-                ReturnPermit();
-                throw;
-            }
-
-            if (clusterLock.Contended)
-            {
-                ReturnPermit();
-                RecordOutcome(promotedMode, WorkflowAdmissionOutcomes.Skipped);
-                return new WorkflowRunDecision(
-                    promotedMode,
-                    WorkflowAdmissionOutcomes.Skipped,
-                    Lease: null,
-                    Reason: "single_mode_already_running_on_another_replica");
-            }
-
-            return new WorkflowRunDecision(
-                WorkflowMode.Queued,
-                WorkflowAdmissionOutcomes.Queued,
-                CreateLeaseLocked(promotedMode, cancellationToken, clusterLock.Lock),
-                Reason: null);
+            clusterLock = await TryAcquireClusterRunBudgetAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            ReturnPermit();
+            throw;
         }
 
+        if (clusterLock.Contended)
+        {
+            ReturnPermit();
+            RecordOutcome(promotedMode, WorkflowAdmissionOutcomes.Skipped);
+            return new WorkflowRunDecision(
+                promotedMode,
+                WorkflowAdmissionOutcomes.Skipped,
+                Lease: null,
+                Reason: "single_mode_already_running_on_another_replica");
+        }
+
+        return new WorkflowRunDecision(
+            WorkflowMode.Queued,
+            WorkflowAdmissionOutcomes.Queued,
+            CreateLeaseLocked(promotedMode, cancellationToken, clusterLock.Lock),
+            Reason: null);
+    }
+
+    private async Task<WorkflowRunDecision> PromoteUnderSlotAsync(
+        WorkflowOverflowBehavior overflow, CancellationToken cancellationToken)
+    {
         string? promotedSlotToken;
         try
         {
@@ -1307,7 +1447,6 @@ public sealed class WorkflowRunCoordinator : IDisposable
             lease2,
             Reason: null);
     }
-
 
     private async Task<WorkflowRunDecision> PromoteUnderRestartAsync(long? issuedAtQueue, CancellationToken cancellationToken)
     {

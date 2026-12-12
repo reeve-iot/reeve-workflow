@@ -372,34 +372,33 @@ public sealed class PortTypeWideningTable
         for (var i = chain.Count - 1; i >= 0; i--)
         {
             var node = chain[i];
-            PortTerm rebuilt;
-            switch (node.Kind)
-            {
-                case PortTermKind.Atom:
-                    var spelled = Spelled(Canon(aliases, new PortTypeTerm(0, node.Name)));
-                    rebuilt = PortTerm.Atom(spelled.Element);
-                    for (var depth = 0; depth < spelled.Depth; depth++)
-                        rebuilt = PortTerm.CollectionOf(rebuilt);
-                    break;
-                case PortTermKind.Constructor when !node.IsCollection && !node.IsMap:
-                    rebuilt = PortTerm.Constructor(
-                        constructors.TryGetValue(node.Name, out var head) ? head.Record.Name : node.Name, inner!);
-                    break;
-                case PortTermKind.Constructor when node.IsMap:
-                    rebuilt = PortTerm.MapOf(inner!);
-                    break;
-                case PortTermKind.Constructor:
-                    rebuilt = PortTerm.CollectionOf(inner!);
-                    break;
-                default:
-                    rebuilt = node.Kind != PortTermKind.Null && node.IsNullable ? node.WithoutNullable() : node;
-                    break;
-            }
-
+            var rebuilt = Rebuilt(node, inner);
             inner = node.IsNullable && node.Kind != PortTermKind.Null ? rebuilt.AsNullable() : rebuilt;
         }
 
         return inner!;
+    }
+
+    private PortTerm Rebuilt(PortTerm node, PortTerm? inner)
+    {
+        switch (node.Kind)
+        {
+            case PortTermKind.Atom:
+                var spelled = Spelled(Canon(aliases, new PortTypeTerm(0, node.Name)));
+                var rebuilt = PortTerm.Atom(spelled.Element);
+                for (var depth = 0; depth < spelled.Depth; depth++)
+                    rebuilt = PortTerm.CollectionOf(rebuilt);
+                return rebuilt;
+            case PortTermKind.Constructor when !node.IsCollection && !node.IsMap:
+                return PortTerm.Constructor(
+                    constructors.TryGetValue(node.Name, out var head) ? head.Record.Name : node.Name, inner!);
+            case PortTermKind.Constructor when node.IsMap:
+                return PortTerm.MapOf(inner!);
+            case PortTermKind.Constructor:
+                return PortTerm.CollectionOf(inner!);
+            default:
+                return node.Kind != PortTermKind.Null && node.IsNullable ? node.WithoutNullable() : node;
+        }
     }
 
     /// <summary>Whether a value of <paramref name="from"/> may feed a port declared <paramref name="to"/>,

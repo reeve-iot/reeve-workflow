@@ -84,61 +84,78 @@ public sealed record WorkflowTypeConstructorRecord(
     internal IReadOnlyList<WorkflowRegistrationRefusal> ValidateClaims() =>
         [.. WorkflowCapabilityClaims.Verify("Port type constructor", Name, Erasure, Claims, JsonTypeInfo)];
 
-    internal IReadOnlyList<WorkflowRegistrationRefusal> ValidateRules()
+    internal IReadOnlyList<WorkflowRegistrationRefusal> ValidateRules() =>
+        [.. NameFaults().Concat(ErasureFaults()).Concat(LiteralFaults()).Concat(JsonTypeInfoFaults())
+            .Concat(AllowedArgumentFaults()).Select(Refusal)];
+
+    private WorkflowRegistrationRefusal Refusal(string why) => new(
+        WorkflowRegistrationCodes.PortTypeRegistrationInvalid, Name ?? "",
+        $"Port type constructor '{Name}' cannot be registered: {why}{(why.EndsWith('.') ? "" : ".")}");
+
+    private IEnumerable<string> NameFaults()
     {
-        var refusals = new List<WorkflowRegistrationRefusal>();
-        void Refuse(string why) => refusals.Add(new WorkflowRegistrationRefusal(
-            WorkflowRegistrationCodes.PortTypeRegistrationInvalid, Name ?? "",
-            $"Port type constructor '{Name}' cannot be registered: {why}{(why.EndsWith('.') ? "" : ".")}"));
-
         if (Name is null || !PortTypeGrammar.IsIdentifier(Name))
-            Refuse("it is not a name");
+            yield return "it is not a name";
         else if (Name == PortTypeGrammar.Keyword)
-            Refuse("Collection is the library's built-in constructor");
+            yield return "Collection is the library's built-in constructor";
         else if (Name.StartsWith(PortTypeGrammar.Keyword, StringComparison.OrdinalIgnoreCase))
-            Refuse("names starting with 'collection' are reserved");
+            yield return "names starting with 'collection' are reserved";
         else if (string.Equals(Name, PortTypeGrammar.MapKeyword, StringComparison.OrdinalIgnoreCase))
-            Refuse("Map is the library's built-in constructor");
+            yield return "Map is the library's built-in constructor";
         else if (string.Equals(Name, "Any", StringComparison.OrdinalIgnoreCase))
-            Refuse("Any is a reserved name");
+            yield return "Any is a reserved name";
         else if (string.Equals(Name, "Float", StringComparison.OrdinalIgnoreCase))
-            Refuse("Float is a reserved name");
+            yield return "Float is a reserved name";
         else if (string.Equals(Name, "Expression", StringComparison.OrdinalIgnoreCase))
-            Refuse("Expression is the library's and no host may register it");
+            yield return "Expression is the library's and no host may register it";
+    }
 
+    private IEnumerable<string> ErasureFaults()
+    {
         if (Erasure is null)
-            Refuse("it names no erasure type");
+            yield return "it names no erasure type";
         else if (WorkflowTypeRegistrationRecordRules.HasUniversalClrType(Erasure))
-            Refuse($"CLR erasure '{Erasure.Name}' admits every value");
+            yield return $"CLR erasure '{Erasure.Name}' admits every value";
         else if (WorkflowTypeRegistrationRecordRules.UncomposedValueType(Erasure, "WorkflowTypeConstructorRecord", Name) is { } uncomposed)
-            Refuse(uncomposed);
+            yield return uncomposed;
+    }
 
-        if (Literal?.Refusal() is { } literalRefusal)
-            Refuse(literalRefusal);
-        else if (Literal is not null && JsonTypeInfo is null)
-            Refuse("a literal form needs a JsonTypeInfo to read its literals");
+    private IEnumerable<string> LiteralFaults()
+    {
+        if (WorkflowTypeRegistrationRecordRules.LiteralRefusal(Literal, JsonTypeInfo) is { } refusal)
+            yield return refusal;
+    }
 
+    private IEnumerable<string> JsonTypeInfoFaults()
+    {
         if (WorkflowTypeRegistrationRecordRules.JsonTypeInfoRefusal(JsonTypeInfo, Erasure) is { } mismatch)
-            Refuse(mismatch);
+            yield return mismatch;
+    }
 
+    private IEnumerable<string> AllowedArgumentFaults()
+    {
         if (AllowedArguments is null || AllowedArguments.Count == 0)
         {
-            Refuse("it lists no allowed argument");
-        }
-        else
-        {
-            foreach (var argument in AllowedArguments)
-            {
-                if (!PortTerm.TryParse(argument, PortTermGrammar.Document, out var term, out var error))
-                    Refuse($"allowed argument '{argument}' is not a closed term: {error.Message}");
-                else if (HoldsJson(term))
-                    Refuse($"allowed argument '{argument}' holds Json, which no constructor argument may");
-                else if (ReservedPortTypeNames.In(term) is { } reserved)
-                    Refuse($"allowed argument '{argument}' names the reserved name '{reserved}'");
-            }
+            yield return "it lists no allowed argument";
+            yield break;
         }
 
-        return refusals;
+        foreach (var argument in AllowedArguments)
+        {
+            if (AllowedArgumentFault(argument) is { } fault)
+                yield return fault;
+        }
+    }
+
+    private static string? AllowedArgumentFault(string argument)
+    {
+        if (!PortTerm.TryParse(argument, PortTermGrammar.Document, out var term, out var error))
+            return $"allowed argument '{argument}' is not a closed term: {error.Message}";
+        if (HoldsJson(term))
+            return $"allowed argument '{argument}' holds Json, which no constructor argument may";
+        return ReservedPortTypeNames.In(term) is { } reserved
+            ? $"allowed argument '{argument}' names the reserved name '{reserved}'"
+            : null;
     }
 
     internal IReadOnlyList<PortTerm> ReadAllowedArguments() =>

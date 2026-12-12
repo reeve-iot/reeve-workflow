@@ -129,23 +129,25 @@ public sealed record CompiledNode(
             }
             catch (PortConversionException ex)
             {
-                var producer = "";
-                if (ex.NamedCode is not null)
-                    for (var mappingIndex = 0; mappingIndex < edge.Mappings.Count; mappingIndex++)
-                    {
-                        var wire = edge.Mappings[mappingIndex];
-                        if (wire.TargetInput == input && !wire.IsLiteral)
-                        {
-                            producer = $" (output '{wire.SourceOutput}')";
-                            break;
-                        }
-                    }
+                var producer = ex.NamedCode is not null ? ProducerOf(edge, input) : "";
                 throw new PortConversionException(
                     $"Input '{input}' of '{NodeId}' from '{sourceId}'{producer}: {ex.Message}", ex) { NamedCode = ex.NamedCode };
             }
         }
 
         return value;
+    }
+
+    private static string ProducerOf(CompiledEdge edge, string input)
+    {
+        for (var mappingIndex = 0; mappingIndex < edge.Mappings.Count; mappingIndex++)
+        {
+            var wire = edge.Mappings[mappingIndex];
+            if (wire.TargetInput == input && !wire.IsLiteral)
+                return $" (output '{wire.SourceOutput}')";
+        }
+
+        return "";
     }
 
     internal CompiledProjection? ProjectionOf(string sourceId, string input)

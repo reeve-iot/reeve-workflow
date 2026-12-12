@@ -130,13 +130,9 @@ public sealed class WorkflowEditor(
             savedRevision = await MoveRevisionAsync(userId, workflowId, request.ExpectedRevision, cancellationToken).ConfigureAwait(false);
             Revised(workflow, savedRevision);
             var decision = await VersionTextWriteAsync(userId, workflow, request, cancellationToken).ConfigureAwait(false);
-            var (text, definition, admission) = (decision.Text, decision.Definition, decision.Admission);
-            secretsReport = admission;
-            if (text == VersionText.None && request.AutoPublish && workflow.DraftVersion is { } repeated)
-            {
-                WorkflowDefinitionAdmission.EnsureReadable(repeated.DefinitionJson, repeated.InputParametersJson, repeated.OutputParametersJson);
-                WorkflowDefinitionAdmission.EnsureSubWorkflowReferencesStatic(repeated.DefinitionJson);
-            }
+            secretsReport = decision.Admission;
+            if (decision.Text == VersionText.None && request.AutoPublish && workflow.DraftVersion is { } repeated)
+                EnsureDraftIsPublishable(repeated);
 
             var now = clock.GetUtcNow();
             workflow.Update(request.Name, request.Description, now, hostMetadata,
@@ -146,51 +142,8 @@ public sealed class WorkflowEditor(
             ApplyConcurrency(workflow, request.Mode, request.MaxConcurrentRuns,
                 request.MaxQueuedRuns, request.OverflowBehavior, now);
 
-            if (text == VersionText.DiscardDraft)
-            {
-                await EnsureDraftAsync(workflowId, workflow.DraftVersionId, cancellationToken).ConfigureAwait(false);
-                var discarded = workflow.DraftVersion!;
-                if (SwapsReferences(admission) && !await context.WorkflowVersions.AsNoTracking()
-                        .AnyAsync(v => v.Id == discarded.Id && v.DefinitionJson == discarded.DefinitionJson, cancellationToken).ConfigureAwait(false))
-                    throw new WorkflowDraftChangedException(workflowId);
-                workflow.SetDraftVersion(null, now);
-            }
-            else if (text == VersionText.Write && workflow.DraftVersion is { } draft)
-            {
-                var definitionJson = Admitted(definition);
-                var guardText = SwapsReferences(admission);
-                await EnsureDraftAsync(workflowId, draft.Id, cancellationToken).ConfigureAwait(false);
-                var rewritten = await context.WorkflowVersions
-                    .Where(v => v.Id == draft.Id && !v.IsPublished && (!guardText || v.DefinitionJson == draft.DefinitionJson))
-                    .TagWith(WorkflowChangeLogTag.Value)
-                    .ExecuteUpdateAsync(set => set
-                        .SetProperty(v => v.DefinitionJson, definitionJson)
-                        .SetProperty(v => v.InputParametersJson, request.InputParametersJson)
-                        .SetProperty(v => v.OutputParametersJson, request.OutputParametersJson), cancellationToken)
-                    .ConfigureAwait(false);
-                if (rewritten != 1)
-                    throw new WorkflowDraftChangedException(workflowId);
-
-                draft.UpdateDefinition(definitionJson, request.InputParametersJson, request.OutputParametersJson);
-                AcceptDocuments(context.Entry(draft));
-                written = draft;
-            }
-            else if (text == VersionText.Write)
-            {
-                await EnsureDraftAsync(workflowId, expectedDraft: null, cancellationToken, requireNoDraft: SwapsReferences(admission)).ConfigureAwait(false);
-                written = new WorkflowVersion(
-                    Guid.NewGuid(), workflowId, await NextVersionNumberAsync(workflowId, cancellationToken).ConfigureAwait(false),
-                    Admitted(definition), request.InputParametersJson, request.OutputParametersJson,
-                    userId, now, request.ChangeMessage);
-
-                context.WorkflowVersions.Add(written);
-                workflow.SetDraftVersion(written, now);
-            }
-            else if (text == VersionText.None && request.AutoPublish && workflow.DraftVersion is { } same)
-            {
-                unchanged = same;
-                compared = (same.DefinitionJson, same.InputParametersJson, same.OutputParametersJson);
-            }
+            (written, unchanged, compared) =
+                await WriteVersionTextAsync(userId, workflow, request, decision, now, cancellationToken).ConfigureAwait(false);
 
             var inserted = written is not null && context.Entry(written).State == EntityState.Added;
             await SaveVersionAsync(workflowId, inserted ? written!.VersionNumber : null, cancellationToken).ConfigureAwait(false);
@@ -207,6 +160,86 @@ public sealed class WorkflowEditor(
         return Reporting(
             await AfterSaveAsync(workflow, target, savedRevision, request.AutoPublish, cancellationToken, compared).ConfigureAwait(false),
             secretsReport);
+    }
+
+    private static void EnsureDraftIsPublishable(WorkflowVersion draft)
+    {
+        WorkflowDefinitionAdmission.EnsureReadable(draft.DefinitionJson, draft.InputParametersJson, draft.OutputParametersJson);
+        WorkflowDefinitionAdmission.EnsureSubWorkflowReferencesStatic(draft.DefinitionJson);
+    }
+
+    private readonly record struct VersionWrite(
+        WorkflowVersion? Written = null, WorkflowVersion? Unchanged = null, (string, string?, string?)? Compared = null);
+
+    private async Task<VersionWrite> WriteVersionTextAsync(
+        Guid userId, Workflow workflow, UpdateWorkflowRequest request, TextDecision decision, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var (text, definition, admission) = (decision.Text, decision.Definition, decision.Admission);
+        if (text == VersionText.DiscardDraft)
+        {
+            await DiscardDraftAsync(workflow, admission, now, cancellationToken).ConfigureAwait(false);
+            return default;
+        }
+
+        if (text == VersionText.Write && workflow.DraftVersion is { } draft)
+            return new(await RewriteDraftAsync(workflow.Id, draft, request, definition, admission, cancellationToken).ConfigureAwait(false));
+        if (text == VersionText.Write)
+            return new(await AddVersionAsync(userId, workflow, request, definition, admission, now, cancellationToken).ConfigureAwait(false));
+        if (text == VersionText.None && request.AutoPublish && workflow.DraftVersion is { } same)
+            return new(null, same, (same.DefinitionJson, same.InputParametersJson, same.OutputParametersJson));
+        return default;
+    }
+
+    private async Task DiscardDraftAsync(
+        Workflow workflow, WorkflowSecretAdmission? admission, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var workflowId = workflow.Id;
+        await EnsureDraftAsync(workflowId, workflow.DraftVersionId, cancellationToken).ConfigureAwait(false);
+        var discarded = workflow.DraftVersion!;
+        if (SwapsReferences(admission) && !await context.WorkflowVersions.AsNoTracking()
+                .AnyAsync(v => v.Id == discarded.Id && v.DefinitionJson == discarded.DefinitionJson, cancellationToken).ConfigureAwait(false))
+            throw new WorkflowDraftChangedException(workflowId);
+        workflow.SetDraftVersion(null, now);
+    }
+
+    private async Task<WorkflowVersion> RewriteDraftAsync(
+        Guid workflowId, WorkflowVersion draft, UpdateWorkflowRequest request, string? definition, WorkflowSecretAdmission? admission,
+        CancellationToken cancellationToken)
+    {
+        var definitionJson = Admitted(definition);
+        var guardText = SwapsReferences(admission);
+        await EnsureDraftAsync(workflowId, draft.Id, cancellationToken).ConfigureAwait(false);
+        var rewritten = await context.WorkflowVersions
+            .Where(v => v.Id == draft.Id && !v.IsPublished && (!guardText || v.DefinitionJson == draft.DefinitionJson))
+            .TagWith(WorkflowChangeLogTag.Value)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(v => v.DefinitionJson, definitionJson)
+                .SetProperty(v => v.InputParametersJson, request.InputParametersJson)
+                .SetProperty(v => v.OutputParametersJson, request.OutputParametersJson), cancellationToken)
+            .ConfigureAwait(false);
+        if (rewritten != 1)
+            throw new WorkflowDraftChangedException(workflowId);
+
+        draft.UpdateDefinition(definitionJson, request.InputParametersJson, request.OutputParametersJson);
+        AcceptDocuments(context.Entry(draft));
+        return draft;
+    }
+
+    private async Task<WorkflowVersion> AddVersionAsync(
+        Guid userId, Workflow workflow, UpdateWorkflowRequest request, string? definition, WorkflowSecretAdmission? admission,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var workflowId = workflow.Id;
+        await EnsureDraftAsync(workflowId, expectedDraft: null, cancellationToken, requireNoDraft: SwapsReferences(admission)).ConfigureAwait(false);
+        var written = new WorkflowVersion(
+            Guid.NewGuid(), workflowId, await NextVersionNumberAsync(workflowId, cancellationToken).ConfigureAwait(false),
+            Admitted(definition), request.InputParametersJson, request.OutputParametersJson,
+            userId, now, request.ChangeMessage);
+
+        context.WorkflowVersions.Add(written);
+        workflow.SetDraftVersion(written, now);
+        return written;
     }
 
     /// <inheritdoc />

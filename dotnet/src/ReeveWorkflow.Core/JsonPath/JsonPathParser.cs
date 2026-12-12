@@ -201,23 +201,33 @@ internal sealed class JsonPathParser
                 _pos++;
                 return builder.ToString();
             }
-            if (c == '\\')
-            {
-                ReadEscape(builder, quote);
-                continue;
-            }
-            if (c < 0x20) throw Error("a control character must be escaped in a string literal");
-            if (char.IsHighSurrogate(c))
-            {
-                if (!char.IsLowSurrogate(PeekAt(1))) throw Error("an unpaired surrogate is not a character");
-                builder.Append(c).Append(_text[_pos + 1]);
-                _pos += 2;
-                continue;
-            }
-            if (char.IsLowSurrogate(c)) throw Error("an unpaired surrogate is not a character");
-            builder.Append(c);
-            _pos++;
+            ReadStringCharacter(builder, quote, c);
         }
+    }
+
+    private void ReadStringCharacter(StringBuilder builder, char quote, char c)
+    {
+        if (c == '\\')
+        {
+            ReadEscape(builder, quote);
+            return;
+        }
+        if (c < 0x20) throw Error("a control character must be escaped in a string literal");
+        if (char.IsHighSurrogate(c))
+        {
+            ReadSurrogatePair(builder, c);
+            return;
+        }
+        if (char.IsLowSurrogate(c)) throw Error("an unpaired surrogate is not a character");
+        builder.Append(c);
+        _pos++;
+    }
+
+    private void ReadSurrogatePair(StringBuilder builder, char high)
+    {
+        if (!char.IsLowSurrogate(PeekAt(1))) throw Error("an unpaired surrogate is not a character");
+        builder.Append(high).Append(_text[_pos + 1]);
+        _pos += 2;
     }
 
     private void ReadEscape(StringBuilder builder, char quote)

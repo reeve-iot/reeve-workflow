@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -36,31 +37,39 @@ internal static class TermValues
         if (source.Equals(Terms.Int) && target.Equals(Terms.Number))
             return (double)(long)value;
         if (source.IsCollection && target.IsCollection)
-        {
-            var element = vocabulary.ClosedTypeOf(target)?.ElementType
-                ?? throw new InvalidOperationException($"The term '{target}' has no CLR type.");
-            var list = element.Shape.NewList();
-            foreach (var item in (IEnumerable)value)
-                list.Add(Convert(item, source.Arguments[0], target.Arguments[0], vocabulary));
-            return list;
-        }
-
+            return ConvertCollection(value, source, target, vocabulary);
         if (source.IsMap && target.IsMap)
-        {
-            var type = vocabulary.ClosedTypeOf(target) ?? throw new InvalidOperationException($"The term '{target}' has no CLR type.");
-            var entries = (vocabulary.ClosedTypeOf(source)?.ValueType is { } sourceValue
-                    ? PortMaps.TryEntries(value, sourceValue, out var read)
-                    : PortMaps.TryEntries(value, out read))
-                ? read
-                : throw new InvalidOperationException($"A value of '{from}' is not a map.");
-            return type.CreateMap(entries.Select(e => new KeyValuePair<string, object?>(
-                e.Key, Convert(e.Value, source.Arguments[1], target.Arguments[1], vocabulary))));
-        }
+            return ConvertMap(value, from, source, target, vocabulary);
 
         return vocabulary.ClrTypeOf(target)?.IsInstanceOfType(value) == true
             ? value
             : throw new InvalidOperationException($"A value of '{from}' cannot be brought to '{to}'.");
     }
+
+    private static object ConvertCollection(object value, PortTerm source, PortTerm target, WorkflowTypeVocabulary vocabulary)
+    {
+        var element = vocabulary.ClosedTypeOf(target)?.ElementType
+            ?? throw new InvalidOperationException($"The term '{target}' has no CLR type.");
+        var list = element.Shape.NewList();
+        foreach (var item in (IEnumerable)value)
+            list.Add(Convert(item, source.Arguments[0], target.Arguments[0], vocabulary));
+        return list;
+    }
+
+    private static object ConvertMap(object value, PortTerm from, PortTerm source, PortTerm target, WorkflowTypeVocabulary vocabulary)
+    {
+        var type = vocabulary.ClosedTypeOf(target) ?? throw new InvalidOperationException($"The term '{target}' has no CLR type.");
+        if (!TryMapEntries(value, source, vocabulary, out var entries))
+            throw new InvalidOperationException($"A value of '{from}' is not a map.");
+        return type.CreateMap(entries.Select(e => new KeyValuePair<string, object?>(
+            e.Key, Convert(e.Value, source.Arguments[1], target.Arguments[1], vocabulary))));
+    }
+
+    private static bool TryMapEntries(
+        object value, PortTerm source, WorkflowTypeVocabulary vocabulary, [NotNullWhen(true)] out IEnumerable<KeyValuePair<string, object?>>? entries) =>
+        vocabulary.ClosedTypeOf(source)?.ValueType is { } sourceValue
+            ? PortMaps.TryEntries(value, sourceValue, out entries)
+            : PortMaps.TryEntries(value, out entries);
 
     public static bool AreEqual(object? left, object? right)
     {

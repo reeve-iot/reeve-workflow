@@ -82,15 +82,7 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
         var timeoutSeconds = BlockInputCoercion.Within(BlockInputCoercion.Int(inputs, "TimeoutSeconds") ?? 30, MaxTimeoutSeconds, "TimeoutSeconds");
         var throwOnFailure = BlockInputCoercion.Boolean(inputs, "ThrowOnFailure") ?? false;
 
-        var httpMethod = method.ToUpperInvariant() switch
-        {
-            "GET" => HttpMethod.Get,
-            "POST" => HttpMethod.Post,
-            "PUT" => HttpMethod.Put,
-            "DELETE" => HttpMethod.Delete,
-            "PATCH" => HttpMethod.Patch,
-            _ => throw new ArgumentException($"Unsupported HTTP method: '{method}'.")
-        };
+        var httpMethod = HttpMethodFor(method);
 
         var headers = ReadFields(await RevealedAsync(inputs, "Headers", context, cancellationToken).ConfigureAwait(false), "Headers");
         var lease = ResolveHttpClient(context);
@@ -107,83 +99,30 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
 
                 ApplyFields(request, headers);
 
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                deadline.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
-
-                using var response = await lease.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
-                var responseBody = await ReadBodyAsync(response.Content, MaxResponseBodyBytes, deadline.Token).ConfigureAwait(false);
-
-                if (throwOnFailure && !response.IsSuccessStatusCode)
-                {
-                    throw new HttpRequestException($"HTTP request failed with status {(int)response.StatusCode}: {Excerpt(responseBody)}");
-                }
-
-                return new Dictionary<string, object?>
-                {
-                    [StatusCodePort] = (long)response.StatusCode,
-                    ["Body"] = responseBody,
-                    [SuccessPort] = response.IsSuccessStatusCode
-                };
+                return await SendAsync(lease.Client, request, timeoutSeconds, throwOnFailure, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (IsEgressBlocked(ex))
             {
-                if (throwOnFailure)
-                    throw new HttpRequestException($"Request blocked: {ex.Message}", ex);
-
-                return new Dictionary<string, object?>
-                {
-                    [StatusCodePort] = 0L,
-                    ["Body"] = $"Request blocked: {ex.Message}",
-                    [SuccessPort] = false
-                };
+                return Failed(throwOnFailure, $"Request blocked: {ex.Message}", ex);
             }
             catch (UriFormatException ex)
             {
-                if (throwOnFailure)
-                    throw new HttpRequestException($"Invalid URL: {ex.Message}", ex);
-
-                return new Dictionary<string, object?>
-                {
-                    [StatusCodePort] = 0L,
-                    ["Body"] = $"Invalid URL: {ex.Message}",
-                    [SuccessPort] = false
-                };
+                return Failed(throwOnFailure, $"Invalid URL: {ex.Message}", ex);
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("request URI", StringComparison.OrdinalIgnoreCase))
             {
-                if (throwOnFailure)
-                    throw new HttpRequestException($"Invalid URL: {ex.Message}", ex);
-
-                return new Dictionary<string, object?>
-                {
-                    [StatusCodePort] = 0L,
-                    ["Body"] = $"Invalid URL: {ex.Message}",
-                    [SuccessPort] = false
-                };
+                return Failed(throwOnFailure, $"Invalid URL: {ex.Message}", ex);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                if (throwOnFailure)
-                    throw new HttpRequestException("Request timed out.");
-
-                return new Dictionary<string, object?>
-                {
-                    [StatusCodePort] = 0L,
-                    ["Body"] = "Request timed out.",
-                    [SuccessPort] = false
-                };
+                return Failed(throwOnFailure, "Request timed out.", null);
             }
             catch (HttpRequestException ex)
             {
                 if (throwOnFailure)
                     throw;
 
-                return new Dictionary<string, object?>
-                {
-                    [StatusCodePort] = 0L,
-                    ["Body"] = ex.Message,
-                    [SuccessPort] = false
-                };
+                return Failure(ex.Message);
             }
         }
         finally
@@ -192,6 +131,55 @@ public class HttpRequestBlock : IWorkflowBlockPlugin
                 lease.Client.Dispose();
         }
     }
+
+    private static HttpMethod HttpMethodFor(string method) =>
+        method.ToUpperInvariant() switch
+        {
+            "GET" => HttpMethod.Get,
+            "POST" => HttpMethod.Post,
+            "PUT" => HttpMethod.Put,
+            "DELETE" => HttpMethod.Delete,
+            "PATCH" => HttpMethod.Patch,
+            _ => throw new ArgumentException($"Unsupported HTTP method: '{method}'.")
+        };
+
+    private async Task<IReadOnlyDictionary<string, object?>> SendAsync(
+        HttpClient client, HttpRequestMessage request, long timeoutSeconds, bool throwOnFailure, CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+        var responseBody = await ReadBodyAsync(response.Content, MaxResponseBodyBytes, deadline.Token).ConfigureAwait(false);
+
+        if (throwOnFailure && !response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException($"HTTP request failed with status {(int)response.StatusCode}: {Excerpt(responseBody)}");
+        }
+
+        return new Dictionary<string, object?>
+        {
+            [StatusCodePort] = (long)response.StatusCode,
+            ["Body"] = responseBody,
+            [SuccessPort] = response.IsSuccessStatusCode
+        };
+    }
+
+    private static Dictionary<string, object?> Failed(bool throwOnFailure, string message, Exception? inner)
+    {
+        if (throwOnFailure)
+            throw new HttpRequestException(message, inner);
+
+        return Failure(message);
+    }
+
+    private static Dictionary<string, object?> Failure(string message) =>
+        new()
+        {
+            [StatusCodePort] = 0L,
+            ["Body"] = message,
+            [SuccessPort] = false
+        };
 
     private static async Task<string> ReadBodyAsync(HttpContent content, long maxBytes, CancellationToken cancellationToken)
     {

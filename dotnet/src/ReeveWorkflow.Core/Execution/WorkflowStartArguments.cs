@@ -28,33 +28,7 @@ internal static class WorkflowStartArguments
         foreach (var parameter in signature.Inputs)
         {
             declared.Add(parameter.Name);
-            var found = supplied.TryGetValue(parameter.Name, out var argument);
-            var term = PortTerm.TryParse(parameter.Type.Name, PortTermGrammar.Document, out var parsed, out _) ? parsed : null;
-            if (!found)
-            {
-                if (parameter.IsRequired)
-                {
-                    findings.Add(Finding(WorkflowStartArgumentCodes.Missing, parameter.Name,
-                        $"Parameter '{parameter.Name}' is required and no argument was supplied (expected {Show(term, parameter.Type.Name)})."));
-                }
-
-                continue;
-            }
-
-            if (term is null || vocabulary.ClosedTypeOf(term) is not { } type)
-                throw new InvalidOperationException($"Parameter '{parameter.Name}' of a compiled program has no closed type '{parameter.Type.Name}'.");
-
-            if (Read(argument, type, vocabulary, out var value, out var received))
-            {
-                values[parameter.Name] = value;
-                if (vocabulary.HoldsHostName(type.Term))
-                    host.Add(new WorkflowStartArgument(parameter.Name, type.Term.ToString(), value));
-            }
-            else
-            {
-                findings.Add(Finding(WorkflowStartArgumentCodes.TypeMismatch, parameter.Name,
-                    $"Parameter '{parameter.Name}' expects {type.Term}, received {received}."));
-            }
+            CheckParameter(parameter, supplied, vocabulary, values, findings, host);
         }
 
         foreach (var name in supplied.Keys)
@@ -67,6 +41,39 @@ internal static class WorkflowStartArguments
         }
 
         return new Outcome(new AdmittedArguments(values), findings, host);
+    }
+
+    private static void CheckParameter(
+        PortShape parameter, IReadOnlyDictionary<string, object?> supplied, WorkflowTypeVocabulary vocabulary,
+        Dictionary<string, object?> values, List<WorkflowValidationFinding> findings, List<WorkflowStartArgument> host)
+    {
+        var found = supplied.TryGetValue(parameter.Name, out var argument);
+        var term = PortTerm.TryParse(parameter.Type.Name, PortTermGrammar.Document, out var parsed, out _) ? parsed : null;
+        if (!found)
+        {
+            if (parameter.IsRequired)
+            {
+                findings.Add(Finding(WorkflowStartArgumentCodes.Missing, parameter.Name,
+                    $"Parameter '{parameter.Name}' is required and no argument was supplied (expected {Show(term, parameter.Type.Name)})."));
+            }
+
+            return;
+        }
+
+        if (term is null || vocabulary.ClosedTypeOf(term) is not { } type)
+            throw new InvalidOperationException($"Parameter '{parameter.Name}' of a compiled program has no closed type '{parameter.Type.Name}'.");
+
+        if (Read(argument, type, vocabulary, out var value, out var received))
+        {
+            values[parameter.Name] = value;
+            if (vocabulary.HoldsHostName(type.Term))
+                host.Add(new WorkflowStartArgument(parameter.Name, type.Term.ToString(), value));
+        }
+        else
+        {
+            findings.Add(Finding(WorkflowStartArgumentCodes.TypeMismatch, parameter.Name,
+                $"Parameter '{parameter.Name}' expects {type.Term}, received {received}."));
+        }
     }
 
     internal static IReadOnlyDictionary<string, object?> ReadPayload(
