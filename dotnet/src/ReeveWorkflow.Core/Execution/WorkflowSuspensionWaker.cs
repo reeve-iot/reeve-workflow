@@ -364,7 +364,7 @@ public sealed class WorkflowSuspensionWaker(
         if (read.Row is not { } candidate)
             return Look.Answer(NoRowToTake(wake, read));
 
-        return await LookAtRowAsync(wake, read, candidate, cancellationToken, resolutions).ConfigureAwait(false);
+        return await LookAtRowAsync(wake, read, candidate, resolutions, cancellationToken).ConfigureAwait(false);
     }
 
     private WakeAttempt NoRowToTake(WorkflowSuspensionWake wake, WorkflowParkedRowRead read)
@@ -382,7 +382,7 @@ public sealed class WorkflowSuspensionWaker(
 
     private async Task<Look> LookAtRowAsync(
         WorkflowSuspensionWake wake, WorkflowParkedRowRead read, WorkflowSuspensionCandidate candidate,
-        CancellationToken cancellationToken, SweepResolutionCache? resolutions)
+        SweepResolutionCache? resolutions, CancellationToken cancellationToken)
     {
         if (options.Kinds is { } kinds && !kinds.Contains(candidate.Kind))
         {
@@ -402,12 +402,12 @@ public sealed class WorkflowSuspensionWaker(
                 ExecutionId: candidate.ExecutionLogId));
         }
 
-        return await TakeOnWakeWorkerAsync(wake, read, candidate, cancellationToken, resolutions).ConfigureAwait(false);
+        return await TakeOnWakeWorkerAsync(wake, read, candidate, resolutions, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<Look> TakeOnWakeWorkerAsync(
         WorkflowSuspensionWake wake, WorkflowParkedRowRead read, WorkflowSuspensionCandidate candidate,
-        CancellationToken cancellationToken, SweepResolutionCache? resolutions)
+        SweepResolutionCache? resolutions, CancellationToken cancellationToken)
     {
         var handedOff = false;
         try
@@ -1479,8 +1479,7 @@ public sealed class WorkflowSuspensionWaker(
         }
 
         return check.Program is null
-            ? StopUnevaluable(check, WorkflowAbandonmentReasons.PinnedVersionUncompilable, null)
-            : false;
+            && StopUnevaluable(check, WorkflowAbandonmentReasons.PinnedVersionUncompilable, null);
     }
 
     private bool ReadParkedNode(ConditionCheck check)
@@ -1588,7 +1587,7 @@ public sealed class WorkflowSuspensionWaker(
     private static string? AnswerCondition(ConditionCheck check)
     {
         var evaluation = WorkflowGraphExecutor.EvaluationScope(
-            check.HelperValues, check.Outputs, check.Parameters, check.Zone, check.HostNamespaces, check.Vocabulary, check.Now);
+            check.HelperValues, check.Outputs, check.Parameters, check.Zone!, check.HostNamespaces, check.Vocabulary, check.Now);
         object? answer;
         try
         {

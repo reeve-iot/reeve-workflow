@@ -167,7 +167,7 @@ public static class PostgresJsonFunctions
             function.Translation = arguments => Translate(arguments, method, name, returns, parameters, absentIsNull);
         });
 
-    private static SqlExpression Translate(
+    private static SqlFunctionExpression Translate(
         IReadOnlyList<SqlExpression> arguments, MethodInfo method, string name, Result returns, Arg[] parameters, bool absentIsNull)
     {
         var converted = new SqlExpression[arguments.Count];

@@ -25,28 +25,30 @@ internal sealed class VocabularyBuild(
     {
         SeedLibraryNames();
         CollectRecordRefusals();
-        if (refusals.Count > 0)
+        if (Refused())
             return null;
 
         CollectNameClashes();
-        if (refusals.Count > 0)
+        if (Refused())
             return null;
 
         DeclareAtoms();
         DeclareConstructors();
-        if (refusals.Count > 0)
+        if (Refused())
             return null;
 
         CheckConstructorArguments();
-        if (refusals.Count > 0)
+        if (Refused())
             return null;
 
         AddWideningRows();
-        if (refusals.Count > 0)
+        if (Refused())
             return null;
 
         return Finish();
     }
+
+    private bool Refused() => refusals.Count > 0;
 
     private void Refuse(string code, string name, string message) =>
         refusals.Add(new WorkflowRegistrationRefusal(code, name, message));
