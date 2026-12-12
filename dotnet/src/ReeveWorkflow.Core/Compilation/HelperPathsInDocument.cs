@@ -45,25 +45,28 @@ internal static class HelperPathsInDocument
         var expressions = new List<string>();
         foreach (var text in texts.Where(text => text is not null))
         {
-            try { using var document = JsonDocument.Parse(text!); Visit(document.RootElement); }
+            try { using var document = JsonDocument.Parse(text!); AddExpressions(document.RootElement, expressions); }
             catch (JsonException) { }
         }
         return CollectExpressions(expressions, shapes);
+    }
 
-        void Visit(JsonElement element)
+    private static void AddExpressions(JsonElement element, List<string> expressions)
+    {
+        if (element.ValueKind == JsonValueKind.String)
         {
-            if (element.ValueKind == JsonValueKind.String)
-            {
-                string? value;
-                try { value = element.GetString(); }
-                catch (InvalidOperationException) { return; }
-                if (value is not null && ExpressionSource.IsExpression(value))
-                    expressions.Add(ExpressionSource.Strip(value));
-            }
-            else if (element.ValueKind == JsonValueKind.Object)
-                foreach (var property in element.EnumerateObject()) Visit(property.Value);
-            else if (element.ValueKind == JsonValueKind.Array)
-                foreach (var item in element.EnumerateArray()) Visit(item);
+            if (StringValue(element) is { } value && ExpressionSource.IsExpression(value))
+                expressions.Add(ExpressionSource.Strip(value));
         }
+        else if (element.ValueKind == JsonValueKind.Object)
+            foreach (var property in element.EnumerateObject()) AddExpressions(property.Value, expressions);
+        else if (element.ValueKind == JsonValueKind.Array)
+            foreach (var item in element.EnumerateArray()) AddExpressions(item, expressions);
+    }
+
+    private static string? StringValue(JsonElement element)
+    {
+        try { return element.GetString(); }
+        catch (InvalidOperationException) { return null; }
     }
 }

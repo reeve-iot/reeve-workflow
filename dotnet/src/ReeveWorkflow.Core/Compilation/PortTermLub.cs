@@ -19,35 +19,36 @@ internal static class PortTermLub
             if (stripped.Count == 0)
                 return null;
 
-            PortTerm? join;
-            if (stripped.All(e => e.Equals(stripped[0])))
-            {
-                join = stripped[0];
-            }
-            else if ((stripped.All(e => e.IsCollection) || stripped.All(e => e.IsMap)) && mutant != BindingMutant.LubCollectionClauseOff)
+            var allEqual = stripped.All(e => e.Equals(stripped[0]));
+            if (!allEqual && DescendsCollections(stripped, mutant))
             {
                 levels.Add((nullable, stripped[0].IsMap));
                 current = [.. stripped.Select(e => e.LastArgument!)];
                 continue;
             }
-            else
-            {
-                join = Candidate(stripped, vocabulary, rowTargets, mutant);
-            }
 
-            if (join is null)
-                return null;
-            if (nullable && mutant != BindingMutant.LubNullableDropped)
-                join = join.AsNullable();
-            for (var i = levels.Count - 1; i >= 0; i--)
-            {
-                join = levels[i].IsMap ? PortTerm.MapOf(join) : PortTerm.CollectionOf(join);
-                if (levels[i].Nullable)
-                    join = join.AsNullable();
-            }
-
-            return join;
+            var join = allEqual ? stripped[0] : Candidate(stripped, vocabulary, rowTargets, mutant);
+            return Wrapped(join, nullable, levels, mutant);
         }
+    }
+
+    private static bool DescendsCollections(List<PortTerm> stripped, BindingMutant mutant) =>
+        (stripped.All(e => e.IsCollection) || stripped.All(e => e.IsMap)) && mutant != BindingMutant.LubCollectionClauseOff;
+
+    private static PortTerm? Wrapped(PortTerm? join, bool nullable, List<(bool Nullable, bool IsMap)> levels, BindingMutant mutant)
+    {
+        if (join is null)
+            return null;
+        if (nullable && mutant != BindingMutant.LubNullableDropped)
+            join = join.AsNullable();
+        for (var i = levels.Count - 1; i >= 0; i--)
+        {
+            join = levels[i].IsMap ? PortTerm.MapOf(join) : PortTerm.CollectionOf(join);
+            if (levels[i].Nullable)
+                join = join.AsNullable();
+        }
+
+        return join;
     }
 
     private static PortTerm? Candidate(

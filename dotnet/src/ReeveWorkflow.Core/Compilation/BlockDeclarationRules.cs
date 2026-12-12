@@ -10,22 +10,8 @@ internal static class BlockDeclarationRules
     internal static DeclarationFault? Find(BlockShape shape)
     {
         var declared = new HashSet<string>(StringComparer.Ordinal);
-        var foldedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var parameter in shape.TypeParameters)
-        {
-            var name = parameter.Name ?? "";
-            if (!PortTypeGrammar.IsIdentifier(name))
-                return new($"type parameter '{name}'", "has a name that is not an identifier");
-            if (!declared.Add(name))
-                return new($"type parameter '{name}'", "is declared more than once");
-            if (!foldedNames.Add(name))
-                return new($"type parameter '{name}'", "differs only in case from another parameter, which a port type cannot tell apart");
-            foreach (var constraint in parameter.Constraints)
-            {
-                if (!TypeParameterConstraints.Known.Contains(constraint, StringComparer.Ordinal))
-                    return new($"type parameter '{name}'", $"is constrained by '{constraint}', which is not a capability");
-            }
-        }
+        if (TypeParameterFault(shape, declared) is { } parameterFault)
+            return parameterFault;
 
         if (shape.Flags.DeclaredOutputsCollect && !shape.Flags.SupportsDeclaredOutputs)
             return new("DeclaredOutputsCollect", "is set on a block that does not support declared outputs");
@@ -41,6 +27,36 @@ internal static class BlockDeclarationRules
         }
 
         return null;
+    }
+
+    private static DeclarationFault? TypeParameterFault(BlockShape shape, HashSet<string> declared)
+    {
+        var foldedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parameter in shape.TypeParameters)
+        {
+            var name = parameter.Name ?? "";
+            if (!PortTypeGrammar.IsIdentifier(name))
+                return new($"type parameter '{name}'", "has a name that is not an identifier");
+            if (!declared.Add(name))
+                return new($"type parameter '{name}'", "is declared more than once");
+            if (!foldedNames.Add(name))
+                return new($"type parameter '{name}'", "differs only in case from another parameter, which a port type cannot tell apart");
+            if (UnknownConstraint(parameter) is (true, var constraint))
+                return new($"type parameter '{name}'", $"is constrained by '{constraint}', which is not a capability");
+        }
+
+        return null;
+    }
+
+    private static (bool Found, string? Name) UnknownConstraint(WorkflowTypeParameter parameter)
+    {
+        foreach (var constraint in parameter.Constraints)
+        {
+            if (!TypeParameterConstraints.Known.Contains(constraint, StringComparer.Ordinal))
+                return (true, constraint);
+        }
+
+        return (false, null);
     }
 
     private static IEnumerable<(string? Branch, PortShape Port, Position Position)> DeclaredPorts(BlockShape shape)
@@ -217,43 +233,54 @@ internal static class BlockDeclarationRules
         var root = true;
         for (var level = term; level is not null; level = level.LastArgument, root = false)
         {
-            if (level.Kind == PortTermKind.Parameter)
-            {
-                if (!declared.Contains(level.Name))
-                    return new(where, $"names the type parameter '${level.Name}', which the block does not declare");
-                if (insideExpression)
-                    return new(where, $"has an Expression whose type names the parameter '${level.Name}'; its type must be closed");
-                if (!isOutput && bodyBound.Contains(level.Name))
-                {
-                    return new(where, position switch
-                    {
-                        Position.ScopeVariable => $"names '${level.Name}', which a sub-canvas output binds; only an output may name it",
-                        _ => $"is an input naming '${level.Name}', which a sub-canvas output binds; only an output may name it",
-                    });
-                }
-
-                continue;
-            }
-
-            if (level.Kind is not (PortTermKind.Atom or PortTermKind.Constructor))
-                continue;
-            if (PortTypeWideningTable.Builtin.TryGetAliasCanonical(level.Name, out var aliasCanonical) &&
-                !string.Equals(level.Name, aliasCanonical, StringComparison.OrdinalIgnoreCase))
-                return new(where, $"spells '{level.Name}' as a library alias; the canonical spelling is '{aliasCanonical}'");
-            if (LibraryNames.FirstOrDefault(canonical => IsOtherCase(level.Name, canonical)) is { } spelled)
-                return new(where, $"spells '{level.Name}' in a non-canonical case; the canonical spelling is '{spelled}'");
-            if (level.Name == "Expression")
-            {
-                if (!(root && position == Position.Input && level.Kind == PortTermKind.Constructor && !level.IsNullable))
-                    return new(where,
-                        "has Expression in its type; Expression<T> is allowed only as the whole, non-nullable type of an input");
-                insideExpression = true;
-            }
+            var fault = level.Kind == PortTermKind.Parameter
+                ? GradeParameterLevel(level, where, position, isOutput, insideExpression, declared, bodyBound)
+                : GradeNamedLevel(level, root, where, position, ref insideExpression);
+            if (fault is not null)
+                return fault;
         }
 
         if (PortTermGrading.JsonMisplaced(term, isOutput ? TermPosition.Output : TermPosition.Input))
             return new(where, "has Json in its type; Json is allowed only as the whole type of an output");
 
+        return null;
+    }
+
+    private static DeclarationFault? GradeParameterLevel(
+        PortTerm level, string where, Position position, bool isOutput, bool insideExpression, HashSet<string> declared,
+        HashSet<string> bodyBound)
+    {
+        if (!declared.Contains(level.Name))
+            return new(where, $"names the type parameter '${level.Name}', which the block does not declare");
+        if (insideExpression)
+            return new(where, $"has an Expression whose type names the parameter '${level.Name}'; its type must be closed");
+        if (isOutput || !bodyBound.Contains(level.Name))
+            return null;
+
+        return new(where, position switch
+        {
+            Position.ScopeVariable => $"names '${level.Name}', which a sub-canvas output binds; only an output may name it",
+            _ => $"is an input naming '${level.Name}', which a sub-canvas output binds; only an output may name it",
+        });
+    }
+
+    private static DeclarationFault? GradeNamedLevel(
+        PortTerm level, bool root, string where, Position position, ref bool insideExpression)
+    {
+        if (level.Kind is not (PortTermKind.Atom or PortTermKind.Constructor))
+            return null;
+        if (PortTypeWideningTable.Builtin.TryGetAliasCanonical(level.Name, out var aliasCanonical) &&
+            !string.Equals(level.Name, aliasCanonical, StringComparison.OrdinalIgnoreCase))
+            return new(where, $"spells '{level.Name}' as a library alias; the canonical spelling is '{aliasCanonical}'");
+        if (LibraryNames.FirstOrDefault(canonical => IsOtherCase(level.Name, canonical)) is { } spelled)
+            return new(where, $"spells '{level.Name}' in a non-canonical case; the canonical spelling is '{spelled}'");
+        if (level.Name != "Expression")
+            return null;
+
+        if (!(root && position == Position.Input && level.Kind == PortTermKind.Constructor && !level.IsNullable))
+            return new(where,
+                "has Expression in its type; Expression<T> is allowed only as the whole, non-nullable type of an input");
+        insideExpression = true;
         return null;
     }
 

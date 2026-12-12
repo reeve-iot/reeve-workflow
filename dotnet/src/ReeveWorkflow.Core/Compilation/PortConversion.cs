@@ -78,65 +78,95 @@ public sealed class PortConversion
     {
         if (from.Kind == PortTermKind.Null)
             return Identity;
-        var same = SameBelow(from, to);
-        var wrappers = new List<(PortConversionKind Kind, bool Forced, ClosedPortType? Type)>();
-        var (f, t, depth) = (from, to, 0);
-        var (source, target) = (closed?.Invoke(from), closed?.Invoke(to));
-        PortConversion built;
-        while (true)
+        var walk = new ConversionWalk(from, to, SameBelow(from, to), isValueType, closed?.Invoke(from), closed?.Invoke(to));
+        return walk.Wrapped(walk.Run());
+    }
+
+    private sealed class ConversionWalk(
+        PortTerm from, PortTerm to, bool[] same, Func<PortTerm, bool> isValueType, ClosedPortType? sourceType, ClosedPortType? targetType)
+    {
+        private readonly List<(PortConversionKind Kind, bool Forced, ClosedPortType? Type)> wrappers = [];
+        private PortTerm f = from;
+        private PortTerm t = to;
+        private readonly bool targetNullable = to.IsNullable;
+        private int depth;
+        private ClosedPortType? source = sourceType;
+        private ClosedPortType? target = targetType;
+
+        public PortConversion Run()
+        {
+            while (true)
+            {
+                if (Step() is { } built)
+                    return built;
+            }
+        }
+
+        public PortConversion Wrapped(PortConversion built)
+        {
+            for (var i = wrappers.Count - 1; i >= 0; i--)
+            {
+                var (kind, forced, type) = wrappers[i];
+                built = Wrap(kind, forced, type, built);
+            }
+
+            return built;
+        }
+
+        private static PortConversion Wrap(PortConversionKind kind, bool forced, ClosedPortType? type, PortConversion built)
+        {
+            if (kind == PortConversionKind.NullLift)
+                return new PortConversion(kind, built, null);
+            return built.Kind != PortConversionKind.Identity || forced ? new PortConversion(kind, built, type) : Identity;
+        }
+
+        private PortConversion? Step()
         {
             if (f.IsNullable == t.IsNullable && same[depth])
-            {
-                built = Identity;
-                break;
-            }
+                return Identity;
 
             if (t.IsNullable)
             {
-                var stripped = t.WithoutNullable();
-                if (!f.IsNullable && isValueType(stripped))
-                    wrappers.Add((PortConversionKind.NullLift, false, null));
-                (f, t) = (f.IsNullable ? f.WithoutNullable() : f, stripped);
-                continue;
+                StripNullable();
+                return null;
             }
 
             if (t.Kind == PortTermKind.Atom && string.Equals(t.Name, "Json", StringComparison.OrdinalIgnoreCase))
-            {
-                built = new PortConversion(PortConversionKind.ToJson, null, source, refusesNull: !to.IsNullable);
-                break;
-            }
+                return new PortConversion(PortConversionKind.ToJson, null, source, refusesNull: !targetNullable);
 
             if (f.IsCollection && t.IsCollection || f.IsMap && t.IsMap)
             {
-                var (element, targetElement) = (f.LastArgument!, t.LastArgument!);
-                var stripped = element.IsNullable ? element.WithoutNullable() : element;
-                var nullabilityChanged = element.IsNullable != targetElement.IsNullable;
-                var forced = f.IsMap
-                    ? !same[depth + 1] || nullabilityChanged && isValueType(stripped)
-                    : (nullabilityChanged || !same[depth + 1]) && isValueType(stripped);
-                wrappers.Add((PortConversionKind.Elementwise, forced, target));
-                var throughMap = f.IsMap;
-                (f, t, depth) = (element, targetElement, depth + 1);
-                (source, target) = (throughMap ? source?.ValueType : source?.ElementType, throughMap ? target?.ValueType : target?.ElementType);
-                continue;
+                DescendElement();
+                return null;
             }
 
-            built = f.Kind == PortTermKind.Atom && t.Kind == PortTermKind.Atom
+            return f.Kind == PortTermKind.Atom && t.Kind == PortTermKind.Atom
                 && string.Equals(f.Name, "Int", StringComparison.OrdinalIgnoreCase) && string.Equals(t.Name, "Number", StringComparison.OrdinalIgnoreCase)
                 ? new PortConversion(PortConversionKind.IntToNumber, null, null)
                 : Identity;
-            break;
         }
 
-        for (var i = wrappers.Count - 1; i >= 0; i--)
+        private void StripNullable()
         {
-            var (kind, forced, type) = wrappers[i];
-            built = kind == PortConversionKind.NullLift ? new PortConversion(kind, built, null)
-                : built.Kind != PortConversionKind.Identity || forced ? new PortConversion(kind, built, type)
-                : Identity;
+            var stripped = t.WithoutNullable();
+            if (!f.IsNullable && isValueType(stripped))
+                wrappers.Add((PortConversionKind.NullLift, false, null));
+            (f, t) = (f.IsNullable ? f.WithoutNullable() : f, stripped);
         }
 
-        return built;
+        private void DescendElement()
+        {
+            var (element, targetElement) = (f.LastArgument!, t.LastArgument!);
+            var stripped = element.IsNullable ? element.WithoutNullable() : element;
+            var nullabilityChanged = element.IsNullable != targetElement.IsNullable;
+            var forced = f.IsMap
+                ? !same[depth + 1] || nullabilityChanged && isValueType(stripped)
+                : (nullabilityChanged || !same[depth + 1]) && isValueType(stripped);
+            wrappers.Add((PortConversionKind.Elementwise, forced, target));
+            var throughMap = f.IsMap;
+            (f, t, depth) = (element, targetElement, depth + 1);
+            (source, target) = (throughMap ? source?.ValueType : source?.ElementType, throughMap ? target?.ValueType : target?.ElementType);
+        }
     }
 
     private static bool[] SameBelow(PortTerm from, PortTerm to)

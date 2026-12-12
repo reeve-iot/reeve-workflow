@@ -164,17 +164,20 @@ public static class PostgresJsonFunctions
             for (var index = 0; index < parameters.Length; index++)
                 function.Parameters[index].StoreType = parameters[index] switch { Arg.Jsonb => Jsonb, Arg.Text => Text, _ => TextArray };
 
-            function.Translation = arguments =>
-            {
-                var converted = new SqlExpression[arguments.Count];
-                for (var index = 0; index < converted.Length; index++)
-                    converted[index] = parameters[index] == Arg.Jsonb ? AsJsonb(arguments[index]) : arguments[index];
-
-                RelationalTypeMapping mapping = returns switch { Result.Json => converted[0].TypeMapping ?? JsonbMapping, Result.Text => TextMapping, _ => BoolMapping };
-                return new SqlFunctionExpression(name, converted, nullable: true,
-                    argumentsPropagateNullability: Enumerable.Repeat(!absentIsNull, converted.Length), method.ReturnType, mapping);
-            };
+            function.Translation = arguments => Translate(arguments, method, name, returns, parameters, absentIsNull);
         });
+
+    private static SqlFunctionExpression Translate(
+        IReadOnlyList<SqlExpression> arguments, MethodInfo method, string name, Result returns, Arg[] parameters, bool absentIsNull)
+    {
+        var converted = new SqlExpression[arguments.Count];
+        for (var index = 0; index < converted.Length; index++)
+            converted[index] = parameters[index] == Arg.Jsonb ? AsJsonb(arguments[index]) : arguments[index];
+
+        RelationalTypeMapping mapping = returns switch { Result.Json => converted[0].TypeMapping ?? JsonbMapping, Result.Text => TextMapping, _ => BoolMapping };
+        return new SqlFunctionExpression(name, converted, nullable: true,
+            argumentsPropagateNullability: Enumerable.Repeat(!absentIsNull, converted.Length), method.ReturnType, mapping);
+    }
 
     private static readonly BoolTypeMapping BoolMapping = new("boolean", DbType.Boolean);
 

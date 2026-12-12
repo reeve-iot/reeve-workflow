@@ -145,23 +145,33 @@ internal sealed class CompiledQuery
         where TSink : struct, IBudgetedSink
     {
         if (node.Value.ValueKind == JsonValueKind.Array)
+            return SelectEachElement(node, context, ref sink, ref budget);
+        if (node.Value.ValueKind == JsonValueKind.Object)
+            return SelectEachMember(node, context, ref sink, ref budget);
+        return true;
+    }
+
+    private static bool SelectEachElement<TSink>(in JsonPathNode node, in EvaluationContext context, ref TSink sink, ref JsonPathBudget budget)
+        where TSink : struct, IBudgetedSink
+    {
+        var i = 0;
+        foreach (var element in node.Value.EnumerateArray())
         {
-            var i = 0;
-            foreach (var element in node.Value.EnumerateArray())
-            {
-                budget.Step();
-                if (!sink.Add(new JsonPathNode(element, context.TrackPaths ? new PathLink(node.Path, i) : null), ref budget)) return false;
-                i++;
-            }
+            budget.Step();
+            if (!sink.Add(new JsonPathNode(element, context.TrackPaths ? new PathLink(node.Path, i) : null), ref budget)) return false;
+            i++;
         }
-        else if (node.Value.ValueKind == JsonValueKind.Object)
+        return true;
+    }
+
+    private static bool SelectEachMember<TSink>(in JsonPathNode node, in EvaluationContext context, ref TSink sink, ref JsonPathBudget budget)
+        where TSink : struct, IBudgetedSink
+    {
+        foreach (var member in node.Value.EnumerateObject())
         {
-            foreach (var member in node.Value.EnumerateObject())
-            {
-                budget.Step();
-                var path = context.TrackPaths ? new PathLink(node.Path, JsonText.PropertyName(member)) : null;
-                if (!sink.Add(new JsonPathNode(member.Value, path), ref budget)) return false;
-            }
+            budget.Step();
+            var path = context.TrackPaths ? new PathLink(node.Path, JsonText.PropertyName(member)) : null;
+            if (!sink.Add(new JsonPathNode(member.Value, path), ref budget)) return false;
         }
         return true;
     }
@@ -181,31 +191,42 @@ internal sealed class CompiledQuery
     {
         if (node.Value.ValueKind != JsonValueKind.Array || slice.Step == 0) return true;
         long length = node.Value.GetArrayLength();
-        var step = slice.Step;
-        long lower, upper;
-        if (step > 0)
-        {
-            var start = Normalize(slice.Start ?? 0, length);
-            var end = Normalize(slice.End ?? length, length);
-            lower = Math.Min(Math.Max(start, 0), length);
-            upper = Math.Min(Math.Max(end, 0), length);
-            long i = 0;
-            foreach (var element in node.Value.EnumerateArray())
-            {
-                if (i >= upper) break;
-                budget.Step();
-                if (i >= lower && (i - lower) % step == 0
-                    && !sink.Add(new JsonPathNode(element, context.TrackPaths ? new PathLink(node.Path, (int)i) : null), ref budget))
-                    return false;
-                i++;
-            }
-            return true;
-        }
+        return slice.Step > 0
+            ? SelectSliceForward(slice, node, length, context, ref sink, ref budget)
+            : SelectSliceBackward(slice, node, length, context, ref sink, ref budget);
+    }
 
+    private static bool SelectSliceForward<TSink>(
+        SliceSelector slice, in JsonPathNode node, long length, in EvaluationContext context, ref TSink sink, ref JsonPathBudget budget)
+        where TSink : struct, IBudgetedSink
+    {
+        var step = slice.Step;
+        var start = Normalize(slice.Start ?? 0, length);
+        var end = Normalize(slice.End ?? length, length);
+        var lower = Math.Min(Math.Max(start, 0), length);
+        var upper = Math.Min(Math.Max(end, 0), length);
+        long i = 0;
+        foreach (var element in node.Value.EnumerateArray())
+        {
+            if (i >= upper) break;
+            budget.Step();
+            if (i >= lower && (i - lower) % step == 0
+                && !sink.Add(new JsonPathNode(element, context.TrackPaths ? new PathLink(node.Path, (int)i) : null), ref budget))
+                return false;
+            i++;
+        }
+        return true;
+    }
+
+    private static bool SelectSliceBackward<TSink>(
+        SliceSelector slice, in JsonPathNode node, long length, in EvaluationContext context, ref TSink sink, ref JsonPathBudget budget)
+        where TSink : struct, IBudgetedSink
+    {
+        var step = slice.Step;
         var startDown = Normalize(slice.Start ?? length - 1, length);
         var endDown = Normalize(slice.End ?? -length - 1, length);
-        upper = Math.Min(Math.Max(startDown, -1), length - 1);
-        lower = Math.Min(Math.Max(endDown, -1), length - 1);
+        var upper = Math.Min(Math.Max(startDown, -1), length - 1);
+        var lower = Math.Min(Math.Max(endDown, -1), length - 1);
         if (upper <= lower) return true;
 
         budget.Steps(length);
@@ -225,9 +246,9 @@ internal sealed class CompiledQuery
         {
             ArrayPool<JsonElement>.Shared.Return(elements, clearArray: true);
         }
-
-        static long Normalize(long index, long length) => index >= 0 ? index : length + index;
     }
+
+    private static long Normalize(long index, long length) => index >= 0 ? index : length + index;
 
     private readonly struct BufferSink(List<JsonPathNode> buffer) : IBudgetedSink
     {

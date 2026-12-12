@@ -9,9 +9,74 @@ version number. Removing or renaming a public member is a major change.
 
 ### Changed
 
+- `WorkflowRunner` runs an admitted workflow in internal steps instead of one method: the attempt loop, the graph walk,
+  parking and the ending of each attempt. Nothing a run stores or does changes. A stored step stack trace names the
+  new internal methods below `RunCoreAsync`.
 - `WorkflowRunResumer` re-enters a run in internal steps instead of one method: reading the run back, checking the
   pinned version, taking the state row, and walking and ending the segment. Nothing a resume stores or does changes. A
   stored step stack trace names the new internal methods instead of `ResumeCoreAsync`.
+- `WorkflowRunCoordinator` admits a Restart trigger, a resumed run and a queued trigger in internal steps: waiting for
+  the permit and the cluster lock, checking the generations against the store and the local state, starting the run,
+  and the watch that stops a Restart run for a newer trigger. Nothing a caller sees changes.
+- `WorkflowSuspensionWaker` runs a pass, a retake of an abandoned take and the check of a parked condition in internal
+  steps instead of single long methods. Nothing a pass reads, takes, resumes or logs changes.
+- The ending decision (`WorkflowRunEnding.Decide`), the run-state row ending (`WorkflowRunEndings.EndRowAsync`), the
+  checkpoint builder (`WorkflowRunCheckpoint.BuildCached`), the continuation frame writer, the trigger envelope
+  reader, the wait outcome reader, the output size measure and the payload sanitiser run in smaller internal steps
+  instead of one method each. Nothing a run stores or a caller sees changes.
+- The sleep poll loop (`WorkflowSleepRunner`), the parking of a sleeping run's state row (`WorkflowDurableSleep`) and the
+  recovery sweep's resume of a claimed run and its re-entry decision (`WorkflowRunRecoverySweep`) run in smaller
+  internal steps instead of one method each. Nothing a run stores or a caller sees changes.
+- Run admission (`WorkflowRunAdmission.AdmitAsync`), the inline sub-canvas call (`InlineSubCanvasExecutor`), the start
+  argument check, the input mapping, the resumed wait output and the version data cache run in smaller internal steps
+  instead of one method each. Nothing a run stores or a caller sees changes.
+- `ReeveWorkflow.Abstractions` runs its longest methods in smaller internal steps: the port type parser reads a name
+  with a scanner of its own (heads, the key of a `Map`, the nullable marks, the closing brackets), the registration
+  records validate their name, CLR type, literal form, aliases, widening rows and allowed arguments one rule group at a
+  time, capability claims are checked one claim at a time, and the closed-type JSON read and write, the literal grading,
+  the repeated-member search and term equality each run per kind of value. Nothing a caller sees changes: the parse
+  results, error positions and messages, canonical names, refusal messages and their order, and the public API are the
+  same.
+- `ReeveWorkflow.Core` runs its longest JSONPath and expression methods in smaller internal steps: the wildcard and
+  slice selectors by direction and kind of value, the string literal of a JSONPath query character by character, the
+  expression lexer's punctuation through a table of single characters and two helpers for the two-character operators,
+  the path splitter of a variable reference by piece, index and separator, `ExpressionPreviewService.PreviewAsync` as
+  one step per phase (host namespaces, syntax, local time zone, helper values, typing and evaluation), the read lookup
+  per namespace kind, and the conversion of collections and maps. Nothing a caller sees changes: the same values, errors,
+  positions and messages, and the same public API.
+- The compiler's bind and node-check phases and the port type registry build their results in internal steps instead of
+  one long method each: the reports on a node's port type sites, type arguments and resolved port names, the checks of
+  its ports, required and typed configuration values, declared outputs and sub-canvases, and the registry's
+  validation, name claims, declarations, argument checks and widening rows. Nothing a compilation or a registration
+  produces changes: the diagnostics with their rule ids, messages and order, the refusals and the public API are the
+  same.
+- The port type lattice runs in internal steps instead of one long method each: the assignability check, the least
+  upper bound of a set of terms, the conversion chosen for an accepted assignment, the binding of type parameters from
+  evidence and literals, the canonical form of a term, the closed type of a term and the block declaration rules. Nothing
+  a compilation produces changes: the types, conversions, diagnostics with their rule ids, messages and order, and the
+  public API are the same.
+- `ReeveWorkflow.Core` reads a stored document in smaller internal steps: the walk over the kind table checks one
+  member, one value kind and one configuration entry at a time instead of in three long methods, the lexer scans one
+  token and one escaped string through separate steps, and the number check reads the exponent and the digits
+  separately. Nothing a read refuses, accepts or reports changes.
+- `ReeveWorkflow.Core` compares two stored versions and rewrites stored workflow text in internal steps instead of long
+  methods: the comparison reads each canvas's nodes and edges, orders dependent entries and describes the field table
+  in separate steps, and the text splice keeps its reading and its edits in small collaborators. Nothing a comparison
+  reports, and no byte a rewrite produces, changes.
+- The lowering of a node's configuration values and edges, the draft analysis of a node, the helper-path reading of
+  stored texts, the conversion error of a wired input, the compile service's memoised answer and the root-canvas start and
+  reachability check and the sub-workflow reference check run in internal steps instead of one long method each. Nothing
+  a compilation, an analysis or a run produces changes: the program, the diagnostics, the error messages and the public
+  API are the same.
+- The secret walk, the secret admission of a save, the debug session delete and state update, the editor's update, the
+  TryCatch block and the HttpRequest block do their work in internal steps instead of one method each. Nothing a caller
+  sees changes: the same entries are masked and protected, the same refusals carry the same messages, and the same rows
+  are written in the same order. A stored step stack trace of a failed HttpRequest block names the new internal helper
+  that raises the failure.
+- The EF Core package validates the engine options, scans a canvas for import validation, scans the parked suspensions,
+  issues a Restart generation and maps its JSON functions in internal steps instead of one method each. The same options
+  are refused with the same messages, the same SQL is sent and the same rows are stored. A stored step stack trace
+  names the new internal methods instead of the old ones.
 
 ## [1.3.5] - 2026-12-11
 

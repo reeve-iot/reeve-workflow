@@ -182,6 +182,18 @@ public static class WorkflowGraphHelpers
             }
         }
 
+        var inputNode = RequireSingleStart(nodes, inDegree);
+        var reachable = ReachableFrom(inputNode.Id, adjacency);
+
+        var unreachable = nodes.Where(n => !reachable.Contains(n.Id)).Select(n => n.Id).ToList();
+        if (unreachable.Count > 0)
+            throw new WorkflowValidationException(
+                $"These nodes are not reachable from the Workflow Input start node: {string.Join(", ", unreachable)}.");
+    }
+
+    private static WorkflowNodeDefinition RequireSingleStart(
+        IReadOnlyCollection<WorkflowNodeDefinition> nodes, Dictionary<string, int> inDegree)
+    {
         var inputNode = nodes.FirstOrDefault(n => n.BlockTypeId == WorkflowInputBlockTypeId);
         if (inputNode is null)
             throw new WorkflowValidationException(
@@ -197,9 +209,14 @@ public static class WorkflowGraphHelpers
                 "Workflow must have a single start point (the Workflow Input node). " +
                 $"These nodes have no incoming connection: {string.Join(", ", extraRoots)}.");
 
-        var reachable = new HashSet<string> { inputNode.Id };
+        return inputNode;
+    }
+
+    private static HashSet<string> ReachableFrom(string startId, Dictionary<string, List<string>> adjacency)
+    {
+        var reachable = new HashSet<string> { startId };
         var queue = new Queue<string>();
-        queue.Enqueue(inputNode.Id);
+        queue.Enqueue(startId);
         while (queue.Count > 0)
         {
             var current = queue.Dequeue();
@@ -210,10 +227,7 @@ public static class WorkflowGraphHelpers
             }
         }
 
-        var unreachable = nodes.Where(n => !reachable.Contains(n.Id)).Select(n => n.Id).ToList();
-        if (unreachable.Count > 0)
-            throw new WorkflowValidationException(
-                $"These nodes are not reachable from the Workflow Input start node: {string.Join(", ", unreachable)}.");
+        return reachable;
     }
 
     private static void EnsureUniqueNodeIds(WorkflowDefinition definition)
@@ -289,34 +303,8 @@ public static class WorkflowGraphHelpers
         {
             if (string.Equals(node.BlockTypeId, SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase))
             {
-                if (connections != null)
-                {
-                    foreach (var conn in connections.Where(c => c.TargetNodeId == node.Id))
-                    {
-                        if (conn.Mappings is null)
-                            continue;
-                        foreach (var mapping in ReadMappings(conn.Mappings.Value))
-                        {
-                            if (string.Equals(mapping.TargetInput, "WorkflowId", StringComparison.Ordinal))
-                                throw new WorkflowValidationException(
-                                    $"Sub-Workflow node '{node.Id}' must select its workflow in the side panel; " +
-                                    "wiring an edge into the WorkflowId input is not allowed.");
-                        }
-                    }
-                }
-
-                if (node.Config == null
-                    || !node.Config.TryGetValue("WorkflowId", out var el)
-                    || el.ValueKind != JsonValueKind.String)
-                    throw new WorkflowValidationException(
-                        $"Sub-Workflow node '{node.Id}' must have a workflow selected in the side panel.");
-
-                var raw = el.GetString();
-                if (string.IsNullOrWhiteSpace(raw)
-                    || raw.Contains("${", StringComparison.Ordinal)
-                    || !Guid.TryParse(raw, out _))
-                    throw new WorkflowValidationException(
-                        $"Sub-Workflow node '{node.Id}' WorkflowId must be a fixed workflow id, not an expression.");
+                RequireNoWorkflowIdWiring(node, connections);
+                RequireFixedWorkflowId(node);
             }
 
             if (node.SubCanvases != null)
@@ -325,6 +313,42 @@ public static class WorkflowGraphHelpers
                     ValidateSubWorkflowReferencesStatic(sub);
             }
         }
+    }
+
+    private static void RequireNoWorkflowIdWiring(
+        WorkflowNodeDefinition node, IReadOnlyCollection<WorkflowConnectionDefinition>? connections)
+    {
+        if (connections == null)
+            return;
+
+        foreach (var conn in connections.Where(c => c.TargetNodeId == node.Id))
+        {
+            if (conn.Mappings is null)
+                continue;
+            foreach (var mapping in ReadMappings(conn.Mappings.Value))
+            {
+                if (string.Equals(mapping.TargetInput, "WorkflowId", StringComparison.Ordinal))
+                    throw new WorkflowValidationException(
+                        $"Sub-Workflow node '{node.Id}' must select its workflow in the side panel; " +
+                        "wiring an edge into the WorkflowId input is not allowed.");
+            }
+        }
+    }
+
+    private static void RequireFixedWorkflowId(WorkflowNodeDefinition node)
+    {
+        if (node.Config == null
+            || !node.Config.TryGetValue("WorkflowId", out var el)
+            || el.ValueKind != JsonValueKind.String)
+            throw new WorkflowValidationException(
+                $"Sub-Workflow node '{node.Id}' must have a workflow selected in the side panel.");
+
+        var raw = el.GetString();
+        if (string.IsNullOrWhiteSpace(raw)
+            || raw.Contains("${", StringComparison.Ordinal)
+            || !Guid.TryParse(raw, out _))
+            throw new WorkflowValidationException(
+                $"Sub-Workflow node '{node.Id}' WorkflowId must be a fixed workflow id, not an expression.");
     }
 
     /// <summary>Recursively applies the start, reachability and duplicate-input checks of <see cref="ValidateRootCanvas"/> to every

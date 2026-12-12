@@ -338,42 +338,9 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
         if (status is null)
             return new WorkflowDebugCommandResult(WorkflowDebugCommandOutcome.NotFound);
 
-        if (status is WorkflowDebugSessionStatus.Bound or WorkflowDebugSessionStatus.Running or WorkflowDebugSessionStatus.Paused)
-        {
-            var kill = await SendCommandAsync(sessionId, WorkflowDebugCommand.Kill).ConfigureAwait(false);
-            switch (kill.Outcome)
-            {
-                case WorkflowDebugCommandOutcome.NotFound:
-                    return kill;
-
-                case WorkflowDebugCommandOutcome.WrongState:
-                    break;
-
-                case WorkflowDebugCommandOutcome.Applied:
-                case WorkflowDebugCommandOutcome.Unconfirmed:
-                    if (kill.Outcome == WorkflowDebugCommandOutcome.Unconfirmed &&
-                        await RunHasDurableEndingAsync(sessionId, cancellationToken).ConfigureAwait(false))
-                        break;
-                    var ended = await WaitForEndAsync(sessionId, cancellationToken).ConfigureAwait(false);
-                    if (ended is null)
-                        break;
-                    if (!ended.Value && !force &&
-                        !await RunHasDurableEndingAsync(sessionId, cancellationToken).ConfigureAwait(false))
-                        return new WorkflowDebugCommandResult(
-                            kill.Succeeded ? WorkflowDebugCommandOutcome.NotEnded : kill.Outcome, kill.Status);
-                    break;
-
-                case WorkflowDebugCommandOutcome.NotHeld:
-                    if (!force && !await RunHasDurableEndingAsync(sessionId, cancellationToken).ConfigureAwait(false))
-                        return kill;
-                    break;
-
-                default:
-                    if (!force)
-                        return kill;
-                    break;
-            }
-        }
+        if (status is WorkflowDebugSessionStatus.Bound or WorkflowDebugSessionStatus.Running or WorkflowDebugSessionStatus.Paused
+            && await KillBeforeDeleteAsync(sessionId, force, cancellationToken).ConfigureAwait(false) is { } refused)
+            return refused;
 
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
@@ -403,6 +370,45 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
 
         _endingOutcomes.TryRemove(sessionId, out _);
         return new WorkflowDebugCommandResult(WorkflowDebugCommandOutcome.Applied);
+    }
+
+    private async Task<WorkflowDebugCommandResult?> KillBeforeDeleteAsync(Guid sessionId, bool force, CancellationToken cancellationToken)
+    {
+        var kill = await SendCommandAsync(sessionId, WorkflowDebugCommand.Kill).ConfigureAwait(false);
+        switch (kill.Outcome)
+        {
+            case WorkflowDebugCommandOutcome.NotFound:
+                return kill;
+
+            case WorkflowDebugCommandOutcome.WrongState:
+                return null;
+
+            case WorkflowDebugCommandOutcome.Applied:
+            case WorkflowDebugCommandOutcome.Unconfirmed:
+                return await AwaitKillEndAsync(sessionId, force, kill, cancellationToken).ConfigureAwait(false);
+
+            case WorkflowDebugCommandOutcome.NotHeld:
+                return !force && !await RunHasDurableEndingAsync(sessionId, cancellationToken).ConfigureAwait(false) ? kill : null;
+
+            default:
+                return force ? null : kill;
+        }
+    }
+
+    private async Task<WorkflowDebugCommandResult?> AwaitKillEndAsync(
+        Guid sessionId, bool force, WorkflowDebugCommandResult kill, CancellationToken cancellationToken)
+    {
+        if (kill.Outcome == WorkflowDebugCommandOutcome.Unconfirmed &&
+            await RunHasDurableEndingAsync(sessionId, cancellationToken).ConfigureAwait(false))
+            return null;
+        var ended = await WaitForEndAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        if (ended is null)
+            return null;
+        if (!ended.Value && !force &&
+            !await RunHasDurableEndingAsync(sessionId, cancellationToken).ConfigureAwait(false))
+            return new WorkflowDebugCommandResult(
+                kill.Succeeded ? WorkflowDebugCommandOutcome.NotEnded : kill.Outcome, kill.Status);
+        return null;
     }
 
     public IWorkflowDebugHook? GetHookForExecution(Guid executionLogId)
@@ -736,58 +742,66 @@ public sealed class WorkflowDebugSessionService : IWorkflowDebugSessionService, 
             if (newStatus.HasValue && session.Status is WorkflowDebugSessionStatus.Completed or WorkflowDebugSessionStatus.Failed or WorkflowDebugSessionStatus.Cancelled)
                 return;
 
-            var now = _clock.GetUtcNow();
-
-            void ApplyStatus()
-            {
-                if (newStatus.HasValue)
-                {
-                    session.Transition(newStatus.Value, now);
-                }
-                else
-                {
-                    session.TouchActivity(now);
-                }
-            }
-
-            var storage = _blobs;
-            var existingBlob = await ReadSessionBlobAsync(storage, sessionId, CancellationToken.None).ConfigureAwait(false);
-            var breakpointsJson = existingBlob?.BreakpointsJson ?? "[]";
-
-            if (currentPauseNodeId is not null)
-            {
-                await WriteSessionBlobAsync(storage, sessionId, breakpointsJson, currentPauseNodeId, CancellationToken.None)
-                    .ConfigureAwait(false);
-                ApplyStatus();
-                await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-            else
-            {
-                ApplyStatus();
-                await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
-                await WriteSessionBlobAsync(storage, sessionId, breakpointsJson, null, CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
+            await PersistSessionStateAsync(session, newStatus, currentPauseNodeId, _clock.GetUtcNow(), db).ConfigureAwait(false);
 
             if (newStatus is WorkflowDebugSessionStatus.Completed or WorkflowDebugSessionStatus.Failed or WorkflowDebugSessionStatus.Cancelled)
-            {
-                _domainMetrics.RecordDebugSession(_endingOutcomes.TryRemove(sessionId, out var declared)
-                    ? declared
-                    : newStatus switch
-                    {
-                        WorkflowDebugSessionStatus.Completed => WorkflowDebugSessionOutcomes.Completed,
-                        WorkflowDebugSessionStatus.Failed => WorkflowDebugSessionOutcomes.Failed,
-                        _ => WorkflowDebugSessionOutcomes.Cancelled,
-                    });
-
-                await _notifier.NotifyCompletedAsync(sessionId, newStatus.Value.ToString(), CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
+                await ReportSessionEndAsync(sessionId, newStatus.Value).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to update session state for {SessionId}.", sessionId);
         }
+    }
+
+    private async Task PersistSessionStateAsync(
+        WorkflowDebugSession session, WorkflowDebugSessionStatus? newStatus, string? currentPauseNodeId, DateTimeOffset now, WorkflowDbContext db)
+    {
+        var sessionId = session.Id;
+        var storage = _blobs;
+        var existingBlob = await ReadSessionBlobAsync(storage, sessionId, CancellationToken.None).ConfigureAwait(false);
+        var breakpointsJson = existingBlob?.BreakpointsJson ?? "[]";
+
+        if (currentPauseNodeId is not null)
+        {
+            await WriteSessionBlobAsync(storage, sessionId, breakpointsJson, currentPauseNodeId, CancellationToken.None)
+                .ConfigureAwait(false);
+            ApplyStatus(session, newStatus, now);
+            await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        else
+        {
+            ApplyStatus(session, newStatus, now);
+            await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+            await WriteSessionBlobAsync(storage, sessionId, breakpointsJson, null, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static void ApplyStatus(WorkflowDebugSession session, WorkflowDebugSessionStatus? newStatus, DateTimeOffset now)
+    {
+        if (newStatus.HasValue)
+        {
+            session.Transition(newStatus.Value, now);
+        }
+        else
+        {
+            session.TouchActivity(now);
+        }
+    }
+
+    private async Task ReportSessionEndAsync(Guid sessionId, WorkflowDebugSessionStatus newStatus)
+    {
+        _domainMetrics.RecordDebugSession(_endingOutcomes.TryRemove(sessionId, out var declared)
+            ? declared
+            : newStatus switch
+            {
+                WorkflowDebugSessionStatus.Completed => WorkflowDebugSessionOutcomes.Completed,
+                WorkflowDebugSessionStatus.Failed => WorkflowDebugSessionOutcomes.Failed,
+                _ => WorkflowDebugSessionOutcomes.Cancelled,
+            });
+
+        await _notifier.NotifyCompletedAsync(sessionId, newStatus.ToString(), CancellationToken.None)
+            .ConfigureAwait(false);
     }
 
     internal async Task WriteStepAuditAsync(Guid sessionId, Guid ownerUserId, string fromNodeId, string toNodeId)

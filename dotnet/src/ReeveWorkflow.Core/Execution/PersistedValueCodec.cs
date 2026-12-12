@@ -254,13 +254,7 @@ internal static class PersistedValueCodec
         if (!hasId && !hasFiredAt && !hasPayload)
             return (null, null);
 
-        Guid? triggerId = null;
-        if (hasId)
-        {
-            triggerId = idElement.ValueKind == JsonValueKind.String && idElement.TryGetGuid(out var id)
-                ? id
-                : throw new PersistedPayloadException(path, null, TriggerEnvelope.TriggerIdKey, "not a trigger id");
-        }
+        var triggerId = hasId ? ReadTriggerId(idElement, path) : (Guid?)null;
 
         if (!hasFiredAt && !hasPayload)
             return (triggerId, null);
@@ -271,19 +265,29 @@ internal static class PersistedValueCodec
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
         var terms = new Dictionary<string, ClosedPortType>(StringComparer.Ordinal);
         if (hasPayload)
-        {
-            if (payloadElement.ValueKind != JsonValueKind.Object)
-                throw new PersistedPayloadException(path, null, TriggerEnvelope.PayloadKey, "not a JSON object");
-            foreach (var property in payloadElement.EnumerateObject())
-            {
-                if (termOf(property.Name) is not { } type)
-                    continue;
-                values[property.Name] = Read(type, property.Value, path, null, property.Name);
-                terms[property.Name] = type;
-            }
-        }
+            ReadTriggerPayload(payloadElement, path, termOf, values, terms);
 
         return (triggerId, new TriggerEnvelope(firedAt, values) { Terms = terms });
+    }
+
+    private static Guid ReadTriggerId(JsonElement idElement, string path) =>
+        idElement.ValueKind == JsonValueKind.String && idElement.TryGetGuid(out var id)
+            ? id
+            : throw new PersistedPayloadException(path, null, TriggerEnvelope.TriggerIdKey, "not a trigger id");
+
+    private static void ReadTriggerPayload(
+        JsonElement payloadElement, string path, Func<string, ClosedPortType?> termOf,
+        Dictionary<string, object?> values, Dictionary<string, ClosedPortType> terms)
+    {
+        if (payloadElement.ValueKind != JsonValueKind.Object)
+            throw new PersistedPayloadException(path, null, TriggerEnvelope.PayloadKey, "not a JSON object");
+        foreach (var property in payloadElement.EnumerateObject())
+        {
+            if (termOf(property.Name) is not { } type)
+                continue;
+            values[property.Name] = Read(type, property.Value, path, null, property.Name);
+            terms[property.Name] = type;
+        }
     }
 
     internal static void ReadPosition(

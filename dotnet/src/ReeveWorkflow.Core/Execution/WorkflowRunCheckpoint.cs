@@ -90,42 +90,16 @@ public static class WorkflowRunCheckpoint
                     triggerId, triggerEnvelope, writeMode, reason: null, continuationJson: null));
 
             var floor = Math.Min(full.Length, root?.Length ?? int.MaxValue) + OutputBraces;
-            long outputs = 0;
-            var count = 0;
-            var unwritable = false;
-            var over = false;
-            foreach (var (nodeId, nodeOutputs) in executedOutputs)
-            {
-                if (over)
-                {
-                    unwritable = fragments.IsUnwritable(nodeId, nodeOutputs);
-                    if (unwritable)
-                        break;
-                    continue;
-                }
-
-                var fragment = fragments.Get(nodeId, nodeOutputs, walk.Node(nodeId), maxBytes, needBytes: false);
-                if (fragment.Unwritable)
-                {
-                    unwritable = true;
-                    break;
-                }
-
-                outputs += fragment.Length + (count++ > 0 ? 1 : 0);
-                over = floor + outputs > maxBytes;
-            }
-
-            if (unwritable)
+            var measured = MeasureOutputs(executedOutputs, walk, fragments, maxBytes, floor);
+            if (measured.Unwritable)
             {
                 notReenterableBecause = Unserialisable;
             }
-            else if (!over)
+            else if (!measured.Over)
             {
-                if (full.Length + OutputBraces + outputs <= maxBytes)
-                    return Assemble(full, executedOutputs, walk, fragments, maxBytes, outputs);
-
-                if (root is not null && root.Length + OutputBraces + outputs <= maxBytes)
-                    return Assemble(root, executedOutputs, walk, fragments, maxBytes, outputs);
+                var envelope = FittingEnvelope(full, root, measured.Length, maxBytes);
+                if (envelope is not null)
+                    return Assemble(envelope, executedOutputs, walk, fragments, maxBytes, measured.Length);
             }
 
             notReenterableBecause ??= TooLarge;
@@ -136,6 +110,52 @@ public static class WorkflowRunCheckpoint
     }
 
     private const int OutputBraces = 2;
+
+    private static PooledBuffer? FittingEnvelope(PooledBuffer full, PooledBuffer? root, long outputsLength, int maxBytes)
+    {
+        if (full.Length + OutputBraces + outputsLength <= maxBytes)
+            return full;
+
+        return root is not null && root.Length + OutputBraces + outputsLength <= maxBytes ? root : null;
+    }
+
+    private readonly record struct MeasuredOutputs(bool Unwritable, bool Over, long Length);
+
+    private static MeasuredOutputs MeasureOutputs(
+        Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
+        CompiledWalk walk,
+        CheckpointOutputFragments fragments,
+        int maxBytes,
+        int floor)
+    {
+        long outputs = 0;
+        var count = 0;
+        var unwritable = false;
+        var over = false;
+        foreach (var (nodeId, nodeOutputs) in executedOutputs)
+        {
+            if (over)
+            {
+                unwritable = fragments.IsUnwritable(nodeId, nodeOutputs);
+                if (unwritable)
+                    break;
+                continue;
+            }
+
+            var fragment = fragments.Get(nodeId, nodeOutputs, walk.Node(nodeId), maxBytes, needBytes: false);
+            if (fragment.Unwritable)
+            {
+                unwritable = true;
+                break;
+            }
+
+            outputs += fragment.Length + (count++ > 0 ? 1 : 0);
+            over = floor + outputs > maxBytes;
+        }
+
+        return new MeasuredOutputs(unwritable, over, outputs);
+    }
+
 
     private static ReadOnlySpan<byte> EmptyOutputs => "\"PreviousOutputsJson\":\"\""u8;
 

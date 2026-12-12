@@ -56,29 +56,39 @@ internal static partial class TypedExpressionCompiler
         var name = node.Namespace;
         var key = node.Key;
         if (WorkflowExpressionNamespaces.IsScopeVariableName(name))
-            return scope => scope.Variables is { } bound && bound.TryGetValue(name, out var variable) ? (true, variable) : (false, null);
-        switch (name)
+            return ScopeVariableLookup(name);
+        return name switch
         {
-            case "previous":
-                return scope => scope.Previous?.Invoke(key[0], key[1]) is { Found: true } found ? (true, found.Value) : (false, null);
-            case "parameter":
-                return scope => scope.Parameter?.Invoke(key[0]) is { Found: true } found ? (true, found.Value) : (false, null);
-            case "helper":
-                var helperPath = new HelperPath(key);
-                return scope =>
-                {
-                    return scope.Helper.TryGetValue(helperPath, out var value) ? (true, value) : (false, null);
-                };
-            default:
-                return scope =>
-                {
-                    if (!scope.Hosts.TryGetValue(name, out var binding))
-                        return (false, null);
-                    var result = binding.Resolver.Resolve([.. key]);
-                    return result.Found ? (true, result.Value) : (false, null);
-                };
-        }
+            "previous" => PreviousLookup(key),
+            "parameter" => ParameterLookup(key),
+            "helper" => HelperLookup(key),
+            _ => HostLookup(name, key),
+        };
     }
+
+    private static Func<ExpressionEvaluationScope, (bool Found, object? Value)> ScopeVariableLookup(string name) =>
+        scope => scope.Variables is { } bound && bound.TryGetValue(name, out var variable) ? (true, variable) : (false, null);
+
+    private static Func<ExpressionEvaluationScope, (bool Found, object? Value)> PreviousLookup(IReadOnlyList<string> key) =>
+        scope => scope.Previous?.Invoke(key[0], key[1]) is { Found: true } found ? (true, found.Value) : (false, null);
+
+    private static Func<ExpressionEvaluationScope, (bool Found, object? Value)> ParameterLookup(IReadOnlyList<string> key) =>
+        scope => scope.Parameter?.Invoke(key[0]) is { Found: true } found ? (true, found.Value) : (false, null);
+
+    private static Func<ExpressionEvaluationScope, (bool Found, object? Value)> HelperLookup(IReadOnlyList<string> key)
+    {
+        var helperPath = new HelperPath(key);
+        return scope => scope.Helper.TryGetValue(helperPath, out var value) ? (true, value) : (false, null);
+    }
+
+    private static Func<ExpressionEvaluationScope, (bool Found, object? Value)> HostLookup(string name, IReadOnlyList<string> key) =>
+        scope =>
+        {
+            if (!scope.Hosts.TryGetValue(name, out var binding))
+                return (false, null);
+            var result = binding.Resolver.Resolve([.. key]);
+            return result.Found ? (true, result.Value) : (false, null);
+        };
 
     private static Func<ExpressionEvaluationScope, object?> Now(TypedRead node)
     {

@@ -212,41 +212,23 @@ internal sealed class InlineSubCanvasExecutor(
             ?? throw new InvalidOperationException($"Sub-canvas '{subCanvasName}' not found on node '{node.NodeId}'.");
         inputs = ValueGate.SubCanvasInputs(node.NodeId, subCanvasName, body.Canvas, inputs);
 
-        var seedOutputs = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
-        foreach (var subNode in body.Canvas.Nodes.Where(n => n.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId))
-            seedOutputs[subNode.NodeId] = inputs;
+        var seedOutputs = InputSeeds(body, inputs);
 
         var armedHere = reentered ? null : FrameForThisNode();
         var frame = armedHere?.Frames[0];
         if (frame is not null)
         {
-            var done = frame.CompletedBySubCanvas.TryGetValue(subCanvasName, out var calls) ? calls : [];
-            int ordinal;
-            lock (recordGate)
-                ordinal = completed.TryGetValue(subCanvasName, out var mine) ? mine.Count : 0;
-            if (ordinal < done.Count)
-                return Replayed(subCanvasName, done[ordinal], reportsErrors);
+            if (ReplayedCall(subCanvasName, frame, reportsErrors) is { } replayed)
+                return replayed;
 
-            if (subCanvasName != frame.SubCanvas)
-            {
-                throw new WorkflowContinuationDivergedException(node.NodeId,
-                    $"'{subCanvasName}' where the checkpoint records it was inside '{frame.SubCanvas}'");
-            }
-
-            reentered = true;
-            armedHere!.Consumed = true;
-            foreach (var (nodeId, outputs) in PersistedValueCodec.ReadNodeOutputs(frame.PreviousOutputsJson, body.Canvas, "frame"))
-                seedOutputs[nodeId] = outputs;
+            EnterFrame(subCanvasName, frame, armedHere!, body, seedOutputs);
         }
 
         var captured = WorkflowRunFrames.Swap([
             .. WorkflowRunFrames.Current,
             new WorkflowRunFrames.LiveFrame(subCanvasName, body, Snapshot(), engine.ContainerOnlyDrives(node), node.NodeId)
         ]);
-        var armed = WorkflowRunContinuationScope.Swap(
-            frame is null || WorkflowRunContinuationScope.Current is not { Frames.Count: > 1 } deeper
-                ? null
-                : new WorkflowRunContinuationScope.Armed(executionId, frame.NodeInFlight, [.. deeper.Frames.Skip(1)]));
+        var armed = WorkflowRunContinuationScope.Swap(DeeperArmed(frame));
         Dictionary<string, IReadOnlyDictionary<string, object?>> allOutputs;
         try
         {
@@ -269,9 +251,55 @@ internal sealed class InlineSubCanvasExecutor(
             WorkflowRunContinuationScope.Swap(armed);
         }
 
+        return Returned(subCanvasName, ResultOf(subCanvasName, body, allOutputs));
+    }
+
+    private static Dictionary<string, IReadOnlyDictionary<string, object?>> InputSeeds(
+        CompiledWalk body, IReadOnlyDictionary<string, object?> inputs)
+    {
+        var seedOutputs = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
+        foreach (var subNode in body.Canvas.Nodes.Where(n => n.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId))
+            seedOutputs[subNode.NodeId] = inputs;
+        return seedOutputs;
+    }
+
+    private IReadOnlyDictionary<string, object?>? ReplayedCall(
+        string subCanvasName, WorkflowContinuationFrame frame, bool reportsErrors)
+    {
+        var done = frame.CompletedBySubCanvas.TryGetValue(subCanvasName, out var calls) ? calls : [];
+        int ordinal;
+        lock (recordGate)
+            ordinal = completed.TryGetValue(subCanvasName, out var mine) ? mine.Count : 0;
+        return ordinal < done.Count ? Replayed(subCanvasName, done[ordinal], reportsErrors) : null;
+    }
+
+    private void EnterFrame(
+        string subCanvasName, WorkflowContinuationFrame frame, WorkflowRunContinuationScope.Armed armedHere, CompiledWalk body,
+        Dictionary<string, IReadOnlyDictionary<string, object?>> seedOutputs)
+    {
+        if (subCanvasName != frame.SubCanvas)
+        {
+            throw new WorkflowContinuationDivergedException(node.NodeId,
+                $"'{subCanvasName}' where the checkpoint records it was inside '{frame.SubCanvas}'");
+        }
+
+        reentered = true;
+        armedHere.Consumed = true;
+        foreach (var (nodeId, outputs) in PersistedValueCodec.ReadNodeOutputs(frame.PreviousOutputsJson, body.Canvas, "frame"))
+            seedOutputs[nodeId] = outputs;
+    }
+
+    private WorkflowRunContinuationScope.Armed? DeeperArmed(WorkflowContinuationFrame? frame) =>
+        frame is null || WorkflowRunContinuationScope.Current is not { Frames.Count: > 1 } deeper
+            ? null
+            : new WorkflowRunContinuationScope.Armed(executionId, frame.NodeInFlight, [.. deeper.Frames.Skip(1)]);
+
+    private Dictionary<string, object?> ResultOf(
+        string subCanvasName, CompiledWalk body, Dictionary<string, IReadOnlyDictionary<string, object?>> allOutputs)
+    {
         var outputNodes = body.Canvas.OutputNodeOrder.Select(body.Required).ToList();
         if (outputNodes.Count == 0)
-            return Returned(subCanvasName, new Dictionary<string, object?>());
+            return new Dictionary<string, object?>();
 
         var result = new Dictionary<string, object?>();
         foreach (var outputNode in outputNodes)
@@ -296,7 +324,7 @@ internal sealed class InlineSubCanvasExecutor(
             }
         }
 
-        return Returned(subCanvasName, result);
+        return result;
     }
 
     private static CanvasSignature BodyParameterSignature(CanvasSignature signature, IReadOnlyList<string> passthrough)

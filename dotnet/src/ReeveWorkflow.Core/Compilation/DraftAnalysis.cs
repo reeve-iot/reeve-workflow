@@ -82,22 +82,28 @@ internal static class DraftAnalyzer
                 if (!context.Types.TryGetValue(key, out var types) || !context.Bound.TryGetValue(key, out var shape) || !seen.Add(key))
                     continue;
 
-                var isOutputNode = node.BlockTypeId == WorkflowGraphHelpers.WorkflowOutputBlockTypeId;
-                IReadOnlyList<EffectivePort> settled = [];
-                if (isOutputNode && context.BodyOutputs.TryGetValue(frame.Path, out var held))
-                    settled = held;
-                var typeArguments = new Dictionary<string, string?>(StringComparer.Ordinal);
-                foreach (var parameter in shape.TypeParameters)
-                    typeArguments[parameter.Name] = types.Bindings.GetValueOrDefault(parameter.Name)?.ToString();
-
-                nodes.Add(new NodeAnalysis(
-                    frame.Path.Segments, node.Id, typeArguments,
-                    [.. types.Inputs.Select(p => Port(settled.FirstOrDefault(s => s.Name == p.Name) ?? p, types, isInput: true)).OfType<PortAnalysis>()],
-                    [.. (types.Outputs ?? []).Select(p => Port(p, types, isInput: false)).OfType<PortAnalysis>()]));
+                nodes.Add(Analysis(frame, node, shape, types, context));
             }
         }
 
         return nodes;
+    }
+
+    private static NodeAnalysis Analysis(
+        CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, NodeTypes types, CompilationContext context)
+    {
+        var isOutputNode = node.BlockTypeId == WorkflowGraphHelpers.WorkflowOutputBlockTypeId;
+        IReadOnlyList<EffectivePort> settled = [];
+        if (isOutputNode && context.BodyOutputs.TryGetValue(frame.Path, out var held))
+            settled = held;
+        var typeArguments = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var parameter in shape.TypeParameters)
+            typeArguments[parameter.Name] = types.Bindings.GetValueOrDefault(parameter.Name)?.ToString();
+
+        return new NodeAnalysis(
+            frame.Path.Segments, node.Id, typeArguments,
+            [.. types.Inputs.Select(p => Port(settled.FirstOrDefault(s => s.Name == p.Name) ?? p, types, isInput: true)).OfType<PortAnalysis>()],
+            [.. (types.Outputs ?? []).Select(p => Port(p, types, isInput: false)).OfType<PortAnalysis>()]);
     }
 
     private static PortAnalysis? Port(EffectivePort port, NodeTypes types, bool isInput)

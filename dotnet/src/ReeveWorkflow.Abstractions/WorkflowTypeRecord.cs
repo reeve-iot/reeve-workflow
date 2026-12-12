@@ -68,66 +68,90 @@ public sealed record WorkflowTypeRecord(
     internal IReadOnlyList<WorkflowRegistrationRefusal> ValidateClaims() =>
         [.. WorkflowCapabilityClaims.Verify("Port type", Name, ClrType, Claims, JsonTypeInfo)];
 
-    internal IReadOnlyList<WorkflowRegistrationRefusal> ValidateRules()
+    internal IReadOnlyList<WorkflowRegistrationRefusal> ValidateRules() =>
+        [.. NameFaults().Concat(ClrTypeFaults()).Concat(LiteralFaults()).Concat(JsonTypeInfoFaults())
+            .Concat(AliasFaults()).Concat(WideningFaults()).Select(Refusal)];
+
+    private WorkflowRegistrationRefusal Refusal(string why) => new(
+        WorkflowRegistrationCodes.PortTypeRegistrationInvalid, Name ?? "",
+        $"Port type '{Name}' cannot be registered: {why}{(why.EndsWith('.') ? "" : ".")}");
+
+    private IEnumerable<string> NameFaults()
     {
-        var refusals = new List<WorkflowRegistrationRefusal>();
-        void Refuse(string why) => refusals.Add(new WorkflowRegistrationRefusal(
-            WorkflowRegistrationCodes.PortTypeRegistrationInvalid, Name ?? "",
-            $"Port type '{Name}' cannot be registered: {why}{(why.EndsWith('.') ? "" : ".")}"));
-
         if (Name is null || !PortTypeGrammar.IsIdentifier(Name))
-            Refuse("it is not a name");
+            yield return "it is not a name";
         else if (Name.StartsWith(PortTypeGrammar.Keyword, StringComparison.OrdinalIgnoreCase))
-            Refuse("names starting with 'collection' are reserved");
+            yield return "names starting with 'collection' are reserved";
         else if (string.Equals(Name, PortTypeGrammar.MapKeyword, StringComparison.OrdinalIgnoreCase))
-            Refuse("Map is the library's built-in constructor");
+            yield return "Map is the library's built-in constructor";
         else if (Reserved(Name) is { } reserved)
-            Refuse(reserved);
+            yield return reserved;
+    }
 
+    private IEnumerable<string> ClrTypeFaults()
+    {
         if (ClrType is null)
-            Refuse("it names no CLR type");
+            yield return "it names no CLR type";
         else if (WorkflowTypeRegistrationRecordRules.HasUniversalClrType(ClrType))
-            Refuse($"CLR type '{ClrType.Name}' admits every value");
+            yield return $"CLR type '{ClrType.Name}' admits every value";
         else if (WorkflowTypeRegistrationRecordRules.UncomposedValueType(ClrType, "WorkflowTypeRecord", Name) is { } uncomposed)
-            Refuse(uncomposed);
+            yield return uncomposed;
+    }
 
-        if (Literal?.Refusal() is { } literalRefusal)
-            Refuse(literalRefusal);
-        else if (Literal is not null && JsonTypeInfo is null)
-            Refuse("a literal form needs a JsonTypeInfo to read its literals");
+    private IEnumerable<string> LiteralFaults()
+    {
+        if (WorkflowTypeRegistrationRecordRules.LiteralRefusal(Literal, JsonTypeInfo) is { } refusal)
+            yield return refusal;
+    }
 
+    private IEnumerable<string> JsonTypeInfoFaults()
+    {
         if (WorkflowTypeRegistrationRecordRules.JsonTypeInfoRefusal(JsonTypeInfo, ClrType) is { } mismatch)
-            Refuse(mismatch);
+            yield return mismatch;
+    }
 
+    private IEnumerable<string> AliasFaults()
+    {
         foreach (var alias in Aliases ?? [])
         {
-            if (alias is not null && string.Equals(alias, PortTypeGrammar.MapKeyword, StringComparison.OrdinalIgnoreCase))
-                Refuse($"alias '{alias}': Map is the library's built-in constructor");
-            else if (alias is null || !PortTypeGrammar.IsAtom(alias))
-                Refuse($"alias '{alias}' is not a plain name");
-            else if (Reserved(alias) is { } reserved)
-                Refuse($"alias '{alias}': {reserved}");
-            else if (string.Equals(alias, Name, StringComparison.OrdinalIgnoreCase))
-                Refuse($"alias '{alias}' is the name itself");
+            if (AliasFault(alias) is { } fault)
+                yield return fault;
         }
+    }
 
+    private string? AliasFault(string? alias)
+    {
+        if (alias is not null && string.Equals(alias, PortTypeGrammar.MapKeyword, StringComparison.OrdinalIgnoreCase))
+            return $"alias '{alias}': Map is the library's built-in constructor";
+        if (alias is null || !PortTypeGrammar.IsAtom(alias))
+            return $"alias '{alias}' is not a plain name";
+        if (Reserved(alias) is { } reserved)
+            return $"alias '{alias}': {reserved}";
+        return string.Equals(alias, Name, StringComparison.OrdinalIgnoreCase) ? $"alias '{alias}' is the name itself" : null;
+    }
+
+    private IEnumerable<string> WideningFaults()
+    {
         foreach (var row in WidensTo ?? [])
         {
-            if (!PortTerm.TryParse(row, PortTermGrammar.Document, out var term, out var error))
-                Refuse($"widening row '{row}' is not a closed term: {error.Message}");
-            else if (term.IsNullable)
-                Refuse($"widening row '{row}' is nullable; a row's target is never nullable");
-            else if (ReservedPortTypeNames.In(term) is { } reserved)
-                Refuse($"widening row '{row}' names the reserved name '{reserved}'");
-            else if (term.IsCollection)
-                Refuse($"widening row '{row}' leads into a collection; a collection widens through its element, never by a row");
-            else if (term.IsMap)
-                Refuse($"widening row '{row}' leads into a map; a map widens through its value, never by a row");
-            else if (HoldsJson(term))
-                Refuse($"widening row '{row}' holds Json, which a value reaches by being serializable, never by a row");
+            if (WideningFault(row) is { } fault)
+                yield return fault;
         }
+    }
 
-        return refusals;
+    private static string? WideningFault(string row)
+    {
+        if (!PortTerm.TryParse(row, PortTermGrammar.Document, out var term, out var error))
+            return $"widening row '{row}' is not a closed term: {error.Message}";
+        if (term.IsNullable)
+            return $"widening row '{row}' is nullable; a row's target is never nullable";
+        if (ReservedPortTypeNames.In(term) is { } reserved)
+            return $"widening row '{row}' names the reserved name '{reserved}'";
+        if (term.IsCollection)
+            return $"widening row '{row}' leads into a collection; a collection widens through its element, never by a row";
+        if (term.IsMap)
+            return $"widening row '{row}' leads into a map; a map widens through its value, never by a row";
+        return HoldsJson(term) ? $"widening row '{row}' holds Json, which a value reaches by being serializable, never by a row" : null;
     }
 
     internal static string? Reserved(string name)
@@ -161,6 +185,13 @@ internal static class WorkflowTypeRegistrationRecordRules
             ? null
             : $"its CLR type '{type.Name}' is a value type, and this process cannot generate code at run time (NativeAOT) to "
                 + $"build its collections, maps and nullable form; build the record with {record}.For<{type.Name}>(\"{name}\")";
+
+    internal static string? LiteralRefusal(WorkflowLiteralForm? literal, JsonTypeInfo? info)
+    {
+        if (literal?.Refusal() is { } refusal)
+            return refusal;
+        return literal is not null && info is null ? "a literal form needs a JsonTypeInfo to read its literals" : null;
+    }
 
     internal static string? JsonTypeInfoRefusal(JsonTypeInfo? info, Type? clrType)
     {

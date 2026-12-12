@@ -152,29 +152,63 @@ public static class WorkflowDurableSleep
                 failure = ex;
             }
 
-            var (read, row) = await TryReadAsync(stateStore, stateExecutionId, timeout, logger).ConfigureAwait(false);
-            if (!read)
-                break;
-            if (row is not { Status: WorkflowRunStateStatus.Running })
-                return null;
-            if (row.WaitForEventKey == TakenToken(suspensionId))
-                return null;
-
-            var ours = replicaId is null || row.OwnedByReplicaId is null || row.OwnedByReplicaId == replicaId;
-            if (await StillParkedAsync(parkedSleeps, workflowId, suspensionId, timeout, logger).ConfigureAwait(false) is false)
-                return null;
-            if (!ours)
+            var review = await ReviewUnlandedParkAsync(
+                new ParkTarget(workflowId, stateExecutionId, blockId, suspensionId, replicaId),
+                stateStore, parkedSleeps, timeout, logger).ConfigureAwait(false);
+            switch (review.Verdict)
             {
-                logger.LogWarning("Run state row {StateExecutionId} is owned by {Owner} while parking a sleep; this replica stops.",
-                    stateExecutionId, row.OwnedByReplicaId);
-                return new WorkflowRunOwnershipLostException(stateExecutionId, blockId);
+                case ParkVerdict.Unreadable:
+                    return failure;
+                case ParkVerdict.Settled:
+                    return null;
+                case ParkVerdict.Lost:
+                    return review.Lost;
             }
 
-            expectedVersion = row.Version == 0 ? null : row.Version;
+            expectedVersion = review.ExpectedVersion;
             failure ??= new TimeoutException($"parking run state row {stateExecutionId} did not land");
         }
 
         return failure;
+    }
+
+    private enum ParkVerdict
+    {
+        Unreadable,
+
+        Settled,
+
+        Lost,
+
+        TryAgain
+    }
+
+    private readonly record struct ParkTarget(Guid WorkflowId, Guid StateExecutionId, string BlockId, Guid SuspensionId, string? ReplicaId);
+
+    private readonly record struct ParkReview(ParkVerdict Verdict, Exception? Lost = null, int? ExpectedVersion = null);
+
+    private static async Task<ParkReview> ReviewUnlandedParkAsync(
+        ParkTarget target, IWorkflowRunStateStore stateStore, IWorkflowParkedSleepStore? parkedSleeps, TimeSpan timeout, ILogger logger)
+    {
+        var (read, row) = await TryReadAsync(stateStore, target.StateExecutionId, timeout, logger).ConfigureAwait(false);
+        if (!read)
+            return new ParkReview(ParkVerdict.Unreadable);
+        if (row is not { Status: WorkflowRunStateStatus.Running })
+            return new ParkReview(ParkVerdict.Settled);
+        if (row.WaitForEventKey == TakenToken(target.SuspensionId))
+            return new ParkReview(ParkVerdict.Settled);
+
+        var ours = target.ReplicaId is null || row.OwnedByReplicaId is null || row.OwnedByReplicaId == target.ReplicaId;
+        if (await StillParkedAsync(parkedSleeps, target.WorkflowId, target.SuspensionId, timeout, logger).ConfigureAwait(false) is false)
+            return new ParkReview(ParkVerdict.Settled);
+        if (!ours)
+        {
+            logger.LogWarning("Run state row {StateExecutionId} is owned by {Owner} while parking a sleep; this replica stops.",
+                target.StateExecutionId, row.OwnedByReplicaId);
+            return new ParkReview(ParkVerdict.Lost, new WorkflowRunOwnershipLostException(target.StateExecutionId, target.BlockId));
+        }
+
+        return new ParkReview(ParkVerdict.TryAgain, ExpectedVersion: row.Version == 0 ? null : row.Version);
     }
 
     private static async Task<bool?> StillParkedAsync(

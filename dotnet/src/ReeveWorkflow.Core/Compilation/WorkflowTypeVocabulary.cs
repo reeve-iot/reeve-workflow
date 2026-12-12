@@ -234,28 +234,7 @@ public sealed class WorkflowTypeVocabulary : IPortTermVocabulary, ICapabilityCla
         for (var i = chain.Count - 1; i >= 0; i--)
         {
             var node = chain[i];
-            var core = node.IsNullable ? node.WithoutNullable() : node;
-            PortClrShape? shape;
-            System.Text.Json.Serialization.Metadata.JsonTypeInfo? info = null;
-            if (node.IsCollection)
-            {
-                shape = built?.Shape.Collection;
-            }
-            else if (node.IsMap)
-            {
-                shape = built?.Shape.Map;
-            }
-            else
-            {
-                shape = HeadShapeOf(node);
-                if (shape is not null && Implements(core, WorkflowCapability.JsonSerializable))
-                {
-                    info = owners.GetValueOrDefault(core.Name) == Library
-                        ? WorkflowDateTimeText.Options.GetTypeInfo((node.IsNullable ? shape.Lifted : shape).Type)
-                        : JsonTypeInfos.GetValueOrDefault(core.Name);
-                }
-            }
-
+            var (shape, info) = ClosedLevelShape(node, built);
             if (shape is null)
                 return null;
             var type = node.IsNullable ? shape.Lifted : shape;
@@ -265,6 +244,25 @@ public sealed class WorkflowTypeVocabulary : IPortTermVocabulary, ICapabilityCla
         }
 
         return built;
+    }
+
+    private (PortClrShape? Shape, System.Text.Json.Serialization.Metadata.JsonTypeInfo? Info) ClosedLevelShape(
+        PortTerm node, ClosedPortType? built)
+    {
+        if (node.IsCollection)
+            return (built?.Shape.Collection, null);
+        if (node.IsMap)
+            return (built?.Shape.Map, null);
+
+        var core = node.IsNullable ? node.WithoutNullable() : node;
+        var shape = HeadShapeOf(node);
+        if (shape is null || !Implements(core, WorkflowCapability.JsonSerializable))
+            return (shape, null);
+
+        var info = owners.GetValueOrDefault(core.Name) == Library
+            ? WorkflowDateTimeText.Options.GetTypeInfo((node.IsNullable ? shape.Lifted : shape).Type)
+            : JsonTypeInfos.GetValueOrDefault(core.Name);
+        return (shape, info);
     }
 
     private PortClrShape? HeadShapeOf(PortTerm node)

@@ -138,36 +138,48 @@ public static class PayloadSanitizer
         switch (node)
         {
             case JsonObject obj:
-                var renamed = false;
-                foreach (var key in obj.Select(kvp => kvp.Key).ToArray())
-                {
-                    if (IsSensitiveKey(key))
-                    {
-                        obj[key] = JsonValue.Create(MaskedValue);
-                        renamed |= ShownKey(key) != key;
-                    }
-                    else if (obj[key] is JsonNode child)
-                    {
-                        if (depth + 1 >= MaxSanitizeDepth) obj[key] = JsonValue.Create(DepthLimitMarker);
-                        else WalkAndMask(child, depth + 1);
-                    }
-                }
-                if (renamed)
-                {
-                    var entries = obj.ToArray();
-                    obj.Clear();
-                    foreach (var (name, value) in entries)
-                        obj[ShownKey(name)] = value;
-                }
+                MaskObject(obj, depth);
                 break;
             case JsonArray arr:
-                for (var index = 0; index < arr.Count; index++)
-                {
-                    if (arr[index] is not JsonNode child) continue;
-                    if (depth + 1 >= MaxSanitizeDepth) arr[index] = JsonValue.Create(DepthLimitMarker);
-                    else WalkAndMask(child, depth + 1);
-                }
+                MaskArray(arr, depth);
                 break;
+        }
+    }
+
+    private static bool BeyondSanitizeDepth(int depth) => depth + 1 >= MaxSanitizeDepth;
+
+    private static void MaskObject(JsonObject obj, int depth)
+    {
+        var renamed = false;
+        foreach (var key in obj.Select(kvp => kvp.Key).ToArray())
+        {
+            if (IsSensitiveKey(key))
+            {
+                obj[key] = JsonValue.Create(MaskedValue);
+                renamed |= ShownKey(key) != key;
+            }
+            else if (obj[key] is JsonNode child)
+            {
+                if (BeyondSanitizeDepth(depth)) obj[key] = JsonValue.Create(DepthLimitMarker);
+                else WalkAndMask(child, depth + 1);
+            }
+        }
+        if (renamed)
+        {
+            var entries = obj.ToArray();
+            obj.Clear();
+            foreach (var (name, value) in entries)
+                obj[ShownKey(name)] = value;
+        }
+    }
+
+    private static void MaskArray(JsonArray arr, int depth)
+    {
+        for (var index = 0; index < arr.Count; index++)
+        {
+            if (arr[index] is not JsonNode child) continue;
+            if (BeyondSanitizeDepth(depth)) arr[index] = JsonValue.Create(DepthLimitMarker);
+            else WalkAndMask(child, depth + 1);
         }
     }
 
@@ -180,9 +192,7 @@ public static class PayloadSanitizer
         {
             if (inString)
             {
-                if (escaped) escaped = false;
-                else if (character == '\\') escaped = true;
-                else if (character == '"') inString = false;
+                inString = StaysInString(character, ref escaped);
                 continue;
             }
 
@@ -194,6 +204,23 @@ public static class PayloadSanitizer
             else if (character == '}' || character == ']') depth--;
         }
         return false;
+    }
+
+    private static bool StaysInString(char character, ref bool escaped)
+    {
+        if (escaped)
+        {
+            escaped = false;
+            return true;
+        }
+
+        if (character == '\\')
+        {
+            escaped = true;
+            return true;
+        }
+
+        return character != '"';
     }
 
     internal sealed class PresentedValue(IReadOnlyList<KeyValuePair<string, string>> entries)

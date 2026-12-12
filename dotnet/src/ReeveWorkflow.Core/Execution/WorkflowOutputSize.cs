@@ -59,72 +59,71 @@ internal static class WorkflowOutputSize
 
     private static bool Measure(object? value, Budget budget, int depth)
     {
-        switch (value)
-        {
-            case null:
-                return budget.Take(4);
-            case string text:
-                return budget.Take(text.Length + 2L);
-            case byte[] bytes:
-                return budget.Take((bytes.Length + 2L) / 3 * 4 + 2);
-            case bool or char or byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal
-                or DateTime or DateTimeOffset or TimeSpan or Guid or Enum or DateOnly or TimeOnly:
-                return budget.Take(ScalarBytes);
-            case JsonElement element:
-                return budget.Take(RawLength(element));
-            case JsonDocument document:
-                return budget.Take(RawLength(document.RootElement));
-        }
+        if (LeafBytes(value) is { } leaf)
+            return budget.Take(leaf);
 
         if (depth >= MaxDepth)
             return budget.Take(ScalarBytes);
 
-        switch (value)
+        return value switch
         {
-            case JsonValue jsonValue:
-                return jsonValue.TryGetValue<string>(out var jsonText) ? budget.Take(jsonText.Length + 2L) : budget.Take(ScalarBytes);
-            case JsonObject jsonObject:
-            {
-                if (!budget.Take(2))
-                    return false;
-                foreach (var (key, member) in jsonObject)
-                {
-                    if (!budget.Take(key.Length + 4L) || !Measure(member, budget, depth + 1))
-                        return false;
-                }
+            JsonValue jsonValue => budget.Take(jsonValue.TryGetValue<string>(out var jsonText) ? jsonText.Length + 2L : ScalarBytes),
+            JsonObject jsonObject => MeasureObject(jsonObject, budget, depth),
+            IDictionary map => MeasureMap(map, budget, depth),
+            IEnumerable items => MeasureItems(items, budget, depth),
+            _ => budget.Take(ScalarBytes)
+        };
+    }
 
-                return true;
-            }
-            case IDictionary map:
-            {
-                if (!budget.Take(2))
-                    return false;
-                foreach (DictionaryEntry entry in map)
-                {
-                    if (!budget.Take((entry.Key?.ToString()?.Length ?? 4) + 4) || !Measure(entry.Value, budget, depth + 1))
-                        return false;
-                }
+    private static long? LeafBytes(object? value) => value switch
+    {
+        null => 4,
+        string text => text.Length + 2L,
+        byte[] bytes => (bytes.Length + 2L) / 3 * 4 + 2,
+        bool or char or byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal
+            or DateTime or DateTimeOffset or TimeSpan or Guid or Enum or DateOnly or TimeOnly => ScalarBytes,
+        JsonElement element => RawLength(element),
+        JsonDocument document => RawLength(document.RootElement),
+        _ => null
+    };
 
-                return true;
-            }
-            case IEnumerable items:
-            {
-                if (!budget.Take(2))
-                    return false;
-                foreach (var item in items)
-                {
-                    if (!budget.Take(1) || !Measure(item, budget, depth + 1))
-                        return false;
-                }
-
-                return true;
-            }
-            default:
-                // A host type of no known shape is not written out here (that would run its getters and cost a
-                // serialisation per node); it counts as one scalar. Strings, collections and JSON — what an expression
-                // or a loop can grow — are counted in full.
-                return budget.Take(ScalarBytes);
+    private static bool MeasureObject(JsonObject jsonObject, Budget budget, int depth)
+    {
+        if (!budget.Take(2))
+            return false;
+        foreach (var (key, member) in jsonObject)
+        {
+            if (!budget.Take(key.Length + 4L) || !Measure(member, budget, depth + 1))
+                return false;
         }
+
+        return true;
+    }
+
+    private static bool MeasureMap(IDictionary map, Budget budget, int depth)
+    {
+        if (!budget.Take(2))
+            return false;
+        foreach (DictionaryEntry entry in map)
+        {
+            if (!budget.Take((entry.Key?.ToString()?.Length ?? 4) + 4) || !Measure(entry.Value, budget, depth + 1))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool MeasureItems(IEnumerable items, Budget budget, int depth)
+    {
+        if (!budget.Take(2))
+            return false;
+        foreach (var item in items)
+        {
+            if (!budget.Take(1) || !Measure(item, budget, depth + 1))
+                return false;
+        }
+
+        return true;
     }
 
     private static long RawLength(JsonElement element)

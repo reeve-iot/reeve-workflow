@@ -13,86 +13,124 @@ public sealed class TryCatchBlock : IWorkflowBlockPlugin
         if (context.SubCanvasExecutor is null)
             throw new InvalidOperationException("TryCatch block requires a SubCanvasExecutor.");
 
-        var merged = new Dictionary<string, object?>();
-        var caughtError = false;
-        string? errorMessage = null;
+        var outcome = new Outcome();
 
         var tryResult = await context.SubCanvasExecutor.TryExecuteAsync("Try", inputs, cancellationToken).ConfigureAwait(false);
-        foreach (var kvp in tryResult.Outputs) merged[kvp.Key] = kvp.Value;
-
-        SubCanvasError? catchError = null;
-        SubCanvasError? finallyError = null;
-        SubCanvasRethrowException? catchRethrow = null;
-        SubCanvasRethrowException? finallyRethrow = null;
+        outcome.Merge(tryResult);
 
         try
         {
-            if (tryResult.Error != null)
-            {
-                caughtError = true;
-                errorMessage = tryResult.Error.Message;
-
-                var catchInputs = new Dictionary<string, object?>(inputs)
-                {
-                    ["Code"] = tryResult.Error.Code,
-                    ["Category"] = tryResult.Error.Category,
-                    ["Message"] = tryResult.Error.Message,
-                    ["ExceptionType"] = tryResult.Error.ExceptionType,
-                    ["FailedNodeId"] = tryResult.Error.FailedNodeId,
-                    ["FailedBlockTypeId"] = tryResult.Error.FailedBlockTypeId
-                };
-
-                try
-                {
-                    var catchResult = await context.SubCanvasExecutor.TryExecuteAsync("Catch", catchInputs, cancellationToken).ConfigureAwait(false);
-                    foreach (var kvp in catchResult.Outputs) merged[kvp.Key] = kvp.Value;
-                    catchError = catchResult.Error;
-                }
-                catch (SubCanvasRethrowException rethrow)
-                {
-                    catchRethrow = rethrow;
-                }
-            }
+            await RunCatchAsync(context.SubCanvasExecutor, inputs, tryResult, outcome, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            try
-            {
-                var finallyResult = await context.SubCanvasExecutor.TryExecuteAsync("Finally", inputs, cancellationToken).ConfigureAwait(false);
-                foreach (var kvp in finallyResult.Outputs) merged[kvp.Key] = kvp.Value;
-                finallyError = finallyResult.Error;
-            }
-            catch (SubCanvasRethrowException rethrow)
-            {
-                finallyRethrow = rethrow;
-            }
+            await RunFinallyAsync(context.SubCanvasExecutor, inputs, outcome, cancellationToken).ConfigureAwait(false);
         }
 
-        var finallyFailed = finallyError != null || finallyRethrow != null;
-        if (catchRethrow != null && !finallyFailed)
-            throw catchRethrow;
-        if (finallyRethrow != null && catchRethrow == null && catchError == null && tryResult.Error == null)
-            throw finallyRethrow;
+        RethrowAlone(outcome, tryResult);
+        ThrowUnhandled(outcome, tryResult);
 
+        outcome.Merged["CaughtError"] = outcome.CaughtError;
+        outcome.Merged["ErrorMessage"] = outcome.ErrorMessage ?? "";
+        return outcome.Merged;
+    }
+
+    private static async Task RunCatchAsync(
+        ISubCanvasExecutor executor, IReadOnlyDictionary<string, object?> inputs, SubCanvasResult tryResult, Outcome outcome,
+        CancellationToken cancellationToken)
+    {
+        if (tryResult.Error == null)
+            return;
+
+        outcome.CaughtError = true;
+        outcome.ErrorMessage = tryResult.Error.Message;
+
+        var catchInputs = new Dictionary<string, object?>(inputs)
+        {
+            ["Code"] = tryResult.Error.Code,
+            ["Category"] = tryResult.Error.Category,
+            ["Message"] = tryResult.Error.Message,
+            ["ExceptionType"] = tryResult.Error.ExceptionType,
+            ["FailedNodeId"] = tryResult.Error.FailedNodeId,
+            ["FailedBlockTypeId"] = tryResult.Error.FailedBlockTypeId
+        };
+
+        try
+        {
+            var catchResult = await executor.TryExecuteAsync("Catch", catchInputs, cancellationToken).ConfigureAwait(false);
+            outcome.Merge(catchResult);
+            outcome.CatchError = catchResult.Error;
+        }
+        catch (SubCanvasRethrowException rethrow)
+        {
+            outcome.CatchRethrow = rethrow;
+        }
+    }
+
+    private static async Task RunFinallyAsync(
+        ISubCanvasExecutor executor, IReadOnlyDictionary<string, object?> inputs, Outcome outcome, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var finallyResult = await executor.TryExecuteAsync("Finally", inputs, cancellationToken).ConfigureAwait(false);
+            outcome.Merge(finallyResult);
+            outcome.FinallyError = finallyResult.Error;
+        }
+        catch (SubCanvasRethrowException rethrow)
+        {
+            outcome.FinallyRethrow = rethrow;
+        }
+    }
+
+    private static void RethrowAlone(Outcome outcome, SubCanvasResult tryResult)
+    {
+        var finallyFailed = outcome.FinallyError != null || outcome.FinallyRethrow != null;
+        if (outcome.CatchRethrow != null && !finallyFailed)
+            throw outcome.CatchRethrow;
+        if (outcome.FinallyRethrow != null && outcome.CatchRethrow == null && outcome.CatchError == null && tryResult.Error == null)
+            throw outcome.FinallyRethrow;
+    }
+
+    private static void ThrowUnhandled(Outcome outcome, SubCanvasResult tryResult)
+    {
+        var finallyFailed = outcome.FinallyError != null || outcome.FinallyRethrow != null;
         var unhandled = new List<Exception>();
 
-        if (tryResult.Error != null && (catchError != null || catchRethrow != null || finallyFailed))
+        if (tryResult.Error != null && (outcome.CatchError != null || outcome.CatchRethrow != null || finallyFailed))
             unhandled.Add(ToException(tryResult.Error));
 
-        if (catchError != null)
-            unhandled.Add(ToException(catchError));
+        if (outcome.CatchError != null)
+            unhandled.Add(ToException(outcome.CatchError));
 
-        if (finallyError != null)
-            unhandled.Add(ToException(finallyError));
-        else if (finallyRethrow != null)
-            unhandled.Add(finallyRethrow);
+        if (outcome.FinallyError != null)
+            unhandled.Add(ToException(outcome.FinallyError));
+        else if (outcome.FinallyRethrow != null)
+            unhandled.Add(outcome.FinallyRethrow);
 
         if (unhandled.Count > 0)
             throw new AggregateException("TryCatch block completed with unhandled sub-canvas errors.", unhandled);
+    }
 
-        merged["CaughtError"] = caughtError;
-        merged["ErrorMessage"] = errorMessage ?? "";
-        return merged;
+    private sealed class Outcome
+    {
+        public Dictionary<string, object?> Merged { get; } = [];
+
+        public bool CaughtError { get; set; }
+
+        public string? ErrorMessage { get; set; }
+
+        public SubCanvasError? CatchError { get; set; }
+
+        public SubCanvasError? FinallyError { get; set; }
+
+        public SubCanvasRethrowException? CatchRethrow { get; set; }
+
+        public SubCanvasRethrowException? FinallyRethrow { get; set; }
+
+        public void Merge(SubCanvasResult result)
+        {
+            foreach (var kvp in result.Outputs) Merged[kvp.Key] = kvp.Value;
+        }
     }
 
     private static WorkflowNodeExecutionException ToException(SubCanvasError error) =>
