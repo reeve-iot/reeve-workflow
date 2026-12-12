@@ -109,6 +109,13 @@ version number. Removing or renaming a public member is a major change.
   control) instead of one conditional chain, and works out the text an expression mode writes in a helper instead of
   inside the mode handler. What the editor draws, writes and its props are unchanged.
 
+### Fixed
+
+- The mapping dialog shows a stored object literal of a port with no declared type as its JSON text instead of
+  `[object Object]`, and saving without an edit keeps the object.
+- The literal field in the mapping dialog keeps its focus and caret when the port's type changes from a text type to
+  a JSON type while the user is typing.
+
 ## [1.3.5] - 2026-12-11
 
 ### Fixed

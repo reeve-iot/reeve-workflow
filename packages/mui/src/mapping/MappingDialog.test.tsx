@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { BlockTypeDescriptor, PortInfo, WorkflowDefinition, WorkflowEditorStore, WorkflowNode, WorkflowReferenceResolver } from '@reeve-iot/workflow-core'
 import {
@@ -357,6 +357,48 @@ describe('MappingDialog', () => {
       edges: [{ id: 'e1', sourceNodeId: 's', targetNodeId: WORKFLOW_OUTPUT_NODE_ID, mappings: {} }],
     }, {}, undefined, (s) => { s.getState().setWorkflowParams([], [{ name: 'Answer', displayName: 'Answer', type: 'Number', isRequired: true }]) })
     expect(rowNames()).toEqual(['Answer *(Number)'])
+  })
+
+  it('shows a stored object literal of a port without a type as JSON and keeps it on save', async () => {
+    const user = userEvent.setup()
+    const dynamic: BlockTypeDescriptor = { blockTypeId: 'Dyn', displayName: 'Dyn', inputs: [], outputs: [], hasDynamicPorts: true }
+    const view = open(
+      {
+        nodes: [at('s', 'Source'), at('t', 'Dyn', { configuration: { InputPorts: JSON.stringify([{ name: 'Alpha' }]) } })],
+        edges: [{ id: 'e1', sourceNodeId: 's', targetNodeId: 't', mappings: { Alpha: { type: 'literal', literalValue: { a: 1 } } } }],
+      },
+      {},
+      [source, dynamic],
+    )
+    expect(screen.getByLabelText('Alpha literal')).toHaveValue('{"a":1}')
+    await user.click(screen.getByRole('button', { name: 'Save Mappings' }))
+    expect(mappingsOf(view)).toEqual({ Alpha: { type: 'literal', literalValue: { a: 1 } } })
+  })
+
+  it('keeps the focused literal field and its text when the port type changes from a text kind to json', async () => {
+    const user = userEvent.setup()
+    const typed = (type: string): BlockTypeDescriptor => ({
+      ...target, inputs: target.inputs.map((input) => (input.name === 'Value' ? { ...input, type } : input)),
+    })
+    const view = renderInEditor(<MappingDialog edgeId="e1" onClose={vi.fn()} />, {
+      portTypes: createPortTypeRegistry([...BUILTIN_PORT_TYPES, { name: 'Label', literal: { gradedAs: 'String' } }]),
+      preload: (store) => {
+        store.getState().setBlockTypes([source, typed('Label')])
+        store.getState().loadWorkflow({
+          ...pair(),
+          edges: [{ id: 'e1', sourceNodeId: 's', targetNodeId: 't', mappings: { Value: { type: 'literal', literalValue: 'ab' } } }],
+        })
+      },
+    })
+    const field = screen.getByLabelText('Value literal')
+    await user.click(field)
+    await user.type(field, 'c')
+    expect(field).toHaveFocus()
+    act(() => { view.editor().getState().setBlockTypes([source, typed('Json')]) })
+    const after = screen.getByLabelText('Value literal')
+    expect(after).toBe(field)
+    expect(after).toBe(document.activeElement)
+    expect(after).toHaveValue('"abc"')
   })
 })
 

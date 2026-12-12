@@ -205,7 +205,7 @@ function AllowedLiteralSelect({ input, value, ctx }: MappingCellProps & { value:
   return (
     <FormControl fullWidth size="small">
       <Select
-        value={String(value ?? '')}
+        value={storedText(value)}
         inputProps={{ 'aria-label': `${input.displayName} literal` }}
         onChange={(e) => { ctx.change(input.name, 'literalValue', e.target.value) }}
       >
@@ -220,7 +220,7 @@ function PlainTextLiteral({ input, value, ctx }: MappingCellProps & { value: unk
   return (
     <TextField
       fullWidth size="small" multiline rows={4} placeholder="Literal value"
-      value={String(value ?? '')}
+      value={storedText(value)}
       helperText={input.type !== undefined && namesTypeParameter(input.type)
         ? 'The type of this input is not chosen yet; the value is checked once it is.' : undefined}
       slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal` } }}
@@ -269,19 +269,6 @@ function NumberLiteralField({ input, ctx }: MappingCellProps) {
   )
 }
 
-function JsonLiteralField({ input, ctx }: MappingCellProps) {
-  return (
-    <TextField
-      fullWidth size="small" multiline rows={4} placeholder="[1, 2, 3]"
-      value={ctx.jsonTextOf(input)}
-      error={ctx.refusalOf(input) !== ''}
-      helperText={ctx.refusalOf(input) || undefined}
-      slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal`, style: { fontFamily: 'monospace', fontSize: 11 } } }}
-      onChange={(e) => { ctx.changeJson(input, e.target.value) }}
-    />
-  )
-}
-
 function ValueLiteralEditor({ input, kind, ctx }: MappingCellProps & { kind: LiteralCellKind }) {
   const refusedAs = ctx.storedRefusalOf(input)
   if (refusedAs !== undefined) {
@@ -293,16 +280,6 @@ function ValueLiteralEditor({ input, kind, ctx }: MappingCellProps & { kind: Lit
     )
   }
   if (kind === 'number') return <NumberLiteralField input={input} ctx={ctx} />
-  if (kind === 'text') {
-    return (
-      <TextField
-        fullWidth size="small" multiline rows={4} placeholder="Literal value"
-        value={storedText(ctx.valueStored(input))}
-        slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal` } }}
-        onChange={(e) => { ctx.change(input.name, 'literalValue', e.target.value) }}
-      />
-    )
-  }
   if (kind === 'none') {
     return (
       <Typography variant="caption" color="textSecondary" data-testid={`literal-none-${input.name}`}>
@@ -320,7 +297,20 @@ function ValueLiteralEditor({ input, kind, ctx }: MappingCellProps & { kind: Lit
       />
     )
   }
-  return <JsonLiteralField input={input} ctx={ctx} />
+  const isText = kind === 'text'
+  return (
+    <TextField
+      fullWidth size="small" multiline rows={4} placeholder={isText ? 'Literal value' : '[1, 2, 3]'}
+      value={isText ? storedText(ctx.valueStored(input)) : ctx.jsonTextOf(input)}
+      error={ctx.refusalOf(input) !== ''}
+      helperText={ctx.refusalOf(input) || undefined}
+      slotProps={{ htmlInput: { 'aria-label': `${input.displayName} literal`, style: isText ? undefined : { fontFamily: 'monospace', fontSize: 11 } } }}
+      onChange={(e) => {
+        if (isText) ctx.change(input.name, 'literalValue', e.target.value)
+        else ctx.changeJson(input, e.target.value)
+      }}
+    />
+  )
 }
 
 function LiteralModeEditor({ input, kind, ctx }: MappingCellProps & { kind: LiteralCellKind }) {
