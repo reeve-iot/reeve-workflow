@@ -217,6 +217,11 @@ Keep a pull request to one concern: a refactor and a behaviour change in the sam
 change (renaming an export, changing a signature, renaming a canonical port type) needs a major version and a
 `CHANGELOG.md` entry with the steps an adopter must take. Add a `CHANGELOG.md` entry for any user-visible change.
 
+CodeRabbit reviews a pull request once, when it is opened against `main` or a `release/` branch. Later pushes are not
+reviewed automatically: comment `@coderabbitai review` to review the commits since the last review, or
+`@coderabbitai full review` to review the whole change again. Renovate's pull requests are skipped. Its settings live
+in `.coderabbit.yaml`.
+
 ## Dependency updates
 
 [Renovate](https://github.com/apps/renovate) reads `renovate.json` and opens grouped pull requests for npm, NuGet and
