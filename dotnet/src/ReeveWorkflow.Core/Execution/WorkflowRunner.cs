@@ -227,7 +227,7 @@ public sealed partial class WorkflowRunner(
         Guid executionId, bool recordLogEntries, List<WorkflowExecutionLogEntry> logEntries,
         List<WorkflowExecutionStep> executionSteps)
     {
-        ending = await WorkflowRunEndings.EndRowAsync(ending, stateStore, stateExecutionId, options.ReplicaId, logger)
+        ending = await WorkflowRunEndings.EndRowAsync(ending, stateStore, stateExecutionId, executionLog.WorkflowId, options.ReplicaId, logger)
             .ConfigureAwait(false);
 
         if (ending.ClosesWaits)

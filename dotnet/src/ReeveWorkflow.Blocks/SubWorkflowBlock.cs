@@ -149,12 +149,23 @@ public class SubWorkflowBlock : IWorkflowBlockPlugin
             var childOutcome = new WorkflowSubRunOutcome();
             using var outcomeScope = WorkflowSubRunOutcomeScope.Push(childOutcome);
             var arguments = inputs.Where(input => input.Key != "WorkflowId").ToDictionary(input => input.Key, input => input.Value);
-            var outputs = await engine.ExecuteAsync(
-                workflowId,
-                fire: null,
-                inputParameters: arguments,
-                parentExecutionId: context.ExecutionId,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            IReadOnlyDictionary<string, object?> outputs;
+            try
+            {
+                outputs = await engine.ExecuteAsync(
+                    workflowId,
+                    fire: null,
+                    inputParameters: arguments,
+                    parentExecutionId: context.ExecutionId,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (
+                ex is WorkflowRunTimedOutException or WorkflowRunCancelledException && !cancellationToken.IsCancellationRequested)
+            {
+                throw new WorkflowNodeExecutionException(
+                    $"Sub-workflow '{workflowId}' did not finish: {ex.Message}",
+                    context.NodeId ?? string.Empty, SubWorkflowBlockTypeId, ex);
+            }
 
             if (childOutcome is { Reported: true, Parked: true })
             {

@@ -281,6 +281,9 @@ public sealed record WorkflowRunEnding
         Error = lost
     };
 
+    internal WorkflowRunEnding CancelledElsewhere(Guid workflowId, Guid stateExecutionId) =>
+        RowCancelled(new WorkflowRunCancelledException(workflowId, stateExecutionId, Error));
+
     private static WorkflowRunEnding RowCancelled(WorkflowRunCancelledException cancelled) => new()
     {
         Phase = WorkflowRunPhase.Cancelled,

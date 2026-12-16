@@ -211,8 +211,9 @@ recovery off and no handover, cannot carry a run across a restart mid-run: the r
 **Cause.** The run's row stopped being this replica's while it was running or sleeping the run. The reason says
 how: `ReclaimedByPeer` (a peer presumed this replica dead and took the run over), `Released` (the row names no
 replica: handed over on a stop, or written by a host that names none), `StatusMoved` (completed or failed
-by something else), `Cancelled` (the row was cancelled; a run whose own row is cancelled ends cancelled and its caller
-sees `WorkflowRunCancelledException`, so this value reaches a caller only from a child run), `RowMissing` (the row is
+by something else, or in a live status other than the write required), `Cancelled` (the row was cancelled; a run
+whose own row is cancelled ends cancelled and its caller sees `WorkflowRunCancelledException`, so a caller never sees
+this value), `RowMissing` (the row is
 gone), or `Unknown`. `ReclaimedByPeer` usually means this replica's
 heartbeat stalled past `Recovery.AbandonedAfter`.
 

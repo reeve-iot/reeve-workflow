@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Blocks;
 using ReeveWorkflow.AspNetCore;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
@@ -36,6 +37,7 @@ public sealed class ExecuteEndedElsewhereEndpointTests : IAsyncLifetime
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.SetMinimumLevel(LogLevel.Error);
         builder.WebHost.UseSetting("urls", "http://127.0.0.1:0");
+        builder.Services.AddStandardWorkflowBlocks();
         builder.Services.AddSingleton<IWorkflowBlockFactory>(hold);
         builder.Services.AddWorkflows(options =>
             {
@@ -80,6 +82,45 @@ public sealed class ExecuteEndedElsewhereEndpointTests : IAsyncLifetime
         using var answered = await response.WaitAsync(Patience);
         answered.StatusCode.Should().Be((HttpStatusCode)499);
         await hold.Stopped.Task.WaitAsync(Patience);
+        var row = await RowOfAsync(id);
+        row.Status.Should().Be(WorkflowRunStateStatus.Cancelled);
+        row.FailureReason.Should().Be("cancelled by the user");
+        (await JournalStatusOfAsync(id)).Should().Be(WorkflowExecutionStatus.Running,
+            "the row names the entry, so whoever cancelled the row closes it");
+    }
+
+    [Fact]
+    public async Task A_parent_whose_child_run_timed_out_fails_its_node_and_answers_200_with_no_outputs()
+    {
+        var child = await SeedAsync(timeoutSeconds: 1);
+        var parent = await SeedAsync(timeoutSeconds: null, CallGraph(child));
+
+        using var answered = await client.PostAsync($"/api/workflows/{parent}/execute", null).WaitAsync(Patience);
+
+        answered.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await answered.Content.ReadAsStringAsync());
+        body.RootElement.EnumerateObject().Should().BeEmpty();
+        (await JournalStatusOfAsync(child)).Should().Be(WorkflowExecutionStatus.TimedOut);
+        (await JournalStatusOfAsync(parent)).Should().Be(WorkflowExecutionStatus.Failed);
+    }
+
+    [Fact]
+    public async Task A_parent_whose_child_run_was_cancelled_in_the_store_fails_its_node_and_answers_200_with_no_outputs()
+    {
+        var child = await SeedAsync(timeoutSeconds: null);
+        var parent = await SeedAsync(timeoutSeconds: null, CallGraph(child));
+
+        var response = client.PostAsync($"/api/workflows/{parent}/execute", null);
+        await hold.Entered.Task.WaitAsync(Patience);
+        await CancelRowAsync(child);
+
+        using var answered = await response.WaitAsync(Patience);
+        answered.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await answered.Content.ReadAsStringAsync());
+        body.RootElement.EnumerateObject().Should().BeEmpty();
+        (await JournalStatusOfAsync(child)).Should().Be(WorkflowExecutionStatus.Running,
+            "the child row names its entry, so whoever cancelled the row closes it");
+        (await JournalStatusOfAsync(parent)).Should().Be(WorkflowExecutionStatus.Failed);
     }
 
     [Fact]
@@ -95,6 +136,24 @@ public sealed class ExecuteEndedElsewhereEndpointTests : IAsyncLifetime
         await hold.Stopped.Task.WaitAsync(Patience);
     }
 
+    private async Task<WorkflowRunStateRow> RowOfAsync(Guid workflowId)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IWorkflowRunStateStore>();
+        var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+        var rowId = await db.WorkflowExecutionStates.AsNoTracking()
+            .Where(state => state.WorkflowId == workflowId).Select(state => state.ExecutionId).SingleAsync();
+        return (await store.GetAsync(rowId, CancellationToken.None))!;
+    }
+
+    private async Task<WorkflowExecutionStatus> JournalStatusOfAsync(Guid workflowId)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+        return await db.WorkflowExecutionLogs.AsNoTracking()
+            .Where(log => log.WorkflowId == workflowId).Select(log => log.Status).SingleAsync();
+    }
+
     private async Task CancelRowAsync(Guid workflowId)
     {
         await using var scope = app.Services.CreateAsyncScope();
@@ -106,13 +165,13 @@ public sealed class ExecuteEndedElsewhereEndpointTests : IAsyncLifetime
             .Should().BeTrue();
     }
 
-    private async Task<Guid> SeedAsync(int? timeoutSeconds)
+    private async Task<Guid> SeedAsync(int? timeoutSeconds, string? graph = null)
     {
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
         var workflow = new Workflow(Guid.NewGuid(), "wf", null, Owner, T0, executionTimeoutSeconds: timeoutSeconds);
         var version = new WorkflowVersion(
-            Guid.NewGuid(), workflow.Id, 1, Graph(), null, null, Owner, T0, isPublished: true);
+            Guid.NewGuid(), workflow.Id, 1, graph ?? Graph(), null, null, Owner, T0, isPublished: true);
         db.Workflows.Add(workflow);
         db.WorkflowVersions.Add(version);
         await db.SaveChangesAsync();
@@ -122,6 +181,16 @@ public sealed class ExecuteEndedElsewhereEndpointTests : IAsyncLifetime
     }
 
     private static readonly object Position = new { x = 0, y = 0 };
+
+    private static string CallGraph(Guid child) => JsonSerializer.Serialize(new
+    {
+        nodes = new object[]
+        {
+            new { id = "start", blockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId, position = Position, configuration = new { } },
+            new { id = "call", blockTypeId = "SubWorkflow", position = Position, configuration = new { WorkflowId = child.ToString() } }
+        },
+        edges = new object[] { new { id = "e", sourceNodeId = "start", targetNodeId = "call", mappings = new { } } }
+    });
 
     private static string Graph() => JsonSerializer.Serialize(new
     {

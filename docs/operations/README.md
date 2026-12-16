@@ -192,7 +192,10 @@ are private to their creator: "not there" and "not yours" both answer 404.
 | 503 with `Retry-After: 5` | A resolver, an admission policy or a store did not answer and may answer later. The five seconds are fixed. |
 
 A run whose row was cancelled in the store while a block ran is stopped within one `RunHeartbeatInterval` of the
-cancel (ten seconds by default), and its row is left as the canceller wrote it. A row that moved to any other status
+cancel (ten seconds by default) when the heartbeat is on and a `RunRecoveryStore` is set; otherwise at its next row
+write or sleep poll. Its row is left as the canceller wrote it, and whoever writes a row `Cancelled` closes the journal
+entry the row names (`WorkflowRunResumer.CloseEntryAsync`): the run leaves that entry open for the canceller and closes
+it itself only when the row does not name it. A row that moved to any other status
 under a running run (completed or failed by someone else, reclaimed by a peer, released, deleted) is not a cancel: the
 run stops with `WorkflowRunOwnershipLostException` and the caller sees an error.
 
