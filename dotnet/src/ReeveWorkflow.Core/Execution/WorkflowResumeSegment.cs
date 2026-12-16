@@ -218,7 +218,7 @@ internal sealed class WorkflowResumeSegment(
         if (delayMs > 0)
             await Task.Delay(delayMs, segmentToken).ConfigureAwait(false);
         if (timeoutSeconds is > 0)
-            attempt.TimeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds.Value));
+            attempt.TimeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds.Value), options.TimeProvider ?? TimeProvider.System);
         attempt.Source = CancellationTokenSource.CreateLinkedTokenSource(
             segmentToken, attempt.TimeoutSource?.Token ?? CancellationToken.None);
     }

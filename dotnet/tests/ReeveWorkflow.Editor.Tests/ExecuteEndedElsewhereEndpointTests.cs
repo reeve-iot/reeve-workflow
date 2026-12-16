@@ -23,8 +23,12 @@ public sealed class ExecuteEndedElsewhereEndpointTests : IAsyncLifetime
     private static readonly Guid Owner = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly DateTimeOffset T0 = DateTimeOffset.Parse("2026-09-24T12:00:00Z");
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan TimeoutPatience = TimeSpan.FromSeconds(10);
+    private const int RunTimeoutSeconds = 20;
 
     private readonly HoldBlock hold = new();
+    private readonly SwitchableClock engineClock = new();
+    private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider clock = new(T0);
     private SqliteConnection connection = null!;
     private WebApplication app = null!;
     private HttpClient client = null!;
@@ -39,6 +43,7 @@ public sealed class ExecuteEndedElsewhereEndpointTests : IAsyncLifetime
         builder.WebHost.UseSetting("urls", "http://127.0.0.1:0");
         builder.Services.AddStandardWorkflowBlocks();
         builder.Services.AddSingleton<IWorkflowBlockFactory>(hold);
+        builder.Services.AddSingleton<TimeProvider>(engineClock);
         builder.Services.AddWorkflows(options =>
             {
                 options.ConfigureDbContext(db => db.UseSqlite(connection));
@@ -92,11 +97,15 @@ public sealed class ExecuteEndedElsewhereEndpointTests : IAsyncLifetime
     [Fact]
     public async Task A_parent_whose_child_run_timed_out_fails_its_node_and_answers_200_with_no_outputs()
     {
-        var child = await SeedAsync(timeoutSeconds: 1);
+        engineClock.Use(clock);
+        var child = await SeedAsync(timeoutSeconds: RunTimeoutSeconds);
         var parent = await SeedAsync(timeoutSeconds: null, CallGraph(child));
 
-        using var answered = await client.PostAsync($"/api/workflows/{parent}/execute", null).WaitAsync(Patience);
+        var response = client.PostAsync($"/api/workflows/{parent}/execute", null);
+        await hold.Entered.Task.WaitAsync(Patience);
+        clock.Advance(TimeSpan.FromSeconds(RunTimeoutSeconds));
 
+        using var answered = await response.WaitAsync(TimeoutPatience);
         answered.StatusCode.Should().Be(HttpStatusCode.OK);
         using var body = JsonDocument.Parse(await answered.Content.ReadAsStringAsync());
         body.RootElement.EnumerateObject().Should().BeEmpty();
@@ -126,10 +135,14 @@ public sealed class ExecuteEndedElsewhereEndpointTests : IAsyncLifetime
     [Fact]
     public async Task A_run_the_workflow_timeout_stopped_answers_200_with_no_outputs()
     {
-        var id = await SeedAsync(timeoutSeconds: 1);
+        engineClock.Use(clock);
+        var id = await SeedAsync(timeoutSeconds: RunTimeoutSeconds);
 
-        using var answered = await client.PostAsync($"/api/workflows/{id}/execute", null).WaitAsync(Patience);
+        var response = client.PostAsync($"/api/workflows/{id}/execute", null);
+        await hold.Entered.Task.WaitAsync(Patience);
+        clock.Advance(TimeSpan.FromSeconds(RunTimeoutSeconds));
 
+        using var answered = await response.WaitAsync(TimeoutPatience);
         answered.StatusCode.Should().Be(HttpStatusCode.OK);
         using var body = JsonDocument.Parse(await answered.Content.ReadAsStringAsync());
         body.RootElement.EnumerateObject().Should().BeEmpty();
@@ -201,6 +214,22 @@ public sealed class ExecuteEndedElsewhereEndpointTests : IAsyncLifetime
         },
         edges = new object[] { new { id = "e", sourceNodeId = "start", targetNodeId = "hold", mappings = new { } } }
     });
+
+    private sealed class SwitchableClock : TimeProvider
+    {
+        private volatile TimeProvider inner = System;
+
+        public void Use(TimeProvider clock) => inner = clock;
+
+        public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
+
+        public override long GetTimestamp() => inner.GetTimestamp();
+
+        public override long TimestampFrequency => inner.TimestampFrequency;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            inner.CreateTimer(callback, state, dueTime, period);
+    }
 
     private sealed class HoldBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
     {

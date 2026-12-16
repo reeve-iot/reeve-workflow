@@ -30,6 +30,9 @@ version number. Removing or renaming a public member is a major change.
   whoever cancelled the row where the row names it, and closed as cancelled otherwise.
 - A sleeping run whose row was cancelled in the store, and a run whose workflow was torn down, now throw
   `WorkflowRunCancelledException` instead of a plain `OperationCanceledException`.
+- The workflow's own timeout, for a run and for a run resumed after a suspension, now follows the `TimeProvider` the host
+  registers, as node timeouts and the run heartbeat already did. A host with a fake clock now drives it; without one
+  it still counts real time.
 
 ### Upgrading
 
