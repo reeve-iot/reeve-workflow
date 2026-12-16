@@ -678,8 +678,9 @@ public sealed record WorkflowEngineSettings
     /// <summary>How long an unused coordinator is retained before the engine drops it.</summary>
     public TimeSpan CoordinatorIdleTimeout { get; init; } = TimeSpan.FromMinutes(30);
 
-    /// <summary>Clock used for coordinator retention, a node's deadline and retry backoff, and an in-process sleep,
-    /// primarily for deterministic hosts and tests. Reaches the graph walk and the sleeper.</summary>
+    /// <summary>Clock used for coordinator retention, a node's deadline and retry backoff, an in-process sleep and the
+    /// instant <c>${now}</c> reads during a walk, primarily for deterministic hosts and tests. Reaches the graph walk and
+    /// the sleeper.</summary>
     public TimeProvider? TimeProvider { get; init; }
 
     /// <summary>How much of a run's steps to record.</summary>

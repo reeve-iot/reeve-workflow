@@ -97,7 +97,7 @@ public partial class ExecutorBenchmarks
             return inputs;
 
         var scope = WorkflowGraphExecutor.EvaluationScope(
-            new Dictionary<ReeveWorkflow.Core.Expressions.HelperPath, object?>(), executedOutputs!, runParameters, TimeZoneInfo.Utc, null, null);
+            new Dictionary<ReeveWorkflow.Core.Expressions.HelperPath, object?>(), executedOutputs!, runParameters, TimeZoneInfo.Utc, null, null, Now);
         WorkflowGraphExecutor.EvaluateExpressionInputs(inputs, targetCompiled!, scope, targetRawInputs);
         return inputs;
     }

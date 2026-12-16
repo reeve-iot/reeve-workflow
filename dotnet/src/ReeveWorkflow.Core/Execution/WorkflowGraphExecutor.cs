@@ -76,6 +76,8 @@ public sealed class WorkflowGraphExecutor
 
     internal WorkflowGraphExecutorOptions Options => _options;
 
+    internal TimeProvider Clock => _clock;
+
     internal ExecutorLoggers Loggers => _loggers;
 
     internal WorkflowActivitySource ActivitySource => _activitySource;
@@ -622,12 +624,11 @@ public sealed class WorkflowGraphExecutor
         TimeZoneInfo homeTimeZone,
         IReadOnlyCollection<ExpressionNamespaceBinding>? hostNamespaces,
         WorkflowTypeVocabulary? vocabulary,
-        DateTimeOffset? now = null)
+        DateTimeOffset now)
     {
-        var utcNow = now ?? DateTimeOffset.UtcNow;
         var builder = new ExpressionEvaluationScope.Builder()
             .Vocabulary(vocabulary ?? WorkflowTypeVocabulary.Builtin)
-            .Now(utcNow, TimeZoneInfo.ConvertTime(utcNow, homeTimeZone))
+            .Now(now, TimeZoneInfo.ConvertTime(now, homeTimeZone))
             .Helper(helperValues)
             .Previous((nodeId, output) => executedOutputs.TryGetValue(nodeId, out var outputs) && outputs.TryGetValue(output, out var value)
                 ? (true, value)
@@ -638,7 +639,7 @@ public sealed class WorkflowGraphExecutor
         return builder.Build();
     }
 
-    private static BlockExpressions BlockExpressionsFor(
+    private BlockExpressions BlockExpressionsFor(
         CompiledNode node,
         IReadOnlyDictionary<HelperPath, object?> helperValues,
         Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
@@ -646,7 +647,8 @@ public sealed class WorkflowGraphExecutor
         TimeZoneInfo homeTimeZone,
         IReadOnlyCollection<ExpressionNamespaceBinding>? hostNamespaces,
         WorkflowTypeVocabulary? vocabulary) =>
-        new(node, () => EvaluationScope(helperValues, executedOutputs, parameters, homeTimeZone, hostNamespaces, vocabulary));
+        new(node, () => EvaluationScope(
+            helperValues, executedOutputs, parameters, homeTimeZone, hostNamespaces, vocabulary, _clock.GetUtcNow()));
 
     internal static void EvaluateExpressionInputs(
         Dictionary<string, object?> inputs, CompiledNode compiledNode, ExpressionEvaluationScope scope,
@@ -822,8 +824,9 @@ public sealed class WorkflowGraphExecutorOptions
             : throw new ArgumentOutOfRangeException(nameof(value), value, "MaxNodeOutputBytes must be positive.");
     } = DefaultMaxNodeOutputBytes;
 
-    /// <summary>The clock a node's deadline and its retry backoff wait on. Null is the system clock. A parked sleep is
-    /// not on it: the waker wakes that against the store's clock.</summary>
+    /// <summary>The clock a node's deadline and its retry backoff wait on, and the instant <c>${now}</c> reads during the
+    /// walk. Null is the system clock. A parked sleep is not on it: the waker wakes that against the store's clock, and
+    /// a parked condition reads <c>${now}</c> there too.</summary>
     public TimeProvider? TimeProvider { get; init; }
 
     /// <summary>The walk's options as a deployment's settings state them. One mapping and one only: a second

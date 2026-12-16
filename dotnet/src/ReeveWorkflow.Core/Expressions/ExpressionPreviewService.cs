@@ -40,6 +40,7 @@ public sealed class ExpressionPreviewService
     private readonly bool _readsHostZone;
     private readonly TimeZoneInfo? _timeZone;
     private readonly Func<IServiceProvider, CancellationToken, Task<TimeZoneInfo>>? _resolveTimeZone;
+    private readonly TimeProvider _clock = TimeProvider.System;
     private readonly ConcurrentDictionary<string, CachedContext> _cache = new(StringComparer.Ordinal);
 
     public ExpressionPreviewService(IHelperResolver? helperResolver = null)
@@ -75,6 +76,20 @@ public sealed class ExpressionPreviewService
         _readsHostZone = true;
         _timeZone = timeZone;
         _resolveTimeZone = resolveTimeZone;
+    }
+
+    /// <summary>Creates the preview service as the zone-reading constructor does, with the clock a preview's <c>now</c>
+    /// is read from. Pass the <see cref="TimeProvider"/> the host gives its runs, so a preview reads the instant a run
+    /// would.</summary>
+    public ExpressionPreviewService(
+        IHelperResolver? helperResolver,
+        IReadOnlyList<WorkflowExpressionNamespace> namespaceRegistrations,
+        TimeZoneInfo timeZone,
+        Func<IServiceProvider, CancellationToken, Task<TimeZoneInfo>>? resolveTimeZone,
+        TimeProvider clock)
+        : this(helperResolver, namespaceRegistrations, timeZone, resolveTimeZone)
+    {
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
     }
 
     private sealed record CachedContext(ExpressionContext Context, DateTimeOffset CachedAt);
@@ -311,14 +326,14 @@ public sealed class ExpressionPreviewService
     private ExpressionContext ResolveContext(string? scope)
     {
         if (string.IsNullOrEmpty(scope) || scope == "global")
-            return new ExpressionContext(helperResolver: _helperResolver);
+            return new ExpressionContext(now: _clock.GetUtcNow(), helperResolver: _helperResolver);
 
         if (_cache.TryGetValue(scope, out var cached))
         {
             if (DateTimeOffset.UtcNow - cached.CachedAt < TimeSpan.FromMinutes(5))
-                return cached.Context;
+                return cached.Context.NowPinned ? cached.Context : cached.Context.At(_clock.GetUtcNow());
             _cache.TryRemove(scope, out _);
         }
-        return new ExpressionContext(helperResolver: _helperResolver);
+        return new ExpressionContext(now: _clock.GetUtcNow(), helperResolver: _helperResolver);
     }
 }
