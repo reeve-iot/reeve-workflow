@@ -37,6 +37,7 @@ public sealed class ExpressionContext
     private readonly ExpressionNamespaceBinding[] _hosts;
     private readonly IHelperResolver _helperResolver;
     private readonly bool _localNowPinned;
+    private readonly bool _nowPinned;
 
     /// <summary>The names of the host namespaces registered on this context.</summary>
     public IReadOnlyList<string> Namespaces { get; }
@@ -60,6 +61,7 @@ public sealed class ExpressionContext
     {
         TypeVocabulary = typeVocabulary ?? WorkflowTypeVocabulary.Builtin;
         Now = now ?? DateTimeOffset.UtcNow;
+        _nowPinned = now is not null;
         LocalNow = localNow ?? Now;
         _localNowPinned = localNow is not null;
         _helperResolver = helperResolver ?? NullHelperResolver.Instance;
@@ -83,6 +85,11 @@ public sealed class ExpressionContext
     internal IHelperResolver Helper => _helperResolver;
 
     internal bool LocalNowPinned => _localNowPinned;
+
+    internal bool NowPinned => _nowPinned;
+
+    internal ExpressionContext At(DateTimeOffset now) =>
+        new(now, _helperResolver, _localNowPinned ? LocalNow : null, _hosts, TypeVocabulary);
 
     internal ExpressionContext WithNamespaces(
         IEnumerable<ExpressionNamespaceBinding> namespaces, WorkflowTypeVocabulary? typeVocabulary = null) => new(

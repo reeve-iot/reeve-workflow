@@ -7,7 +7,12 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
-## [1.3.6] - 2026-12-16
+## [1.4.0] - 2026-12-16
+
+### Added
+
+- An `ExpressionPreviewService` constructor that takes the `TimeProvider` a preview's `${now}` is read from, beside
+  the time zone and its lookup.
 
 ### Changed
 
@@ -122,8 +127,9 @@ version number. Removing or renaming a public member is a major change.
   system clock, in a node's expression inputs and in the outputs of a resumed wait. A host whose clock is not the system
   clock, such as a test clock, used to see the clock it set in node deadlines and retry backoff but the real time in
   `${now}`.
-- The library's expression preview service reads `${now}` from the container's `TimeProvider` too, through a new
-  `ExpressionPreviewService` constructor that takes the clock.
+- The library's expression preview service reads `${now}` from the container's `TimeProvider` too, through the new
+  constructor. A context pinned with `SetContext` that was built without a `Now` reads the clock on each preview
+  instead of the instant it was built at.
 
 ### Upgrading
 

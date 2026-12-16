@@ -320,7 +320,7 @@ public sealed class ExpressionPreviewService
     /// <summary>Pin a pre-built context for a scope, for five minutes. Purely a latency optimisation.</summary>
     public void SetContext(string scope, ExpressionContext context)
     {
-        _cache[scope] = new CachedContext(context, _clock.GetUtcNow());
+        _cache[scope] = new CachedContext(context, DateTimeOffset.UtcNow);
     }
 
     private ExpressionContext ResolveContext(string? scope)
@@ -330,8 +330,8 @@ public sealed class ExpressionPreviewService
 
         if (_cache.TryGetValue(scope, out var cached))
         {
-            if (_clock.GetUtcNow() - cached.CachedAt < TimeSpan.FromMinutes(5))
-                return cached.Context;
+            if (DateTimeOffset.UtcNow - cached.CachedAt < TimeSpan.FromMinutes(5))
+                return cached.Context.NowPinned ? cached.Context : cached.Context.At(_clock.GetUtcNow());
             _cache.TryRemove(scope, out _);
         }
         return new ExpressionContext(now: _clock.GetUtcNow(), helperResolver: _helperResolver);

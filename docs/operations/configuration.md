@@ -355,8 +355,8 @@ The library's expression preview service reads local-time fields in the zone a r
 preview context pinned with its own `LocalNow` keeps it. A host that registers its own `ExpressionPreviewService`
 gets this only through the constructor that takes the zone; built with another constructor, it reads UTC. The
 library's preview service reads `${now}` from the container's `TimeProvider`, else the system clock, as a run does; a
-preview context pinned with its own `Now` keeps it. A host that registers its own service passes its clock to the
-constructor that takes one.
+context pinned with `SetContext` keeps a `Now` it was built with and reads the clock when it was built without one. A
+host that registers its own service passes its clock to the constructor that takes one.
 
 ## Options of a hand-composed engine
 

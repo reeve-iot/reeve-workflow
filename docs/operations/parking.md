@@ -144,7 +144,7 @@ as the `long` `2`. A block that reads an earlier output by type has to accept bo
 ## Parked waits
 
 Waits other than sleeps always park. A parked condition that reads `${now}` reads it on the database's clock when
-the waker evaluates it, not on the host's `TimeProvider`, as the wake time of a parked sleep does. The payload a parked run carries (its outputs so far, its position, its
+the waker evaluates it, like the wake time of a parked sleep, not on the host's `TimeProvider`. The payload a parked run carries (its outputs so far, its position, its
 variables) is capped by `WorkflowSuspensionOptions.MaxStatePayloadBytes`. A wait whose run would not fit fails
 the run at the wait, measured before the insert, rather than losing part of the run.
 

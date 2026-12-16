@@ -52,6 +52,37 @@ public sealed class WorkflowGraphExpressionClockTests
         seen.Should().Equal(HostInstant.ToUnixTimeSeconds(), HostInstant.AddHours(1).ToUnixTimeSeconds());
     }
 
+    [Fact]
+    public async Task A_resumed_waits_outputs_read_now_from_the_executors_clock()
+    {
+        var clock = new FakeTimeProvider(HostInstant);
+        var registry = new ReadingRegistry(null);
+        var executor = new WorkflowGraphExecutor(
+            registry, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance,
+            NullWorkflowNodeObserver.Instance, NullHelperResolver.Instance,
+            new WorkflowGraphExecutorOptions { TimeProvider = clock });
+        var definition = new WorkflowDefinition
+        {
+            Nodes =
+            [
+                new WorkflowNodeDefinition
+                {
+                    Id = "w", BlockTypeId = ReadingRegistry.ResumingBlockTypeId,
+                    Config = new Dictionary<string, JsonElement> { ["When"] = JsonSerializer.SerializeToElement("expr:${now.epoch}") }
+                }
+            ],
+            Edges = []
+        };
+        var node = TestPrograms.Walk(definition, registry).Required("w");
+
+        var outputs = await executor.ResumedOutputsAsync(
+            node, "{}", Guid.NewGuid(), Guid.NewGuid(), new EmptyServices(),
+            () => (new Dictionary<string, IReadOnlyDictionary<string, object?>>(), null),
+            triggerId: null, envelope: null, CancellationToken.None);
+
+        outputs!["At"].Should().Be(HostInstant.ToUnixTimeSeconds());
+    }
+
     private static async Task<IReadOnlyList<object?>> ReadingsAsync(
         WorkflowGraphExecutorOptions options, string expression, int nodes = 1, Action? afterEachNode = null)
     {
@@ -90,15 +121,20 @@ public sealed class WorkflowGraphExpressionClockTests
     private sealed class ReadingRegistry(Action? afterEachNode) : IWorkflowBlocks
     {
         public const string BlockTypeId = "test.reading";
+        public const string ResumingBlockTypeId = "test.resuming";
 
         public List<object?> Seen { get; } = [];
 
-        public IWorkflowBlockFactory? Find(string blockTypeId) =>
-            blockTypeId == BlockTypeId ? new ReadingFactory(this) : null;
+        public IWorkflowBlockFactory? Find(string blockTypeId) => blockTypeId switch
+        {
+            BlockTypeId => new ReadingFactory(this),
+            ResumingBlockTypeId => new ResumingFactory(),
+            _ => null
+        };
 
         public bool ContainsPrivilegedBlock(string? definitionJson) => false;
 
-        public IReadOnlyCollection<IWorkflowBlockFactory> GetAll() => [new ReadingFactory(this)];
+        public IReadOnlyCollection<IWorkflowBlockFactory> GetAll() => [new ReadingFactory(this), new ResumingFactory()];
 
         public void Record(object? reading)
         {
@@ -126,6 +162,28 @@ public sealed class WorkflowGraphExpressionClockTests
             registry.Record(inputs.TryGetValue("reading", out var reading) ? reading : "<absent>");
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
         }
+    }
+
+    private sealed class ResumingFactory : IWorkflowBlockFactory
+    {
+        public string BlockTypeId => ReadingRegistry.ResumingBlockTypeId;
+        public string DisplayName => "Resuming";
+        public string Description => "Reads an expression when its wait resumes.";
+        public string Category => "test";
+        public IReadOnlyCollection<BlockPortDefinition> Inputs =>
+            [new("When", "When", PortValueType.OfDeclaration("Expression<Int>"), true)];
+        public IReadOnlyCollection<BlockPortDefinition> Outputs => [new("At", "At", PortValueType.Int, false)];
+        public IWorkflowBlockPlugin Create() => new ResumingBlock();
+    }
+
+    private sealed class ResumingBlock : IWorkflowBlockPlugin, IWorkflowResumedOutputs
+    {
+        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The test only resumes this block.");
+
+        public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context) =>
+            new Dictionary<string, object?> { ["At"] = context.Expressions.Evaluate("When", new Dictionary<string, object?>()) };
     }
 
     private sealed class EmptyServices : IServiceProvider

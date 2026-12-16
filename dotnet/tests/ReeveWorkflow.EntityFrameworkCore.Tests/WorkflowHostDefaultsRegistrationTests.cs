@@ -77,11 +77,14 @@ public class WorkflowHostDefaultsRegistrationTests
     [Theory]
     [InlineData("global")]
     [InlineData("workflow")]
+    [InlineData("pinned")]
     public async Task The_library_preview_reads_now_from_the_hosts_clock(string contextScope)
     {
         var hostInstant = new DateTimeOffset(2026, 5, 14, 7, 30, 15, TimeSpan.Zero);
         using var provider = Build(before: services => services.AddSingleton<TimeProvider>(new FixedClock(hostInstant)));
         var preview = provider.GetRequiredKeyedService<ExpressionPreviewService>(ExpressionPreviewService.LibraryServiceKey);
+        if (contextScope == "pinned")
+            preview.SetContext(contextScope, new ExpressionContext());
         using var scope = provider.CreateScope();
 
         var result = await preview.PreviewAsync("${now.epoch}", contextScope, scope.ServiceProvider);
