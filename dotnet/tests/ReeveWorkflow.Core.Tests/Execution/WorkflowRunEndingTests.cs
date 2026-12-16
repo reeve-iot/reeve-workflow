@@ -138,6 +138,95 @@ public sealed class WorkflowRunEndingTests
         ending.Error.Should().BeSameAs(lost);
     }
 
+    [Fact]
+    public void A_row_the_beat_found_cancelled_ends_the_run_cancelled_and_leaves_the_row_alone()
+    {
+        var ending = WorkflowRunEnding.Decide(Exit(new OperationCanceledException()) with
+        {
+            RowLostByBeat = WorkflowRunOwnershipLoss.Cancelled
+        });
+
+        AssertCancelledElsewhere(ending);
+        ending.Error.Should().BeOfType<WorkflowRunCancelledException>().Which.StateExecutionId.Should().Be(Row);
+    }
+
+    [Fact]
+    public void A_cancelled_row_wins_over_the_hosts_stop_and_the_runs_own_timeout()
+    {
+        var ending = WorkflowRunEnding.Decide(Exit(new OperationCanceledException()) with
+        {
+            RowLostByBeat = WorkflowRunOwnershipLoss.Cancelled, CallerCancelled = true, HostStopping = true,
+            MayHandOver = true, TimeoutFired = true
+        });
+
+        AssertCancelledElsewhere(ending);
+    }
+
+    [Fact]
+    public void The_runs_own_row_found_cancelled_by_a_write_ends_the_run_cancelled_and_leaves_the_row_alone()
+    {
+        var lost = new WorkflowRunOwnershipLostException(Row, "hold", WorkflowRunOwnershipLoss.Cancelled);
+
+        var ending = WorkflowRunEnding.Decide(Exit(lost));
+
+        AssertCancelledElsewhere(ending);
+        ending.Error.Should().BeOfType<WorkflowRunCancelledException>().Which.InnerException.Should().BeSameAs(lost);
+    }
+
+    [Fact]
+    public void The_runs_own_row_found_cancelled_while_it_slept_ends_the_run_cancelled_and_leaves_the_row_alone()
+    {
+        var cancelled = new WorkflowRunCancelledException(Workflow, Row);
+
+        var ending = WorkflowRunEnding.Decide(Exit(cancelled));
+
+        AssertCancelledElsewhere(ending);
+        ending.Error.Should().BeSameAs(cancelled);
+    }
+
+    [Fact]
+    public void A_child_run_cancelled_in_the_store_does_not_leave_the_parents_row_alone()
+    {
+        var child = new WorkflowRunCancelledException(Guid.NewGuid(), Guid.NewGuid());
+
+        var ending = WorkflowRunEnding.Decide(Exit(child));
+
+        ending.Phase.Should().Be(WorkflowRunPhase.Cancelled);
+        ending.Row.Should().Be(WorkflowRunRowEnding.EndIfOwned);
+        ending.RowStatus.Should().Be(WorkflowRunStateStatus.Cancelled);
+    }
+
+    [Theory]
+    [InlineData(WorkflowRunOwnershipLoss.ReclaimedByPeer)]
+    [InlineData(WorkflowRunOwnershipLoss.Released)]
+    [InlineData(WorkflowRunOwnershipLoss.RowMissing)]
+    [InlineData(WorkflowRunOwnershipLoss.StatusMoved)]
+    [InlineData(WorkflowRunOwnershipLoss.Unknown)]
+    public void Every_other_loss_stays_lost_to_a_peer_from_the_beat_and_from_the_runs_own_row(WorkflowRunOwnershipLoss loss)
+    {
+        var fromBeat = WorkflowRunEnding.Decide(Exit(new OperationCanceledException()) with { RowLostByBeat = loss });
+        var fromRow = WorkflowRunEnding.Decide(Exit(new WorkflowRunOwnershipLostException(Row, "hold", loss)));
+
+        foreach (var ending in new[] { fromBeat, fromRow })
+        {
+            ending.Phase.Should().Be(WorkflowRunPhase.LostToPeer);
+            ending.Row.Should().Be(WorkflowRunRowEnding.Leave);
+            ending.Error.Should().BeOfType<WorkflowRunOwnershipLostException>().Which.Loss.Should().Be(loss);
+        }
+    }
+
+    private static void AssertCancelledElsewhere(WorkflowRunEnding ending)
+    {
+        ending.Phase.Should().Be(WorkflowRunPhase.Cancelled);
+        ending.Outcome.Should().Be(WorkflowAttemptOutcome.Cancelled);
+        ending.JournalStatus.Should().Be(WorkflowExecutionStatus.Cancelled);
+        ending.JournalMessage.Should().Be("Workflow execution was cancelled.");
+        ending.Row.Should().Be(WorkflowRunRowEnding.Leave, "whoever cancelled the row ended it");
+        ending.ClosesWaits.Should().BeTrue();
+        ending.TryAgain.Should().BeFalse();
+        ending.Error.Should().BeAssignableTo<OperationCanceledException>();
+    }
+
     [Theory]
     [InlineData(true, WorkflowRunPhase.HandedOver, WorkflowRunRowEnding.Release)]
     [InlineData(false, WorkflowRunPhase.Stopped, WorkflowRunRowEnding.EndIfOwned)]
@@ -320,6 +409,8 @@ public sealed class WorkflowRunEndingTests
         ending.TryAgain.Should().BeFalse();
         if (mode == WorkflowMode.Restart)
             ending.Error.Should().BeOfType<WorkflowSupersededException>();
+        else
+            ending.Error.Should().BeOfType<WorkflowRunCancelledException>().Which.WorkflowId.Should().Be(Workflow);
     }
 
     [Fact]
@@ -337,6 +428,21 @@ public sealed class WorkflowRunEndingTests
         ending.RowStatus.Should().Be(WorkflowRunStateStatus.Failed);
         ending.RowReason.Should().Be("Workflow execution timed out after 7 seconds.");
         ending.TryAgain.Should().BeFalse();
+        ending.Error.Should().BeOfType<InvalidOperationException>("a failure the block made of the timeout is the caller's to see");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_timeout_the_block_let_through_as_a_cancellation_reaches_the_caller_as_a_timeout_of_the_run(bool blockThrew)
+    {
+        var inner = blockThrew ? new OperationCanceledException() : null;
+
+        var ending = WorkflowRunEnding.Decide(Exit(inner) with { TimeoutFired = true, TimeoutSeconds = 7 });
+
+        ending.Phase.Should().Be(WorkflowRunPhase.TimedOut);
+        var error = ending.Error.Should().BeOfType<WorkflowRunTimedOutException>().Subject;
+        (error.WorkflowId, error.TimeoutSeconds, error.InnerException).Should().Be((Workflow, 7, inner));
     }
 
     [Fact]

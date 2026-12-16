@@ -142,8 +142,10 @@ accept both. See [operations/parking.md](operations/parking.md#what-differs-from
 ### Why does `POST execute` answer 200 with `{}` when the run failed?
 
 A node that failed under `FailWorkflow`, or a Try/Catch `Rethrow`, is recorded by the engine and answered with
-empty outputs; read the outcome from `/executions`. A run that parked on a sleep answers the same way. A run
-superseded by a `Restart` trigger while the request was open answers 499.
+empty outputs; read the outcome from `/executions`. A run that parked on a sleep, or that the workflow's own timeout
+stopped, answers the same way. A run that something else stopped while the request was open answers 499: superseded
+by a `Restart` trigger, cancelled in the run-state store (a running block is stopped within one
+`RunHeartbeatInterval`), or its workflow torn down.
 
 ### Why does the HTTP request block refuse a header?
 
@@ -208,8 +210,10 @@ recovery off and no handover, cannot carry a run across a restart mid-run: the r
 
 **Cause.** The run's row stopped being this replica's while it was running or sleeping the run. The reason says
 how: `ReclaimedByPeer` (a peer presumed this replica dead and took the run over), `Released` (the row names no
-replica: handed over on a stop, or written by a host that names none), `StatusMoved` (cancelled or ended by
-something else), `RowMissing` (the row is gone), or `Unknown`. `ReclaimedByPeer` usually means this replica's
+replica: handed over on a stop, or written by a host that names none), `StatusMoved` (completed or failed
+by something else), `Cancelled` (the row was cancelled; a run whose own row is cancelled ends cancelled and its caller
+sees `WorkflowRunCancelledException`, so this value reaches a caller only from a child run), `RowMissing` (the row is
+gone), or `Unknown`. `ReclaimedByPeer` usually means this replica's
 heartbeat stalled past `Recovery.AbandonedAfter`.
 
 **Fix.** Nothing on the run; check why the heartbeat stalled (a blocked process, a slow database), and that

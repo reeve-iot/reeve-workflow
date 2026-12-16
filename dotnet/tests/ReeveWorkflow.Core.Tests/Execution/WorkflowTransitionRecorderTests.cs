@@ -268,7 +268,9 @@ public class WorkflowTransitionRecorderTests
     [Theory]
     [InlineData(WorkflowRunStateStatus.Running, "replica-9", WorkflowRunOwnershipLoss.ReclaimedByPeer)]
     [InlineData(WorkflowRunStateStatus.Running, null, WorkflowRunOwnershipLoss.Released)]
-    [InlineData(WorkflowRunStateStatus.Cancelled, "replica-3", WorkflowRunOwnershipLoss.StatusMoved)]
+    [InlineData(WorkflowRunStateStatus.Cancelled, "replica-3", WorkflowRunOwnershipLoss.Cancelled)]
+    [InlineData(WorkflowRunStateStatus.Cancelled, null, WorkflowRunOwnershipLoss.Cancelled)]
+    [InlineData(WorkflowRunStateStatus.Failed, "replica-3", WorkflowRunOwnershipLoss.StatusMoved)]
     [InlineData(WorkflowRunStateStatus.Completed, null, WorkflowRunOwnershipLoss.StatusMoved)]
     public async Task A_lost_row_is_explained_by_what_it_says_now(
         WorkflowRunStateStatus status, string? owner, WorkflowRunOwnershipLoss expected)
@@ -316,6 +318,7 @@ public class WorkflowTransitionRecorderTests
     [InlineData(WorkflowRunOwnershipLoss.ReclaimedByPeer, "another replica")]
     [InlineData(WorkflowRunOwnershipLoss.Released, "released")]
     [InlineData(WorkflowRunOwnershipLoss.StatusMoved, "status")]
+    [InlineData(WorkflowRunOwnershipLoss.Cancelled, "was cancelled")]
     [InlineData(WorkflowRunOwnershipLoss.RowMissing, "no longer exists")]
     [InlineData(WorkflowRunOwnershipLoss.Unknown, "could not be read back")]
     public void The_exception_says_the_reason_it_carries_and_no_other(WorkflowRunOwnershipLoss loss, string phrase)

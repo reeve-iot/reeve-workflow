@@ -23,7 +23,7 @@ public sealed class WorkflowRunBackoffLeaseTests
         await WaitUntilAsync(() => world.Journal.Logs.Values.Any(log => log.Status == WorkflowExecutionStatus.Failed));
         engine.ForgetWorkflow(world.WorkflowId);
 
-        await run.Awaiting(r => r.WaitAsync(Patience)).Should().ThrowExactlyAsync<OperationCanceledException>(
+        await run.Awaiting(r => r.WaitAsync(Patience)).Should().ThrowExactlyAsync<WorkflowRunCancelledException>(
             "a run its workflow's deletion ended is answered as one cancelled in a block is, not as a supersession");
         world.HoldEntries.Should().Be(1, "no attempt starts for a workflow that is gone");
         world.Journal.Logs.Should().ContainSingle("the second attempt opens no entry");
@@ -105,7 +105,7 @@ public sealed class WorkflowRunBackoffLeaseTests
 
         var run = engine.ExecuteAsync(world.WorkflowId, null, null);
 
-        await run.Awaiting(r => r.WaitAsync(Patience)).Should().ThrowExactlyAsync<OperationCanceledException>();
+        await run.Awaiting(r => r.WaitAsync(Patience)).Should().ThrowExactlyAsync<WorkflowRunCancelledException>();
         world.HoldEntries.Should().Be(1);
         world.Journal.Logs.Should().ContainSingle();
     }

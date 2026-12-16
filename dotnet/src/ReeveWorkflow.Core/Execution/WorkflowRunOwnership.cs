@@ -21,7 +21,8 @@ internal static class WorkflowRunOwnership
         }
 
         if (row is null) return WorkflowRunOwnershipLoss.RowMissing;
-        if (row.Status is WorkflowRunStateStatus.Completed or WorkflowRunStateStatus.Failed or WorkflowRunStateStatus.Cancelled)
+        if (row.Status == WorkflowRunStateStatus.Cancelled) return WorkflowRunOwnershipLoss.Cancelled;
+        if (row.Status is WorkflowRunStateStatus.Completed or WorkflowRunStateStatus.Failed)
             return WorkflowRunOwnershipLoss.StatusMoved;
         if (row.OwnedByReplicaId != replicaId)
             return row.OwnedByReplicaId is null ? WorkflowRunOwnershipLoss.Released : WorkflowRunOwnershipLoss.ReclaimedByPeer;

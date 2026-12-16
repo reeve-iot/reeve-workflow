@@ -7,6 +7,36 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-17
+
+### Added
+
+- `WorkflowRunCancelledException`, an `OperationCanceledException` that a run throws to its caller when something other
+  than the caller cancelled it: its run-state row was cancelled in the store, or its workflow was torn down. It carries
+  the workflow id and the run's state row id.
+- `WorkflowRunTimedOutException`, an `OperationCanceledException` that a run throws to its caller when the workflow's
+  own timeout stopped it. It carries the workflow id and the timeout in seconds.
+- `WorkflowRunOwnershipLoss.Cancelled`, the reason a row read back as `Cancelled`. Such a row used to read as
+  `StatusMoved`, which now means a row completed or failed by something else, or in another live status than the
+  write required.
+
+### Fixed
+
+- `POST /api/workflows/{id}/execute` answered 500, and the host logged an error, for a run that was cancelled while a
+  block ran and for a run the workflow's own timeout stopped. A run whose row is cancelled in the store now stops
+  within one `RunHeartbeatInterval`, ends cancelled with its row left as the canceller wrote it, and answers 499
+  while the request is still open. A run that timed out answers 200 with empty outputs, like a run whose node failed.
+  The run's journal entry is no longer closed with `run_ownership_lost` for a cancelled row: the entry is left to
+  whoever cancelled the row where the row names it, and closed as cancelled otherwise.
+- A sleeping run whose row was cancelled in the store, and a run whose workflow was torn down, now throw
+  `WorkflowRunCancelledException` instead of a plain `OperationCanceledException`.
+
+### Upgrading
+
+No code changes. A host that read `WorkflowRunOwnershipLostException.Loss` as `StatusMoved` for a cancelled row now
+reads `Cancelled`. A host that caught the plain `OperationCanceledException` of a cancelled or timed-out run still
+catches it, because both new exceptions derive from it.
+
 ## [1.4.0] - 2026-12-16
 
 ### Added

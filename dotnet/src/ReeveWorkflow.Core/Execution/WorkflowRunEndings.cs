@@ -92,7 +92,8 @@ internal static class WorkflowRunEndings
                 {
                     TryAgain = false,
                     JournalMessage = WorkflowRunHandover.JournalMessageNotReleased(
-                        reason, rowEnded: loss is WorkflowRunOwnershipLoss.StatusMoved or WorkflowRunOwnershipLoss.RowMissing)
+                        reason, rowEnded: loss is WorkflowRunOwnershipLoss.StatusMoved or WorkflowRunOwnershipLoss.Cancelled
+                            or WorkflowRunOwnershipLoss.RowMissing)
                 }
                 : ending with { TryAgain = false };
 
@@ -104,12 +105,13 @@ internal static class WorkflowRunEndings
         WorkflowRunEnding ending, IWorkflowRunStateStore? store, Guid? stateExecutionId, Guid executionLogId, ILogger logger)
     {
         if (ending.Phase is not (WorkflowRunPhase.HandedOver or WorkflowRunPhase.LostToPeer)
+            && !ending.RowCancelledElsewhere
             || store is null || stateExecutionId is not { } id)
             return false;
 
         try
         {
-            if (ending.Phase == WorkflowRunPhase.LostToPeer)
+            if (ending.Phase == WorkflowRunPhase.LostToPeer || ending.RowCancelledElsewhere)
                 return WorkflowRunWrites.Find(id)?.RowNamesEntry == true;
 
             if (ending.ReleasedRow is { } releasedRow)

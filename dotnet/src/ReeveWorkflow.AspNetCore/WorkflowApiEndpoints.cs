@@ -353,7 +353,8 @@ public static class WorkflowApiEndpoints
         }
         catch (Exception exception) when (
             exception is WorkflowNodeExecutionException ||
-            exception is SubCanvasRethrowException)
+            exception is SubCanvasRethrowException ||
+            exception is WorkflowRunTimedOutException)
         {
             return HttpJson.Ok((IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>());
         }
@@ -364,7 +365,9 @@ public static class WorkflowApiEndpoints
                     exception.WorkflowId, exception.Mode, exception.Outcome, exception.Message),
                 StatusCodes.Status409Conflict);
         }
-        catch (WorkflowSupersededException) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (
+            exception is WorkflowSupersededException or WorkflowRunCancelledException
+            && !cancellationToken.IsCancellationRequested)
         {
             return TypedResults.StatusCode(StatusCodeClientClosedRequest);
         }

@@ -186,9 +186,15 @@ are private to their creator: "not there" and "not yours" both answer 404.
 | 409 from `execute` | The workflow's concurrency budget is exhausted and its overflow behaviour is `Error`. |
 | 409 from the Editor | The save lost to another write (the `revision` sent is stale, or the draft changed or the version number was taken meanwhile), a delete while the workflow has active runs, a publish with no draft, or a rollback to the version that is already current. |
 | 422 | A version diff over a stored definition that cannot be read. |
-| 499 | The run was superseded (a `Restart` trigger replaced it) before it finished, while the request was still open. |
+| 200 with empty outputs, timed out | `POST execute` of a run the workflow's own timeout stopped. The engine recorded it as timed out; read it from `/executions`. |
+| 499 | Something other than the request stopped the run while the request was still open: it was superseded (a `Restart` trigger replaced it), its run-state row was cancelled in the store, or its workflow was torn down. A request the client aborted answers nothing. |
 | 500 | A publish or rollback called inside a host transaction (`WorkflowPublishInHostTransactionException`). |
 | 503 with `Retry-After: 5` | A resolver, an admission policy or a store did not answer and may answer later. The five seconds are fixed. |
+
+A run whose row was cancelled in the store while a block ran is stopped within one `RunHeartbeatInterval` of the
+cancel (ten seconds by default), and its row is left as the canceller wrote it. A row that moved to any other status
+under a running run (completed or failed by someone else, reclaimed by a peer, released, deleted) is not a cancel: the
+run stops with `WorkflowRunOwnershipLostException` and the caller sees an error.
 
 A `Location` header on a created resource is the surface's own address.
 

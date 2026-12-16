@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using AwesomeAssertions;
+using Microsoft.Extensions.Time.Testing;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
@@ -44,6 +45,48 @@ public sealed class WorkflowRunHeartbeatTests
         world.RunState.Completions.Should().BeEmpty("the row is the peer's to end");
         world.Journal.Logs.Values.Should().ContainSingle().Which.Status.Should().Be(WorkflowExecutionStatus.Running,
             "the entry is the peer's now: it carries the run on under it, or closes it");
+    }
+
+    [Fact]
+    public async Task A_run_whose_row_was_cancelled_mid_block_stops_at_the_next_beat_cancelled_and_never_writes_the_row()
+    {
+        var world = new RunLifecycleWorld();
+        var clock = new FakeTimeProvider();
+        using var engine = world.Engine(heartbeat: Beat, timeProvider: clock);
+
+        var run = engine.ExecuteAsync(world.WorkflowId, null, null);
+        await world.Entered.Task.WaitAsync(Patience);
+        var rowId = world.RunState.LastBegun!.Value;
+        world.RunState.Put(rowId, WorkflowRunStateStatus.Cancelled, owner: null, reason: "cancelled by the user");
+        clock.Advance(Beat);
+
+        var thrown = await run.Awaiting(r => r.WaitAsync(Patience)).Should().ThrowAsync<WorkflowRunCancelledException>();
+        thrown.Which.WorkflowId.Should().Be(world.WorkflowId);
+        thrown.Which.StateExecutionId.Should().Be(rowId);
+        world.Release.Task.IsCompleted.Should().BeFalse("the block was stopped, not allowed to finish");
+        world.RunState.Completions.Should().BeEmpty("the row was ended by whoever cancelled it");
+        world.RunState.Row(rowId).Status.Should().Be(WorkflowRunStateStatus.Cancelled);
+        world.RunState.Row(rowId).FailureReason.Should().Be("cancelled by the user");
+        world.Journal.Logs.Values.Should().ContainSingle().Which.Status.Should().Be(WorkflowExecutionStatus.Running,
+            "whoever cancelled the row closes the entry with their own reason, and the run does not write over it");
+    }
+
+    [Fact]
+    public async Task A_resumed_segment_whose_row_was_cancelled_mid_block_stops_at_the_next_beat_and_never_writes_the_row()
+    {
+        var world = new RunLifecycleWorld();
+        var parked = world.Parked();
+
+        var resume = world.Resumer(heartbeat: Beat).ResumeFromSuspensionAsync(parked, CancellationToken.None);
+        await world.Entered.Task.WaitAsync(Patience);
+        world.RunState.Put(world.ParkedStateId!.Value, WorkflowRunStateStatus.Cancelled, owner: null);
+
+        (await resume.WaitAsync(Patience)).Should().Be(WorkflowResumeOutcome.Resumed);
+        world.Release.Task.IsCompleted.Should().BeFalse();
+        world.RunState.Completions.Should().BeEmpty();
+        world.RunState.Row(world.ParkedStateId!.Value).Status.Should().Be(WorkflowRunStateStatus.Cancelled);
+        world.Journal.Logs[parked.ExecutionLogId].Status.Should().Be(WorkflowExecutionStatus.Running,
+            "whoever cancelled the row closes the entry with their own reason, and the run does not write over it");
     }
 
     [Fact]
