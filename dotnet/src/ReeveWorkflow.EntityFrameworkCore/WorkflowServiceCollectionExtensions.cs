@@ -81,7 +81,8 @@ public static class WorkflowServiceCollectionExtensions
                 sp.GetService<IHelperResolver>(),
                 sp.GetRequiredService<WorkflowExpressionNamespaceSnapshot>().Registrations,
                 defaults.TimeZone,
-                defaults.ResolveTimeZoneAsync);
+                defaults.ResolveTimeZoneAsync,
+                sp.GetService<TimeProvider>() ?? TimeProvider.System);
         });
 
         services.TryAddSingleton<WorkflowStartupChecks>();

@@ -53,7 +53,7 @@ internal sealed class WorkflowGraphWalk
             new ExpressionNamespaceScope(scope.Services, scope.ExecutionId, scope.TriggerId, scope.TriggerEnvelope),
             scope.CancellationToken).ConfigureAwait(false);
         var expressions = new WorkflowWalkExpressions(
-            homeTimeZone, parameters, hostNamespaces, ExpressionNamespaceValues.VocabularyOf(scope.Services));
+            homeTimeZone, parameters, hostNamespaces, ExpressionNamespaceValues.VocabularyOf(scope.Services), executor.Clock);
 
         var walk = new WorkflowGraphWalk(executor, scope, executedOutputs, expressions);
         foreach (var nodeId in scope.Compiled.Canvas.NodeOrder)

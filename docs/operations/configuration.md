@@ -353,7 +353,10 @@ A run with a deadline or with more than one attempt cannot park a durable sleep;
 The library's expression preview service reads local-time fields in the zone a run reads them in:
 `Defaults.ResolveTimeZoneAsync`, asked from the request's scope, when it is set, and `Defaults.TimeZone` otherwise. A
 preview context pinned with its own `LocalNow` keeps it. A host that registers its own `ExpressionPreviewService`
-gets this only through the constructor that takes the zone; built with another constructor, it reads UTC.
+gets this only through the constructor that takes the zone; built with another constructor, it reads UTC. The
+library's preview service reads `${now}` from the container's `TimeProvider`, else the system clock, as a run does; a
+preview context pinned with its own `Now` keeps it. A host that registers its own service passes its clock to the
+constructor that takes one.
 
 ## Options of a hand-composed engine
 
@@ -362,7 +365,7 @@ sleeper or recorder itself passes them directly.
 
 | Class | Holds |
 | --- | --- |
-| `WorkflowEngineSettings` | Everything `WorkflowEngineOptions` and `Defaults` say, flattened, plus `TimeProvider` (the clock for coordinator retention, node deadlines, retry backoff and in-process sleeps; persisted instants stay on wall-clock time) and `RestartCancelChannel`. Its `SleepPollInterval` defaults to 1 second, and `HandOverRunsOnStop` and `RecoveryReentersRuns` to false. With `IsMultiReplica` true, a null run-slot gate, fire de-duplication, run lock or Restart ordering is refused. |
+| `WorkflowEngineSettings` | Everything `WorkflowEngineOptions` and `Defaults` say, flattened, plus `TimeProvider` (the clock for coordinator retention, node deadlines, retry backoff, in-process sleeps and the instant `${now}` reads during a walk; persisted instants stay on wall-clock time) and `RestartCancelChannel`. Its `SleepPollInterval` defaults to 1 second, and `HandOverRunsOnStop` and `RecoveryReentersRuns` to false. With `IsMultiReplica` true, a null run-slot gate, fire de-duplication, run lock or Restart ordering is refused. |
 | `WorkflowGraphExecutorOptions` | What the walk reads; `WorkflowGraphExecutorOptions.For(settings)` maps it. `MaxResilienceSeconds` (86 400) is the longest node deadline or retry delay. |
 | `WorkflowRunnerOptions`, `WorkflowResumeOptions` | What a run or a resumed segment needs about its host: replica id, handover, heartbeat, write mode, the recovery store the heartbeat renews. `WorkflowResumeOptions.StateRowTimeout` (30 s) bounds each read or write of a sleep park. |
 | `WorkflowSleepOptions` | `CancellationPollInterval` (required), `ReplicaId`, `TimeProvider` for an in-process durable sleep. |
