@@ -348,6 +348,21 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_of_the_world_that_exists_before_the_walk_starts_is_not_waited_for_by_the_1x_walk()
+    {
+        await using var echo = new EchoServer();
+        var scenario = Awaited("a timer from before", (core, _) =>
+            core.State.Behaviours["a"] = async call => Answer(call, await echo.RoundTripAsync("early")), ["a"]);
+        var world = scenario.Create();
+        var before = Task.Delay(TimeSpan.FromHours(1), world.Time);
+
+        await MachineOneXRunner.RunAsync(world);
+
+        before.IsCompleted.Should().BeFalse();
+        world.Clock.GetUtcNow().Should().Be(Start);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_program_with_a_block_that_can_suspend_is_refused_by_name_on_both_sides_before_anything_runs()
     {
         var scenario = new MachineScenario("a suspending block", () =>
