@@ -13,13 +13,17 @@ public static class WorkflowExecutionHelpers
 {
     internal static Dictionary<string, object?> BuildResultOutputs(
         Dictionary<string, IReadOnlyDictionary<string, object?>> allOutputs,
-        CompiledWalk compiled)
+        CompiledWalk compiled) =>
+        BuildResultOutputs(allOutputs, compiled.Canvas.OutputNodeOrder.Select(compiled.Required));
+
+    internal static Dictionary<string, object?> BuildResultOutputs(
+        Dictionary<string, IReadOnlyDictionary<string, object?>> allOutputs,
+        IEnumerable<CompiledNode> outputNodes)
     {
         var resultOutputs = new Dictionary<string, object?>();
 
-        foreach (var nodeId in compiled.Canvas.OutputNodeOrder)
+        foreach (var node in outputNodes)
         {
-            var node = compiled.Required(nodeId);
             IReadOnlyDictionary<string, object?> resolved;
             try
             {

@@ -377,11 +377,19 @@ public sealed class WorkflowGraphExecutor
     internal static (int? TimeoutSeconds, bool RetryEnabled, int RetryCount, double RetryBackoffSeconds,
         int? RetryCountIgnored, int EffectiveRetries) ReadResilience(
         ConfiguredResilience configured, string nodeId, IWorkflowBlockFactory factory, bool retryOnlyIdempotentBlocks,
+        int? defaultContainerTimeoutSeconds) =>
+        ReadResilience(
+            configured, nodeId, factory.IsIdempotent, factory.SubCanvasNames.Count > 0, retryOnlyIdempotentBlocks,
+            defaultContainerTimeoutSeconds);
+
+    internal static (int? TimeoutSeconds, bool RetryEnabled, int RetryCount, double RetryBackoffSeconds,
+        int? RetryCountIgnored, int EffectiveRetries) ReadResilience(
+        ConfiguredResilience configured, string nodeId, bool isIdempotent, bool hasSubCanvases, bool retryOnlyIdempotentBlocks,
         int? defaultContainerTimeoutSeconds)
     {
         int? timeoutSeconds = configured.TimeoutSeconds is { } timeout
             ? timeout
-            : factory.SubCanvasNames.Count > 0 ? defaultContainerTimeoutSeconds : DefaultTimeoutSeconds;
+            : hasSubCanvases ? defaultContainerTimeoutSeconds : DefaultTimeoutSeconds;
         var retryCount = configured.RetryCount ?? DefaultRetryCount;
         var retryBackoffSeconds = configured.RetryBackoffSeconds ?? DefaultRetryBackoffSeconds;
 
@@ -392,7 +400,7 @@ public sealed class WorkflowGraphExecutor
         }
         else
         {
-            retryEnabled = !retryOnlyIdempotentBlocks || factory.IsIdempotent;
+            retryEnabled = !retryOnlyIdempotentBlocks || isIdempotent;
         }
 
         int? retryCountIgnored =
