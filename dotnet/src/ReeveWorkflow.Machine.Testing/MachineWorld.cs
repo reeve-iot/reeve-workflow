@@ -16,7 +16,7 @@ public enum MachineLeafMode
     /// <summary>Every leaf and the whole 1.x walk run on the harness's thread, and the fake clock moves to the next due timer whenever a run waits. A block must complete synchronously, wait on the world's time or wait on its own token.</summary>
     Pumped,
 
-    /// <summary>A leaf is awaited normally on the thread pool and may do real asynchronous work and I/O, and the 1.x walk is awaited the same way. The fake clock never moves while a leaf runs; it moves only between steps, to the wake time of a wait. A leaf that waits on the world's clock is refused, and no node or run timeout is ever fired.</summary>
+    /// <summary>A leaf is awaited normally on the thread pool and may do real asynchronous work and I/O, and the 1.x walk is awaited the same way. The fake clock never moves while a leaf runs; it moves only between steps, to the wake time of a wait. A leaf that creates a timer of the world's clock with a due time is refused, and no node or run timeout is ever fired.</summary>
     Awaited,
 }
 
@@ -134,9 +134,18 @@ public sealed class MachineWorld
     internal MachineProcess Boot()
     {
         var program = Compiled.Lower();
-        var runner = new MachineLeafRunner(NewBlocks(), NullLoggerFactory.Instance, NewHelpers(), RunnerOptions(), Sandbox);
+        var blocks = NewBlocks();
+        if (LeafMode == MachineLeafMode.Awaited)
+            MachineAwaited.RefuseSuspendingBlocks(blocks, program);
+        var runner = new MachineLeafRunner(blocks, NullLoggerFactory.Instance, NewHelpers(), RunnerOptions(), Sandbox);
         return new MachineProcess(program, runner.PolicyFor(program), runner, NewServices());
     }
+
+    internal WorkflowGraphExecutorOptions ExecutorOptions() => LeafMode switch
+    {
+        MachineLeafMode.Awaited => optionsFactory?.Invoke(Tracking.ExecutorView) ?? new WorkflowGraphExecutorOptions { TimeProvider = Tracking.ExecutorView },
+        _ => Options,
+    };
 
     private WorkflowGraphExecutorOptions RunnerOptions() => LeafMode switch
     {

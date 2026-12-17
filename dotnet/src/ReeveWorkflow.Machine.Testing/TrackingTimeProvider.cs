@@ -9,7 +9,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
     private volatile MachinePump? pump;
     private TaskCompletionSource changed = NewSignal();
-    private int windows;
+    private AwaitedWindow? current;
 
     public MachinePump? Pump
     {
@@ -33,7 +33,9 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
     public override TimeZoneInfo LocalTimeZone => inner.LocalTimeZone;
 
-    public TimeProvider RunnerView => new RunnerTimers(this);
+    public TimeProvider RunnerView => new ViewOf(this, TimerOrigin.Runner);
+
+    public TimeProvider ExecutorView => new ViewOf(this, TimerOrigin.Executor);
 
     public Task Changed
     {
@@ -45,31 +47,22 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     }
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-        CreateTracked(callback, state, dueTime, period, false);
+        CreateTracked(callback, state, dueTime, period, TimerOrigin.Other);
 
-    public IDisposable OpenWindow()
+    public AwaitedWindow OpenWindow()
     {
+        var window = new AwaitedWindow(this);
         lock (gate)
-            windows++;
+            current = window;
         Notify();
-        return new Window(this);
-    }
-
-    public TrackedTimerInfo? LiveForeign()
-    {
-        lock (gate)
-            return windows > 0 ? timers.Where(timer => timer.Foreign && timer.Live).Select(timer => timer.Info).FirstOrDefault() : null;
+        return window;
     }
 
     public AwaitedWalkView ViewOfWalk()
     {
         lock (gate)
         {
-            if (windows > 0)
-                return timers.Where(timer => timer.Foreign && timer.Live).Select(timer => timer.Info).FirstOrDefault() is { } foreign
-                    ? new WalkLeafWaits(foreign)
-                    : new WalkRunning();
-            var live = timers.Where(timer => !timer.Foreign && timer.Live).ToList();
+            var live = timers.Where(timer => timer.Origin == TimerOrigin.Executor && timer.Live).ToList();
             var waits = live.Where(timer => timer.Kind == TimerKind.Wait).Select(timer => timer.DueAt!.Value).ToList();
             if (waits.Count == 0)
                 return new WalkRunning();
@@ -80,15 +73,12 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         }
     }
 
-    private ITimer CreateTracked(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period, bool own)
+    private ITimer CreateTracked(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period, TimerOrigin origin)
     {
-        bool foreign;
-        lock (gate)
-            foreign = !own && windows > 0;
-        var tracked = new TrackedTimer(this, dueTime, period, state is CancellationTokenSource ? TimerKind.Deadline : TimerKind.Wait, foreign);
+        var tracked = new TrackedTimer(this, dueTime, period, state is CancellationTokenSource ? TimerKind.Deadline : TimerKind.Wait, origin);
         lock (gate)
             timers.Add(tracked);
-
+        Violate(tracked, dueTime);
         tracked.Inner = inner.CreateTimer(
             timerState =>
             {
@@ -99,6 +89,15 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         NotePump("a timer was created from another thread");
         Notify();
         return tracked;
+    }
+
+    private void Violate(TrackedTimer timer, TimeSpan dueTime)
+    {
+        if (timer.Origin != TimerOrigin.Other || dueTime == Timeout.InfiniteTimeSpan)
+            return;
+        var due = DueFrom(dueTime);
+        lock (gate)
+            current?.Violate(new TrackedTimerInfo(timer.Kind, due));
     }
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -115,17 +114,18 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         previous.TrySetResult();
     }
 
-    private sealed class Window(TrackingTimeProvider owner) : IDisposable
+    internal void Closed(AwaitedWindow window)
     {
-        public void Dispose()
+        lock (gate)
         {
-            lock (owner.gate)
-                owner.windows--;
-            owner.Notify();
+            if (ReferenceEquals(current, window))
+                current = null;
         }
+
+        Notify();
     }
 
-    private sealed class RunnerTimers(TrackingTimeProvider owner) : TimeProvider
+    private sealed class ViewOf(TrackingTimeProvider owner, TimerOrigin origin) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => owner.GetUtcNow();
 
@@ -136,7 +136,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         public override TimeZoneInfo LocalTimeZone => owner.LocalTimeZone;
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            owner.CreateTracked(callback, state, dueTime, period, true);
+            owner.CreateTracked(callback, state, dueTime, period, origin);
     }
 
     public DateTimeOffset? NextDue()
@@ -157,7 +157,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
             active.Escaped(how);
     }
 
-    private sealed class TrackedTimer(TrackingTimeProvider owner, TimeSpan initialDueTime, TimeSpan initialPeriod, TimerKind kind, bool foreign) : ITimer
+    private sealed class TrackedTimer(TrackingTimeProvider owner, TimeSpan initialDueTime, TimeSpan initialPeriod, TimerKind kind, TimerOrigin origin) : ITimer
     {
         private bool disposed;
 
@@ -187,11 +187,10 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
         public TimerKind Kind => kind;
 
-        public bool Foreign => foreign;
+        public TimerOrigin Origin => origin;
 
         public bool Live => !Disposed && DueAt is not null;
 
-        public TrackedTimerInfo Info => new(kind, DueAt);
 
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {
@@ -200,6 +199,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
                 dueAt = due;
             Period = period;
             owner.NotePump("a timer was changed from another thread");
+            owner.Violate(this, dueTime);
             var changedNow = Inner.Change(dueTime, period);
             owner.Notify();
             return changedNow;

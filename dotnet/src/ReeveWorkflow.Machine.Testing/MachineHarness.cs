@@ -14,7 +14,7 @@ namespace ReeveWorkflow.Machine.Testing;
 /// A run that waits with no timer due is refused with <see cref="MachineDriverRules.LeafStuck"/> or <see cref="MachineDriverRules.OneXStuck"/>. Any other hop to the thread pool gives an undefined result, possibly a spurious timeout:
 /// after a block's first await there is no context, so a plain await of anything that is not a world timer or a token registration runs on the pool, and a <c>Task.Delay</c> with a token completes on the pool when the token is cancelled.
 /// Real pooled plugin blocks and I/O-backed services cannot run under the harness in this mode; use fakes, or put the world in <see cref="MachineLeafMode.Awaited"/> mode, where leaves and the 1.x walk are awaited on the thread pool, the clock does not move while a leaf runs,
-/// a leaf that waits on the world's clock is refused with <see cref="MachineDriverRules.AwaitedLeafWaitsOnTheClock"/>, and no node or run timeout is fired.</para></summary>
+/// a leaf that creates a timer of the world's clock with a due time is refused with <see cref="MachineDriverRules.AwaitedLeafWaitsOnTheClock"/>, and no node or run timeout is fired.</para></summary>
 [Experimental("RWMACHINE001")]
 public static class MachineHarness
 {

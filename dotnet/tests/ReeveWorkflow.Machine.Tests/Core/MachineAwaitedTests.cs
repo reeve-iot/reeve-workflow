@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using AwesomeAssertions;
+using Microsoft.Extensions.Time.Testing;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
@@ -55,7 +56,7 @@ public sealed class MachineAwaitedTests
                 while (true)
                     _ = EchoAsync(await listener.AcceptTcpClientAsync(stop.Token).ConfigureAwait(false));
             }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or InvalidOperationException)
             {
             }
         }
@@ -257,8 +258,19 @@ public sealed class MachineAwaitedTests
         onOneX.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
     }
 
+    private static async Task RefusedEveryTimeAsync(MachineScenario scenario, string code)
+    {
+        for (var run = 0; run < 20; run++)
+        {
+            var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
+            var onOneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
+            onTheMachine.Which.Code.Should().Be(code);
+            onOneX.Which.Code.Should().Be(code);
+        }
+    }
+
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_timer_of_the_world_that_a_leaf_creates_and_disposes_before_it_completes_is_not_refused()
+    public async Task A_timer_of_the_world_that_a_leaf_creates_and_disposes_before_it_completes_is_still_refused_every_time_on_both_sides()
     {
         await using var echo = new EchoServer();
         var scenario = Awaited("timer created and disposed", (core, world) =>
@@ -269,10 +281,103 @@ public sealed class MachineAwaitedTests
                 return Answer(call, await echo.RoundTripAsync("after the timer"));
             });
 
-        await PassesBothChecksAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        await RefusedEveryTimeAsync(scenario, MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+    }
 
-        run.Outcome.Should().BeOfType<Completed>();
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_guard_on_the_clock_of_the_world_around_io_that_completes_is_refused_every_time_on_both_sides()
+    {
+        await using var echo = new EchoServer();
+        var scenario = Awaited("guard on the world clock", (core, world) =>
+            core.State.Behaviours["b"] = async call =>
+            {
+                using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30), world().Time);
+                return Answer(call, await echo.RoundTripAsync("guarded").WaitAsync(guard.Token));
+            });
+
+        await RefusedEveryTimeAsync(scenario, MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task The_same_guard_on_a_time_provider_that_is_not_the_world_s_passes_cut_anywhere_and_the_differential()
+    {
+        await using var echo = new EchoServer();
+        var separate = new FakeTimeProvider(Start);
+        var scenario = Awaited("guard on another clock", (core, _) =>
+            core.State.Behaviours["b"] = async call =>
+            {
+                using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30), separate);
+                return Answer(call, await echo.RoundTripAsync("guarded").WaitAsync(guard.Token));
+            });
+
+        await PassesBothChecksAsync(scenario);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_that_a_leaf_leaks_is_refused_at_that_leaf_and_the_next_leaf_is_not_blamed()
+    {
+        var scenario = Awaited("a leaked timer", (core, world) =>
+            core.State.Behaviours["a"] = call =>
+            {
+                _ = world().Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
+                return Task.FromResult(Answer(call, "leaked"));
+            });
+
+        var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
+
+        onTheMachine.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+        onTheMachine.Which.Message.Should().StartWith("The leaf 'a'");
+        await RefusedEveryTimeAsync(scenario, MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_of_the_world_created_outside_a_block_while_the_walk_runs_is_refused_every_time_on_both_sides()
+    {
+        var scenario = new MachineScenario("a stray wait", () =>
+        {
+            MachineWorld? world = null;
+            var core = Chain(["a"]);
+            world = new MachineWorld(
+                core.World.Compiled,
+                () => LeafWorld.BlocksWith(new WrappedBlock(new RecordingBlock(core.State, true, false, ScriptBlock.Id, "Script"), false, () => Task.Delay(TimeSpan.FromHours(1), world!.Time))),
+                core.Clock, core.Begin(), leafMode: MachineLeafMode.Awaited);
+            return world;
+        });
+
+        await RefusedEveryTimeAsync(scenario, MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_program_with_a_block_that_can_suspend_is_refused_by_name_on_both_sides_before_anything_runs()
+    {
+        var scenario = new MachineScenario("a suspending block", () =>
+        {
+            var core = Chain(["a", "b"]);
+            var world = new MachineWorld(
+                core.World.Compiled, () => LeafWorld.BlocksWith(new WrappedBlock(new RecordingBlock(core.State, true, false, ScriptBlock.Id, "Script"), true, null)),
+                core.Clock, core.Begin(), ledger: core.State, leafMode: MachineLeafMode.Awaited);
+            return world;
+        });
+
+        await RefusedEveryTimeAsync(scenario, MachineDriverRules.AwaitedBlockCanSuspend);
+        scenario.Create().Ledger!.CallsOf("a").Should().Be(0);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_run_attempt_backoff_longer_than_the_run_deadline_is_waited_out_because_the_deadline_belongs_to_the_attempt_that_ended()
+    {
+        var scenario = Awaited("attempt wait past the old deadline", (core, _) =>
+            core.State.Throw("a", _ => new InvalidOperationException("boom")),
+            ["a"], begin: core => core.Begin(timeoutSeconds: 10, retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 20_000 }));
+
+        var world = scenario.Create();
+        var run = await new MachineReferenceDriver(world).RunAsync();
+        var report = await MachineHarness.DifferentialAsync(scenario);
+
+        run.Outcome.Should().BeOfType<Failed>();
+        run.Events.OfType<RunFinished>().Select(finished => finished.Attempt).Should().Equal(1, 2);
+        world.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(20));
+        report.Attempts.Should().Be(2);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -308,58 +413,44 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task The_1x_walk_does_not_move_the_clock_while_a_block_runs_even_when_a_live_wait_of_the_world_exists_outside_the_block()
+    public async Task A_world_that_has_not_opted_in_refuses_a_leaf_that_leaves_the_pump_and_the_same_world_in_awaited_mode_runs_it()
     {
-        await using var echo = new EchoServer();
-        var observed = new List<bool>();
-        var scenario = new MachineScenario("a stray wait", () =>
-        {
-            MachineWorld? world = null;
-            var core = Chain(["a"]);
-            core.State.Behaviours["a"] = async call =>
+        var pumped = Awaited("task run", (core, _) =>
+            core.State.Behaviours["b"] = async call =>
             {
-                var before = core.Clock.GetUtcNow();
-                var echoed = await echo.RoundTripAsync("stray");
-                lock (observed)
-                    observed.Add(core.Clock.GetUtcNow() == before);
-                return Answer(call, echoed);
-            };
-            world = new MachineWorld(
-                core.World.Compiled, () => LeafWorld.BlocksWith(new StraysAWait(new RecordingBlock(core.State, true, false, ScriptBlock.Id, "Script"), () => world!.Time)),
-                core.Clock, core.Begin(), leafMode: MachineLeafMode.Awaited);
-            return world;
-        });
+                await Task.Yield();
+                await Task.Yield();
+                return Answer(call, "done");
+            });
+        var codes = new List<string>();
 
-        await MachineOneXRunner.RunAsync(scenario.Create());
+        for (var run = 0; run < 20; run++)
+        {
+            var refused = await FluentActions.Awaiting(() => new MachineReferenceDriver(pumped.Create().WithLeafMode(MachineLeafMode.Pumped)).RunAsync())
+                .Should().ThrowAsync<MachineDriverException>();
+            codes.Add(refused.Which.Code);
+        }
 
-        observed.Should().Equal(true);
+        var awaited = await new MachineReferenceDriver(pumped.Create()).RunAsync();
+
+        codes.Should().OnlyContain(code => code == MachineDriverRules.LeftThePump || code == MachineDriverRules.LeafStuck);
+        awaited.Outcome.Should().BeOfType<Completed>();
     }
 
-    [Fact]
-    public void A_world_is_pumped_until_it_opts_in_and_the_mode_never_changes_by_itself()
-    {
-        var world = Chain(["a"]).World;
-
-        var awaited = world.WithLeafMode(MachineLeafMode.Awaited);
-
-        world.LeafMode.Should().Be(MachineLeafMode.Pumped);
-        awaited.LeafMode.Should().Be(MachineLeafMode.Awaited);
-        awaited.WithStart(world.Start).LeafMode.Should().Be(MachineLeafMode.Awaited);
-    }
-
-    private sealed class StraysAWait(RecordingBlock inner, Func<TimeProvider> time) : IWorkflowBlockFactory
+    private sealed class WrappedBlock(RecordingBlock inner, bool canSuspend, Func<Task>? onCreate) : IWorkflowBlockFactory
     {
         public string BlockTypeId => inner.BlockTypeId;
         public string DisplayName => inner.DisplayName;
         public string Description => inner.Description;
         public string Category => inner.Category;
         public bool IsIdempotent => inner.IsIdempotent;
+        public bool CanSuspend => canSuspend;
         public IReadOnlyCollection<BlockPortDefinition> Inputs => inner.Inputs;
         public IReadOnlyCollection<BlockPortDefinition> Outputs => inner.Outputs;
 
         public IWorkflowBlockPlugin Create()
         {
-            _ = Task.Delay(TimeSpan.FromSeconds(1), time());
+            _ = onCreate?.Invoke();
             return inner.Create();
         }
     }

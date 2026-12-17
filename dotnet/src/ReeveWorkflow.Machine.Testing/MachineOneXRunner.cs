@@ -29,9 +29,11 @@ internal static class MachineOneXRunner
         var start = world.Start;
         var awaited = world.LeafMode == MachineLeafMode.Awaited;
         var registry = blocks ?? world.NewBlocks();
+        if (awaited)
+            MachineAwaited.RefuseSuspendingBlocks(registry, world.Compiled.Lower());
         var executor = new WorkflowGraphExecutor(
-            awaited ? new TrackedBlocks(registry, world.Tracking) : registry, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance, world.NewHelpers(),
-            world.Options.WithRetryRandomizer(() => JitterRandomizer));
+            registry, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance, world.NewHelpers(),
+            world.ExecutorOptions().WithRetryRandomizer(() => JitterRandomizer));
         var compiled = CompiledWalk.Root(world.Compiled.Program);
         var services = world.NewServices();
         var retry = start.RunRetryPolicy;
@@ -44,7 +46,7 @@ internal static class MachineOneXRunner
             var steps = new List<WorkflowExecutionStep>();
             var log = new List<WorkflowExecutionLogEntry>();
             using var timeout = start.ExecutionTimeoutSeconds is > 0 and var seconds
-                ? new CancellationTokenSource(TimeSpan.FromSeconds(seconds), world.Time)
+                ? new CancellationTokenSource(TimeSpan.FromSeconds(seconds), awaited ? world.Tracking.ExecutorView : world.Time)
                 : null;
             using var walkToken = CancellationTokenSource.CreateLinkedTokenSource(world.Cancellation, timeout?.Token ?? CancellationToken.None);
             var executed = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
