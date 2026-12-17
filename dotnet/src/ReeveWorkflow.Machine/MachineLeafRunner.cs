@@ -60,19 +60,30 @@ public sealed class MachineLeafRunner
         {
             return new LeafFailed(new MachineLeafError(ex.Code, null, ex.Message, nameof(MachineLeafContextException), null, false, true));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return new LeafFailed(ErrorOf(ex, retryable: false, escapes: true));
         }
 
         var node = scope.Node;
-        var inputs = await WorkflowNodeInputs.BindAsync(
-            node, scope.Factory, scope.Previous, scope.Expressions, host.HelperResolver, null, cancellationToken).ConfigureAwait(false);
+        WorkflowNodeInputs inputs;
+        try
+        {
+            inputs = await WorkflowNodeInputs.BindAsync(
+                node, scope.Factory, scope.Previous, scope.Expressions, host.HelperResolver, null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new LeafFailed(ErrorOf(ex, retryable: false));
+        }
+
         var observed = WorkflowGraphExecutor.MaskedInputs(services, node, inputs.Bound);
         if (inputs.Refusal is { } refusal)
             return new LeafFailed(ErrorOf(refusal, retryable: false), observed);
 
-        using var timeout = new CancellationTokenSource(invoke.Timeout, host.Clock);
+        var timeLeft = image.Clock.Deadline is { } deadline ? deadline - host.Clock.GetUtcNow() : invoke.Timeout;
+        using var timeout = new CancellationTokenSource(
+            timeLeft < invoke.Timeout ? TimeSpan.FromTicks(Math.Max(0, timeLeft.Ticks)) : invoke.Timeout, host.Clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         IReadOnlyDictionary<string, object?> outputs;
         try
@@ -86,7 +97,7 @@ public sealed class MachineLeafRunner
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
-            return new LeafTimedOut();
+            return new LeafTimedOut(observed);
         }
         catch (Exception ex)
         {
@@ -111,12 +122,13 @@ public sealed class MachineLeafRunner
         {
             return new MachineLeafError(MachineRules.BlockSuspends, null,
                 "The block asked to suspend the run, which the machine cannot hold yet. Run this workflow with the 1.x executor.",
-                ex.GetType().Name, ex.StackTrace, false, true);
+                ex.GetType().Name, ex.StackTrace, false, true, false);
         }
 
         var coded = WorkflowFailureCoding.Of(ex);
+        var escapesPolicy = escapes || WorkflowGraphExecutor.EscapesErrorPolicy(ex);
         return new MachineLeafError(
             ex is RunImageException image ? image.Code : coded.Code, coded.Category, ex.Message, ex.GetType().Name, ex.StackTrace, retryable,
-            escapes || WorkflowGraphExecutor.EscapesErrorPolicy(ex));
+            escapesPolicy, !escapesPolicy || WorkflowRunAttempt.Classify(ex, false) == WorkflowAttemptOutcome.Failed);
     }
 }

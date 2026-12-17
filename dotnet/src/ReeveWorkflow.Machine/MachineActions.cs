@@ -64,9 +64,9 @@ public sealed record LeafCompleted(RunImageCanonicalValues Outputs, IReadOnlyDic
 [Experimental("RWMACHINE001")]
 public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
 
-/// <summary>The leaf did not finish within the timeout it was given.</summary>
+/// <summary>The leaf did not finish within the timeout it was given. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafTimedOut : MachineInput;
+public sealed record LeafTimedOut(IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
 
 /// <summary>The leaf asks the run to wait for <paramref name="Spec"/>.</summary>
 [Experimental("RWMACHINE001")]
@@ -96,9 +96,11 @@ public sealed record Cancel : MachineInput;
 /// <param name="StackTrace">The exception's stack trace.</param>
 /// <param name="Retryable">The 1.x retry policy would have retried it: a timeout, an HTTP failure, or a cancellation nobody asked for.</param>
 /// <param name="EscapesPolicy">The failure ends the run whatever the node's error policy says.</param>
+/// <param name="RunRetryable">The run retry policy may attempt the run again after a failure that escapes the node's policy; 1.x never does for a definition the engine cannot run.</param>
 [Experimental("RWMACHINE001")]
 public sealed record MachineLeafError(
-    string Code, string? Category, string Message, string ExceptionType, string? StackTrace, bool Retryable, bool EscapesPolicy);
+    string Code, string? Category, string Message, string ExceptionType, string? StackTrace, bool Retryable, bool EscapesPolicy,
+    bool RunRetryable = true);
 
 /// <summary>How a run failed.</summary>
 [Experimental("RWMACHINE001")]

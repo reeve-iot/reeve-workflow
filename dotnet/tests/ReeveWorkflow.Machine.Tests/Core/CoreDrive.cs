@@ -94,12 +94,13 @@ internal sealed record OneXResult(
 
 internal static class OneX
 {
-    public static async Task<OneXResult> RunAsync(CoreWorld world, TimeSpan advance = default, string name = "n")
+    public static async Task<OneXResult> RunAsync(
+        CoreWorld world, TimeSpan advance = default, string name = "n", ReeveWorkflow.Core.Execution.IWorkflowBlocks? blocks = null)
     {
         var steps = new List<WorkflowExecutionStep>();
         var log = new List<WorkflowExecutionLogEntry>();
         var executor = new WorkflowGraphExecutor(
-            world.Blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
+            blocks ?? world.Blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
             NullHelperResolver.Instance, world.Options);
         var parameters = new Dictionary<string, object?> { ["Name"] = name };
         var task = executor.ExecuteGraphAsync(

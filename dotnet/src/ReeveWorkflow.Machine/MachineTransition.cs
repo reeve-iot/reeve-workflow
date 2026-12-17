@@ -33,6 +33,13 @@ internal sealed class MachineTransition
 
     public static MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
     {
+        for (var index = 0; index < program.Instructions.Count; index++)
+        {
+            if (program.Instructions[index] is not (MachineLeaf or MachineEnd))
+                throw new MachineStepException(MachineRules.InstructionNotExecutable,
+                    $"The machine does not execute instruction {index}, a {program.Instructions[index].GetType().Name}, yet. Run this workflow with the 1.x executor.");
+        }
+
         foreach (var leaf in program.Instructions.OfType<MachineLeaf>())
             MachineResilience.Refuse(leaf, policy, now);
 
@@ -106,7 +113,7 @@ internal sealed class MachineTransition
                 break;
             case LeafTimedOut:
                 RequireStarted(leaf);
-                TimeOut(leaf);
+                TimeOut(leaf, ((LeafTimedOut)input).ObservedInputs);
                 break;
             case LeafWaits waits:
                 RequireStarted(leaf);
@@ -238,14 +245,14 @@ internal sealed class MachineTransition
         Settle();
     }
 
-    private void TimeOut(MachineLeaf leaf)
+    private void TimeOut(MachineLeaf leaf, IReadOnlyDictionary<string, object?>? inputs)
     {
         if (!DeadlineReached && StateOf(leaf.Node)?.Deadline is { } deadline && now < deadline)
             throw new MachineStepException(MachineRules.TimeoutNotDue, $"The leaf '{leaf.Node}' has until {deadline:O}. Apply its timeout then.");
         var resilience = MachineResilience.Of(leaf, policy);
         Fail(leaf, new MachineLeafError(
             WorkflowErrorCodes.BlockFailed, null,
-            $"The operation didn't complete within the allowed timeout of '{resilience.Timeout}'.", "TimeoutRejectedException", null, true, false), null);
+            $"The operation didn't complete within the allowed timeout of '{resilience.Timeout}'.", "TimeoutRejectedException", null, true, false), inputs);
     }
 
     private void WaitTimeOut(MachineLeaf leaf)
@@ -268,7 +275,9 @@ internal sealed class MachineTransition
 
         if (error.EscapesPolicy)
         {
-            FailRun(FailureOf(leaf, error), error.Code != WorkflowRunRecoverySweep.NotIdempotentReason);
+            if (error.ExceptionType == nameof(InvalidBlockTypeException))
+                Log(leaf, LogEntryLevel.Error, $"Block type '{leaf.BlockTypeId}' not found.");
+            FailRun(FailureOf(leaf, error), error.RunRetryable);
             return;
         }
 
@@ -299,7 +308,10 @@ internal sealed class MachineTransition
                 break;
             case NodeErrorPolicy.Skip:
                 Log(leaf, LogEntryLevel.Warning, $"Block '{display}' failed with error (Skip policy): {message}. Skipping node and downstream nodes.");
-                Image = Image with { Skipped = [.. Image.Skipped, .. program.DownstreamOf(leaf.Node).Select(RunImageNodePath.Of)] };
+                Image = Image with
+                {
+                    Skipped = [.. Image.Skipped.Select(skipped => skipped.ToMachine()).Union(program.DownstreamOf(leaf.Node)).Order().Select(RunImageNodePath.Of)],
+                };
                 events.Add(Finished(leaf, WorkflowExecutionStepStatus.Skipped, startedAt, inputs, null, new MachineNodeError(message, stack, errorJson)));
                 Keep(leaf, new Dictionary<string, JsonElement>());
                 break;

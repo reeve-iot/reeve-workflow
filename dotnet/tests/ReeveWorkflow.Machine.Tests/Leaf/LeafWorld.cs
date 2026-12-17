@@ -108,7 +108,7 @@ internal sealed class LeafWorld
         RegisteredWorkflowBlocks blocks, TimeProvider clock, IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null,
         IWorkflowBlockSandbox? sandbox = null, ILogger? logger = null) =>
         new(blocks, logger ?? NullLogger.Instance,
-            new WorkflowGraphExecutorOptions { TimeProvider = clock, ExpressionNamespaces = namespaces ?? [] }, sandbox);
+            new WorkflowGraphExecutorOptions { TimeProvider = clock, ExpressionNamespaces = namespaces ?? [] }, sandbox, NullHelperResolver.Instance);
 
     public async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunOnOneXAsync(
         IServiceProvider services, TimeProvider clock, IReadOnlyDictionary<string, object?>? parameters = null,

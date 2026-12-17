@@ -9,10 +9,10 @@ namespace ReeveWorkflow.Machine.Tests.Core;
 internal static class CoreComparison
 {
     public static IReadOnlyList<string> Steps(OneXResult oneX) =>
-        [.. oneX.Steps.Select(step => $"{step.NodeId}|{step.Status}|{step.ErrorMessage}|{Normalised(step.ErrorJson)}")];
+        [.. oneX.Steps.Select(step => $"{step.NodeId}|{step.Status}|{step.ErrorMessage}|{Normalised(step.ErrorJson)}|{step.InputsJson ?? "-"}")];
 
     public static IReadOnlyList<string> Steps(IEnumerable<MachineEvent> events) =>
-        [.. events.OfType<NodeFinished>().Select(step => $"{step.Node.NodeId}|{step.Status}|{step.Error?.Message}|{Normalised(step.Error?.ErrorJson)}")];
+        [.. events.OfType<NodeFinished>().Select(step => $"{step.Node.NodeId}|{step.Status}|{step.Error?.Message}|{Normalised(step.Error?.ErrorJson)}|{(step.Inputs is null ? null : PayloadSanitizer.SerializeAndSanitize(step.Inputs, 8 * 1024)) ?? "-"}")];
 
     public static IReadOnlyList<string> Log(OneXResult oneX) =>
         [.. oneX.Log.Select(entry => $"{entry.NodeId}|{entry.Level}|{entry.Message}")];

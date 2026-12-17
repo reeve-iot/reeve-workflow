@@ -65,9 +65,9 @@ version number. Removing or renaming a public member is a major change.
   `machine_image_pending_mismatch`, `machine_input_not_expected`, `machine_leaf_not_due`, `machine_timeout_not_due`,
   `machine_deadline_not_due`, `machine_wait_not_due`, `machine_recovery_not_idempotent`, `machine_resilience_not_applicable`
   (a retry delay or timeout longer than one day, or later than any instant, refused when the run starts),
-  `machine_block_not_registered` and `machine_block_suspends`; a wait that runs past its timeout fails with `wait_timed_out`.
+  `machine_block_not_registered`, and `machine_instruction_not_executable` when a run starts. A leaf failure carries its own code: `machine_block_suspends` for a block that asks to suspend, which ends the run and is never attempted again, and `wait_timed_out` for a wait past its timeout. A failure 1.x never retries at run level (a definition the engine cannot run) is not retried here either.
   `RunImage` gains `Ending`, `Run` (the run's timeout and retry policy), the start time of a started leaf and of a leaf's
-  first attempt.
+  first attempt; the reader refuses an image that lacks any of them.
 
 ## [1.5.0] - 2026-12-17
 

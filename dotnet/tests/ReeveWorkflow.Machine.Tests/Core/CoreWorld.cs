@@ -24,6 +24,8 @@ internal sealed class ScriptState
 
     public List<string> Calls { get; } = [];
 
+    public Dictionary<string, IReadOnlyDictionary<string, object?>> LastInputs { get; } = [];
+
     public HashSet<string> Hangs { get; } = [];
 
     public int CallsOf(string node) => Calls.Count(call => call == node);
@@ -64,7 +66,8 @@ internal sealed class ScriptBlock(ScriptState state, bool idempotent, bool requi
     public string Category => "test";
     public bool IsIdempotent => idempotent;
 
-    public IReadOnlyCollection<BlockPortDefinition> Inputs => [new("In", "In", PortValueType.String, requiredIn), new("Other", "Other", PortValueType.String, false)];
+    public IReadOnlyCollection<BlockPortDefinition> Inputs => [new("In", "In", PortValueType.String, requiredIn), new("Other", "Other", PortValueType.String, false),
+         new("Key", "Key", PortValueType.MapOf(PortValueType.String), false) { SecretValues = true }];
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs =>
         [new("Out", "Out", PortValueType.String, false), new("Extra", "Extra", PortValueType.String, false)];
@@ -86,6 +89,7 @@ internal sealed class ScriptBlock(ScriptState state, bool idempotent, bool requi
         {
             state.Calls.Add(node);
             number = state.CallsOf(node);
+            state.LastInputs[node] = inputs;
         }
 
         var call = new ScriptCall(node, number, inputs, cancellationToken);
@@ -105,12 +109,16 @@ internal sealed class CoreWorld
     private readonly WorkflowDefinition graph;
     private readonly bool idempotent;
     private readonly bool requiredIn;
+    private readonly IHelperResolver? helpers;
+    private readonly IReadOnlyList<WorkflowExpressionNamespace> namespaces;
 
     private CoreWorld(
         WorkflowDefinition graph, ScriptState state, FakeTimeProvider clock, bool idempotent, bool retryOnly, bool requiredIn,
-        long maxOutputBytes)
+        long maxOutputBytes, IHelperResolver? helpers, IReadOnlyList<WorkflowExpressionNamespace> namespaces)
     {
         this.graph = graph;
+        this.helpers = helpers;
+        this.namespaces = namespaces;
         State = state;
         Clock = clock;
         this.idempotent = idempotent;
@@ -123,10 +131,16 @@ internal sealed class CoreWorld
             TimeProvider = clock,
             RetryOnlyIdempotentBlocks = retryOnly,
             MaxNodeOutputBytes = maxOutputBytes,
+            ExpressionNamespaces = namespaces,
         };
-        Compiled = MachineFixtures.Compile(graph, new CatalogueBlockShapeSource(Blocks), MachineFixtures.ChainSignature);
+        Compiled = MachineFixtures.Compile(
+            graph, new CatalogueBlockShapeSource(Blocks), MachineFixtures.ChainSignature,
+            compilation: helpers is null
+                ? null
+                : new CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
+                    new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") }));
         Program = Compiled.Lower();
-        Runner = new MachineLeafRunner(Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, Options);
+        Runner = new MachineLeafRunner(Blocks, NullLoggerFactory.Instance, helpers ?? NullHelperResolver.Instance, Options);
         Policy = Runner.PolicyFor(Program);
     }
 
@@ -154,7 +168,8 @@ internal sealed class CoreWorld
 
     public static CoreWorld Chain(
         string[] nodes, Action<WorkflowNodeDefinition>? tune = null, ScriptState? state = null, bool idempotent = true, bool retryOnly = true,
-        bool requiredIn = false, long maxOutputBytes = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, FakeTimeProvider? clock = null)
+        bool requiredIn = false, long maxOutputBytes = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, FakeTimeProvider? clock = null,
+        IHelperResolver? helpers = null, IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null)
     {
         var definitions = nodes.Select(id => Node(id, ScriptBlock.Id)).ToList();
         foreach (var definition in definitions)
@@ -166,10 +181,25 @@ internal sealed class CoreWorld
         for (var index = 1; index < nodes.Length; index++)
             edges.Add(Edge($"e{index}", nodes[index - 1], nodes[index], ("Out", "In")));
         edges.Add(Edge("eo", nodes[^1], "out", ("Out", "Result")));
-        return new CoreWorld(Graph(all, edges), state ?? new ScriptState(), clock ?? new FakeTimeProvider(Start), idempotent, retryOnly, requiredIn, maxOutputBytes);
+        return new CoreWorld(Graph(all, edges), state ?? new ScriptState(), clock ?? new FakeTimeProvider(Start), idempotent, retryOnly, requiredIn, maxOutputBytes, helpers, namespaces ?? []);
     }
 
-    public CoreWorld Fresh() => new(graph, State, Clock, idempotent, RetryOnlyIdempotentBlocks, requiredIn, MaxOutputBytes);
+    public static CoreWorld FanInOfSkips()
+    {
+        var nodes = new[] { "a", "b", "c", "d" }.Select(id => Node(id, ScriptBlock.Id)).ToList();
+        foreach (var node in nodes.Where(node => node.Id is "a" or "b"))
+            node.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.Skip);
+        var graph = Graph(
+            [StartNode(), .. nodes, Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+            [
+                Edge("e0", "start", "a", ("Name", "In")), Edge("e1", "start", "b", ("Name", "In")),
+                Edge("e2", "a", "c", ("Out", "In")), Edge("e3", "b", "c", ("Out", "Other")), Edge("e4", "start", "d", ("Name", "In")),
+                Edge("eo", "d", "out", ("Out", "Result")),
+            ]);
+        return new CoreWorld(graph, new ScriptState(), new FakeTimeProvider(Start), true, true, false, 1 << 20, null, []);
+    }
+
+    public CoreWorld Fresh() => new(graph, State, Clock, idempotent, RetryOnlyIdempotentBlocks, requiredIn, MaxOutputBytes, helpers, namespaces);
 
     public MachineRunStart Begin(
         string name = "n", int? timeoutSeconds = null, WorkflowRetryPolicy? retry = null) =>

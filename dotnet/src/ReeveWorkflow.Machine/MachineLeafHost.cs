@@ -6,9 +6,7 @@ namespace ReeveWorkflow.Machine;
 
 internal sealed record MachineLeafHost(
     IWorkflowBlocks Blocks, ILogger BlockLogger, WorkflowGraphExecutorOptions Options, IWorkflowBlockSandbox? Sandbox,
-    IHelperResolver? Helpers = null)
+    IHelperResolver HelperResolver)
 {
-    public IHelperResolver HelperResolver => Helpers ?? NullHelperResolver.Instance;
-
     public TimeProvider Clock => Options.TimeProvider ?? TimeProvider.System;
 }

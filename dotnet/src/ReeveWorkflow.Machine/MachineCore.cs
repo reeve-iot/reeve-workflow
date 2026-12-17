@@ -64,7 +64,7 @@ public static class MachineCore
                 ? Invoke(image, leaf, resilience, state, now, recovery: true)
                 : new Advance(new LeafFailed(new MachineLeafError(
                     WorkflowRunRecoverySweep.NotIdempotentReason, null, $"{WorkflowRunRecoverySweep.NotIdempotentReason}: {leaf.Node.NodeId}",
-                    "NotIdempotentRecovery", null, false, true)));
+                    "NotIdempotentRecovery", null, false, true, false)));
         }
 
         if (image.Clock.AttemptNotBefore is { } attemptNotBefore && now < attemptNotBefore)

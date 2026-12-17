@@ -52,6 +52,7 @@ public sealed class MachineCoreDrivenTests
             world.State.Hang("b");
             return world;
         }, world => world.Begin()),
+        ["two skips that fan into one node"] = new(() => FanIn(), world => world.Begin()),
         ["a failed run that is attempted again"] = new(() =>
         {
             var world = Chain(["a", "b"]);
@@ -65,6 +66,14 @@ public sealed class MachineCoreDrivenTests
             return world;
         }, world => world.Begin(timeoutSeconds: 9)),
     };
+
+    internal static CoreWorld FanIn()
+    {
+        var world = CoreWorld.FanInOfSkips();
+        world.State.Throw("a", _ => new InvalidOperationException("a"));
+        world.State.Throw("b", _ => new InvalidOperationException("b"));
+        return world;
+    }
 
     [Theory]
     [MemberData(nameof(Names))]

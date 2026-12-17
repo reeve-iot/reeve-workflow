@@ -61,7 +61,7 @@ public sealed record RunImage
     public required IReadOnlyList<RunImageLeafState> LeafStates { get; init; }
 
     /// <summary>The run's own timeout and retry policy, which a retried attempt and a resumed run read again.</summary>
-    public RunImageRunPolicy Run { get; init; } = RunImageRunPolicy.Once;
+    public required RunImageRunPolicy Run { get; init; }
 
     /// <summary>How the run ended, or null while it runs.</summary>
     public RunImageEnding? Ending { get; init; }
@@ -213,7 +213,7 @@ public sealed record RunImageNotPending : RunImagePending;
 
 /// <summary>The leaf at <see cref="Node"/> has started at <see cref="At"/> and has not reported an outcome.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageStarted(RunImageNodePath Node, DateTimeOffset At = default) : RunImagePending;
+public sealed record RunImageStarted(RunImageNodePath Node, DateTimeOffset At) : RunImagePending;
 
 /// <summary>The run waits for <see cref="Spec"/>, which began at <see cref="Since"/>.</summary>
 [Experimental("RWMACHINE001")]
@@ -247,7 +247,7 @@ public sealed record RunImageWaitRecheck(TimeSpan Interval, TimeSpan? Timeout = 
 /// <summary>What one leaf carries between its attempts: its retry attempt, the time it may not start before, its deadline, and when it first started.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageLeafState(
-    RunImageNodePath Node, int RetryAttempt, DateTimeOffset? NotBefore, DateTimeOffset? Deadline, DateTimeOffset? StartedAt = null);
+    RunImageNodePath Node, int RetryAttempt, DateTimeOffset? NotBefore, DateTimeOffset? Deadline, DateTimeOffset? StartedAt);
 
 internal sealed class RunImageHandlerPhaseConverter() : JsonStringEnumConverter<RunImageHandlerPhase>(null, false);
 

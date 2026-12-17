@@ -38,7 +38,7 @@ public sealed class MachineLeafRunnerTests
         var completed = answer.Should().BeOfType<LeafCompleted>().Subject;
         completed.Outputs.Json["Out"].GetString().Should().Be("b(a(n))");
         completed.ObservedInputs!["In"].Should().Be("a(n)");
-        image.LiveValues.Should().ContainSingle(value => value.Output == "Out");
+        image.LiveValues.Select(value => $"{value.Node.ToMachine()}.{value.Output}").Should().Equal("a.Out");
     }
 
     [Fact]
