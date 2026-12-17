@@ -19,6 +19,17 @@ version number. Removing or renaming a public member is a major change.
   `machine-container-not-lowered` for a node with sub-canvases, `machine-subworkflow-not-linked` for a SubWorkflow node or
   a block that runs a workflow from a reference, `machine-read-of-unwritten-value`, `machine-value-not-fingerprintable` for
   a configuration value with no JSON form, and `machine-liveness-not-modelled` for try, region and loop instructions.
+- `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions
+  as plain JSON tagged `reeve.run-image/1`: identity and program fingerprint, parameters and trigger envelope, clock,
+  instruction pointer with loop and region frames and Try handlers, live values, skipped nodes, the pending start or wait
+  (a trigger, a time or a recheck, each with an optional timeout), and per-leaf retry state. It holds no resolved leaf
+  inputs. `RunImageSerializer` writes it deterministically and reports its size in bytes, with no cap. `RunImageValues`
+  writes a leaf's outputs through the 1.x persisted-value codec and reads them straight back, so a value in memory equals
+  the one a resumed run reads, and trims an image to the values liveness keeps. Refusals are `RunImageException`s whose
+  `Code` names them: `output_not_canonical` for an output with no canonical JSON form (NaN, Infinity, a cycle, a value no
+  JSON metadata describes), `run_image_constant_not_canonical`, `run_image_program_mismatch` for an image whose fingerprint
+  differs from its program, `run_image_format_unknown` for bytes that are not an image of this format,
+  `run_image_live_value_unknown`, `run_image_value_unreadable` and `run_image_ip_outside_program`.
 
 ## [1.5.0] - 2026-12-17
 

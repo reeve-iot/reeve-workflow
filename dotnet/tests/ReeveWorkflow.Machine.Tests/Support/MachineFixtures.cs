@@ -107,10 +107,11 @@ internal static class MachineFixtures
     }
 
     public static CompiledFixture Compile(
-        WorkflowDefinition graph, IBlockShapeSource? blocks = null, CanvasSignature? signature = null, string? digest = null)
+        WorkflowDefinition graph, IBlockShapeSource? blocks = null, CanvasSignature? signature = null, string? digest = null,
+        CompilationOptions? compilation = null)
     {
         blocks ??= Blocks();
-        var options = new CompilationOptions();
+        var options = compilation ?? new CompilationOptions();
         var result = WorkflowCompiler.Compile(graph, blocks, signature ?? ChainSignature, options);
         if (!result.Succeeded)
             throw new InvalidOperationException(

@@ -1,0 +1,226 @@
+using System.Text;
+using System.Text.Json;
+using AwesomeAssertions;
+using ReeveWorkflow.Machine.Tests.Support;
+using static ReeveWorkflow.Machine.Tests.Support.MachineFixtures;
+using static ReeveWorkflow.Machine.Tests.Support.RunImageFixtures;
+
+namespace ReeveWorkflow.Machine.Tests;
+
+public class RunImageSerializerTests
+{
+    private static RunImage FullImage(MachineProgram program)
+    {
+        var path = RunImageNodePath.Of(MachineNodePath.Of(new MachineNodeSegment("loop", null), new MachineNodeSegment("body", "Body")));
+        return ImageOf(program, 1, RunImageLiveValue.Of(Path("a"), "Out", Json("\"x\""))) with
+        {
+            Parameters = new Dictionary<string, JsonElement> { ["Name"] = Json("\"Ada\"") },
+            Trigger = Json("""{"triggerId":"44444444-4444-4444-4444-444444444444","firedAt":"2026-12-17T09:15:00+00:00","payload":{"Topic":"door"}}"""),
+            Clock = new RunImageClock(StartedAt, StartedAt.AddHours(1), 2, StartedAt.AddMinutes(5)),
+            Frames =
+            [
+                new RunImageLoopFrame(path, 3, [Json("1"), Json("{\"k\":[true]}")],
+                    new Dictionary<string, JsonElement> { ["sum"] = Json("6") },
+                    [new Dictionary<string, JsonElement> { ["Out"] = Json("\"i0\"") }, new Dictionary<string, JsonElement>()]),
+                new RunImageRegionFrame(RunImageNodePath.Of(Path("region")), StartedAt.AddMinutes(30), 1),
+            ],
+            Handlers = [new RunImageHandler(RunImageNodePath.Of(Path("try")), RunImageHandlerPhase.Catch)],
+            Skipped = [RunImageNodePath.Of(Path("b"))],
+            Pending = new RunImageStarted(RunImageNodePath.Of(Path("b"))),
+            LeafStates = [new RunImageLeafState(RunImageNodePath.Of(Path("b")), 2, StartedAt.AddSeconds(30), StartedAt.AddMinutes(2))],
+        };
+    }
+
+    [Fact]
+    public void Every_field_of_an_image_round_trips()
+    {
+        var program = FixedProgram();
+        var image = FullImage(program);
+
+        var serialized = RunImageSerializer.Serialize(image);
+        var read = RunImageSerializer.Deserialize(serialized.Utf8Json);
+
+        RunImageSerializer.Serialize(read).Utf8Json.Should().Equal(serialized.Utf8Json);
+        read.Format.Should().Be("reeve.run-image/1");
+        read.ExecutionId.Should().Be(image.ExecutionId);
+        read.WorkflowId.Should().Be(image.WorkflowId);
+        read.RootVersionId.Should().Be(image.RootVersionId);
+        read.PinnedVersions.Should().Equal(image.PinnedVersions);
+        read.ProgramFingerprint.Should().Be(program.Fingerprint);
+        read.Parameters["Name"].GetString().Should().Be("Ada");
+        read.Trigger!.Value.GetProperty("payload").GetProperty("Topic").GetString().Should().Be("door");
+        read.Clock.Should().Be(image.Clock);
+        read.Ip.Should().Be(1);
+        read.LiveValues.Single().Value.GetString().Should().Be("x");
+        read.Skipped.Single().ToMachine().Should().Be(Path("b"));
+        read.Pending.Should().Be(image.Pending);
+        read.Handlers.Should().Equal(image.Handlers);
+        read.LeafStates.Should().Equal(image.LeafStates);
+        var loop = read.Frames[0].Should().BeOfType<RunImageLoopFrame>().Subject;
+        loop.Node.ToMachine().Segments.Should().Equal(new MachineNodeSegment("loop", null), new MachineNodeSegment("body", "Body"));
+        loop.Index.Should().Be(3);
+        loop.Collection.Select(item => item.GetRawText()).Should().Equal("1", "{\"k\":[true]}");
+        loop.Accumulators["sum"].GetInt32().Should().Be(6);
+        loop.IterationOutputs.Should().HaveCount(2);
+        loop.IterationOutputs[0]["Out"].GetString().Should().Be("i0");
+        read.Frames[1].Should().Be(image.Frames[1]);
+    }
+
+    public static TheoryData<RunImagePending> PendingKinds() => new()
+    {
+        new RunImageNotPending(),
+        new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("b"))),
+        new RunImageWaiting(new RunImageWaitTrigger("door"), StartedAt),
+        new RunImageWaiting(new RunImageWaitTrigger("door", TimeSpan.FromMinutes(5)), StartedAt),
+        new RunImageWaiting(new RunImageWaitUntil(StartedAt.AddHours(2)), StartedAt),
+        new RunImageWaiting(new RunImageWaitUntil(StartedAt.AddHours(2), TimeSpan.FromSeconds(90)), StartedAt),
+        new RunImageWaiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10)), StartedAt),
+        new RunImageWaiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), TimeSpan.FromHours(1)), StartedAt),
+    };
+
+    [Theory]
+    [MemberData(nameof(PendingKinds))]
+    public void Each_pending_kind_and_each_wait_spec_round_trips(RunImagePending pending)
+    {
+        var image = ImageOf(FixedProgram()) with { Pending = pending };
+
+        var read = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
+
+        read.Pending.Should().Be(pending);
+    }
+
+    [Fact]
+    public void The_format_tag_is_the_first_member_of_the_json()
+    {
+        var text = Encoding.UTF8.GetString(RunImageSerializer.Serialize(ImageOf(FixedProgram())).Utf8Json);
+
+        text.Should().StartWith("{\"format\":\"reeve.run-image/1\"");
+    }
+
+    [Fact]
+    public void The_same_image_serializes_to_the_same_bytes_every_time()
+    {
+        var image = FullImage(FixedProgram());
+
+        RunImageSerializer.Serialize(image).Utf8Json.Should().Equal(RunImageSerializer.Serialize(image).Utf8Json);
+    }
+
+    [Fact]
+    public void Live_values_parameters_and_skipped_nodes_inserted_in_another_order_serialize_to_the_same_bytes()
+    {
+        var program = FixedProgram();
+        RunImageLiveValue[] live =
+        [
+            RunImageLiveValue.Of(Path("b"), "Out", Json("\"1\"")),
+            RunImageLiveValue.Of(Path("a"), "Extra", Json("\"2\"")),
+            RunImageLiveValue.Of(Path("a"), "Out", Json("\"3\"")),
+            RunImageLiveValue.Of(MachineNodePath.Of(new MachineNodeSegment("a", "Body")), "Out", Json("\"4\"")),
+        ];
+        var forward = ImageOf(program, null, live) with
+        {
+            Parameters = new Dictionary<string, JsonElement> { ["x"] = Json("1"), ["y"] = Json("2") },
+            Skipped = [RunImageNodePath.Of(Path("a")), RunImageNodePath.Of(Path("b"))],
+            LeafStates = [new RunImageLeafState(RunImageNodePath.Of(Path("a")), 1, null, null), new RunImageLeafState(RunImageNodePath.Of(Path("b")), 2, null, null)],
+        };
+        var backward = ImageOf(program, null, [.. live.Reverse()]) with
+        {
+            Parameters = new Dictionary<string, JsonElement> { ["y"] = Json("2"), ["x"] = Json("1") },
+            Skipped = [RunImageNodePath.Of(Path("b")), RunImageNodePath.Of(Path("a"))],
+            LeafStates = [.. forward.LeafStates.Reverse()],
+        };
+
+        RunImageSerializer.Serialize(backward).Utf8Json.Should().Equal(RunImageSerializer.Serialize(forward).Utf8Json);
+    }
+
+    [Fact]
+    public void An_image_that_holds_a_live_value_twice_is_refused_at_writing()
+    {
+        var value = RunImageLiveValue.Of(Path("a"), "Out", Json("\"x\""));
+        var image = ImageOf(FixedProgram(), null, value, value);
+
+        var refused = () => RunImageSerializer.Serialize(image);
+
+        refused.Should().Throw<ArgumentException>().WithMessage("*twice*");
+    }
+
+    [Fact]
+    public void The_size_is_the_number_of_bytes_and_grows_with_what_the_image_holds_without_any_cap()
+    {
+        var program = FixedProgram();
+        var small = RunImageSerializer.Serialize(ImageOf(program));
+        var large = RunImageSerializer.Serialize(ImageOf(program, null,
+            RunImageLiveValue.Of(Path("a"), "Out", Json($"\"{new string('x', 4_000_000)}\""))));
+
+        small.SizeInBytes.Should().Be(small.Utf8Json.Length);
+        large.SizeInBytes.Should().Be(large.Utf8Json.Length).And.BeGreaterThan(small.SizeInBytes + 4_000_000);
+        RunImageSerializer.Deserialize(large.Utf8Json).LiveValues.Single().Value.GetString()!.Length.Should().Be(4_000_000);
+    }
+
+    [Fact]
+    public void A_value_nested_as_deep_as_a_port_value_may_be_still_round_trips_in_an_image()
+    {
+        var depth = 60;
+        var nested = Json(new string('[', depth) + new string(']', depth));
+        var image = ImageOf(FixedProgram(), null, RunImageLiveValue.Of(Path("a"), "Out", nested));
+
+        var read = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
+
+        read.LiveValues.Single().Value.GetRawText().Should().Be(nested.GetRawText());
+    }
+
+    [Fact]
+    public void An_unknown_format_tag_is_refused_with_the_format_code_naming_the_tag()
+    {
+        var json = Encoding.UTF8.GetString(RunImageSerializer.Serialize(ImageOf(FixedProgram())).Utf8Json)
+            .Replace("reeve.run-image/1", "reeve.run-image/2");
+
+        var refused = () => RunImageSerializer.Deserialize(json);
+
+        refused.Should().Throw<RunImageException>().Which.Should()
+            .Match<RunImageException>(e => e.Code == "run_image_format_unknown" && e.Message.Contains("reeve.run-image/2"));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"format":3}""")]
+    [InlineData("""{"executionId":"33333333-3333-3333-3333-333333333333"}""")]
+    [InlineData("[1,2]")]
+    [InlineData("\"reeve.run-image/1\"")]
+    [InlineData("not json")]
+    [InlineData("{\"format\":\"reeve.run-image/1\"")]
+    [InlineData("")]
+    public void A_missing_tag_or_text_that_is_not_an_image_is_refused_with_the_format_code(string json)
+    {
+        var refused = () => RunImageSerializer.Deserialize(json);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    [Fact]
+    public void A_tagged_image_with_a_missing_member_is_refused_with_the_format_code()
+    {
+        var refused = () => RunImageSerializer.Deserialize("""{"format":"reeve.run-image/1","ip":0}""");
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    [Fact]
+    public void An_image_tagged_with_another_format_is_not_written()
+    {
+        var image = ImageOf(FixedProgram()) with { Format = "reeve.run-image/9" };
+
+        var refused = () => RunImageSerializer.Serialize(image);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
+    }
+
+    [Fact]
+    public void A_node_path_with_no_segment_is_refused_with_the_format_code_when_it_is_used()
+    {
+        var image = ImageOf(FixedProgram(), null, new RunImageLiveValue(new RunImageNodePath([]), "Out", Json("\"x\"")));
+
+        var refused = () => RunImageSerializer.Serialize(image);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
+    }
+}
