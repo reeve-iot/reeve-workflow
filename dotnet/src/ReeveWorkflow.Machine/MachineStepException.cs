@@ -39,6 +39,9 @@ public static class MachineRules
     /// <summary>A block type the program runs is not registered.</summary>
     public const string BlockNotRegistered = "machine_block_not_registered";
 
+    /// <summary>A leaf runs a block the host lists as a durable sleep, which the machine does not lower to a wait yet.</summary>
+    public const string DurableSleepNotLowered = "machine_durable_sleep_not_lowered";
+
     /// <summary>A block asked to suspend, which the machine cannot hold yet.</summary>
     public const string BlockSuspends = "machine_block_suspends";
 

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
+using Polly.Timeout;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
@@ -96,7 +97,7 @@ public sealed class MachineLeafRunner
         }
         catch (Exception ex)
         {
-            return new LeafFailed(ErrorOf(ex, retryable: ex is HttpRequestException or OperationCanceledException), observed);
+            return new LeafFailed(ErrorOf(ex, retryable: ex is TimeoutRejectedException or HttpRequestException or TaskCanceledException), observed);
         }
 
         try
