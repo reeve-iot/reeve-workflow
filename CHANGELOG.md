@@ -7,6 +7,51 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-17
+
+### Added
+
+- `WorkflowRunCancelledException`, an `OperationCanceledException` that a run throws to its caller when something other
+  than the caller cancelled it: its run-state row was cancelled in the store, or its workflow was torn down. It carries
+  the workflow id and the run's state row id.
+- `WorkflowRunTimedOutException`, an `OperationCanceledException` that a run throws to its caller when the workflow's
+  own timeout stopped it. It carries the workflow id and the timeout in seconds.
+- `WorkflowRunOwnershipLoss.Cancelled`, the reason a row read back as `Cancelled`. Such a row used to read as
+  `StatusMoved`, which now means a row completed or failed by something else, or in another live status than the
+  write required.
+
+### Fixed
+
+- `POST /api/workflows/{id}/execute` answered 500, and the host logged an error, for a run that was cancelled while a
+  block ran and for a run the workflow's own timeout stopped. A run whose row is cancelled in the store now stops
+  within one `RunHeartbeatInterval` (with the heartbeat on), ends cancelled with its row left as the canceller wrote
+  it, and answers 499 while the request is still open. A run that timed out answers 200 with empty outputs, like a run
+  whose node failed. The run's journal entry is no longer closed with `run_ownership_lost` for a cancelled row: the entry is left to
+  whoever cancelled the row where the row names it, and closed as cancelled otherwise.
+- A sleeping run whose row was cancelled in the store, and a run whose workflow was torn down, now throw
+  `WorkflowRunCancelledException` instead of a plain `OperationCanceledException`.
+- The workflow's own timeout, for a run and for a run resumed after a suspension, now follows the `TimeProvider` the host
+  registers, as node timeouts and the run heartbeat already did. A host with a fake clock now drives it; without one
+  it still counts real time.
+
+### Upgrading
+
+- A run whose own state row someone else cancelled now reaches its caller as `WorkflowRunCancelledException`, an
+  `OperationCanceledException`, and no longer as `WorkflowRunOwnershipLostException`. A host that caught
+  `WorkflowRunOwnershipLostException` to detect a cancel must catch the new type. A host that catches
+  `OperationCanceledException` without a token filter and treats it as its own shutdown now also sees runs cancelled in
+  the store, torn down, or timed out.
+- `WorkflowRunOwnershipLoss.Cancelled` is a new enum member: a row read back as `Cancelled` no longer reads
+  `StatusMoved`. A `switch` over the enum that is exhaustive must handle it, and a host that read `StatusMoved` for a
+  cancelled row now reads `Cancelled`.
+- A host that checks the exception types a run may throw against a fixed list must add
+  `WorkflowRunCancelledException` and `WorkflowRunTimedOutException`.
+- Whoever writes a run's row `Cancelled` closes the journal entry that row names
+  (`WorkflowRunResumer.CloseEntryAsync`); the run leaves that entry open.
+- A sub-workflow run that timed out or was cancelled elsewhere is a failure of the parent's `SubWorkflow` node: the
+  parent's error policy for that node applies, and the parent fails like any run whose node failed unless the parent
+  itself was cancelled.
+
 ## [1.4.0] - 2026-12-16
 
 ### Added

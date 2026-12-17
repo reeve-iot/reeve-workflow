@@ -35,6 +35,7 @@ public sealed class WorkflowRunOwnershipLostException : Exception
             WorkflowRunOwnershipLoss.ReclaimedByPeer => "was reclaimed by another replica",
             WorkflowRunOwnershipLoss.Released => "was released and names no owner",
             WorkflowRunOwnershipLoss.StatusMoved => "was moved to a status this run did not write",
+            WorkflowRunOwnershipLoss.Cancelled => "was cancelled",
             WorkflowRunOwnershipLoss.RowMissing => "no longer exists",
             _ => "refused this replica's write and could not be read back to say why"
         };
@@ -59,8 +60,12 @@ public enum WorkflowRunOwnershipLoss
     /// <summary>The row names no replica — handed over on a stop, or written by a host that names none.</summary>
     Released,
 
-    /// <summary>The row is in a status the run did not put it in: cancelled or ended by something else.</summary>
+    /// <summary>The row is in a status the run did not put it in: completed or failed by something else, or in
+    /// another live status than the write required.</summary>
     StatusMoved,
+
+    /// <summary>The row is cancelled: an operator or the host stopped the run, and the run ends cancelled.</summary>
+    Cancelled,
 
     /// <summary>There is no row under that id any more.</summary>
     RowMissing

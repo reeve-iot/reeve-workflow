@@ -576,7 +576,7 @@ public sealed class WorkflowGraphExecutorReliabilityTests
         var run = () => world.Run(Root(new WorkflowNodeDefinition { Id = "c", BlockTypeId = Counted }), trackState: true);
 
         var thrown = await run.Should().ThrowAsync<WorkflowRunOwnershipLostException>();
-        thrown.Which.Loss.Should().Be(WorkflowRunOwnershipLoss.StatusMoved);
+        thrown.Which.Loss.Should().Be(WorkflowRunOwnershipLoss.Cancelled);
         thrown.Which.Message.Should().NotContain("another replica");
         world.CountedExecutions.Should().Be(0);
     }

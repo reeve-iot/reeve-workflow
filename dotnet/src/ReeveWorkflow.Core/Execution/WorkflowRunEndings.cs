@@ -6,7 +6,7 @@ namespace ReeveWorkflow.Core.Execution;
 internal static class WorkflowRunEndings
 {
     public static async Task<WorkflowRunEnding> EndRowAsync(
-        WorkflowRunEnding ending, IWorkflowRunStateStore? store, Guid? stateExecutionId, string? replicaId, ILogger logger)
+        WorkflowRunEnding ending, IWorkflowRunStateStore? store, Guid? stateExecutionId, Guid workflowId, string? replicaId, ILogger logger)
     {
         if (store is null || stateExecutionId is not { } id || ending.Row == WorkflowRunRowEnding.Leave)
             return ending;
@@ -29,7 +29,7 @@ internal static class WorkflowRunEndings
         if (written)
             return released is not null ? ending with { ReleasedRow = released } : ending;
 
-        return await ExplainUnwrittenAsync(store, id, ending, replicaId, logger).ConfigureAwait(false);
+        return await ExplainUnwrittenAsync(store, id, ending, workflowId, replicaId, logger).ConfigureAwait(false);
     }
 
     private readonly record struct CompleteAttempt(bool Written, WorkflowRunEnding? Settled);
@@ -82,17 +82,22 @@ internal static class WorkflowRunEndings
     }
 
     private static async Task<WorkflowRunEnding> ExplainUnwrittenAsync(
-        IWorkflowRunStateStore store, Guid id, WorkflowRunEnding ending, string? replicaId, ILogger logger)
+        IWorkflowRunStateStore store, Guid id, WorkflowRunEnding ending, Guid workflowId, string? replicaId, ILogger logger)
     {
         var loss = await WorkflowRunOwnership.ExplainAsync(store, id, null, replicaId, logger, CancellationToken.None)
             .ConfigureAwait(false);
+        if (loss == WorkflowRunOwnershipLoss.Cancelled && ending.Row != WorkflowRunRowEnding.Release
+            && ending.Phase != WorkflowRunPhase.Finished && !ending.RowCancelledElsewhere)
+            return ending.CancelledElsewhere(workflowId, id);
+
         if (loss is not (WorkflowRunOwnershipLoss.ReclaimedByPeer or WorkflowRunOwnershipLoss.Released))
             return ending.Row == WorkflowRunRowEnding.Release && ending.RowReason is { } reason
                 ? ending with
                 {
                     TryAgain = false,
                     JournalMessage = WorkflowRunHandover.JournalMessageNotReleased(
-                        reason, rowEnded: loss is WorkflowRunOwnershipLoss.StatusMoved or WorkflowRunOwnershipLoss.RowMissing)
+                        reason, rowEnded: loss is WorkflowRunOwnershipLoss.StatusMoved or WorkflowRunOwnershipLoss.Cancelled
+                            or WorkflowRunOwnershipLoss.RowMissing)
                 }
                 : ending with { TryAgain = false };
 
@@ -104,6 +109,7 @@ internal static class WorkflowRunEndings
         WorkflowRunEnding ending, IWorkflowRunStateStore? store, Guid? stateExecutionId, Guid executionLogId, ILogger logger)
     {
         if (ending.Phase is not (WorkflowRunPhase.HandedOver or WorkflowRunPhase.LostToPeer)
+            && !ending.RowCancelledElsewhere
             || store is null || stateExecutionId is not { } id)
             return false;
 
@@ -111,6 +117,10 @@ internal static class WorkflowRunEndings
         {
             if (ending.Phase == WorkflowRunPhase.LostToPeer)
                 return WorkflowRunWrites.Find(id)?.RowNamesEntry == true;
+
+            if (ending.RowCancelledElsewhere)
+                return WorkflowRunCheckpoint.Of(await store.GetAsync(id, CancellationToken.None).ConfigureAwait(false))
+                    ?.JournalExecutionId == executionLogId;
 
             if (ending.ReleasedRow is { } releasedRow)
                 return WorkflowRunCheckpoint.Of(releasedRow)?.JournalExecutionId == executionLogId;

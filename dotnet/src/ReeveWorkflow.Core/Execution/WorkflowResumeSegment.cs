@@ -218,7 +218,7 @@ internal sealed class WorkflowResumeSegment(
         if (delayMs > 0)
             await Task.Delay(delayMs, segmentToken).ConfigureAwait(false);
         if (timeoutSeconds is > 0)
-            attempt.TimeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds.Value));
+            attempt.TimeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds.Value), options.TimeProvider ?? TimeProvider.System);
         attempt.Source = CancellationTokenSource.CreateLinkedTokenSource(
             segmentToken, attempt.TimeoutSource?.Token ?? CancellationToken.None);
     }
@@ -406,7 +406,7 @@ internal sealed class WorkflowResumeSegment(
     private async Task ConcludeAsync(ResumeAttempt attempt, WorkflowRunEnding decided)
     {
         await (heartbeat?.StopAsync() ?? Task.CompletedTask).ConfigureAwait(false);
-        var ending = await WorkflowRunEndings.EndRowAsync(decided, stateStore, state.StateExecutionId, options.ReplicaId, logger)
+        var ending = await WorkflowRunEndings.EndRowAsync(decided, stateStore, state.StateExecutionId, ctx.WorkflowId, options.ReplicaId, logger)
             .ConfigureAwait(false);
         metricsResult = ending.MetricsLabel;
         if (ending.ClosesWaits)

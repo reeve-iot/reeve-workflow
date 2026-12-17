@@ -31,8 +31,9 @@ public sealed class WorkflowSleepRunnerTests
 
         var act = () => RunnerOver(store).ExecuteAsync(ForMs(60_000), NodeId, executionId, CancellationToken.None);
 
-        await act.Should().ThrowAsync<OperationCanceledException>(
+        var thrown = await act.Should().ThrowAsync<WorkflowRunCancelledException>(
             "nobody can push a cancellation to a replica that is asleep, so it has to go and look");
+        thrown.Which.StateExecutionId.Should().Be(executionId);
     }
 
     [Fact]

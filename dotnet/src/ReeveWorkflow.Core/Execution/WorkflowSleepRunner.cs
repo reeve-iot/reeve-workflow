@@ -175,7 +175,7 @@ public sealed class WorkflowSleepRunner(
         if (current?.Status == WorkflowRunStateStatus.Cancelled)
         {
             logger.SleepCancelledInStore(row.ExecutionId);
-            throw new OperationCanceledException("Workflow cancelled via the run state store during sleep.");
+            throw new WorkflowRunCancelledException(row.WorkflowId, row.ExecutionId);
         }
 
         if (current is null)

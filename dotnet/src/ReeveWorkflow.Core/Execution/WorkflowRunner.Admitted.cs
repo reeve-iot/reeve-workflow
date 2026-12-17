@@ -293,7 +293,7 @@ public sealed partial class WorkflowRunner
             var heartbeatToken = attempt.Heartbeat?.Token ?? CancellationToken.None;
             if (timeoutSeconds.HasValue && timeoutSeconds.Value > 0)
             {
-                attempt.TimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds.Value));
+                attempt.TimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds.Value), owner.options.TimeProvider ?? TimeProvider.System);
                 attempt.Cts = CancellationTokenSource.CreateLinkedTokenSource(
                     leaseToken, attempt.TimeoutCts.Token, heartbeatToken, attempt.KillToken);
             }

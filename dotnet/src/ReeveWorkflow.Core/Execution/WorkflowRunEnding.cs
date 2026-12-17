@@ -25,8 +25,8 @@ public enum WorkflowRunPhase
     /// peer: its row ended cancelled, and the run is still owed to whoever keeps a row of it.</summary>
     Stopped,
 
-    /// <summary>Something other than its caller cancelled it — its workflow torn down, or a block's own cancellation
-    /// nobody asked for — and its row ended cancelled. Running it again would meet the same.</summary>
+    /// <summary>Something other than its caller cancelled it — its row cancelled in the store, its workflow torn
+    /// down, or a block's own cancellation nobody asked for. Running it again would meet the same.</summary>
     Cancelled,
 
     /// <summary>Its host stopped, or its budget went elsewhere, and its row was left for a peer to replay.</summary>
@@ -140,6 +140,8 @@ public sealed record WorkflowRunEnding
 
     internal bool RowWriteFailed { get; init; }
 
+    internal bool RowCancelledElsewhere { get; init; }
+
     internal WorkflowRunStateRow? ReleasedRow { get; init; }
 
     public string MetricsLabel => WorkflowRunAttempt.MetricsLabel(Outcome);
@@ -169,10 +171,17 @@ public sealed record WorkflowRunEnding
             return WalkFinished(exit, thrown, hasRow);
 
         if (exit.RowLostByBeat is { } loss && hasRow)
-            return LostToPeer(new WorkflowRunOwnershipLostException(exit.RunRow!.Value, string.Empty, loss));
+            return loss == WorkflowRunOwnershipLoss.Cancelled
+                ? RowCancelled(new WorkflowRunCancelledException(exit.WorkflowId, exit.RunRow))
+                : LostToPeer(new WorkflowRunOwnershipLostException(exit.RunRow!.Value, string.Empty, loss));
 
         if (thrown is WorkflowRunOwnershipLostException own && hasRow && own.StateExecutionId == exit.RunRow)
-            return LostToPeer(own);
+            return own.Loss == WorkflowRunOwnershipLoss.Cancelled
+                ? RowCancelled(new WorkflowRunCancelledException(exit.WorkflowId, exit.RunRow, own))
+                : LostToPeer(own);
+
+        if (thrown is WorkflowRunCancelledException cancelled && hasRow && cancelled.StateExecutionId == exit.RunRow)
+            return RowCancelled(cancelled);
 
         if (exit.DebugKilled)
             return Stopped(thrown ?? new OperationCanceledException(), CancelledMessage, closesWaits: true, hasRow);
@@ -228,7 +237,8 @@ public sealed record WorkflowRunEnding
         exit.Mode == WorkflowMode.Restart
             ? Stopped(new WorkflowSupersededException(exit.WorkflowId, WorkflowMode.Restart.ToString(), thrown),
                 CancelledMessage, closesWaits: true, hasRow) with { Phase = WorkflowRunPhase.Superseded }
-            : Stopped(thrown ?? new OperationCanceledException(), CancelledMessage, closesWaits: true, hasRow) with
+            : Stopped(new WorkflowRunCancelledException(exit.WorkflowId, exit.RunRow, thrown),
+                CancelledMessage, closesWaits: true, hasRow) with
             {
                 Phase = WorkflowRunPhase.Cancelled
             };
@@ -245,7 +255,9 @@ public sealed record WorkflowRunEnding
             Row = hasRow ? WorkflowRunRowEnding.EndIfOwned : WorkflowRunRowEnding.Leave,
             RowStatus = WorkflowRunStateStatus.Failed,
             RowReason = Cut(timedOut, RowReasonLimit),
-            Error = thrown ?? new OperationCanceledException()
+            Error = thrown is null or OperationCanceledException
+                ? new WorkflowRunTimedOutException(exit.WorkflowId, exit.TimeoutSeconds, thrown)
+                : thrown
         };
     }
 
@@ -267,6 +279,21 @@ public sealed record WorkflowRunEnding
         JournalMessage = Cut(lost.Message, JournalMessageLimit),
         Row = WorkflowRunRowEnding.Leave,
         Error = lost
+    };
+
+    internal WorkflowRunEnding CancelledElsewhere(Guid workflowId, Guid stateExecutionId) =>
+        RowCancelled(new WorkflowRunCancelledException(workflowId, stateExecutionId, Error));
+
+    private static WorkflowRunEnding RowCancelled(WorkflowRunCancelledException cancelled) => new()
+    {
+        Phase = WorkflowRunPhase.Cancelled,
+        Outcome = WorkflowAttemptOutcome.Cancelled,
+        JournalStatus = WorkflowExecutionStatus.Cancelled,
+        JournalMessage = CancelledMessage,
+        Row = WorkflowRunRowEnding.Leave,
+        ClosesWaits = true,
+        RowCancelledElsewhere = true,
+        Error = cancelled
     };
 
     private static WorkflowRunEnding HandedOver(Exception error, string reason, bool closesWaits) => new()
