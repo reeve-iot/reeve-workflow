@@ -46,6 +46,28 @@ version number. Removing or renaming a public member is a major change.
   containers (machine containers and Try), SubWorkflow is flattened into its caller (sub-workflows), the durable sleep a host
   names in `DurableSleepBlockTypeIds` bypasses the block and parks the run (waits), and Rethrow is a leaf only inside a Try's
   catch, where the Try gives its exception meaning.
+- The machine's pure step core and its leaf runner (experimental, `RWMACHINE001`, not wired into execution).
+  `MachineCore.Start`, `Decide` and `Apply` take a program, a `MachineBlockPolicy` (the host's `IsIdempotent` answers and
+  `RetryOnlyIdempotentBlocks`), the image and the time as a value; they do no I/O, read no clock and hold no state, and every image they write is settled on a leaf that can run or on the run's end.
+  `Decide` answers `InvokeLeaf` (node, block type, timeout), `Wait` (a retry backoff, a run attempt's start or a leaf's own
+  wait), `Advance` (an input the image and the time already determine: a wait timeout, the run deadline, the refusal to
+  replay a leaf that is not idempotent) or `Finished` (completed with outputs, failed, cancelled or timed out). `Apply`
+  takes `LeafStarted`, `LeafCompleted`, `LeafFailed`, `LeafTimedOut`, `LeafWaits`, `Woken`, `WaitTimedOut`,
+  `RunDeadlineReached` and `Cancel`, and returns the new image with node-level events (`RunStarted`, `NodeStarted`,
+  `NodeLogged`, `NodeWaiting`, `NodeWoke`, `NodeFinished`, `RunFinished`) that carry what `WorkflowExecutionStep` and
+  `WorkflowExecutionLogEntry` record. It applies the four node error policies (`Skip` as a skipped set in the image), node
+  retry with a doubling backoff and no jitter that waits as data, the node timeout, the absolute run deadline and the run
+  retry policy with the 1.x backoff, and refuses to replay a started leaf whose block is not idempotent with
+  `block_not_idempotent_during_recovery`. `MachineLeafRunner` binds a leaf's inputs from the image and the program through the
+  1.x binding, runs the block, enforces the timeout on the host's `TimeProvider`, canonicalizes the outputs and maps a failure
+  to its 1.x code; a block's own cancellation is a retryable block failure under the node's policy. Refusals are
+  `MachineStepException`s whose `Code` names them: `machine_instruction_not_executable`, `machine_image_not_settled`,
+  `machine_image_pending_mismatch`, `machine_input_not_expected`, `machine_leaf_not_due`, `machine_timeout_not_due`,
+  `machine_deadline_not_due`, `machine_wait_not_due`, `machine_recovery_not_idempotent`, `machine_resilience_not_applicable`
+  (a retry delay or timeout longer than one day, or later than any instant, refused when the run starts),
+  `machine_block_not_registered` and `machine_block_suspends`; a wait that runs past its timeout fails with `wait_timed_out`.
+  `RunImage` gains `Ending`, `Run` (the run's timeout and retry policy), the start time of a started leaf and of a leaf's
+  first attempt.
 
 ## [1.5.0] - 2026-12-17
 

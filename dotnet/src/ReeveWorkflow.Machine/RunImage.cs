@@ -59,7 +59,40 @@ public sealed record RunImage
 
     /// <summary>The micro state of the leaves that carry any.</summary>
     public required IReadOnlyList<RunImageLeafState> LeafStates { get; init; }
+
+    /// <summary>The run's own timeout and retry policy, which a retried attempt and a resumed run read again.</summary>
+    public RunImageRunPolicy Run { get; init; } = RunImageRunPolicy.Once;
+
+    /// <summary>How the run ended, or null while it runs.</summary>
+    public RunImageEnding? Ending { get; init; }
 }
+
+/// <summary>What the run was started with: the seconds an attempt may take, and how often and how long apart a failed attempt is
+/// made again.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageRunPolicy(int? TimeoutSeconds, int MaxAttempts, int InitialDelayMs, bool Exponential)
+{
+    /// <summary>No timeout and one attempt.</summary>
+    public static RunImageRunPolicy Once { get; } = new(null, 1, 0, false);
+}
+
+[Experimental("RWMACHINE001")]
+[JsonConverter(typeof(RunImageEndingKindConverter))]
+public enum RunImageEndingKind
+{
+    Completed,
+    Failed,
+    Cancelled,
+    TimedOut,
+}
+
+/// <summary>How a failed run failed.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageFailure(string Code, string? Category, string Message, string? NodeId, string? BlockTypeId, string? ExceptionType);
+
+/// <summary>The end of a run. A completed run's outputs are built again from its live values; a failed run carries its failure.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageEnding(RunImageEndingKind Kind, RunImageFailure? Failure = null);
 
 /// <summary>The trigger envelope as the persisted-value codec writes it, with the canonical spelling of the port term each payload
 /// key was written by, which a reader resolves through a <see cref="ReeveWorkflow.Core.Compilation.WorkflowTypeVocabulary"/>.</summary>
@@ -178,9 +211,9 @@ public abstract record RunImagePending
 [Experimental("RWMACHINE001")]
 public sealed record RunImageNotPending : RunImagePending;
 
-/// <summary>The leaf at <see cref="Node"/> has started and has not reported an outcome.</summary>
+/// <summary>The leaf at <see cref="Node"/> has started at <see cref="At"/> and has not reported an outcome.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageStarted(RunImageNodePath Node) : RunImagePending;
+public sealed record RunImageStarted(RunImageNodePath Node, DateTimeOffset At = default) : RunImagePending;
 
 /// <summary>The run waits for <see cref="Spec"/>, which began at <see cref="Since"/>.</summary>
 [Experimental("RWMACHINE001")]
@@ -211,11 +244,14 @@ public sealed record RunImageWaitUntil(DateTimeOffset Time, TimeSpan? Timeout = 
 [Experimental("RWMACHINE001")]
 public sealed record RunImageWaitRecheck(TimeSpan Interval, TimeSpan? Timeout = null) : RunImageWaitSpec(Timeout);
 
-/// <summary>What one leaf carries between its attempts: its retry attempt, the time it may not start before, and its deadline.</summary>
+/// <summary>What one leaf carries between its attempts: its retry attempt, the time it may not start before, its deadline, and when it first started.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageLeafState(RunImageNodePath Node, int RetryAttempt, DateTimeOffset? NotBefore, DateTimeOffset? Deadline);
+public sealed record RunImageLeafState(
+    RunImageNodePath Node, int RetryAttempt, DateTimeOffset? NotBefore, DateTimeOffset? Deadline, DateTimeOffset? StartedAt = null);
 
 internal sealed class RunImageHandlerPhaseConverter() : JsonStringEnumConverter<RunImageHandlerPhase>(null, false);
+
+internal sealed class RunImageEndingKindConverter() : JsonStringEnumConverter<RunImageEndingKind>(null, false);
 
 internal sealed class RunImageNodePathConverter : JsonConverter<RunImageNodePath>
 {

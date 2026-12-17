@@ -8,7 +8,7 @@
     <IsPackable>true</IsPackable>
     <IsAotCompatible>true</IsAotCompatible>
     <PackageId>ReeveWorkflow.Machine</PackageId>
-    <Description>The workflow machine core: a compiled workflow lowered to a flat instruction list with per-instruction liveness and a program fingerprint, and the run image, a run's whole state as versioned plain JSON with canonical values and a reported size. Experimental (RWMACHINE001) and not yet wired into execution.</Description>
+    <Description>The workflow machine core: a compiled workflow lowered to a flat instruction list with per-instruction liveness and a program fingerprint, the run image, a run's whole state as versioned plain JSON with canonical values and a reported size, and the pure step core (Decide and Apply) with the leaf runner and the node-level events. Experimental (RWMACHINE001) and not yet wired into execution.</Description>
   </PropertyGroup>
 
   <ItemGroup>
