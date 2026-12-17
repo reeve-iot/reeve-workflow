@@ -26,8 +26,9 @@ version number. Removing or renaming a public member is a major change.
   inputs. `RunImageSerializer` writes it deterministically and reports its size in bytes, with no cap. `RunImageValues`
   writes a leaf's outputs through the 1.x persisted-value codec and reads them straight back, so a value in memory equals
   the one a resumed run reads, and trims an image to the values liveness keeps. Refusals are `RunImageException`s whose
-  `Code` names them: `output_not_canonical` for an output with no canonical JSON form (NaN, Infinity, a cycle, a value no
-  JSON metadata describes), `run_image_constant_not_canonical`, `run_image_program_mismatch` for an image whose fingerprint
+  `Code` names them: `output_not_canonical` for an output with no canonical JSON form (a non-finite number inside a Collection or a Map, a value whose
+  type's JSON writer throws, a value no JSON metadata describes; NaN, Infinity and a cycle on a typed port end earlier at the 1.x output gate with
+  `block-output-type-mismatch`, which checks a non-finite number only on a plain Number port), `run_image_constant_not_canonical`, `run_image_program_mismatch` for an image whose fingerprint
   differs from its program, `run_image_format_unknown` for bytes that are not an image of this format,
   `run_image_live_value_unknown`, `run_image_value_unreadable`, `run_image_parameter_unknown`, `run_image_term_unresolvable`,
   `run_image_entry_repeated` and `run_image_ip_outside_program`. The reader refuses an unknown or repeated member, a null
@@ -100,6 +101,17 @@ version number. Removing or renaming a public member is a major change.
   runs with Polly's retry randomizer fixed at 0.5, so its retry delays are repeatable; the machine applies the un-jittered delay, so a program whose run deadline falls between the two schedules must name the difference. A run that a block suspends ends as suspended on the 1.x side and is not attempted again. A failed check throws a
   `MachineHarnessException` that names the scenario, the cut and the step and shows the first difference. `RecordingBlock` counts its effect in a
   `RecordingLedger` keyed by run and node, with scripted failures, outputs and hangs. `ReeveWorkflow.Machine` makes its internals visible to it.
+  `MachineWorld` takes a `cancellation` token that stands for the caller cancelling the run: the reference driver applies `Cancel` when it is
+  cancelled and the 1.x walk is cancelled by it; the scenario factory creates a fresh source on every `Create()`. The differential also compares, for every attempt,
+  the message of the run ending (`MachineDifferenceFacet.Message`): 1.x's journal message, or none, against the `RunFinished` message, or none. `RecordingLedger.Calls` and
+  `Effects` are the methods `CallLog()` and `EffectCounts()`, because each copies a collection.
+- A leaf whose block type the host lists in `DurableSleepBlockTypeIds` is refused at `MachineCore.Start` with `machine_durable_sleep_not_lowered`
+  (`MachineBlockFacts.IsDurableSleep`, read from the same executor option the 1.x walk reads), until durable sleeps are lowered to waits. The refusal holds
+  on a host that has no sleep runner too, where 1.x would run the listed block inline.
+- The machine's leaf cancellation rule is one rule: every `OperationCanceledException` or `TaskCanceledException` raised anywhere inside one leaf's run while the
+  caller has not cancelled (the block body, the helper read, a host namespace lookup or the sandbox while the leaf's scope is built) is a retryable failure under the node's error policy, and
+  the caller cancelling still ends the run cancelled. The helper read keeps the 1.x refusal shape and the inputs bound so far. 1.x lets such a cancellation escape the node's error policy and end the run cancelled, and
+  retries only a `TaskCanceledException` a block throws, besides `TimeoutRejectedException` and `HttpRequestException`; the machine retries all of them.
 
 ## [1.5.0] - 2026-12-17
 
