@@ -45,7 +45,7 @@ The .NET packages:
 | `ReeveWorkflow.Blocks` | The opt-in standard blocks: branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP, sub-workflow, waits. |
 | `ReeveWorkflow.Redis` | Cluster seams over Redis: run-slot gate, fire de-duplication, signal transport. |
 | `ReeveWorkflow.Npgsql` | Cluster seams over PostgreSQL advisory locks: the run lock and the leader gate. |
-| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: lowers a compiled workflow without containers to a flat instruction list with per-instruction liveness and a program fingerprint. |
+| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: lowers a compiled workflow without containers to a flat instruction list with per-instruction liveness and a program fingerprint, and the run image: a run's whole state as plain JSON (`reeve.run-image/1`) whose values are the 1.x persisted-value codec's canonical form, with its size reported and no cap. Refusals carry snake_case codes: `output_not_canonical`, `run_image_program_mismatch`, `run_image_format_unknown` and the other `run_image_*` codes. |
 
 Dependencies point one way, from the packages that do the work toward the ones that only describe it. `Abstractions`
 depends on logging abstractions only, `DependencyInjection` on the dependency-injection abstractions only, `Core` on

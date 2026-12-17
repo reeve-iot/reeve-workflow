@@ -59,22 +59,29 @@ public static class RunImageValues
         return new RunImageCanonicalValues(json, values);
     }
 
-    /// <summary>Writes the trigger envelope as canonical JSON through the terms the envelope carries, and reads it straight back.
-    /// Both are null for a run no trigger started.</summary>
+    /// <summary>Writes the trigger envelope as canonical JSON through the terms the envelope carries, payload keys in ordinal order, and
+    /// reads it straight back. Both are null for a run no trigger started.</summary>
     /// <exception cref="RunImageException">The envelope has no canonical form (<see cref="RunImageRules.ConstantNotCanonical"/>).</exception>
-    public static (JsonElement? Json, TriggerEnvelope? Envelope) CanonicalizeTrigger(Guid? triggerId, TriggerEnvelope? envelope)
+    public static (RunImageTrigger? Trigger, TriggerEnvelope? Envelope) CanonicalizeTrigger(Guid? triggerId, TriggerEnvelope? envelope)
     {
         if (!triggerId.HasValue && envelope is null)
             return (null, null);
         try
         {
-            var text = PersistedValueCodec.WriteTriggerEnvelope(triggerId, envelope);
-            var terms = envelope?.Terms;
+            var ordered = envelope is null
+                ? null
+                : new TriggerEnvelope(envelope.FiredAtUtc, new SortedDictionary<string, object?>(
+                    envelope.Payload.ToDictionary(), StringComparer.Ordinal)) { Terms = envelope.Terms };
+            var text = PersistedValueCodec.WriteTriggerEnvelope(triggerId, ordered);
+            var terms = ordered?.Terms;
             var (_, read) = PersistedValueCodec.ReadTriggerEnvelope(text, name => terms?.GetValueOrDefault(name));
             using var document = JsonDocument.Parse(text);
-            return (document.RootElement.Clone(), read);
+            var spelled = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var key in ordered?.Payload.Keys ?? [])
+                spelled[key] = terms![key].Term.ToString();
+            return (new RunImageTrigger(document.RootElement.Clone(), spelled), read);
         }
-        catch (Exception ex) when (Refusable(ex))
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             throw new RunImageException(RunImageRules.ConstantNotCanonical,
                 $"The trigger envelope has no canonical JSON form: {Reason(ex)} Deliver the trigger with finite numbers and values of its payload terms.", ex);
@@ -156,21 +163,43 @@ public static class RunImageValues
                     "The run image holds parameters, and the program has no input node. Discard the image and start the run again.");
         }
 
+        if (image.Parameters.Keys.FirstOrDefault(name => !input.OutputNames.Contains(name)) is { } unknown)
+            throw new RunImageException(RunImageRules.ParameterUnknown, null, unknown,
+                $"The run image holds parameter '{unknown}', which the workflow does not declare. Discard the image and start the run again.");
         return ReadOutputs(input, image.Parameters, null);
     }
 
-    /// <summary>The trigger of <paramref name="image"/>, each payload value read through the term <paramref name="termOf"/> names for
-    /// its key; a key it gives no term is dropped, as the 1.x resume drops it.</summary>
-    /// <exception cref="RunImageException">The envelope does not read (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
-    public static (Guid? TriggerId, TriggerEnvelope? Envelope) ReadTrigger(RunImage image, Func<string, ClosedPortType?> termOf)
+    /// <summary>The trigger of <paramref name="image"/>, each payload value read through the term the image spells for its key,
+    /// resolved in <paramref name="vocabulary"/>, the vocabulary the workflow was compiled with.</summary>
+    /// <exception cref="RunImageException">A payload key has no term, or a spelling does not resolve
+    /// (<see cref="RunImageRules.TermUnresolvable"/>); or the envelope does not read (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
+    public static (Guid? TriggerId, TriggerEnvelope? Envelope) ReadTrigger(RunImage image, WorkflowTypeVocabulary vocabulary)
     {
         ArgumentNullException.ThrowIfNull(image);
-        ArgumentNullException.ThrowIfNull(termOf);
+        ArgumentNullException.ThrowIfNull(vocabulary);
         if (image.Trigger is not { } trigger)
             return (null, null);
+        var terms = new Dictionary<string, ClosedPortType>(StringComparer.Ordinal);
+        foreach (var (key, spelling) in trigger.Terms)
+        {
+            terms[key] = PortTerm.TryParse(spelling, PortTermGrammar.Document, out var term, out _) && vocabulary.ClosedTypeOf(term) is { } closed
+                ? closed
+                : throw new RunImageException(RunImageRules.TermUnresolvable, null, key,
+                    $"The run image spells the type of trigger payload '{key}' as '{spelling}', which the vocabulary does not resolve. "
+                    + "Read the image with the vocabulary the workflow was compiled with, or discard it.");
+        }
+
+        if (trigger.Envelope.ValueKind == JsonValueKind.Object
+            && trigger.Envelope.TryGetProperty(TriggerEnvelope.PayloadKey, out var payload) && payload.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in payload.EnumerateObject().Where(property => !terms.ContainsKey(property.Name)))
+                throw new RunImageException(RunImageRules.TermUnresolvable, null, property.Name,
+                    $"The run image holds trigger payload '{property.Name}' with no type. Discard the image and start the run again.");
+        }
+
         try
         {
-            return PersistedValueCodec.ReadTriggerEnvelope(trigger.GetRawText(), termOf);
+            return PersistedValueCodec.ReadTriggerEnvelope(trigger.Envelope.GetRawText(), name => terms.GetValueOrDefault(name));
         }
         catch (PersistedPayloadException ex)
         {
@@ -195,7 +224,7 @@ public static class RunImageValues
                 values[port] = PersistedValueCodec.ReadOutputs(document.RootElement, node, Path)[port];
                 json[port] = document.RootElement.GetProperty(port).Clone();
             }
-            catch (Exception ex) when (Refusable(ex))
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 throw refusal(port, ex);
             }
@@ -231,10 +260,6 @@ public static class RunImageValues
                 $"A value of the run image does not read as its port type: {ex.Message}. Discard the image and start the run again.", ex);
         }
     }
-
-    private static bool Refusable(Exception ex) =>
-        ex is ArgumentException or InvalidOperationException or JsonException or NotSupportedException or FormatException
-            or OverflowException or PersistedPayloadException;
 
     private static string Reason(Exception ex) => ex.Message.TrimEnd('.') + ".";
 }

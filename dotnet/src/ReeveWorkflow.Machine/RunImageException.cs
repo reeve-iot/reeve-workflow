@@ -6,8 +6,9 @@ namespace ReeveWorkflow.Machine;
 [Experimental("RWMACHINE001")]
 public static class RunImageRules
 {
-    /// <summary>A leaf's output has no canonical JSON form (NaN, Infinity, a cycle, a value no JSON metadata describes, or a value its
-    /// port term does not read back), so the node fails under its error policy.</summary>
+    /// <summary>A leaf's output has no canonical JSON form (NaN, Infinity, a cycle, a value its port term does not read back, or a
+    /// value whose writer throws), so the node fails under its error policy. For an arbitrary CLR object the refusal means that the
+    /// value has no JSON form in this process; whether a type has JSON metadata can depend on how the process is built.</summary>
     public const string OutputNotCanonical = "output_not_canonical";
 
     /// <summary>A parameter or the trigger envelope has no canonical JSON form.</summary>
@@ -24,6 +25,15 @@ public static class RunImageRules
 
     /// <summary>A stored value does not read as a value of its port term.</summary>
     public const string ValueUnreadable = "run_image_value_unreadable";
+
+    /// <summary>A parameter the image holds is not one the program's input node declares.</summary>
+    public const string ParameterUnknown = "run_image_parameter_unknown";
+
+    /// <summary>A payload key of the stored trigger has no term, or its term spelling is not one the vocabulary resolves.</summary>
+    public const string TermUnresolvable = "run_image_term_unresolvable";
+
+    /// <summary>The image names a live value, a skipped node, a leaf state or a pinned version more than once.</summary>
+    public const string EntryRepeated = "run_image_entry_repeated";
 
     /// <summary>The image's instruction pointer is outside the program.</summary>
     public const string IpOutsideProgram = "run_image_ip_outside_program";

@@ -159,29 +159,24 @@ public class RunImageValuesTests
         canonical.Values.Keys.Should().Equal("Out");
     }
 
-    public static TheoryData<string, object?> ValuesWithNoCanonicalForm()
+    public static TheoryData<string, Func<object?>> ValuesWithNoCanonicalForm() => new()
     {
-        var cycle = new List<object?>();
-        cycle.Add(cycle);
-        return new()
-        {
-            { "Number", double.NaN },
-            { "Number", double.PositiveInfinity },
-            { "Number", double.NegativeInfinity },
-            { "Json", cycle },
-            { "Json", new MemoryStream() },
-            { "Int", "not a number" },
-            { "Int", null },
-        };
-    }
+        { "Number", () => double.NaN },
+        { "Number", () => double.PositiveInfinity },
+        { "Number", () => double.NegativeInfinity },
+        { "Json", () => { var cycle = new List<object?>(); cycle.Add(cycle); return cycle; } },
+        { "Json", () => { var cycle = new Dictionary<string, object?>(); cycle["me"] = cycle; return cycle; } },
+        { "Int", () => "not a number" },
+        { "Int", () => null },
+    };
 
     [Theory]
     [MemberData(nameof(ValuesWithNoCanonicalForm))]
-    public void An_output_with_no_canonical_form_is_refused_as_not_canonical_naming_node_and_port(string term, object? value)
+    public void An_output_with_no_canonical_form_is_refused_as_not_canonical_naming_node_and_port(string term, Func<object?> make)
     {
         var program = CompileTyped(term).Lower();
 
-        var refused = () => RunImageValues.Canonicalize(program, Path("t"), new Dictionary<string, object?> { ["Out"] = value });
+        var refused = () => RunImageValues.Canonicalize(program, Path("t"), new Dictionary<string, object?> { ["Out"] = make() });
 
         var exception = refused.Should().Throw<RunImageException>().Which;
         exception.Code.Should().Be("output_not_canonical");
@@ -250,11 +245,12 @@ public class RunImageValuesTests
             Terms = new Dictionary<string, ClosedPortType> { ["Topic"] = text },
         };
 
-        var (json, held) = RunImageValues.CanonicalizeTrigger(triggerId, envelope);
-        var image = ImageOf(program) with { Trigger = json };
+        var (trigger, held) = RunImageValues.CanonicalizeTrigger(triggerId, envelope);
+        var image = ImageOf(program) with { Trigger = trigger };
         var (readId, readEnvelope) = RunImageValues.ReadTrigger(
-            RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json), name => name == "Topic" ? text : null);
+            RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json), WorkflowTypeVocabulary.Builtin);
 
+        trigger!.Terms.Should().Equal(new Dictionary<string, string> { ["Topic"] = "String" });
         readId.Should().Be(triggerId);
         readEnvelope!.FiredAtUtc.Should().Be(fired);
         readEnvelope.Payload.Should().Equal(new Dictionary<string, object?> { ["Topic"] = "door" });
@@ -279,7 +275,7 @@ public class RunImageValuesTests
     public void A_run_no_trigger_started_has_no_trigger_in_its_image()
     {
         RunImageValues.CanonicalizeTrigger(null, null).Should().Be((null, null));
-        RunImageValues.ReadTrigger(ImageOf(FixedProgram()), _ => null).Should().Be((null, null));
+        RunImageValues.ReadTrigger(ImageOf(FixedProgram()), WorkflowTypeVocabulary.Builtin).Should().Be((null, null));
     }
 
     [Fact]
@@ -374,4 +370,165 @@ public class RunImageValuesTests
 
         refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_ip_outside_program");
     }
+
+    [Fact]
+    public void A_trigger_payload_serializes_the_same_whatever_the_order_of_the_callers_dictionary()
+    {
+        var text = OutputType(FixedProgram(), "a", "Out");
+        var terms = new Dictionary<string, ClosedPortType> { ["A"] = text, ["B"] = text };
+        var forward = new TriggerEnvelope(StartedAt, new Dictionary<string, object?> { ["A"] = "1", ["B"] = "2" }) { Terms = terms };
+        var backward = new TriggerEnvelope(StartedAt, new Dictionary<string, object?> { ["B"] = "2", ["A"] = "1" }) { Terms = terms };
+
+        var first = RunImageValues.CanonicalizeTrigger(null, forward).Trigger!;
+        var second = RunImageValues.CanonicalizeTrigger(null, backward).Trigger!;
+
+        second.Envelope.GetRawText().Should().Be(first.Envelope.GetRawText());
+        second.Terms.Keys.Should().Equal("A", "B");
+    }
+
+    [Fact]
+    public void A_trigger_term_spelling_the_vocabulary_does_not_resolve_is_refused()
+    {
+        var image = ImageOf(FixedProgram()) with
+        {
+            Trigger = new RunImageTrigger(Json("""{"firedAt":"2026-12-17T09:15:00+00:00","payload":{"Topic":"x"}}"""),
+                new Dictionary<string, string> { ["Topic"] = "Nope" }),
+        };
+
+        var refused = () => RunImageValues.ReadTrigger(image, WorkflowTypeVocabulary.Builtin);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_term_unresolvable");
+    }
+
+    [Fact]
+    public void A_trigger_payload_key_with_no_term_is_refused()
+    {
+        var image = ImageOf(FixedProgram()) with
+        {
+            Trigger = new RunImageTrigger(Json("""{"firedAt":"2026-12-17T09:15:00+00:00","payload":{"Topic":"x"}}"""),
+                new Dictionary<string, string>()),
+        };
+
+        var refused = () => RunImageValues.ReadTrigger(image, WorkflowTypeVocabulary.Builtin);
+
+        refused.Should().Throw<RunImageException>().Which.Should()
+            .Match<RunImageException>(e => e.Code == RunImageRules.TermUnresolvable && e.Port == "Topic");
+    }
+
+    [Fact]
+    public void A_trigger_payload_that_is_not_a_value_of_its_term_is_refused_as_unreadable()
+    {
+        var image = ImageOf(FixedProgram()) with
+        {
+            Trigger = new RunImageTrigger(Json("""{"firedAt":"2026-12-17T09:15:00+00:00","payload":{"Level":"high"}}"""),
+                new Dictionary<string, string> { ["Level"] = "Number" }),
+        };
+
+        var refused = () => RunImageValues.ReadTrigger(image, WorkflowTypeVocabulary.Builtin);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_value_unreadable");
+    }
+
+    [Fact]
+    public void A_parameter_the_input_node_does_not_declare_is_refused()
+    {
+        var program = FixedProgram();
+        var image = ImageOf(program) with { Parameters = new Dictionary<string, JsonElement> { ["Stray"] = Json("1") } };
+
+        var refused = () => RunImageValues.ReadParameters(image, program);
+
+        refused.Should().Throw<RunImageException>().Which.Should()
+            .Match<RunImageException>(e => e.Code == "run_image_parameter_unknown" && e.Port == "Stray");
+    }
+
+    [Fact]
+    public void An_image_at_a_negative_instruction_is_refused_when_trimmed()
+    {
+        var program = FixedProgram();
+
+        var refused = () => RunImageValues.Trim(ImageOf(program, -1), program);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.IpOutsideProgram);
+    }
+
+    public static TheoryData<string, Func<object?>> ValuesNotInCanonicalForm() => new()
+    {
+        { "Collection<Number>", () => new List<object?> { 1, 2.5 } },
+        { "Map<String,Int>", () => new Dictionary<string, object?> { ["a"] = 1, ["b"] = 2 } },
+        { "DateTime", () => new DateTime(2026, 12, 17, 10, 0, 0, DateTimeKind.Utc) },
+    };
+
+    [Theory]
+    [MemberData(nameof(ValuesNotInCanonicalForm))]
+    public void A_value_not_in_canonical_form_is_returned_in_it_and_equals_what_a_resumed_run_reads(string term, Func<object?> make)
+    {
+        var program = CompileTyped(term).Lower();
+        var type = OutputType(program, "t", "Out");
+        var original = make()!;
+
+        var canonical = RunImageValues.Canonicalize(program, Path("t"), new Dictionary<string, object?> { ["Out"] = original });
+        var image = ImageOf(program, null, RunImageLiveValue.Of(Path("t"), "Out", canonical.Json["Out"]));
+        var resumed = RunImageValues.ReadLiveValues(
+            RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json), CompileTyped(term).Lower())[new MachineValueKey(Path("t"), "Out")]!;
+
+        var held = canonical.Values["Out"]!;
+        held.Should().NotBeSameAs(original);
+        held.GetType().Should().Be(resumed.GetType()).And.NotBe(original.GetType());
+        type.ClrType.IsInstanceOfType(held).Should().BeTrue();
+        Rendered(type, held).Should().Be(Rendered(type, resumed));
+        if (held is not System.Collections.IEnumerable)
+            held.Should().Be(resumed);
+    }
+
+    [Fact]
+    public void A_port_with_no_closed_type_writes_and_reads_the_json_forms_of_a_run_without_a_term()
+    {
+        var program = FixedProgram();
+        var leaf = program.Instructions.OfType<MachineLeaf>().Single(l => l.Node.NodeId == "a");
+        var untyped = new MachineLeaf(leaf.Node, leaf.Compiled with { OutputTypes = new Dictionary<string, ClosedPortType>() }, leaf.Reads);
+        var instructions = program.Instructions.Select(i => ReferenceEquals(i, leaf) ? untyped : i).ToList();
+        var bare = new MachineProgram(program.Versions, instructions, program.Liveness);
+        var nested = new Dictionary<string, object?> { ["n"] = 1, ["f"] = 2.5, ["l"] = new List<object?> { "s", true, null } };
+
+        var canonical = RunImageValues.Canonicalize(bare, Path("a"), new Dictionary<string, object?> { ["Out"] = nested });
+        var image = ImageOf(bare, null, RunImageLiveValue.Of(Path("a"), "Out", canonical.Json["Out"]));
+        var resumed = RunImageValues.ReadLiveValues(RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json), bare);
+
+        var read = resumed[new MachineValueKey(Path("a"), "Out")].Should().BeAssignableTo<IDictionary<string, object?>>().Subject;
+        read["n"].Should().Be(1L);
+        read["f"].Should().Be(2.5);
+        read["l"].Should().BeAssignableTo<IList<object?>>().Which.Should().Equal("s", true, null);
+        canonical.Values["Out"].Should().BeAssignableTo<IDictionary<string, object?>>().Which["n"].Should().Be(1L);
+    }
+
+    [Fact]
+    public void An_atom_whose_writer_throws_an_unexpected_exception_is_refused_as_not_canonical()
+    {
+        var options = new CompilationOptions
+        {
+            TypeRegistry = new WorkflowTypeRegistry(
+            [
+                new WorkflowTypeRecord("Boom", typeof(HostBoom))
+                {
+                    JsonTypeInfo = System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateValueInfo<HostBoom>(
+                        new JsonSerializerOptions { AllowDuplicateProperties = false }, new ThrowingConverter()),
+                    Claims = new HashSet<WorkflowCapability> { WorkflowCapability.JsonSerializable },
+                },
+            ]),
+        };
+        var program = CompileTyped("Boom", options).Lower();
+
+        var refused = () => RunImageValues.Canonicalize(program, Path("t"), new Dictionary<string, object?> { ["Out"] = new HostBoom() });
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.OutputNotCanonical);
+    }
+}
+
+internal sealed class HostBoom;
+
+internal sealed class ThrowingConverter : System.Text.Json.Serialization.JsonConverter<HostBoom>
+{
+    public override HostBoom Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new();
+
+    public override void Write(Utf8JsonWriter writer, HostBoom value, JsonSerializerOptions options) => throw new InvalidCastException("boom");
 }

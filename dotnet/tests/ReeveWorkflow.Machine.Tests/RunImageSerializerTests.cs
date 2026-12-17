@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using ReeveWorkflow.Machine.Tests.Support;
 using static ReeveWorkflow.Machine.Tests.Support.MachineFixtures;
@@ -15,7 +16,9 @@ public class RunImageSerializerTests
         return ImageOf(program, 1, RunImageLiveValue.Of(Path("a"), "Out", Json("\"x\""))) with
         {
             Parameters = new Dictionary<string, JsonElement> { ["Name"] = Json("\"Ada\"") },
-            Trigger = Json("""{"triggerId":"44444444-4444-4444-4444-444444444444","firedAt":"2026-12-17T09:15:00+00:00","payload":{"Topic":"door"}}"""),
+            Trigger = new RunImageTrigger(
+                Json("""{"triggerId":"44444444-4444-4444-4444-444444444444","firedAt":"2026-12-17T09:15:00+00:00","payload":{"Topic":"door"}}"""),
+                new Dictionary<string, string> { ["Topic"] = "String" }),
             Clock = new RunImageClock(StartedAt, StartedAt.AddHours(1), 2, StartedAt.AddMinutes(5)),
             Frames =
             [
@@ -48,7 +51,7 @@ public class RunImageSerializerTests
         read.PinnedVersions.Should().Equal(image.PinnedVersions);
         read.ProgramFingerprint.Should().Be(program.Fingerprint);
         read.Parameters["Name"].GetString().Should().Be("Ada");
-        read.Trigger!.Value.GetProperty("payload").GetProperty("Topic").GetString().Should().Be("door");
+        read.Trigger!.Envelope.GetProperty("payload").GetProperty("Topic").GetString().Should().Be("door");
         read.Clock.Should().Be(image.Clock);
         read.Ip.Should().Be(1);
         read.LiveValues.Single().Value.GetString().Should().Be("x");
@@ -140,7 +143,7 @@ public class RunImageSerializerTests
 
         var refused = () => RunImageSerializer.Serialize(image);
 
-        refused.Should().Throw<ArgumentException>().WithMessage("*twice*");
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_entry_repeated");
     }
 
     [Fact]
@@ -222,5 +225,117 @@ public class RunImageSerializerTests
         var refused = () => RunImageSerializer.Serialize(image);
 
         refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
+    }
+
+    private static string Tampered(Action<JsonObject> change)
+    {
+        var node = JsonNode.Parse(RunImageSerializer.Serialize(FullImage(FixedProgram())).Utf8Json)!.AsObject();
+        change(node);
+        return node.ToJsonString();
+    }
+
+    [Fact]
+    public void A_misspelled_member_is_refused_instead_of_read_as_its_default()
+    {
+        var json = Tampered(root => root["skipped"]![0]![0]!.AsObject().Add("brnch", "x"));
+
+        var refused = () => RunImageSerializer.Deserialize(json);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    [Fact]
+    public void A_misspelled_wait_timeout_is_refused_instead_of_a_wait_that_never_times_out()
+    {
+        var image = ImageOf(FixedProgram()) with { Pending = new RunImageWaiting(new RunImageWaitTrigger("door", TimeSpan.FromMinutes(5)), StartedAt) };
+        var json = Encoding.UTF8.GetString(RunImageSerializer.Serialize(image).Utf8Json).Replace("\"timeout\"", "\"timout\"");
+
+        var refused = () => RunImageSerializer.Deserialize(json);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    [Fact]
+    public void A_repeated_property_is_refused_instead_of_keeping_the_last_value()
+    {
+        var json = Encoding.UTF8.GetString(RunImageSerializer.Serialize(ImageOf(FixedProgram())).Utf8Json).Replace("\"ip\":", "\"ip\":0,\"ip\":");
+
+        var refused = () => RunImageSerializer.Deserialize(json);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    [Theory]
+    [InlineData("liveValues")]
+    [InlineData("skipped")]
+    [InlineData("leafStates")]
+    [InlineData("pinnedVersions")]
+    [InlineData("frames")]
+    [InlineData("handlers")]
+    public void A_null_entry_in_a_list_is_refused_with_the_format_code(string list)
+    {
+        var json = Tampered(root => root[list]!.AsArray().Add(null));
+
+        var refused = () => RunImageSerializer.Deserialize(json);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    [Theory]
+    [InlineData("liveValues")]
+    [InlineData("skipped")]
+    [InlineData("leafStates")]
+    [InlineData("pinnedVersions")]
+    public void An_entry_read_in_twice_is_refused_with_the_format_code(string list)
+    {
+        var json = Tampered(root => root[list]!.AsArray().Add(root[list]![0]!.DeepClone()));
+
+        var refused = () => RunImageSerializer.Deserialize(json);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    [Fact]
+    public void A_node_path_with_no_segment_read_in_is_refused_with_the_format_code()
+    {
+        var json = Tampered(root => root["skipped"]![0] = new JsonArray());
+
+        var refused = () => RunImageSerializer.Deserialize(json);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    [Fact]
+    public void An_entry_repeated_in_an_image_is_refused_at_writing_with_the_repeated_code()
+    {
+        var node = RunImageNodePath.Of(Path("b"));
+        var version = new RunImagePinnedVersion(WorkflowId, VersionId);
+        var state = new RunImageLeafState(node, 1, null, null);
+        var image = ImageOf(FixedProgram());
+        var repeats = new[]
+        {
+            image with { Skipped = [node, node] },
+            image with { LeafStates = [state, state] },
+            image with { PinnedVersions = [version, version] },
+        };
+
+        foreach (var repeated in repeats)
+        {
+            var refused = () => RunImageSerializer.Serialize(repeated);
+            refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.EntryRepeated);
+        }
+    }
+
+    [Fact]
+    public void Pinned_versions_given_in_another_order_serialize_to_the_same_bytes()
+    {
+        var first = new RunImagePinnedVersion(Guid.Parse("00000000-0000-0000-0000-000000000001"), Guid.Parse("00000000-0000-0000-0000-0000000000a1"));
+        var second = new RunImagePinnedVersion(Guid.Parse("00000000-0000-0000-0000-000000000002"), Guid.Parse("00000000-0000-0000-0000-0000000000a2"));
+        var image = ImageOf(FixedProgram());
+
+        var forward = RunImageSerializer.Serialize(image with { PinnedVersions = [first, second] });
+        var backward = RunImageSerializer.Serialize(image with { PinnedVersions = [second, first] });
+
+        backward.Utf8Json.Should().Equal(forward.Utf8Json);
     }
 }

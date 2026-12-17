@@ -32,8 +32,8 @@ public sealed record RunImage
     /// <summary>The run's parameters by name, written through the root canvas's input node.</summary>
     public required IReadOnlyDictionary<string, JsonElement> Parameters { get; init; }
 
-    /// <summary>The trigger envelope as the persisted-value codec writes it, or null for a run no trigger started.</summary>
-    public JsonElement? Trigger { get; init; }
+    /// <summary>The trigger that started the run, or null for a run no trigger started.</summary>
+    public RunImageTrigger? Trigger { get; init; }
 
     public required RunImageClock Clock { get; init; }
 
@@ -57,6 +57,11 @@ public sealed record RunImage
     /// <summary>The micro state of the leaves that carry any.</summary>
     public required IReadOnlyList<RunImageLeafState> LeafStates { get; init; }
 }
+
+/// <summary>The trigger envelope as the persisted-value codec writes it, with the canonical spelling of the port term each payload
+/// key was written by, which a reader resolves through a <see cref="ReeveWorkflow.Core.Compilation.WorkflowTypeVocabulary"/>.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageTrigger(JsonElement Envelope, IReadOnlyDictionary<string, string> Terms);
 
 /// <summary>One workflow version a run is pinned to.</summary>
 [Experimental("RWMACHINE001")]

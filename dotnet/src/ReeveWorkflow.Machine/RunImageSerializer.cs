@@ -24,6 +24,8 @@ public static class RunImageSerializer
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
     };
 
     private static readonly RunImageJsonContext Context = new(Options);
@@ -31,13 +33,15 @@ public static class RunImageSerializer
     /// <summary>Writes <paramref name="image"/> with its format tag first. Members with no order of their own (the parameters, the
     /// live values, the skipped nodes, the leaf states and every dictionary) are written in ordinal order.</summary>
     /// <exception cref="RunImageException">The image is not in this format (<see cref="RunImageRules.FormatUnknown"/>).</exception>
-    /// <exception cref="ArgumentException">The image names a live value, a skipped node or a leaf state twice.</exception>
+    /// <exception cref="RunImageException">The image names a live value, a skipped node, a leaf state or a pinned version twice
+    /// (<see cref="RunImageRules.EntryRepeated"/>), holds a null entry or a malformed node path.</exception>
     public static SerializedRunImage Serialize(RunImage image)
     {
         ArgumentNullException.ThrowIfNull(image);
         if (!string.Equals(image.Format, RunImage.FormatTag, StringComparison.Ordinal))
             throw new RunImageException(RunImageRules.FormatUnknown,
                 $"The run image is tagged '{image.Format}', and this library writes only '{RunImage.FormatTag}'.");
+        Validate(image, RunImageRules.EntryRepeated);
         return new SerializedRunImage(JsonSerializer.SerializeToUtf8Bytes(Normalised(image), Context.RunImage));
     }
 
@@ -81,8 +85,10 @@ public static class RunImageSerializer
                     : $"The run image is tagged '{tag}', and this library reads only '{RunImage.FormatTag}'. Read it with the release that wrote it, or discard it.");
         try
         {
-            return JsonSerializer.Deserialize(root, Context.RunImage)
+            var image = JsonSerializer.Deserialize(root, Context.RunImage)
                 ?? throw new RunImageException(RunImageRules.FormatUnknown, "The run image is empty. Discard it and start the run again.");
+            Validate(image, RunImageRules.FormatUnknown);
+            return image;
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
         {
@@ -91,20 +97,71 @@ public static class RunImageSerializer
         }
     }
 
-    private static RunImage Normalised(RunImage image)
+    private static void Validate(RunImage image, string repeatedCode)
     {
-        foreach (var node in image.Frames.Select(frame => frame.Node).Concat(image.Handlers.Select(handler => handler.Node))
-                     .Concat(image.Pending is RunImageStarted started ? [started.Node] : []))
-            node.ToMachine();
-        return image with
+        if (image.Parameters is null || image.Pending is null || image.Clock is null)
+            Malformed("a member that must be present is null");
+        Entries(image.PinnedVersions, "pinned version");
+        Entries(image.Frames, "frame");
+        Entries(image.Handlers, "handler");
+        Entries(image.LiveValues, "live value");
+        Entries(image.Skipped, "skipped node");
+        Entries(image.LeafStates, "leaf state");
+        foreach (var frame in image.Frames.OfType<RunImageLoopFrame>())
         {
-            Parameters = Ordered(image.Parameters),
-            LiveValues = Distinct([.. image.LiveValues.Select(value => (Item: value, Key: value.Key)).OrderBy(pair => pair.Key)], "live value"),
-            Skipped = Distinct([.. image.Skipped.Select(node => (Item: node, Key: node.ToMachine())).OrderBy(pair => pair.Key)], "skipped node"),
-            LeafStates = Distinct([.. image.LeafStates.Select(state => (Item: state, Key: state.Node.ToMachine())).OrderBy(pair => pair.Key)], "leaf state"),
-            Frames = [.. image.Frames.Select(NormalisedFrame)],
-        };
+            if (frame.Collection is null || frame.Accumulators is null)
+                Malformed("a loop frame holds a null collection or accumulators");
+            Entries(frame.IterationOutputs, "iteration output");
+        }
+
+        var nodes = image.Frames.Select(frame => frame.Node).Concat(image.Handlers.Select(handler => handler.Node))
+            .Concat(image.LiveValues.Select(value => value.Node)).Concat(image.Skipped)
+            .Concat(image.LeafStates.Select(state => state.Node));
+        if (image.Pending is RunImageStarted started)
+            nodes = nodes.Append(started.Node);
+        foreach (var node in nodes)
+        {
+            if (node is null || node.Segments is null || node.Segments.Any(segment => segment is null))
+                Malformed("a node path is null or holds a null segment");
+            node!.ToMachine();
+        }
+
+        Unique(image.PinnedVersions, version => version, "pinned version", repeatedCode);
+        Unique(image.LiveValues, value => value.Key, "live value", repeatedCode);
+        Unique(image.Skipped, node => node.ToMachine(), "skipped node", repeatedCode);
+        Unique(image.LeafStates, state => state.Node.ToMachine(), "leaf state", repeatedCode);
     }
+
+    private static void Entries<T>(IEnumerable<T>? entries, string what)
+    {
+        if (entries is null || entries.Any(entry => entry is null))
+            Malformed($"the {what} list is null or holds a null entry");
+    }
+
+    private static void Malformed(string reason) =>
+        throw new RunImageException(RunImageRules.FormatUnknown,
+            $"The run image does not hold together: {reason}. Discard it and start the run again.");
+
+    private static void Unique<T, TKey>(IEnumerable<T> entries, Func<T, TKey> key, string what, string code)
+        where TKey : notnull
+    {
+        var seen = new HashSet<TKey>();
+        foreach (var entry in entries)
+        {
+            if (!seen.Add(key(entry)))
+                throw new RunImageException(code, $"The run image holds the {what} '{key(entry)}' twice. Discard the image and start the run again.");
+        }
+    }
+
+    private static RunImage Normalised(RunImage image) => image with
+    {
+        PinnedVersions = [.. image.PinnedVersions.OrderBy(version => version.WorkflowId).ThenBy(version => version.VersionId)],
+        Parameters = Ordered(image.Parameters),
+        LiveValues = [.. image.LiveValues.OrderBy(value => value.Key)],
+        Skipped = [.. image.Skipped.OrderBy(node => node.ToMachine())],
+        LeafStates = [.. image.LeafStates.OrderBy(state => state.Node.ToMachine())],
+        Frames = [.. image.Frames.Select(NormalisedFrame)],
+    };
 
     private static RunImageFrame NormalisedFrame(RunImageFrame frame) => frame is RunImageLoopFrame loop
         ? loop with { Accumulators = Ordered(loop.Accumulators), IterationOutputs = [.. loop.IterationOutputs.Select(Ordered)] }
@@ -112,16 +169,4 @@ public static class RunImageSerializer
 
     private static IReadOnlyDictionary<string, JsonElement> Ordered(IReadOnlyDictionary<string, JsonElement> values) =>
         new SortedDictionary<string, JsonElement>(values.ToDictionary(), StringComparer.Ordinal);
-
-    private static List<T> Distinct<T, TKey>(List<(T Item, TKey Key)> ordered, string what)
-        where TKey : IEquatable<TKey>
-    {
-        for (var index = 1; index < ordered.Count; index++)
-        {
-            if (ordered[index].Key.Equals(ordered[index - 1].Key))
-                throw new ArgumentException($"The run image holds the {what} '{ordered[index].Key}' twice.");
-        }
-
-        return [.. ordered.Select(pair => pair.Item)];
-    }
 }

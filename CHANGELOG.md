@@ -29,7 +29,10 @@ version number. Removing or renaming a public member is a major change.
   `Code` names them: `output_not_canonical` for an output with no canonical JSON form (NaN, Infinity, a cycle, a value no
   JSON metadata describes), `run_image_constant_not_canonical`, `run_image_program_mismatch` for an image whose fingerprint
   differs from its program, `run_image_format_unknown` for bytes that are not an image of this format,
-  `run_image_live_value_unknown`, `run_image_value_unreadable` and `run_image_ip_outside_program`.
+  `run_image_live_value_unknown`, `run_image_value_unreadable`, `run_image_parameter_unknown`, `run_image_term_unresolvable`,
+  `run_image_entry_repeated` and `run_image_ip_outside_program`. The reader refuses an unknown or repeated member, a null
+  list entry and a repeated entry. A stored trigger carries the spelling of each payload key's port term, resolved through
+  a `WorkflowTypeVocabulary` on read.
 
 ## [1.5.0] - 2026-12-17
 
