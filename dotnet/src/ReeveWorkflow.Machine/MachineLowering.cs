@@ -15,17 +15,15 @@ public static class MachineLowering
     {
         ArgumentNullException.ThrowIfNull(verdict);
         return Lower(
-            program, new MachineProgramVersion(workflowId, verdict.WorkflowVersionId, verdict.DefinitionDigest), verdict.DependencyHash);
+            program, new MachineProgramVersion(workflowId, verdict.WorkflowVersionId, verdict.DefinitionDigest, verdict.DependencyHash));
     }
 
-    /// <summary>Lowers <paramref name="program"/>, which compiled the workflow version <paramref name="version"/> against the
-    /// blocks <paramref name="dependencyHash"/> names.</summary>
+    /// <summary>Lowers <paramref name="program"/>, which compiled the workflow version <paramref name="version"/>.</summary>
     /// <exception cref="MachineLoweringException">The program holds a node the machine does not lower yet.</exception>
-    public static MachineProgram Lower(WorkflowProgram program, MachineProgramVersion version, string dependencyHash)
+    public static MachineProgram Lower(WorkflowProgram program, MachineProgramVersion version)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(version);
-        ArgumentNullException.ThrowIfNull(dependencyHash);
 
         var root = program.Canvases.FirstOrDefault(canvas => canvas.CanvasPath == CanvasPath.Root)
             ?? throw new ArgumentException("The compiled program holds no root canvas.", nameof(program));
@@ -57,7 +55,7 @@ public static class MachineLowering
             RefuseReadsOfUnwrittenValues(output, MachineReads.OfOutputs([output], parameterNodes), written);
         instructions.Add(new MachineEnd(outputNodes, endReads));
 
-        return new MachineProgram([version], dependencyHash, instructions, MachineLivenessAnalysis.Compute(instructions));
+        return new MachineProgram([version], instructions, MachineLivenessAnalysis.Compute(instructions));
     }
 
     private static bool IsBoundary(CompiledNode node) =>
@@ -69,16 +67,17 @@ public static class MachineLowering
         foreach (var nodeId in root.NodeOrder)
         {
             var node = nodes[nodeId];
-            if (string.Equals(node.Shape.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(node.Shape.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase)
+                || node.Shape.RunsWorkflowFrom is not null)
             {
-                throw new MachineLoweringException(MachineLoweringRules.SubWorkflowNotLinked, node.NodeId,
+                throw new MachineLoweringException(MachineLoweringRules.SubWorkflowNotLinked, MachineNodePath.Of(node.NodeId),
                     $"Node '{node.NodeId}' calls another workflow, which the machine core does not link into its caller yet. "
                     + "Run this workflow with the 1.x executor.");
             }
 
             if (node.SubCanvases.Count > 0 || node.Shape.SubCanvasNames.Count > 0)
             {
-                throw new MachineLoweringException(MachineLoweringRules.ContainerNotLowered, node.NodeId,
+                throw new MachineLoweringException(MachineLoweringRules.ContainerNotLowered, MachineNodePath.Of(node.NodeId),
                     $"Node '{node.NodeId}' (block '{node.Shape.BlockTypeId}') holds sub-canvases, which the machine core does not lower yet. "
                     + "Run this workflow with the 1.x executor.");
             }
@@ -99,7 +98,7 @@ public static class MachineLowering
         {
             if (!written.Contains(read.Node.NodeId))
             {
-                throw new MachineLoweringException(MachineLoweringRules.ReadOfUnwrittenValue, node.NodeId,
+                throw new MachineLoweringException(MachineLoweringRules.ReadOfUnwrittenValue, MachineNodePath.Of(node.NodeId),
                     $"Node '{node.NodeId}' reads output '{read.Output}' of '{read.Node.NodeId}', which no earlier node writes. "
                     + "Recompile the workflow; a compiled workflow never reads a value that is not written before it.");
             }

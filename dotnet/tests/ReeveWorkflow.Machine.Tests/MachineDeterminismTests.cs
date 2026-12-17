@@ -11,22 +11,23 @@ public class MachineDeterminismTests
     {
         var here = FixedProgram().Fingerprint;
 
-        var first = await FingerprintInFreshProcessAsync();
-        var second = await FingerprintInFreshProcessAsync();
+        var first = await FingerprintInFreshProcessAsync("pl-PL");
+        var second = await FingerprintInFreshProcessAsync("de-DE");
 
         first.Should().Be(here);
         second.Should().Be(here);
     }
 
-    private static async Task<string> FingerprintInFreshProcessAsync()
+    private static async Task<string> FingerprintInFreshProcessAsync(string culture)
     {
         var probe = Path.Combine(AppContext.BaseDirectory, "ReeveWorkflow.Machine.Probe.dll");
-        var start = new ProcessStartInfo(DotnetHost(), $"\"{probe}\"")
+        var start = new ProcessStartInfo(DotnetHost(), $"\"{probe}\" {culture}")
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
         };
+        start.Environment["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "0";
         using var process = Process.Start(start) ?? throw new InvalidOperationException("The probe did not start.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var output = process.StandardOutput.ReadToEndAsync(timeout.Token);

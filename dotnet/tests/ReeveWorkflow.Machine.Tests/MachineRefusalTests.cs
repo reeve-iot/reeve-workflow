@@ -19,7 +19,7 @@ public class MachineRefusalTests
 
         var refusal = lower.Should().Throw<MachineLoweringException>().Which;
         refusal.Code.Should().Be(MachineLoweringRules.ContainerNotLowered);
-        refusal.NodeId.Should().Be("loop1");
+        refusal.Node.Should().Be(MachineNodePath.Of("loop1"));
         refusal.Message.Should().Contain("1.x executor");
     }
 
@@ -44,7 +44,7 @@ public class MachineRefusalTests
 
         var refusal = lower.Should().Throw<MachineLoweringException>().Which;
         refusal.Code.Should().Be(MachineLoweringRules.ContainerNotLowered);
-        refusal.NodeId.Should().BeNull();
+        refusal.Node.Should().BeNull();
     }
 
     [Fact]
@@ -56,8 +56,23 @@ public class MachineRefusalTests
 
         var refusal = lower.Should().Throw<MachineLoweringException>().Which;
         refusal.Code.Should().Be(MachineLoweringRules.SubWorkflowNotLinked);
-        refusal.NodeId.Should().Be("call");
+        refusal.Node.Should().Be(MachineNodePath.Of("call"));
         refusal.Message.Should().Contain("1.x executor");
+    }
+
+    [Fact]
+    public void A_block_that_runs_a_workflow_from_a_reference_is_refused_whatever_its_type_id()
+    {
+        var fixture = Compile(Chain());
+        var root = fixture.Program.Canvases[0];
+        var caller = root.Nodes.Single(n => n.NodeId == "b") with { Shape = Shape("plugin.call", runsWorkflowFrom: "WorkflowId") };
+        var program = new WorkflowProgram([root with { Nodes = [.. root.Nodes.Select(n => n.NodeId == "b" ? caller : n)] }]);
+
+        var lower = () => MachineLowering.Lower(program, fixture.WorkflowId, fixture.Verdict);
+
+        var refusal = lower.Should().Throw<MachineLoweringException>().Which;
+        refusal.Code.Should().Be(MachineLoweringRules.SubWorkflowNotLinked);
+        refusal.Node.Should().Be(MachineNodePath.Of("b"));
     }
 
     [Fact]

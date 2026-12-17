@@ -21,7 +21,8 @@ public abstract record MachineInstruction
     /// <summary>The nodes whose outputs the instruction writes, ordered. A write replaces every earlier value of the node.</summary>
     public virtual IReadOnlyList<MachineNodePath> Writes => [];
 
-    /// <summary>The instruction indices the instruction can jump to.</summary>
+    /// <summary>The instruction indices the instruction jumps to explicitly. Fall-through is <see cref="FallsThrough"/>; a handler
+    /// or retry edge a try body or a region takes is not listed here.</summary>
     public virtual IReadOnlyList<int> Targets => [];
 
     /// <summary>Whether the instruction can continue with the one after it.</summary>

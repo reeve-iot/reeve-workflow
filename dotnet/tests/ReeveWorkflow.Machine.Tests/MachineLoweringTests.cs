@@ -21,8 +21,7 @@ public class MachineLoweringTests
         program.Instructions.Take(3).Select(i => i.Node!.ToString()).Should().Equal("a", "b", "c");
         program.Instructions.Take(3).Cast<MachineLeaf>().Select(l => l.BlockTypeId).Should().AllBe(Step);
         program.Instructions[3].Should().BeOfType<MachineEnd>();
-        program.Versions.Should().Equal(new MachineProgramVersion(fixture.WorkflowId, fixture.Verdict.WorkflowVersionId, fixture.Verdict.DefinitionDigest));
-        program.DependencyHash.Should().Be(fixture.Verdict.DependencyHash);
+        program.Versions.Should().Equal(new MachineProgramVersion(fixture.WorkflowId, fixture.Verdict.WorkflowVersionId, fixture.Verdict.DefinitionDigest, fixture.Verdict.DependencyHash));
     }
 
     [Fact]
@@ -172,6 +171,6 @@ public class MachineLoweringTests
         var lower = () => MachineLowering.Lower(tampered, fixture.WorkflowId, fixture.Verdict);
 
         lower.Should().Throw<MachineLoweringException>()
-            .Which.Should().Match<MachineLoweringException>(e => e.Code == MachineLoweringRules.ReadOfUnwrittenValue && e.NodeId == "b");
+            .Which.Should().Match<MachineLoweringException>(e => e.Code == MachineLoweringRules.ReadOfUnwrittenValue && e.Node == MachineNodePath.Of("b"));
     }
 }

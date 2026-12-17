@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine;
 
@@ -11,7 +12,7 @@ internal static class MachineFingerprint
     private const string Format = "reeve.machine-program/1";
 
     public static string Of(
-        IReadOnlyList<MachineProgramVersion> versions, string dependencyHash, IReadOnlyList<MachineInstruction> instructions,
+        IReadOnlyList<MachineProgramVersion> versions, IReadOnlyList<MachineInstruction> instructions,
         IReadOnlyList<MachineLiveness> liveness)
     {
         var builder = new StringBuilder().Text(Format).Count(versions.Count);
@@ -19,10 +20,11 @@ internal static class MachineFingerprint
         {
             builder.Text(version.WorkflowId.ToString("D", CultureInfo.InvariantCulture))
                 .Text(version.VersionId.ToString("D", CultureInfo.InvariantCulture))
-                .Text(version.DefinitionDigest);
+                .Text(version.DefinitionDigest)
+                .Text(version.DependencyHash);
         }
 
-        builder.Text(dependencyHash).Count(instructions.Count);
+        builder.Count(instructions.Count);
         for (var index = 0; index < instructions.Count; index++)
         {
             Instruction(builder, instructions[index]);
@@ -73,7 +75,7 @@ internal static class MachineFingerprint
 
         builder.Count(path.Segments.Count);
         foreach (var segment in path.Segments)
-            builder.Text(segment);
+            builder.Text(segment.NodeId).Text(segment.Branch);
     }
 
     private static void Key(StringBuilder builder, MachineValueKey key)
@@ -199,8 +201,22 @@ internal static class MachineFingerprint
                     Value(builder, item);
                 break;
             default:
-                builder.Append('x').Text(value.GetType().FullName).Text(Convert.ToString(value, CultureInfo.InvariantCulture));
+                builder.Append('x').Text(value.GetType().FullName).Text(Json(value));
                 break;
+        }
+    }
+
+    private static string Json(object value)
+    {
+        try
+        {
+            return JsonSerializer.Serialize(value, CoreJson.Any);
+        }
+        catch (Exception exception) when (exception is NotSupportedException or JsonException or InvalidOperationException)
+        {
+            throw new MachineLoweringException(MachineLoweringRules.ValueNotFingerprintable, null,
+                $"A value of type '{value.GetType().FullName}' in a node's configuration has no JSON form, so the program cannot be fingerprinted. "
+                + "Register the type with the workflow type registry, or run this workflow with the 1.x executor.");
         }
     }
 

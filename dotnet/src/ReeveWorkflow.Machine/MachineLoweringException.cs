@@ -14,6 +14,12 @@ public static class MachineLoweringRules
 
     /// <summary>A node reads an output of a node that no earlier instruction writes.</summary>
     public const string ReadOfUnwrittenValue = "machine-read-of-unwritten-value";
+
+    /// <summary>A configuration value has no JSON form, which the fingerprint renders it through.</summary>
+    public const string ValueNotFingerprintable = "machine-value-not-fingerprintable";
+
+    /// <summary>The program holds an instruction whose control flow liveness does not model yet.</summary>
+    public const string LivenessNotModelled = "machine-liveness-not-modelled";
 }
 
 /// <summary>A compiled workflow the machine refuses to lower. <see cref="Code"/> is one of <see cref="MachineLoweringRules"/>;
@@ -21,15 +27,15 @@ public static class MachineLoweringRules
 [Experimental("RWMACHINE001")]
 public sealed class MachineLoweringException : Exception
 {
-    public MachineLoweringException(string code, string? nodeId, string message) : base(message)
+    public MachineLoweringException(string code, MachineNodePath? node, string message) : base(message)
     {
         Code = code;
-        NodeId = nodeId;
+        Node = node;
     }
 
     /// <summary>The refusal's code.</summary>
     public string Code { get; }
 
-    /// <summary>The id of the node the refusal is about; null when it is about the program as a whole.</summary>
-    public string? NodeId { get; }
+    /// <summary>The node the refusal is about; null when it is about the program as a whole.</summary>
+    public MachineNodePath? Node { get; }
 }

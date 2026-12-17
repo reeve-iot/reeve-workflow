@@ -36,7 +36,8 @@ internal static class MachineFixtures
             Shape(WorkflowGraphHelpers.WorkflowInputBlockTypeId),
             Shape(WorkflowGraphHelpers.WorkflowOutputBlockTypeId),
             Shape(Step,
-                inputs: [("In", PortValueType.String, false), ("Other", PortValueType.String, false), ("Third", PortValueType.String, false)],
+                inputs: [("In", PortValueType.String, false), ("Other", PortValueType.String, false), ("Third", PortValueType.String, false),
+                 ("Level", PortValueType.Number, false), ("Meta", PortValueType.Of("Map<String,Number>"), false)],
                 outputs: extraOutput
                     ? [("Out", PortValueType.String), ("Extra", PortValueType.String), ("More", PortValueType.String)]
                     : [("Out", PortValueType.String), ("Extra", PortValueType.String)]),
@@ -50,13 +51,13 @@ internal static class MachineFixtures
     public static CanvasSignature ChainSignature { get; } = Signature(
         inputs: [("Name", PortValueType.String, false)], outputs: [("Result", PortValueType.String, false)]);
 
-    public static WorkflowNodeDefinition StepNode(string id, params (string Key, string Value)[] config) =>
+    public static WorkflowNodeDefinition StepNode(string id, params (string Key, object Value)[] config) =>
         Node(id, Step, Ordered(config));
 
-    public static WorkflowNodeDefinition Typed(string id, string blockTypeId, params (string Key, string Value)[] config) =>
+    public static WorkflowNodeDefinition Typed(string id, string blockTypeId, params (string Key, object Value)[] config) =>
         Node(id, blockTypeId, Ordered(config));
 
-    private static Dictionary<string, object?> Ordered((string Key, string Value)[] config)
+    private static Dictionary<string, object?> Ordered((string Key, object Value)[] config)
     {
         var map = new Dictionary<string, object?>();
         foreach (var (key, value) in config)
@@ -67,20 +68,23 @@ internal static class MachineFixtures
     public static WorkflowDefinition Chain(ChainOptions? options = null)
     {
         options ??= new ChainOptions();
-        (string, string)[] literals = [("Other", options.Literal), ("Third", "z")];
-        (string, string)[] cConfig = [("Other", options.Expression), ("Third", "z")];
+        (string, object)[] literals =
+            [("Other", options.Literal), ("Third", "z"), ("Level", 1.5), ("Meta", new Dictionary<string, double> { ["x"] = 1.5, ["y"] = 2 })];
+        (string, object)[] cConfig = [("Other", options.Expression), ("Third", "z")];
         if (options.ReverseDeclarations)
         {
             Array.Reverse(literals);
             Array.Reverse(cConfig);
         }
 
+        var defaulted = StepNode("c", cConfig);
+        defaulted.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.ContinueWithDefault, """{"Out":"fallback"}""");
         var nodes = new List<WorkflowNodeDefinition>
         {
             StartNode(),
             StepNode("a", literals),
             StepNode("b"),
-            StepNode("c", cConfig),
+            defaulted,
             Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId),
         };
         (string, string)[] bToC = [("Out", "In"), ("Extra", "Third")];

@@ -5,6 +5,16 @@ internal static class MachineLivenessAnalysis
     public static IReadOnlyList<MachineLiveness> Compute(IReadOnlyList<MachineInstruction> instructions)
     {
         var count = instructions.Count;
+        foreach (var instruction in instructions)
+        {
+            if (instruction is MachineTryEnter or MachineTryExit or MachineRegionEnter or MachineRegionExit or MachineLoopEnter or MachineLoopNext)
+            {
+                throw new MachineLoweringException(MachineLoweringRules.LivenessNotModelled, instruction.Node,
+                    $"Liveness does not model the handler and retry edges of '{instruction.Kind}' yet, so a program holding it cannot be analysed. "
+                    + "Run this workflow with the 1.x executor.");
+            }
+        }
+
         var successors = new int[count][];
         for (var index = 0; index < count; index++)
             successors[index] = SuccessorsOf(instructions, index);

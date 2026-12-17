@@ -2,29 +2,49 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace ReeveWorkflow.Machine;
 
-/// <summary>The stable name of an instruction's node: the ids of the nodes it sits inside, outermost first, ending in its
-/// own. A node of the root canvas is a path of one segment. Two paths with the same segments are equal, and paths order
-/// ordinally segment by segment, so a sort over them is the same in every process.</summary>
+/// <summary>One step of a <see cref="MachineNodePath"/>: the id of a node and the name of the sub-canvas it sits in, which is
+/// null for a node of the root canvas. A node id is unique only inside one canvas, so two nodes of the same id in sibling
+/// sub-canvases differ by <paramref name="Branch"/>. Segments order by node id and then by branch, ordinally, the null branch first.</summary>
+[Experimental("RWMACHINE001")]
+public readonly record struct MachineNodeSegment(string NodeId, string? Branch) : IComparable<MachineNodeSegment>
+{
+    public int CompareTo(MachineNodeSegment other)
+    {
+        var order = string.CompareOrdinal(NodeId, other.NodeId);
+        return order != 0 ? order : string.CompareOrdinal(Branch, other.Branch);
+    }
+
+    public override string ToString() => Branch is null ? NodeId : $"{NodeId}@{Branch}";
+}
+
+/// <summary>The stable name of an instruction's node: the segments of the nodes it sits inside, outermost first, ending in its
+/// own, each with the sub-canvas it sits in. A node of the root canvas is a path of one segment, and inlining a callee puts the
+/// caller's segments in front. Two paths with the same segments are equal, and paths order ordinally segment by segment, so a
+/// sort over them is the same in every process.</summary>
 [Experimental("RWMACHINE001")]
 public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<MachineNodePath>
 {
-    private readonly string[] segments;
+    private readonly MachineNodeSegment[] segments;
 
-    private MachineNodePath(string[] segments) => this.segments = segments;
+    private MachineNodePath(MachineNodeSegment[] segments) => this.segments = segments;
 
-    /// <summary>The node ids, outermost first.</summary>
-    public IReadOnlyList<string> Segments => segments;
+    /// <summary>The segments, outermost first.</summary>
+    public IReadOnlyList<MachineNodeSegment> Segments => segments;
 
     /// <summary>The id of the node the path ends in.</summary>
-    public string NodeId => segments[^1];
+    public string NodeId => segments[^1].NodeId;
 
-    /// <summary>The path of the given node ids, outermost first.</summary>
-    /// <exception cref="ArgumentException">No segment is given, or a segment is null or empty.</exception>
-    public static MachineNodePath Of(params string[] segments)
+    /// <summary>The path of a node of the root canvas.</summary>
+    /// <exception cref="ArgumentException">The id is null or empty.</exception>
+    public static MachineNodePath Of(string nodeId) => Of(new MachineNodeSegment(nodeId, null));
+
+    /// <summary>The path of the given segments, outermost first.</summary>
+    /// <exception cref="ArgumentException">No segment is given, or a node id or branch name is empty.</exception>
+    public static MachineNodePath Of(params MachineNodeSegment[] segments)
     {
         ArgumentNullException.ThrowIfNull(segments);
-        if (segments.Length == 0 || segments.Any(string.IsNullOrEmpty))
-            throw new ArgumentException("A node path holds at least one segment, and no segment is empty.", nameof(segments));
+        if (segments.Length == 0 || segments.Any(s => string.IsNullOrEmpty(s.NodeId) || s.Branch is { Length: 0 }))
+            throw new ArgumentException("A node path holds at least one segment, and no node id or branch name is empty.", nameof(segments));
         return new MachineNodePath([.. segments]);
     }
 
@@ -37,7 +57,11 @@ public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<M
     {
         var hash = new HashCode();
         foreach (var segment in segments)
-            hash.Add(segment, StringComparer.Ordinal);
+        {
+            hash.Add(segment.NodeId, StringComparer.Ordinal);
+            hash.Add(segment.Branch, StringComparer.Ordinal);
+        }
+
         return hash.ToHashCode();
     }
 
@@ -48,7 +72,7 @@ public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<M
         var shared = Math.Min(segments.Length, other.segments.Length);
         for (var index = 0; index < shared; index++)
         {
-            var order = string.CompareOrdinal(segments[index], other.segments[index]);
+            var order = segments[index].CompareTo(other.segments[index]);
             if (order != 0)
                 return order;
         }

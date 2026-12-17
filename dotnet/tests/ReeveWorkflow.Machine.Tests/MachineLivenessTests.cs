@@ -141,4 +141,20 @@ public class MachineLivenessTests
 
         compute.Should().Throw<InvalidOperationException>().WithMessage("*outside the program*");
     }
+
+    [Fact]
+    public void Control_flow_liveness_does_not_model_yet_is_refused_by_name()
+    {
+        var node = MachineNodePath.Of("x");
+        MachineInstruction[] tryEnter = [new MachineTryEnter(node, 1, 1), new MachineEnd([], [])];
+        MachineInstruction[] region = [new MachineRegionEnter(node), new MachineEnd([], [])];
+        MachineInstruction[] loop = [new MachineLoopEnter(node, 1), new MachineEnd([], [])];
+
+        foreach (var instructions in new[] { tryEnter, region, loop })
+        {
+            var compute = () => MachineLivenessAnalysis.Compute(instructions);
+
+            compute.Should().Throw<MachineLoweringException>().Which.Code.Should().Be(MachineLoweringRules.LivenessNotModelled);
+        }
+    }
 }
