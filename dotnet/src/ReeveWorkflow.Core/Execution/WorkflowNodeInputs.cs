@@ -37,7 +37,7 @@ internal sealed class WorkflowNodeInputs
     {
         var inputs = new WorkflowNodeInputs(BlockSecrets.InputsOf(node));
         inputs.Refusal = await inputs.RefusalOfAsync(
-            node, factory, executedOutputs, expressions, helperResolver, readsHelpers: resumedFailure is null, cancellationToken, refuseQuietCancellationOfHelperRead).ConfigureAwait(false);
+            node, factory, executedOutputs, expressions, helperResolver, readsHelpers: resumedFailure is null, refuseQuietCancellationOfHelperRead, cancellationToken).ConfigureAwait(false);
         if (resumedFailure is not null)
             inputs.Refusal = resumedFailure;
         return inputs;
@@ -45,8 +45,8 @@ internal sealed class WorkflowNodeInputs
 
     private async Task<Exception?> RefusalOfAsync(
         CompiledNode node, IWorkflowBlockFactory factory, Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
-        WorkflowWalkExpressions expressions, IHelperResolver helperResolver, bool readsHelpers, CancellationToken cancellationToken,
-        bool refuseQuietCancellationOfHelperRead)
+        WorkflowWalkExpressions expressions, IHelperResolver helperResolver, bool readsHelpers, bool refuseQuietCancellationOfHelperRead,
+        CancellationToken cancellationToken)
     {
         var refusal = Resolve(node, executedOutputs);
         if (refusal is null)
@@ -54,7 +54,7 @@ internal sealed class WorkflowNodeInputs
 
         var helperPaths = node.HelperPaths;
         if (refusal is null && readsHelpers && helperPaths.Count > 0)
-            refusal = await ReadHelpersAsync(node, helperPaths, helperResolver, cancellationToken, refuseQuietCancellationOfHelperRead).ConfigureAwait(false);
+            refusal = await ReadHelpersAsync(node, helperPaths, helperResolver, refuseQuietCancellationOfHelperRead, cancellationToken).ConfigureAwait(false);
 
         var rawInputNames = WorkflowExecutionHelpers.ExpressionInputNames(factory);
         if (refusal is null && WorkflowExecutionHelpers.HasExpressionInputs(Bound, rawInputNames))
@@ -80,8 +80,8 @@ internal sealed class WorkflowNodeInputs
     }
 
     private async Task<Exception?> ReadHelpersAsync(
-        CompiledNode node, IReadOnlyCollection<HelperPath> helperPaths, IHelperResolver helperResolver, CancellationToken cancellationToken,
-        bool refuseQuietCancellation)
+        CompiledNode node, IReadOnlyCollection<HelperPath> helperPaths, IHelperResolver helperResolver, bool refuseQuietCancellation,
+        CancellationToken cancellationToken)
     {
         try
         {
