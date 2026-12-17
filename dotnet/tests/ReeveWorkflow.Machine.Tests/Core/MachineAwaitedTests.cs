@@ -335,18 +335,19 @@ public sealed class MachineAwaitedTests
                 return call.Number < 3 ? throw new HttpRequestException(echoed) : Answer(call, echoed);
             }, tune: node => Configured(node, "b", ("retryCount", 2), ("retryBackoffSeconds", 2)));
         var world = scenario.Create();
-        var seen = new List<(AwaitedWalkView View, DateTimeOffset? Next)>();
+        var seen = new List<(AwaitedWalkView View, DateTimeOffset? Next, bool Settled)>();
+        using var scope = world.Tracking.OpenRun();
         world.Tracking.BetweenPublishAndInner = () =>
         {
             lock (seen)
-                seen.Add((world.Tracking.ViewOfWalk(), world.Tracking.NextDue()));
+                seen.Add((world.Tracking.ViewOfWalk(), world.Tracking.NextDue(), world.Tracking.Look(scope).Settled));
         };
 
         var run = await MachineOneXRunner.RunAsync(world);
 
         run.Outputs.Should().NotBeNull();
         seen.Should().NotBeEmpty();
-        seen.Should().OnlyContain(entry => entry.View is WalkRunning && entry.Next == null);
+        seen.Should().OnlyContain(entry => entry.View is WalkRunning && entry.Next == null && !entry.Settled);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
