@@ -20,7 +20,7 @@ version number. Removing or renaming a public member is a major change.
   a block that runs a workflow from a reference, `machine-read-of-unwritten-value`, `machine-value-not-fingerprintable` for
   a configuration value with no JSON form, and `machine-liveness-not-modelled` for try, region and loop instructions.
 - `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions
-  as plain JSON tagged `reeve.run-image/1`: identity and program fingerprint, parameters and trigger envelope, clock,
+  as plain JSON tagged `reeve.run-image/1`: identity (execution, workflow, root version and user) and program fingerprint, parameters and trigger envelope, clock,
   instruction pointer with loop and region frames and Try handlers, live values, skipped nodes, the pending start or wait
   (a trigger, a time or a recheck, each with an optional timeout), and per-leaf retry state. It holds no resolved leaf
   inputs. `RunImageSerializer` writes it deterministically and reports its size in bytes, with no cap. `RunImageValues`
@@ -33,6 +33,19 @@ version number. Removing or renaming a public member is a major change.
   `run_image_entry_repeated` and `run_image_ip_outside_program`. The reader refuses an unknown or repeated member, a null
   list entry, and a repeated entry (`run_image_entry_repeated`, on writing too). A stored trigger carries the spelling of each payload key's port term, resolved through
   a `WorkflowTypeVocabulary` on read.
+- The machine builds the `WorkflowBlockContext` of a leaf from the run image and the program alone, with the services, block
+  logger, options, clock and sandbox the 1.x executor takes, through the same builder the 1.x walk and a resumed wait use. The
+  execution id and user come from the image, the node's types and output types from the program, `${previous}` reads from the
+  image's live values, `${parameter}` from its parameters and the host namespaces from its trigger envelope; `${now}` reads the
+  clock. No run-scoped `AsyncLocal` is set to build it or to run the block, and the context has no sub-canvas executor. The
+  context is built from one per-leaf scope that also serves input binding, so the host namespaces are resolved once per leaf.
+  A path that is no leaf of the program, a leaf inside a container and a block the host does not register are refused, as is
+  an image of another program (`run_image_program_mismatch`). Every standard
+  leaf block (Coalesce, Expression, Filter, Math, ParseJson, WaitForDuration, HttpRequest, Rethrow and the eight conversions)
+  runs on that context and answers as on the 1.x executor. Out of reach here: TryCatch and the control-flow blocks are
+  containers (machine containers and Try), SubWorkflow is flattened into its caller (sub-workflows), the durable sleep a host
+  names in `DurableSleepBlockTypeIds` bypasses the block and parks the run (waits), and Rethrow is a leaf only inside a Try's
+  catch, where the Try gives its exception meaning.
 
 ## [1.5.0] - 2026-12-17
 

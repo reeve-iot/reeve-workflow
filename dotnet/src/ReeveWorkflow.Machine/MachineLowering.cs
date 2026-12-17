@@ -59,7 +59,8 @@ public static class MachineLowering
         instructions.Add(new MachineEnd(outputNodes, endReads));
 
         return new MachineProgram([version], instructions, MachineLivenessAnalysis.Compute(instructions),
-            root.Nodes.FirstOrDefault(node => node.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId));
+            root.Nodes.FirstOrDefault(node => node.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId),
+            root.Signature);
     }
 
     private static bool IsBoundary(CompiledNode node) =>

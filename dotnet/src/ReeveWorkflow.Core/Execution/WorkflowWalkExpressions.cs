@@ -1,3 +1,4 @@
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Expressions;
 
@@ -10,6 +11,20 @@ internal sealed record WorkflowWalkExpressions(
     WorkflowTypeVocabulary? Vocabulary,
     TimeProvider Clock)
 {
+    public static async Task<WorkflowWalkExpressions> ResolveAsync(
+        WorkflowGraphExecutorOptions options, TimeProvider clock, IServiceProvider services, Guid executionId, Guid? triggerId,
+        TriggerEnvelope? triggerEnvelope, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken)
+    {
+        var homeTimeZone = await WorkflowHomeTimeZone.ResolveAsync(
+            options.TimeZone, options.ResolveTimeZone, services, cancellationToken).ConfigureAwait(false);
+        var hostNamespaces = await WorkflowExpressionNamespaces.MergeResolversAsync(
+            options.ExpressionNamespaces,
+            new ExpressionNamespaceScope(services, executionId, triggerId, triggerEnvelope),
+            cancellationToken).ConfigureAwait(false);
+        return new WorkflowWalkExpressions(
+            homeTimeZone, parameters, hostNamespaces, ExpressionNamespaceValues.VocabularyOf(services), clock);
+    }
+
     public ExpressionEvaluationScope Scope(
         IReadOnlyDictionary<HelperPath, object?> helperValues,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs) =>
