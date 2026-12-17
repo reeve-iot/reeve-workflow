@@ -1,12 +1,18 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Model;
 using static ReeveWorkflow.Machine.Testing.MachineReferenceDriver;
 
 namespace ReeveWorkflow.Machine.Testing;
 
 /// <summary>The checks every program shape of the machine core has to pass. They take no test framework: a check returns a report or throws <see cref="MachineHarnessException"/>
-/// whose message names the scenario, the cut and the step and shows the first difference.</summary>
+/// whose message names the scenario, the cut and the step and shows the first difference.
+/// <para>Contract for the blocks a scenario runs, on the machine and on 1.x alike: everything runs on the calling thread under the harness's one-thread pump, which moves the world's fake clock to the next due timer
+/// whenever the run waits. A block must therefore complete synchronously, wait on the world's <see cref="MachineWorld.Time"/>, or wait on its own token through a registration on it (a
+/// <c>Task.Delay</c> with a token completes its continuation on the thread pool when the token is cancelled, which the harness cannot follow). A run that waits with no timer due is refused with
+/// <see cref="MachineDriverRules.LeafStuck"/> or <see cref="MachineDriverRules.OneXStuck"/>; one that posts back from another thread or creates or changes a world timer from one is refused with
+/// <see cref="MachineDriverRules.LeftThePump"/>.</para></summary>
 [Experimental("RWMACHINE001")]
 public static class MachineHarness
 {
@@ -38,7 +44,9 @@ public static class MachineHarness
 
     /// <summary>Runs the scenario on the machine and on the 1.x executor and compares how the run ended, its attempts, its result outputs, and its node-level history for every attempt: the steps
     /// (node, block type, status, inputs, outputs, error message, error JSON) and the log entries, in order. A difference the caller knows to be intended is named in
-    /// <paramref name="intended"/> with what each side must show; one the machine does not show, one 1.x does not show, and one that shows no difference are all refused.</summary>
+    /// <paramref name="intended"/> with what each side must show; one the machine does not show, one 1.x does not show, and one that shows no difference are all refused.
+    /// <para>1.x runs with Polly's retry randomizer fixed at 0.5, so its jittered retry delays are repeatable; the machine applies the un-jittered delay. A program whose run deadline falls between the
+    /// jittered and the un-jittered schedule therefore differs from 1.x and must name that difference.</para></summary>
     /// <exception cref="MachineHarnessException">The machine differs from 1.x in a way no intended difference states exactly.</exception>
     public static Task<MachineDifferentialReport> DifferentialAsync(MachineScenario scenario, IReadOnlyList<MachineIntendedDifference>? intended = null) =>
         DifferentialAsync(scenario, MachineCoreAdapter.Factory, intended);
@@ -56,6 +64,7 @@ public static class MachineHarness
             continuous, MachineCanonical.Events(continuous.Events), MachineCanonical.Outcome(continuous.Outcome), MachineCanonical.Image(continuous.Image), Effects(world));
         var crashCuts = 0;
         var resumes = 0;
+        var skipped = 0;
 
         for (var cut = 0; cut < continuous.Steps.Count; cut++)
         {
@@ -64,10 +73,15 @@ public static class MachineHarness
             var variants = new List<(ResumeAt Kind, DateTimeOffset At)> { (ResumeAt.Cut, step.At) };
             if (!crashed && first.Waits.TryGetValue(cut, out var wait) && wait.Wake - wait.Now >= TimeSpan.FromTicks(2))
                 variants.Add((ResumeAt.InsideWait, wait.Now + (wait.Wake - wait.Now) / 2));
-            if (crashed && continuous.Steps.Skip(cut + 1).All(later => later.At == step.At) && LaterBy(step) is { } later && later > TimeSpan.Zero)
-                variants.Add((ResumeAt.Later, step.At + later));
             if (crashed)
+            {
                 crashCuts++;
+                if (LaterBy(step, continuous) is { } later)
+                    variants.Add((ResumeAt.Later, step.At + later));
+                else
+                    skipped++;
+            }
+
             foreach (var (kind, at) in variants)
             {
                 await CheckAsync(scenario, options, core, baseline, cut, kind, at).ConfigureAwait(false);
@@ -75,15 +89,17 @@ public static class MachineHarness
             }
         }
 
-        return new MachineCutReport(scenario.Name, continuous.Steps.Count, crashCuts, continuous.Events.Count, resumes);
+        return new MachineCutReport(scenario.Name, continuous.Steps.Count, crashCuts, continuous.Events.Count, resumes, skipped);
     }
 
-    private static TimeSpan? LaterBy(MachineDriveStep step)
+    private static TimeSpan? LaterBy(MachineDriveStep step, MachineDriveResult continuous)
     {
+        if (continuous.Outcome is TimedOut)
+            return null;
         var later = TimeSpan.FromSeconds(1);
         if (step.Image.Clock.Deadline is { } deadline)
-            later = TimeSpan.FromTicks(Math.Min(later.Ticks, (deadline - step.At).Ticks / 2));
-        return later;
+            later = TimeSpan.FromTicks(Math.Min(later.Ticks, (deadline - continuous.Steps[^1].At).Ticks / 2));
+        return later > TimeSpan.Zero ? later : null;
     }
 
     private static async Task CheckAsync(
@@ -176,8 +192,7 @@ public static class MachineHarness
                 actualEvents = MachineCanonical.Events(actualTyped.Select(WithoutErrorClock));
             Same(scenario, cut, crash, "outcome", [baseline.Outcome], [actualOutcome]);
             Same(scenario, cut, crash, "events", expected, actualEvents);
-            if (delta == TimeSpan.Zero)
-                Same(scenario, cut, crash, "final image", [baseline.FinalImage], [actualImage]);
+            Same(scenario, cut, crash, "final image", [MaskedClock(MachineCanonical.Image(ShiftedImage(continuous.Image, image, delta)))], [MaskedClock(actualImage)]);
             Same(scenario, cut, crash, "effects", [baseline.Effects], [actualEffects]);
             return;
         }
@@ -185,50 +200,49 @@ public static class MachineHarness
         var refused = where + $" (crash in the middle of leaf '{pending}', which is not idempotent)";
         if (result.Outcome is not Failed { Failure: { } failure } || failure.Code != WorkflowRunRecoverySweep.NotIdempotentReason || failure.NodeId != pending.NodeId)
             throw Fail(scenario, cut, $"{refused}: the run must end Failed with {WorkflowRunRecoverySweep.NotIdempotentReason} at '{pending.NodeId}', and it ended {actualOutcome}.", null);
-        if (resumed.Events.OfType<NodeStarted>().Any())
-            throw Fail(scenario, cut, $"{refused}: the resumed run started a leaf, and a block that is not idempotent must not run again.", null);
-        var (derivedEvents, derivedImage) = Derive(cutWorld, image, resumeAt, scenario, cut, refused);
-        Same(scenario, cut, refused, "events", baseline.Events.Take(cumulative).Concat(derivedEvents).ToList(), actualEvents);
-        Same(scenario, cut, refused, "final image", [derivedImage], [actualImage]);
+        if (resumed.Events.OfType<NodeStarted>().Any() || resumed.Events.OfType<NodeFinished>().Any())
+            throw Fail(scenario, cut, $"{refused}: the resumed run started or finished a leaf, and a block that is not idempotent must not run again.", null);
+        var message = $"{WorkflowRunRecoverySweep.NotIdempotentReason}: {pending.NodeId}";
+        var expectedEnd = new RunFinished(
+            resumeAt, image.Clock.Attempt, WorkflowExecutionStatus.Failed, message,
+            new MachineFailure(WorkflowRunRecoverySweep.NotIdempotentReason, null, message, pending.NodeId, leaf.BlockTypeId, "NotIdempotentRecovery"), null, false, null);
+        var expectedImage = image with
+        {
+            LiveValues = [],
+            Skipped = [],
+            LeafStates = [],
+            Frames = [],
+            Handlers = [],
+            Pending = new RunImageNotPending(),
+            Ending = new RunImageEnding(
+                RunImageEndingKind.Failed,
+                new RunImageFailure(WorkflowRunRecoverySweep.NotIdempotentReason, null, message, pending.NodeId, leaf.BlockTypeId, "NotIdempotentRecovery")),
+        };
+        Same(scenario, cut, refused, "events", baseline.Events.Take(cumulative).Append(MachineCanonical.Json(expectedEnd)).ToList(), actualEvents);
+        Same(scenario, cut, refused, "final image", [MachineCanonical.Image(expectedImage)], [actualImage]);
         Same(scenario, cut, refused, "effects", [effectsAtCut], [actualEffects]);
     }
 
-    private static (IReadOnlyList<string> Events, string Image) Derive(MachineWorld world, RunImage image, DateTimeOffset now, MachineScenario scenario, int cut, string where)
-    {
-        var reference = MachineCoreAdapter.Instance;
-        var process = world.Boot();
-        var events = new List<string>();
-        for (var decisions = 0; decisions < 8; decisions++)
-        {
-            switch (reference.Decide(process.Program, process.Policy, image, now))
-            {
-                case Advance advance:
-                    var step = reference.Apply(process.Program, process.Policy, image, advance.Input, now);
-                    events.AddRange(MachineCanonical.Events(step.Events));
-                    image = step.Image;
-                    break;
-                case Finished:
-                    return (events, MachineCanonical.Image(image));
-                case var other:
-                    throw Fail(scenario, cut, $"{where}: the reference core answers a {other.GetType().Name} at this cut, and a run that cannot recover a leaf must end.", null);
-            }
-        }
+    private static RunImage ShiftedImage(RunImage final, RunImage atCut, TimeSpan by) =>
+        by == TimeSpan.Zero || final.Clock.Attempt == atCut.Clock.Attempt
+            ? final
+            : final with { Clock = final.Clock with { Deadline = final.Clock.Deadline + by, AttemptNotBefore = final.Clock.AttemptNotBefore + by } };
 
-        throw Fail(scenario, cut, $"{where}: the reference core does not end the run.", null);
-    }
+    private static string MaskedClock(string json) =>
+        System.Text.RegularExpressions.Regex.Replace(json, "\"timestampUtc\":\"[^\"]*\"", "\"timestampUtc\":\"moved\"");
 
     private static MachineEvent WithoutErrorClock(MachineEvent machineEvent)
     {
         if (machineEvent is not NodeFinished finished)
             return machineEvent;
-        var error = finished.Error is { ErrorJson: { } json } note ? note with { ErrorJson = MaskedClock(json) } : finished.Error;
+        var error = finished.Error is { ErrorJson: { } json } note ? note with { ErrorJson = MaskedErrorClock(json) } : finished.Error;
         var outputs = finished.Outputs?.ToDictionary(
             entry => entry.Key,
-            entry => entry.Key == "_error" ? System.Text.Json.JsonSerializer.SerializeToElement(MaskedClock(entry.Value.GetRawText())) : entry.Value);
+            entry => entry.Key == "_error" ? System.Text.Json.JsonSerializer.SerializeToElement(MaskedErrorClock(entry.Value.GetRawText())) : entry.Value);
         return finished with { Error = error, Outputs = outputs };
     }
 
-    private static string MaskedClock(string json)
+    private static string MaskedErrorClock(string json)
     {
         var node = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
         if (node.ContainsKey("timestampUtc"))
@@ -240,7 +254,7 @@ public static class MachineHarness
 
     private static MachineEvent MoveInTime(MachineEvent machineEvent, TimeSpan by) => by == TimeSpan.Zero ? machineEvent : machineEvent switch
     {
-        RunStarted started => started with { At = started.At + by, StartedAt = started.StartedAt + by, Deadline = started.Deadline + by, NotBefore = started.NotBefore + by },
+        RunStarted started => started with { At = started.At + by, Deadline = started.Deadline + by, NotBefore = started.NotBefore + by },
         NodeStarted started => started with { At = started.At + by },
         NodeLogged logged => logged with { At = logged.At + by },
         NodeWaiting waiting => waiting with { At = waiting.At + by },
@@ -318,10 +332,10 @@ public static class MachineHarness
                 throw new MachineHarnessException(
                     MachineHarnessFailure.IntendedDifferenceNotShown, scenario.Name, null,
                     $"scenario '{scenario.Name}': the machine does not show what '{difference.Name}' says for the {facet} of '{node}'.\n{Diff(difference.MachineShows, shownByMachine, "intended", "machine")}");
-            if (difference.OneXShows is { } expectedOneX && !shownByOneX.SequenceEqual(expectedOneX))
+            if (!shownByOneX.SequenceEqual(difference.OneXShows))
                 throw new MachineHarnessException(
                     MachineHarnessFailure.IntendedDifferenceNotShown, scenario.Name, null,
-                    $"scenario '{scenario.Name}': 1.x does not show what '{difference.Name}' says for the {facet} of '{node}'.\n{Diff(expectedOneX, shownByOneX, "intended", "1.x")}");
+                    $"scenario '{scenario.Name}': 1.x does not show what '{difference.Name}' says for the {facet} of '{node}'.\n{Diff(difference.OneXShows, shownByOneX, "intended", "1.x")}");
             applied.Add(difference.Name);
         }
 

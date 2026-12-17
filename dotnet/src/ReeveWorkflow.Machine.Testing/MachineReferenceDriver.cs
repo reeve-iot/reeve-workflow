@@ -21,6 +21,9 @@ public static class MachineDriverRules
     /// <summary>A leaf waits and no timer is due.</summary>
     public const string LeafStuck = "machine_driver_leaf_stuck";
 
+    /// <summary>Something a run waits for completed on a thread other than the harness's, so no instant of the fake clock ends it.</summary>
+    public const string LeftThePump = "machine_driver_left_the_pump";
+
     /// <summary>The core answered an action the driver does not know.</summary>
     public const string ActionUnknown = "machine_driver_action_unknown";
 }
@@ -62,8 +65,10 @@ public sealed record MachineDriveResult(MachineOutcome Outcome, IReadOnlyList<Ma
 
 /// <summary>The in-memory reference driver: Decide, run the leaf, Apply, over a fake clock. A backoff or attempt wait moves the clock to its wake time. It persists
 /// nothing, owns nothing and wakes nothing: a leaf wait is held until its wake time and then refused, because leaf waits are not delivered here.
-/// A leaf that waits is moved on by the clock: once its run stays incomplete through a long series of scheduler turns in which no timer was created, the clock moves to the
-/// next due timer of any kind, which is how a node timeout ends a hanging block; with no timer due the leaf is refused with <see cref="MachineDriverRules.LeafStuck"/>.</summary>
+/// <para>Every leaf runs on the driver's one thread, under a <see cref="SynchronizationContext"/> that owns a queue. The driver drains the queue; when the leaf has not completed it moves the
+/// clock to the next due timer of any kind (a node timeout, a retry delay) and drains again. A block must therefore do one of three things: complete synchronously, wait on the world's
+/// <see cref="MachineWorld.Time"/>, or wait on its own token. A leaf that waits with no timer due is refused with <see cref="MachineDriverRules.LeafStuck"/>; one that completes work on
+/// another thread, posts back to the context from it, or creates or changes a world timer from it, is refused with <see cref="MachineDriverRules.LeftThePump"/>.</para></summary>
 [Experimental("RWMACHINE001")]
 public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOptions? options = null)
 {
@@ -93,8 +98,9 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(process);
-        var running = process.Runner.RunAsync(process.Program, image, invoke, process.Services, cancellationToken);
-        await MachineQuiescence.PumpAsync(running, world, MachineDriverRules.LeafStuck, $"The leaf '{invoke.Node}'").ConfigureAwait(false);
+        var running = MachinePump.Run(
+            world, () => process.Runner.RunAsync(process.Program, image, invoke, process.Services, cancellationToken), MachineDriverRules.LeafStuck,
+            $"The leaf '{invoke.Node}'");
         return await running.ConfigureAwait(false);
     }
 

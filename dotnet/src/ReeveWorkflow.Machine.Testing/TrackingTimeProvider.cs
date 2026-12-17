@@ -6,16 +6,8 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 {
     private readonly object gate = new();
     private readonly List<TrackedTimer> timers = [];
-    private int version;
 
-    public int Version
-    {
-        get
-        {
-            lock (gate)
-                return version;
-        }
-    }
+    public MachinePump? Pump { get; set; }
 
     public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
 
@@ -36,11 +28,8 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
             },
             state, dueTime, period);
         lock (gate)
-        {
             timers.Add(tracked);
-            version++;
-        }
-
+        NotePump();
         return tracked;
     }
 
@@ -48,7 +37,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     {
         lock (gate)
         {
-            timers.RemoveAll(timer => timer.Finished);
+            timers.RemoveAll(timer => timer.Disposed);
             return timers.Select(timer => timer.DueAt).Where(due => due is not null).Min();
         }
     }
@@ -56,10 +45,10 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     private DateTimeOffset? DueFrom(TimeSpan dueTime) =>
         dueTime == Timeout.InfiniteTimeSpan ? null : inner.GetUtcNow() + dueTime;
 
-    private void Touched()
+    private void NotePump()
     {
-        lock (gate)
-            version++;
+        if (Pump is { OnOwnerThread: false } pump)
+            pump.Escaped("a timer was created or changed from another thread");
     }
 
     private sealed class TrackedTimer(TrackingTimeProvider owner, TimeSpan dueTime, TimeSpan period) : ITimer
@@ -72,13 +61,13 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
         private TimeSpan Period { get; set; } = period;
 
-        public bool Finished => disposed || DueAt is null;
+        public bool Disposed => disposed;
 
         public bool Change(TimeSpan newDueTime, TimeSpan newPeriod)
         {
             DueAt = owner.DueFrom(newDueTime);
             Period = newPeriod;
-            owner.Touched();
+            owner.NotePump();
             return Inner.Change(newDueTime, newPeriod);
         }
 

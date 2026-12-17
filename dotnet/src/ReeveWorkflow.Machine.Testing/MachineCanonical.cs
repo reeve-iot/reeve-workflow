@@ -31,6 +31,7 @@ internal static class MachineCanonical
         return last.Failure switch
         {
             null => ("completed:" + Json(run.Outputs), true),
+            SuspendedWorkflowException suspended => ($"suspended:{suspended.SuspendResult.Kind}", true),
             _ when last.Ending?.Outcome == WorkflowAttemptOutcome.TimedOut => ("timed_out", true),
             _ when last.Ending?.Outcome == WorkflowAttemptOutcome.Cancelled => ("cancelled", true),
             WorkflowNodeExecutionException node => ($"failed:{WorkflowFailureCoding.OfNode(node).Code}|{node.NodeId}|{node.Message}", true),

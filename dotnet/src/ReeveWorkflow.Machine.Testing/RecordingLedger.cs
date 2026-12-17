@@ -74,14 +74,16 @@ public sealed class RecordingLedger
         }
     }
 
-    /// <summary>Makes the block of <paramref name="node"/> wait for its token to be cancelled.</summary>
+    /// <summary>Makes the block of <paramref name="node"/> wait for its token to be cancelled, through a registration on the token, which completes on the thread that cancels it.</summary>
     public void Hang(string node)
     {
         Hangs.Add(node);
         Behaviours[node] = async call =>
         {
-            await Task.Delay(Timeout.InfiniteTimeSpan, call.Token);
-            return new Dictionary<string, object?>();
+            var cancelled = new TaskCompletionSource();
+            using var registration = call.Token.Register(() => cancelled.TrySetResult());
+            await cancelled.Task.ConfigureAwait(false);
+            throw new TaskCanceledException(null, null, call.Token);
         };
     }
 

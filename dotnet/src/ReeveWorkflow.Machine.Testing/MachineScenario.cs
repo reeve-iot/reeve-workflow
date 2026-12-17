@@ -24,17 +24,17 @@ public enum MachineDifferenceFacet
 
 /// <summary>A difference from the 1.x executor that is intended, passed by the caller to the differential check by name, together with what each side must show.
 /// For <see cref="MachineDifferenceFacet.Outcome"/> that is the outcome line; for steps and log it is the lines of one node over all attempts. The check requires
-/// the machine to show exactly <see cref="MachineShows"/> (and 1.x <see cref="OneXShows"/>, when given), refuses the entry as stale when the two sides show the same
+/// the machine to show exactly <see cref="MachineShows"/> and 1.x exactly <see cref="OneXShows"/>, refuses the entry as stale when the two sides show the same
 /// there, and compares everything else. One entry names one facet of one node; a change that touches several is several entries under one name.</summary>
 /// <param name="Name">The name the DESIGN records the change under.</param>
 /// <param name="Facet">What differs.</param>
 /// <param name="Reason">Why the machine differs on purpose.</param>
 /// <param name="MachineShows">The lines the machine produces there.</param>
+/// <param name="OneXShows">The lines 1.x produces there.</param>
 /// <param name="Node">The node whose lines differ; null for the outcome.</param>
-/// <param name="OneXShows">The lines 1.x produces there; when null the check only requires that 1.x differs from the machine.</param>
 [Experimental("RWMACHINE001")]
 public sealed record MachineIntendedDifference(
-    string Name, MachineDifferenceFacet Facet, string Reason, IReadOnlyList<string> MachineShows, string? Node = null, IReadOnlyList<string>? OneXShows = null);
+    string Name, MachineDifferenceFacet Facet, string Reason, IReadOnlyList<string> MachineShows, IReadOnlyList<string> OneXShows, string? Node = null);
 
 /// <summary>What the harness found wrong.</summary>
 [Experimental("RWMACHINE001")]
@@ -71,8 +71,9 @@ public sealed class MachineHarnessException(MachineHarnessFailure kind, string s
 /// <param name="CrashCuts">How many of them were a crash in the middle of a leaf.</param>
 /// <param name="Events">The events of the continuous run.</param>
 /// <param name="Resumes">The resumes made: one at the cut instant for every cut, one strictly inside the wait that follows a cut, and one at a later instant for a crash in the middle of a leaf.</param>
+/// <param name="SkippedLaterResumes">The crash cuts that were not resumed later, because the continuous run ended at its deadline or the deadline leaves no later instant to resume at; what a run resumed past its deadline does is pinned by its own test.</param>
 [Experimental("RWMACHINE001")]
-public sealed record MachineCutReport(string Scenario, int Cuts, int CrashCuts, int Events, int Resumes);
+public sealed record MachineCutReport(string Scenario, int Cuts, int CrashCuts, int Events, int Resumes, int SkippedLaterResumes);
 
 /// <summary>What a passing differential check covered.</summary>
 /// <param name="Scenario">The scenario.</param>
