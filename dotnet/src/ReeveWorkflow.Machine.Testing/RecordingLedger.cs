@@ -19,8 +19,6 @@ public sealed class RecordingLedger
     private readonly Dictionary<string, SemaphoreSlim> entered = [];
     private readonly List<string> calls = [];
     private readonly Dictionary<(Guid Run, string Node), int> effects = [];
-    private int hangsEntered;
-    private TaskCompletionSource hangEntry = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>What a node does when it runs, in place of the default behaviour. It runs after the effect is recorded.</summary>
     public Dictionary<string, Func<RecordingCall, Task<IReadOnlyDictionary<string, object?>>>> Behaviours { get; } = [];
@@ -97,54 +95,17 @@ public sealed class RecordingLedger
     public void Output(string node, Func<RecordingCall, IReadOnlyDictionary<string, object?>> outputs) =>
         Behaviours[node] = call => Task.FromResult(outputs(call));
 
-    /// <summary>The default for <see cref="MachineWorld.Stall"/>: waits until a hanging node has begun to run and answers true; answers false for any other node.</summary>
-    public async Task<bool> Stalls(InvokeLeaf invoke)
-    {
-        ArgumentNullException.ThrowIfNull(invoke);
-        if (!Hangs.Contains(invoke.Node.NodeId))
-            return false;
-        await Entered(invoke.Node.NodeId).WaitAsync().ConfigureAwait(false);
-        return true;
-    }
-
-    internal int HangsEntered
-    {
-        get
-        {
-            lock (gate)
-                return hangsEntered;
-        }
-    }
-
-    internal Task NextHangEntry
-    {
-        get
-        {
-            lock (gate)
-                return hangEntry.Task;
-        }
-    }
-
     internal RecordingCall Record(string node, Guid run, IReadOnlyDictionary<string, object?> inputs, CancellationToken token)
     {
         int number;
-        TaskCompletionSource? entry = null;
         lock (gate)
         {
-            if (Hangs.Contains(node))
-            {
-                hangsEntered++;
-                entry = hangEntry;
-                hangEntry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            }
-
             calls.Add(node);
             effects[(run, node)] = effects.GetValueOrDefault((run, node)) + 1;
             number = effects[(run, node)];
             LastInputs[node] = inputs;
         }
 
-        entry?.TrySetResult();
         return new RecordingCall(node, number, inputs, token, run);
     }
 }

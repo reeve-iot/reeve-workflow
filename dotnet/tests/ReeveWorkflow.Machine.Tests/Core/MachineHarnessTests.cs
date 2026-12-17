@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
+using ReeveWorkflow.Machine.Tests.Leaf;
 using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
@@ -131,6 +132,54 @@ public sealed class MachineHarnessTests
         }
     }
 
+    private sealed class ComputesTheBackoffWakeFromAField : DelegatingCore
+    {
+        private DateTimeOffset? appliedAt;
+
+        public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
+        {
+            appliedAt = now;
+            return base.Apply(program, policy, image, input, now);
+        }
+
+        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
+            base.Decide(program, policy, image, now) is Wait { Kind: MachineWaitKind.Backoff } wait
+                ? wait with { WakeAt = (appliedAt ?? now) + TimeSpan.FromSeconds(2) }
+                : base.Decide(program, policy, image, now);
+    }
+
+    private sealed class FailsTheDefaultPath : DelegatingCore
+    {
+        public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now) =>
+            base.Apply(program, policy, image, input is LeafFailed { Error.ExceptionType: nameof(TaskCanceledException) } failed
+                ? failed with { Error = failed.Error with { EscapesPolicy = true } }
+                : input, now);
+    }
+
+    private sealed class LogsWhenItEndsARecovery : DelegatingCore
+    {
+        public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
+        {
+            var step = base.Apply(program, policy, image, input, now);
+            if (input is not LeafFailed { Error.Code: WorkflowRunRecoverySweep.NotIdempotentReason })
+                return step;
+            var leaf = program.LeafOf(((RunImageStarted)image.Pending).Node.ToMachine())!;
+            return step with { Events = [new NodeLogged(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, LogEntryLevel.Error, "recovery refused"), .. step.Events] };
+        }
+    }
+
+    private sealed class WaitsForSomethingThatNeverComes : DelegatingCore
+    {
+        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
+            new Wait(new RunImageWaitTrigger("k"), MachineWaitKind.Leaf, null);
+    }
+
+    private sealed class WaitsUntilBeforeNow : DelegatingCore
+    {
+        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
+            new Wait(new RunImageWaitUntil(now), MachineWaitKind.Backoff, now - TimeSpan.FromSeconds(1));
+    }
+
     private sealed class NeverDecidesToStop : DelegatingCore
     {
         public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
@@ -226,11 +275,17 @@ public sealed class MachineHarnessTests
         caught.Which.Message.Should().Contain("scenario 'chain of three'").And.Contain("differ from 1.x").And.Contain("first difference at line");
     }
 
+    private static readonly string[] RetryWarnings =
+    [
+        "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/3) due to: net",
+        "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/3) due to: net",
+    ];
+
     [Fact]
-    public async Task A_core_that_skips_a_log_line_differs_from_1x_in_the_log_and_naming_that_difference_lets_the_check_pass()
+    public async Task A_core_that_skips_a_log_line_differs_from_1x_in_the_log_and_naming_exactly_that_difference_lets_the_check_pass()
     {
         var scenario = M4Programs.Of("retry until it succeeds");
-        var intended = new[] { new MachineIntendedDifference("no-retry-warning", MachineDifferenceFacet.Log, "the planted core does not log", "b") };
+        var intended = new[] { new MachineIntendedDifference("no-retry-warning", MachineDifferenceFacet.Log, "the planted core does not log", [], "b", RetryWarnings) };
 
         var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<SkipsLogLines>(), null))
             .Should().ThrowAsync<MachineHarnessException>();
@@ -241,22 +296,79 @@ public sealed class MachineHarnessTests
     }
 
     [Fact]
-    public async Task A_difference_named_for_another_node_does_not_cover_the_node_that_differs()
+    public async Task A_named_difference_the_machine_does_not_show_is_refused_even_though_the_machine_differs_from_1x()
     {
         var scenario = M4Programs.Of("retry until it succeeds");
-        var intended = new[] { new MachineIntendedDifference("wrong-node", MachineDifferenceFacet.Log, "not the node that differs", "c") };
+        var intended = new[] { new MachineIntendedDifference("wrong-lines", MachineDifferenceFacet.Log, "not what the machine shows", ["attempt 1: b|Warning|something else"], "b") };
 
         var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<SkipsLogLines>(), intended))
             .Should().ThrowAsync<MachineHarnessException>();
 
+        caught.Which.Kind.Should().Be(MachineHarnessFailure.IntendedDifferenceNotShown);
+        caught.Which.Message.Should().Contain("the machine does not show what 'wrong-lines' says").And.Contain("something else");
+    }
+
+    [Fact]
+    public async Task A_named_difference_that_1x_does_not_show_is_refused()
+    {
+        var scenario = M4Programs.Of("retry until it succeeds");
+        var intended = new[] { new MachineIntendedDifference("wrong-1x", MachineDifferenceFacet.Log, "1.x shows something else", [], "b", ["attempt 1: b|Warning|something else"]) };
+
+        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<SkipsLogLines>(), intended))
+            .Should().ThrowAsync<MachineHarnessException>();
+
+        caught.Which.Kind.Should().Be(MachineHarnessFailure.IntendedDifferenceNotShown);
+        caught.Which.Message.Should().Contain("1.x does not show what 'wrong-1x' says");
+    }
+
+    [Fact]
+    public async Task A_difference_named_for_a_node_where_the_sides_agree_is_refused_as_stale_even_when_another_node_differs()
+    {
+        var scenario = M4Programs.Of("retry until it succeeds");
+        var intended = new[]
+        {
+            new MachineIntendedDifference("real", MachineDifferenceFacet.Log, "the planted core does not log", [], "b", RetryWarnings),
+            new MachineIntendedDifference("stale", MachineDifferenceFacet.Log, "nothing differs at c", [], "c"),
+        };
+
+        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<SkipsLogLines>(), intended))
+            .Should().ThrowAsync<MachineHarnessException>();
+
+        caught.Which.Kind.Should().Be(MachineHarnessFailure.StaleIntendedDifference);
+        caught.Which.Message.Should().Contain("'stale'").And.Contain("'c'").And.Contain("Remove it");
+    }
+
+    [Fact]
+    public async Task A_different_number_of_attempts_is_a_mismatch_unless_a_difference_covers_it()
+    {
+        var scenario = M4Programs.Of("a suspend failure is not attempted again");
+        var onlyTheOutcome = M4Programs.IntendedDifferences("a suspend failure is not attempted again").Where(difference => difference.Facet == MachineDifferenceFacet.Outcome).ToList();
+
+        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, onlyTheOutcome))
+            .Should().ThrowAsync<MachineHarnessException>();
+
         caught.Which.Kind.Should().Be(MachineHarnessFailure.DifferentialMismatch);
-        caught.Which.Message.Should().Contain("beyond what 'wrong-node' name");
+        caught.Which.Message.Should().Contain("the Steps of the machine differ from 1.x");
+    }
+
+    [Fact]
+    public async Task A_core_whose_default_output_path_fails_the_run_is_caught_even_with_that_difference_named()
+    {
+        var scenario = M4Programs.Of("a block that cancels itself");
+        var intended = M4Programs.IntendedDifferences("a block that cancels itself");
+
+        await MachineHarness.DifferentialAsync(scenario, intended);
+        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<FailsTheDefaultPath>(), intended))
+            .Should().ThrowAsync<MachineHarnessException>();
+
+        caught.Which.Kind.Should().Be(MachineHarnessFailure.IntendedDifferenceNotShown);
+        caught.Which.Message.Should().Contain("the machine does not show what 'block-cancellation-follows-the-error-policy' says");
     }
 
     [Fact]
     public async Task An_intended_difference_that_shows_no_difference_is_refused_as_stale()
     {
-        var intended = new[] { new MachineIntendedDifference("stale", MachineDifferenceFacet.Outcome, "nothing differs") };
+        var intended = new[] { new MachineIntendedDifference("stale", MachineDifferenceFacet.Outcome, "nothing differs", ["x"]) };
 
         var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(Chain3(), intended))
             .Should().ThrowAsync<MachineHarnessException>();
@@ -290,6 +402,137 @@ public sealed class MachineHarnessTests
         world.State.Effects.Should().Equal(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2, ["c"] = 2 });
         resumed.Events.OfType<NodeStarted>().Single(started => started.Node.NodeId == "b").Recovered.Should().BeTrue();
         resumed.Outcome.Should().BeOfType<Completed>();
+    }
+
+    private static MachineScenario Backoff() => new("retry with a backoff", () =>
+    {
+        var world = Chain(["a", "b"], node =>
+        {
+            if (node.Id == "b")
+                Configure(node, ("retryCount", 1), ("retryBackoffSeconds", 2));
+        });
+        world.State.Throw("b", call => call < 2 ? new HttpRequestException("net") : null);
+        return world.World.WithStart(world.Begin());
+    });
+
+    private static MachineScenario WithoutLedger(string name, Action<RecordingLedger> script, Action<WorkflowNodeDefinition>? tune = null) => new(name, () =>
+    {
+        var core = Chain(["a", "b"], tune);
+        script(core.State);
+        return new MachineWorld(
+            core.World.Compiled, () => LeafWorld.BlocksWith(new RecordingBlock(core.State, true, false, ScriptBlock.Id, "Script")), core.Clock, core.Begin());
+    });
+
+    [Fact]
+    public async Task A_core_that_computes_a_wake_from_a_field_is_caught_by_the_resume_inside_the_wait_though_every_resume_at_the_cut_agrees()
+    {
+        var report = await MachineHarness.CutAnywhereAsync(Backoff());
+
+        var caught = await FluentActions.Awaiting(() => MachineHarness.CutAnywhereAsync(Backoff(), () => new ComputesTheBackoffWakeFromAField()))
+            .Should().ThrowAsync<MachineHarnessException>();
+
+        report.Resumes.Should().BeGreaterThan(report.Cuts);
+        caught.Which.Message.Should().Contain("inside the wait that follows the cut").And.Contain("the resumed run's events differ");
+    }
+
+    [Fact]
+    public async Task A_run_that_is_cut_resumes_after_its_deadline_passed_during_the_downtime_and_ends_timed_out_without_running_a_leaf()
+    {
+        foreach (var cut in new[] { 2, 3 })
+        {
+            var world = Chain(["a", "b", "c"]);
+            var first = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 10));
+            var image = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(first.Steps[cut].Image).Utf8Json);
+            var callsBefore = world.State.Calls.Count;
+            world.Clock.SetUtcNow(Start.AddSeconds(11));
+
+            var resumed = await new MachineReferenceDriver(world.World).ResumeAsync(image);
+
+            resumed.Outcome.Should().Be(new TimedOut(10));
+            resumed.Events.Should().ContainSingle().Which.Should().Be(new RunFinished(
+                Start.AddSeconds(11), 1, WorkflowExecutionStatus.TimedOut, "Workflow execution timed out after 10 seconds.", null, null, false, null));
+            world.State.Calls.Count.Should().Be(callsBefore);
+        }
+    }
+
+    [Fact]
+    public async Task A_crash_cut_is_also_resumed_later_and_the_step_that_was_running_starts_at_the_resume()
+    {
+        var report = await MachineHarness.CutAnywhereAsync(Chain3());
+
+        report.Resumes.Should().Be(report.Cuts + report.CrashCuts);
+    }
+
+    [Fact]
+    public async Task The_events_of_a_run_that_cannot_recover_a_leaf_must_be_exactly_what_the_reference_core_emits()
+    {
+        var caught = await FluentActions.Awaiting(() => MachineHarness.CutAnywhereAsync(Chain3(idempotent: false), () => new LogsWhenItEndsARecovery()))
+            .Should().ThrowAsync<MachineHarnessException>();
+
+        caught.Which.Cut.Should().Be(1);
+        caught.Which.Message.Should().Contain("which is not idempotent").And.Contain("the resumed run's events differ").And.Contain("recovery refused");
+    }
+
+    [Fact]
+    public async Task A_block_that_hangs_on_its_token_under_a_node_timeout_is_ended_by_the_timeout_on_the_machine_and_on_1x_without_a_ledger()
+    {
+        var scenario = WithoutLedger("hang under a timeout", ledger => ledger.Hang("b"), node =>
+        {
+            if (node.Id == "b")
+                Configure(node, ("timeoutSeconds", 4), ("retryEnabled", false));
+        });
+
+        var report = await MachineHarness.DifferentialAsync(scenario);
+        var machine = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+
+        report.Attempts.Should().Be(1);
+        machine.Outcome.Should().BeOfType<Failed>().Which.Failure.NodeId.Should().Be("b");
+    }
+
+    [Fact]
+    public async Task A_block_that_hangs_and_ignores_its_token_is_refused_by_name_on_the_machine_and_on_1x_once_no_timer_is_due()
+    {
+        var scenario = WithoutLedger("a block that never ends", ledger =>
+            ledger.Behaviours["b"] = _ => new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task);
+
+        var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
+        var onOneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
+
+        onTheMachine.Which.Code.Should().Be(MachineDriverRules.LeafStuck);
+        onOneX.Which.Code.Should().Be(MachineDriverRules.OneXStuck);
+    }
+
+    [Fact]
+    public async Task A_wait_with_no_wake_time_is_refused_by_name_and_so_is_a_wake_time_before_the_clock()
+    {
+        var never = await FluentActions.Awaiting(() => MachineHarness.CutAnywhereAsync(Chain3(), () => new WaitsForSomethingThatNeverComes()))
+            .Should().ThrowAsync<MachineDriverException>();
+        var past = await FluentActions.Awaiting(() => MachineHarness.CutAnywhereAsync(Chain3(), () => new WaitsUntilBeforeNow()))
+            .Should().ThrowAsync<MachineDriverException>();
+
+        never.Which.Code.Should().Be(MachineDriverRules.WaitNeverEnds);
+        past.Which.Code.Should().Be(MachineDriverRules.WakeInThePast);
+    }
+
+    [Fact]
+    public async Task The_block_registry_is_built_again_for_every_process_and_for_the_1x_executor()
+    {
+        var builds = 0;
+        var core = Chain(["a", "b"]);
+        var world = new MachineWorld(
+            core.World.Compiled, () =>
+            {
+                builds++;
+                return LeafWorld.BlocksWith(new RecordingBlock(core.State, true, false, ScriptBlock.Id, "Script"));
+            }, core.Clock, core.Begin(), ledger: core.State);
+
+        var first = await new MachineReferenceDriver(world).RunAsync();
+        builds.Should().Be(1);
+        await new MachineReferenceDriver(world).ResumeAsync(first.Steps[2].Image);
+        builds.Should().Be(2);
+        await MachineOneXRunner.RunAsync(world);
+
+        builds.Should().Be(3);
     }
 
     private static Func<IMachineCore> MachineCoreFactory<TCore>() where TCore : IMachineCore, new() => () => new TCore();

@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
 
+using ReeveWorkflow.Machine.Testing;
 namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineCoreRecoveryTests
@@ -11,10 +12,10 @@ public sealed class MachineCoreRecoveryTests
         var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
         var a = (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a.Node), Start).Image;
-        image = MachineCore.Apply(world.Program, world.Policy, image, await CoreDrive.RunLeafAsync(world, image, a), Start).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, await MachineReferenceDriver.RunLeafAsync(world.World, world.Process, image, a), Start).Image;
         var b = (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(b.Node), Start).Image;
-        await CoreDrive.RunLeafAsync(world, image, b);
+        await MachineReferenceDriver.RunLeafAsync(world.World, world.Process, image, b);
         return (world, RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json));
     }
 
@@ -37,7 +38,7 @@ public sealed class MachineCoreRecoveryTests
         world.State.CallsOf("c").Should().Be(1);
     }
 
-    private static async Task<DriveResult> FinishAsync(CoreWorld world, RunImage image)
+    private static async Task<MachineDriveResult> FinishAsync(CoreWorld world, RunImage image)
     {
         var events = new List<MachineEvent>();
         for (var guard = 0; guard < 20; guard++)
@@ -46,11 +47,11 @@ public sealed class MachineCoreRecoveryTests
             switch (MachineCore.Decide(world.Program, world.Policy, image, now))
             {
                 case Finished finished:
-                    return new DriveResult(finished.Outcome, events, image);
+                    return new MachineDriveResult(finished.Outcome, events, image, []);
                 case InvokeLeaf invoke:
                     if (image.Pending is RunImageNotPending)
                         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(invoke.Node), now).Image;
-                    var input = await CoreDrive.RunLeafAsync(world, image, invoke);
+                    var input = await MachineReferenceDriver.RunLeafAsync(world.World, world.Process, image, invoke);
                     image = MachineCore.Apply(world.Program, world.Policy, image, input, now).Image;
                     break;
             }

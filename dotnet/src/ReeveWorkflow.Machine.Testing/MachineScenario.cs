@@ -22,14 +22,19 @@ public enum MachineDifferenceFacet
     Log,
 }
 
-/// <summary>A difference from the 1.x executor that is intended, passed by the caller to the differential check by name. A facet without a node is left out entirely;
-/// with a node, the lines of that node are left out of both sides. An intended difference that the machine and 1.x do not show is refused as stale.</summary>
+/// <summary>A difference from the 1.x executor that is intended, passed by the caller to the differential check by name, together with what each side must show.
+/// For <see cref="MachineDifferenceFacet.Outcome"/> that is the outcome line; for steps and log it is the lines of one node over all attempts. The check requires
+/// the machine to show exactly <see cref="MachineShows"/> (and 1.x <see cref="OneXShows"/>, when given), refuses the entry as stale when the two sides show the same
+/// there, and compares everything else. One entry names one facet of one node; a change that touches several is several entries under one name.</summary>
 /// <param name="Name">The name the DESIGN records the change under.</param>
 /// <param name="Facet">What differs.</param>
 /// <param name="Reason">Why the machine differs on purpose.</param>
-/// <param name="Nodes">The node ids whose lines differ, or none for the whole facet.</param>
+/// <param name="MachineShows">The lines the machine produces there.</param>
+/// <param name="Node">The node whose lines differ; null for the outcome.</param>
+/// <param name="OneXShows">The lines 1.x produces there; when null the check only requires that 1.x differs from the machine.</param>
 [Experimental("RWMACHINE001")]
-public sealed record MachineIntendedDifference(string Name, MachineDifferenceFacet Facet, string Reason, params string[] Nodes);
+public sealed record MachineIntendedDifference(
+    string Name, MachineDifferenceFacet Facet, string Reason, IReadOnlyList<string> MachineShows, string? Node = null, IReadOnlyList<string>? OneXShows = null);
 
 /// <summary>What the harness found wrong.</summary>
 [Experimental("RWMACHINE001")]
@@ -43,6 +48,9 @@ public enum MachineHarnessFailure
 
     /// <summary>An intended difference shows no difference.</summary>
     StaleIntendedDifference,
+
+    /// <summary>A side does not show what an intended difference says it shows.</summary>
+    IntendedDifferenceNotShown,
 }
 
 /// <summary>The first mismatch a harness check found, with the scenario, the cut and the step, and a diff in the message. The harness takes no test framework, so a failed check is this exception.</summary>
@@ -62,8 +70,9 @@ public sealed class MachineHarnessException(MachineHarnessFailure kind, string s
 /// <param name="Cuts">The persist points a run was cut at and resumed from.</param>
 /// <param name="CrashCuts">How many of them were a crash in the middle of a leaf.</param>
 /// <param name="Events">The events of the continuous run.</param>
+/// <param name="Resumes">The resumes made: one at the cut instant for every cut, one strictly inside the wait that follows a cut, and one at a later instant for a crash in the middle of a leaf.</param>
 [Experimental("RWMACHINE001")]
-public sealed record MachineCutReport(string Scenario, int Cuts, int CrashCuts, int Events);
+public sealed record MachineCutReport(string Scenario, int Cuts, int CrashCuts, int Events, int Resumes);
 
 /// <summary>What a passing differential check covered.</summary>
 /// <param name="Scenario">The scenario.</param>

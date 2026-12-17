@@ -13,35 +13,48 @@ internal static class M4Programs
 
     public static IEnumerable<string> Names => Table.Keys;
 
-    public const string JitteredBackoffAgainstTheDeadline = "the deadline during a retry backoff";
 
-    public static IEnumerable<string> Comparable => Table.Keys.Where(name => name != JitteredBackoffAgainstTheDeadline);
+    private const string CancelName = "block-cancellation-follows-the-error-policy";
+
+    private const string SuspendName = "a-block-that-suspends-is-refused-until-waits-are-held";
+
+    private const string CancelReason = "A block that throws a cancellation nobody asked for, after its retries, is a failure under the node's error policy in the machine; the 1.x walk lets it escape the policy and ends the run cancelled.";
+
+    private const string SuspendReason = "The machine refuses a block that asks to suspend the run with a named failure until leaf waits exist; 1.x suspends the run and its run retry policy attempts it again.";
+
+    private const string AFirst = """attempt 1: a|script|Succeeded||-|{"In":"n"}|{"Extra":"x","Out":"a(n)"}""";
+
+    private const string BSuspended = """attempt {0}: b|script|Succeeded||-|{{"In":"a(n)"}}|{{"outcome":"suspended"}}""";
 
     public static IReadOnlyList<MachineIntendedDifference> IntendedDifferences(string name) => name switch
     {
         "a block that cancels itself" =>
         [
-            new MachineIntendedDifference(
-                "block-cancellation-follows-the-error-policy", MachineDifferenceFacet.Outcome,
-                "A block that throws a cancellation nobody asked for, after its retries, is a failure under the node's error policy in the machine; the 1.x walk lets it escape the policy and ends the run."),
-            new MachineIntendedDifference(
-                "block-cancellation-follows-the-error-policy", MachineDifferenceFacet.Steps,
-                "The steps of the failed node and of the nodes after it exist only in the machine, which continues under the policy.", "b", "c"),
-            new MachineIntendedDifference(
-                "block-cancellation-follows-the-error-policy", MachineDifferenceFacet.Log,
-                "The machine logs the policy it applied to the failed node, as it does for any failure that follows the policy.", "b"),
+            new(CancelName, MachineDifferenceFacet.Outcome, CancelReason,
+                ["""completed:{"Result":"c()"} in 1 attempt(s)"""], null, ["cancelled in 1 attempt(s)"]),
+            new(CancelName, MachineDifferenceFacet.Steps, CancelReason,
+                ["""attempt 1: b|script|Succeeded||{"blockTypeId":"script","caughtBy":"errorPolicy","message":"the block\u0027s own client timed out","nodeId":"b","policy":"ContinueWithDefault","type":"TaskCanceledException"}|{"In":"a(n)"}|-"""],
+                "b", []),
+            new(CancelName, MachineDifferenceFacet.Steps, CancelReason,
+                ["""attempt 1: c|script|Succeeded||-|-|{"Extra":"x","Out":"c()"}"""], "c", []),
+            new(CancelName, MachineDifferenceFacet.Log, CancelReason,
+                [
+                    "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the block's own client timed out",
+                    "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the block's own client timed out. Using default output.",
+                ],
+                "b", ["attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the block's own client timed out"]),
         ],
         "a suspend failure is not attempted again" =>
         [
-            new MachineIntendedDifference(
-                "a-block-that-suspends-is-refused-until-waits-are-held", MachineDifferenceFacet.Outcome,
-                "The machine refuses a block that asks to suspend the run with a named failure until leaf waits exist; 1.x suspends the run."),
-            new MachineIntendedDifference(
-                "a-block-that-suspends-is-refused-until-waits-are-held", MachineDifferenceFacet.Steps,
-                "1.x records the suspended step of the node, which the machine does not hold.", "b"),
-            new MachineIntendedDifference(
-                "a-block-that-suspends-is-refused-until-waits-are-held", MachineDifferenceFacet.Log,
-                "1.x logs that the block requested suspension.", "b"),
+            new(SuspendName, MachineDifferenceFacet.Outcome, SuspendReason,
+                ["failed:machine_block_suspends|*|The block asked to suspend the run, which the machine cannot hold yet. Run this workflow with the 1.x executor. in 1 attempt(s)"], null,
+                ["failed:block-failed|*|Workflow suspended at wait block. in 3 attempt(s)"]),
+            new(SuspendName, MachineDifferenceFacet.Steps, SuspendReason, [AFirst], "a",
+                [AFirst, AFirst.Replace("attempt 1", "attempt 2"), AFirst.Replace("attempt 1", "attempt 3")]),
+            new(SuspendName, MachineDifferenceFacet.Steps, SuspendReason, [], "b",
+                [string.Format(BSuspended, 1), string.Format(BSuspended, 2), string.Format(BSuspended, 3)]),
+            new(SuspendName, MachineDifferenceFacet.Log, SuspendReason, [], "b",
+                ["attempt 1: b|Info|Block 'Script' requested suspension.", "attempt 2: b|Info|Block 'Script' requested suspension.", "attempt 3: b|Info|Block 'Script' requested suspension."]),
         ],
         _ => [],
     };
@@ -182,7 +195,7 @@ internal static class M4Programs
             world.State.Hang("a");
             return world;
         }, world => world.Begin(timeoutSeconds: 100));
-        table[JitteredBackoffAgainstTheDeadline] = Plain(() =>
+        table["the deadline during a retry backoff"] = Plain(() =>
         {
             var world = Chain(["a"], node => Configure(node, ("retryCount", 1), ("retryBackoffSeconds", 20)));
             world.State.Throw("a", _ => new HttpRequestException("net"));

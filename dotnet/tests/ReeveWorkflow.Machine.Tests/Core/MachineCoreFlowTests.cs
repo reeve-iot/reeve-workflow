@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using ReeveWorkflow.Core.Model;
 using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
 
+using ReeveWorkflow.Machine.Testing;
 namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineCoreFlowTests
@@ -9,10 +10,10 @@ public sealed class MachineCoreFlowTests
     [Fact]
     public async Task A_run_walks_its_leaves_and_answers_what_the_1x_walk_answers()
     {
-        var oneX = await OneX.RunAsync(Chain(["a", "b", "c"]));
+        var oneX = await MachineOneXRunner.RunAsync(Chain(["a", "b", "c"]).World);
         var world = Chain(["a", "b", "c"]);
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin());
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
         CoreComparison.ShouldAgree(oneX, machine);
         CoreComparison.Result(machine.Outcome).Should().Be("c(b(a(n)))");
@@ -95,11 +96,11 @@ public sealed class MachineCoreFlowTests
 
         var seen = Chain(["a", "b", "c"], Tune);
         seen.State.Throw("a", _ => new InvalidOperationException("boom"));
-        var oneX = await OneX.RunAsync(seen);
+        var oneX = await MachineOneXRunner.RunAsync(seen.World);
         var world = Chain(["a", "b", "c"], Tune);
         world.State.Throw("a", _ => new InvalidOperationException("boom"));
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin());
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
         CoreComparison.ShouldAgree(oneX, machine);
         world.State.Calls.Should().Equal("a");

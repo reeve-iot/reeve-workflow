@@ -12,8 +12,17 @@ public static class MachineDriverRules
     /// <summary>The run waits for something that nothing in memory will deliver.</summary>
     public const string WaitNeverEnds = "machine_driver_wait_never_ends";
 
-    /// <summary>The 1.x executor stopped with no timer left to advance to.</summary>
+    /// <summary>A wait's wake time is earlier than the clock, which only moves forward.</summary>
+    public const string WakeInThePast = "machine_driver_wake_in_the_past";
+
+    /// <summary>The 1.x executor waits and no timer is due.</summary>
     public const string OneXStuck = "machine_driver_one_x_stuck";
+
+    /// <summary>A leaf waits and no timer is due.</summary>
+    public const string LeafStuck = "machine_driver_leaf_stuck";
+
+    /// <summary>The core answered an action the driver does not know.</summary>
+    public const string ActionUnknown = "machine_driver_action_unknown";
 }
 
 /// <summary>A refusal of the reference driver; <see cref="Code"/> is one of <see cref="MachineDriverRules"/>.</summary>
@@ -32,9 +41,6 @@ public sealed class MachineDriverOptions
 
     /// <summary>After every applied input, write the image to JSON and read it into a fresh process, as a driver that persists after each step does.</summary>
     public bool RebootEveryStep { get; init; }
-
-    /// <summary>Delivers the wake of a leaf wait held in memory: the input to apply, or null when nothing happens before the wait's wake time.</summary>
-    public Func<Wait, RunImage, Task<MachineInput?>>? Waker { get; init; }
 }
 
 /// <summary>One applied input and the image it persisted.</summary>
@@ -42,8 +48,9 @@ public sealed class MachineDriverOptions
 /// <param name="Input">The input applied, or null for the start.</param>
 /// <param name="Image">The image after it.</param>
 /// <param name="Events">What the transition emitted.</param>
+/// <param name="At">The clock when the image was persisted.</param>
 [Experimental("RWMACHINE001")]
-public sealed record MachineDriveStep(int Index, MachineInput? Input, RunImage Image, IReadOnlyList<MachineEvent> Events);
+public sealed record MachineDriveStep(int Index, MachineInput? Input, RunImage Image, IReadOnlyList<MachineEvent> Events, DateTimeOffset At);
 
 /// <summary>A run driven to its end.</summary>
 /// <param name="Outcome">How the run ended.</param>
@@ -53,8 +60,10 @@ public sealed record MachineDriveStep(int Index, MachineInput? Input, RunImage I
 [Experimental("RWMACHINE001")]
 public sealed record MachineDriveResult(MachineOutcome Outcome, IReadOnlyList<MachineEvent> Events, RunImage Image, IReadOnlyList<MachineDriveStep> Steps);
 
-/// <summary>The in-memory reference driver: Decide, run the leaf, Apply, over a fake clock. Waits are held in memory and the clock moves to
-/// their wake time. It persists nothing, owns nothing and wakes nothing but what its options deliver; it is for tests and must stay that way.</summary>
+/// <summary>The in-memory reference driver: Decide, run the leaf, Apply, over a fake clock. A backoff or attempt wait moves the clock to its wake time. It persists
+/// nothing, owns nothing and wakes nothing: a leaf wait is held until its wake time and then refused, because leaf waits are not delivered here.
+/// A leaf that waits is moved on by the clock: once its run stays incomplete through a long series of scheduler turns in which no timer was created, the clock moves to the
+/// next due timer of any kind, which is how a node timeout ends a hanging block; with no timer due the leaf is refused with <see cref="MachineDriverRules.LeafStuck"/>.</summary>
 [Experimental("RWMACHINE001")]
 public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOptions? options = null)
 {
@@ -79,6 +88,16 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
     internal static DriverRun Begin(MachineWorld world, MachineDriverOptions options, Func<IMachineCore> core, RunImage? image, int firstIndex) =>
         new(world, options, core, image, firstIndex);
 
+    internal static async Task<MachineInput> RunLeafAsync(
+        MachineWorld world, MachineProcess process, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(process);
+        var running = process.Runner.RunAsync(process.Program, image, invoke, process.Services, cancellationToken);
+        await MachineQuiescence.PumpAsync(running, world, MachineDriverRules.LeafStuck, $"The leaf '{invoke.Node}'").ConfigureAwait(false);
+        return await running.ConfigureAwait(false);
+    }
+
     internal sealed class DriverRun
     {
         private readonly MachineWorld world;
@@ -86,6 +105,7 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
         private readonly Func<IMachineCore> coreFactory;
         private readonly List<MachineEvent> events = [];
         private readonly List<MachineDriveStep> steps = [];
+        private readonly Dictionary<int, (DateTimeOffset Now, DateTimeOffset Wake)> waits = [];
         private IMachineCore core;
         private MachineProcess process;
         private int stepIndex;
@@ -105,7 +125,7 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
 
         public IReadOnlyList<MachineEvent> Events => events;
 
-        public IReadOnlyList<MachineDriveStep> Steps => steps;
+        public IReadOnlyDictionary<int, (DateTimeOffset Now, DateTimeOffset Wake)> Waits => waits;
 
         public MachineProcess Process => process;
 
@@ -127,16 +147,20 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                         Persist(advance.Input, core.Apply(process.Program, process.Policy, Image, advance.Input, now));
                         break;
                     case Wait wait:
-                        await HoldAsync(wait, now).ConfigureAwait(false);
+                        Hold(wait, now);
                         break;
                     case InvokeLeaf invoke:
                         var started = new LeafStarted(invoke.Node);
                         Persist(started, core.Apply(process.Program, process.Policy, Image, started, now));
                         if (stopAfterStep is { } stop && stepIndex - 1 >= stop)
                             return null;
-                        var result = await RunLeafAsync(invoke, cancellationToken).ConfigureAwait(false);
+                        var result = await MachineReferenceDriver.RunLeafAsync(world, process, Image, invoke, cancellationToken).ConfigureAwait(false);
                         Persist(result, core.Apply(process.Program, process.Policy, Image, result, world.Clock.GetUtcNow()));
                         break;
+                    case var unknown:
+                        throw new MachineDriverException(
+                            MachineDriverRules.ActionUnknown,
+                            $"The core answered a {unknown.GetType().Name}, which the reference driver does not know how to carry out.");
                 }
 
                 if (stopAfterStep is { } last && stepIndex - 1 >= last)
@@ -151,7 +175,7 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
         private void Persist(MachineInput? input, MachineStep step)
         {
             events.AddRange(step.Events);
-            steps.Add(new MachineDriveStep(stepIndex++, input, step.Image, step.Events));
+            steps.Add(new MachineDriveStep(stepIndex++, input, step.Image, step.Events, world.Clock.GetUtcNow()));
             Image = step.Image;
             if (!options.RebootEveryStep)
                 return;
@@ -160,33 +184,17 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
             Image = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(step.Image).Utf8Json);
         }
 
-        private async Task HoldAsync(Wait wait, DateTimeOffset now)
+        private void Hold(Wait wait, DateTimeOffset now)
         {
-            if (wait.Kind == MachineWaitKind.Leaf && options.Waker is { } waker && await waker(wait, Image).ConfigureAwait(false) is { } wake)
-            {
-                Persist(wake, core.Apply(process.Program, process.Policy, Image, wake, now));
-                return;
-            }
-
             var wakeAt = wait.WakeAt ?? throw new MachineDriverException(
                 MachineDriverRules.WaitNeverEnds,
-                $"The run waits for {wait.Spec} with no wake time, and nothing in memory delivers it. Give MachineDriverOptions.Waker an answer for it.");
+                $"The run waits for {wait.Spec} with no wake time, and nothing in memory delivers it.");
+            if (wakeAt < now)
+                throw new MachineDriverException(
+                    MachineDriverRules.WakeInThePast,
+                    $"The core asked the driver to wait until {wakeAt:O}, and the clock is already at {now:O}.");
+            waits.TryAdd(stepIndex - 1, (now, wakeAt));
             world.Clock.SetUtcNow(wakeAt);
         }
-
-        private Task<MachineInput> RunLeafAsync(InvokeLeaf invoke, CancellationToken cancellationToken) =>
-            MachineReferenceDriver.RunLeafAsync(world, process, Image, invoke, cancellationToken);
-    }
-
-    /// <summary>Runs one leaf through the process's runner. A leaf the world says will not finish by itself is run past its timeout by moving the clock.</summary>
-    public static async Task<MachineInput> RunLeafAsync(
-        MachineWorld world, MachineProcess process, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(world);
-        ArgumentNullException.ThrowIfNull(process);
-        var running = process.Runner.RunAsync(process.Program, image, invoke, process.Services, cancellationToken);
-        if (world.Stall is { } stall && await stall(invoke).ConfigureAwait(false))
-            world.Clock.Advance(invoke.Timeout);
-        return await running.ConfigureAwait(false);
     }
 }

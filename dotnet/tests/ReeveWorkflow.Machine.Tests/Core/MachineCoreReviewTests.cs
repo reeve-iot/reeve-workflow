@@ -14,6 +14,7 @@ using ReeveWorkflow.Machine.Tests.Leaf;
 using ReeveWorkflow.Machine.Tests.Support;
 using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
 
+using ReeveWorkflow.Machine.Testing;
 namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineCoreReviewTests
@@ -64,7 +65,7 @@ public sealed class MachineCoreReviewTests
     [Fact]
     public async Task Two_skips_that_fan_into_one_node_leave_the_node_in_the_skipped_set_once_as_1x_does()
     {
-        var oneX = await OneX.RunAsync(MachineCoreDrivenTests.FanIn());
+        var oneX = await MachineOneXRunner.RunAsync(MachineCoreDrivenTests.FanIn().World);
         var world = MachineCoreDrivenTests.FanIn();
         var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
@@ -75,11 +76,11 @@ public sealed class MachineCoreReviewTests
             image = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
         }
 
-        var machine = await CoreDrive.RunAsync(MachineCoreDrivenTests.FanIn(), world.Begin());
+        var machine = await new MachineReferenceDriver(MachineCoreDrivenTests.FanIn().World).RunAsync(world.Begin());
 
         image.Skipped.Should().Equal(RunImageNodePath.Of(MachineNodePath.Of("c")));
-        CoreComparison.Steps(machine.Events).Should().Equal(CoreComparison.Steps(oneX));
-        CoreComparison.Log(machine.Events).Should().Equal(CoreComparison.Log(oneX));
+        MachineHistory.Steps(machine.Events, 1).Should().Equal(MachineHistory.Steps(oneX.Attempts[0]));
+        MachineHistory.Log(machine.Events, 1).Should().Equal(MachineHistory.Log(oneX.Attempts[0]));
     }
 
     [Fact]
@@ -115,13 +116,13 @@ public sealed class MachineCoreReviewTests
 
         var seen = Chain(["a", "b"], Tune);
         seen.State.Hang("b");
-        var oneX = await OneX.RunAsync(seen);
+        var oneX = await MachineOneXRunner.RunAsync(seen.World);
         var world = Chain(["a", "b"], Tune);
         world.State.Hang("b");
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin());
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
-        CoreComparison.Steps(machine.Events).Should().Equal(CoreComparison.Steps(oneX));
+        MachineHistory.Steps(machine.Events, 1).Should().Equal(MachineHistory.Steps(oneX.Attempts[0]));
         machine.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "b").Inputs!["In"].Should().Be("a(n)");
     }
 
@@ -227,7 +228,7 @@ public sealed class MachineCoreReviewTests
         var world = Chain(["a"], namespaces: [failing]);
         var retry = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 };
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin(retry: retry));
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(retry: retry));
 
         machine.Outcome.Should().BeOfType<Failed>().Which.Failure.ExceptionType.Should().Be(nameof(OperationCanceledException));
         machine.Events.OfType<RunStarted>().Should().HaveCount(2);
@@ -258,7 +259,7 @@ public sealed class MachineCoreReviewTests
             : new WorkflowSuspendException(new SuspendResult(WorkflowSuspensionKind.Sleep, "{}", Start)));
         var retry = new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 };
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin(retry: retry));
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(retry: retry));
 
         machine.Outcome.Should().BeOfType<Failed>();
         machine.Events.OfType<RunStarted>().Should().ContainSingle();
@@ -269,15 +270,15 @@ public sealed class MachineCoreReviewTests
     public async Task A_block_that_is_not_registered_is_logged_before_the_run_fails_as_1x_logs_it()
     {
         var world = Chain(["a"]);
-        var oneX = await OneX.RunAsync(world, blocks: LeafWorld.BlocksWith());
+        var oneX = await MachineOneXRunner.RunAsync(world.World, blocks: LeafWorld.BlocksWith());
         var bare = new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options);
         var (_, image, invoke) = Ready(world);
 
         var failed = await bare.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);
         var step = MachineCore.Apply(world.Program, world.Policy, image, failed, Start);
 
-        oneX.Failure.Should().BeOfType<InvalidBlockTypeException>();
-        CoreComparison.Log(step.Events).Should().Equal(CoreComparison.Log(oneX)).And.Equal("a|Error|Block type 'script' not found.");
+        oneX.Last.Failure.Should().BeOfType<InvalidBlockTypeException>();
+        MachineHistory.Log(step.Events, 1).Should().Equal(MachineHistory.Log(oneX.Attempts[0])).And.Equal("a|Error|Block type 'script' not found.");
         step.Events.Last().Should().BeOfType<RunFinished>();
         step.Events.OfType<NodeFinished>().Should().BeEmpty();
     }
@@ -348,7 +349,7 @@ public sealed class MachineCoreReviewTests
 
         world.State.LastInputs["a"]["Other"].Should().Be("hv");
         completed.ObservedInputs!["Other"].Should().Be("hv");
-        ((IReadOnlyDictionary<string, string>)completed.ObservedInputs["Key"])["k"].Should().Be(WorkflowSecretEntries.Masked);
+        ((IReadOnlyDictionary<string, string>)completed.ObservedInputs["Key"]!)["k"].Should().Be(WorkflowSecretEntries.Masked);
         foreach (var persisted in new[] { image, after })
             System.Text.Encoding.UTF8.GetString(RunImageSerializer.Serialize(persisted).Utf8Json).Should().NotContain("hv").And.NotContain("AAA");
     }

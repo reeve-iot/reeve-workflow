@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
 
+using ReeveWorkflow.Machine.Testing;
 namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class RunImageCoreFieldsTests
@@ -14,7 +15,7 @@ public sealed class RunImageCoreFieldsTests
         var running = MachineCore.Apply(world.Program, world.Policy, started, new LeafStarted(MachineNodePath.Of("a")), Start).Image;
 
         var midway = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(running).Utf8Json);
-        var ended = (await CoreDrive.RunAsync(world, world.Begin(timeoutSeconds: 30))).Image;
+        var ended = (await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 30))).Image;
         var endedAgain = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(ended).Utf8Json);
 
         midway.Pending.Should().Be(new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("a")), Start));

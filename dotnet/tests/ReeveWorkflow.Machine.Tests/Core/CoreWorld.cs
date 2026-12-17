@@ -17,9 +17,6 @@ namespace ReeveWorkflow.Machine.Tests.Core;
 internal static class ScriptBlock
 {
     public const string Id = "script";
-
-    public static RecordingBlock Create(RecordingLedger ledger, bool idempotent, bool requiredIn) =>
-        new(ledger, idempotent, requiredIn, Id, "Script");
 }
 
 internal sealed class CoreWorld
@@ -41,7 +38,8 @@ internal sealed class CoreWorld
         Clock = clock;
         RetryOnlyIdempotentBlocks = retryOnly;
         MaxOutputBytes = maxOutputBytes;
-        Blocks = LeafWorld.BlocksWith(ScriptBlock.Create(state, idempotent, requiredIn));
+        Func<RegisteredWorkflowBlocks> blocks = () => LeafWorld.BlocksWith(new RecordingBlock(state, idempotent, requiredIn, ScriptBlock.Id, "Script"));
+        Blocks = blocks();
         Compiled = MachineFixtures.Compile(
             graph, new CatalogueBlockShapeSource(Blocks), MachineFixtures.ChainSignature,
             compilation: helpers is null
@@ -49,7 +47,7 @@ internal sealed class CoreWorld
                 : new CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
                     new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") }));
         World = new MachineWorld(
-            new MachineCompiledWorkflow(Compiled.Program, Compiled.Verdict, Compiled.WorkflowId, MachineFixtures.ChainSignature), Blocks, clock, Begin(),
+            new MachineCompiledWorkflow(Compiled.Program, Compiled.Verdict, Compiled.WorkflowId, MachineFixtures.ChainSignature), blocks, clock, Begin(),
             time => new WorkflowGraphExecutorOptions
             {
                 TimeProvider = time,
@@ -57,7 +55,7 @@ internal sealed class CoreWorld
                 MaxNodeOutputBytes = maxOutputBytes,
                 ExpressionNamespaces = namespaces,
             },
-            helpers, NewServices, state);
+            helpers is null ? null : () => helpers, NewServices, state);
         Options = World.Options;
         Process = World.Boot();
         Program = Process.Program;

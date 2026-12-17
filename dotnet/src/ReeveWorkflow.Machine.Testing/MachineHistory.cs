@@ -8,8 +8,7 @@ namespace ReeveWorkflow.Machine.Testing;
 
 /// <summary>The node-level history of a run as comparable lines, for the machine's events and for what the 1.x executor recorded. A step line is
 /// node, block type, status, error message, error JSON without its time, inputs and outputs; a log line is node, level and message.</summary>
-[Experimental("RWMACHINE001")]
-public static class MachineHistory
+internal static class MachineHistory
 {
     private const int DefaultMaxPayloadValueBytes = 8 * 1024;
 

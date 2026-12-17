@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using ReeveWorkflow.Core.Model;
 using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
 
+using ReeveWorkflow.Machine.Testing;
 namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineCoreDrivenTests
@@ -83,11 +84,11 @@ public sealed class MachineCoreDrivenTests
         var continuous = scenario.World();
         var stepwise = scenario.World();
 
-        var expected = await CoreDrive.RunAsync(continuous, scenario.Begin(continuous));
-        var actual = await CoreDrive.RunAsync(stepwise, scenario.Begin(stepwise), freshPerStep: true);
+        var expected = await new MachineReferenceDriver(continuous.World).RunAsync(scenario.Begin(continuous));
+        var actual = await new MachineReferenceDriver(stepwise.World, new MachineDriverOptions { RebootEveryStep = true }).RunAsync(scenario.Begin(stepwise));
 
-        CoreDrive.Describe(actual.Outcome).Should().Be(CoreDrive.Describe(expected.Outcome));
-        CoreDrive.Canonical(actual.Events).Should().Be(CoreDrive.Canonical(expected.Events));
+        MachineCanonical.Outcome(actual.Outcome).Should().Be(MachineCanonical.Outcome(expected.Outcome));
+        string.Join("\n", MachineCanonical.Events(actual.Events)).Should().Be(string.Join("\n", MachineCanonical.Events(expected.Events)));
         RunImageSerializer.Serialize(actual.Image).Utf8Json.Should().Equal(RunImageSerializer.Serialize(expected.Image).Utf8Json);
         stepwise.State.Calls.Should().Equal(continuous.State.Calls);
         expected.Events.Should().NotBeEmpty();
