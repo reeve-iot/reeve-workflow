@@ -40,6 +40,10 @@
     <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Core" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.Machine'">
+    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Core" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.EntityFrameworkCore'">
     <WorkflowAllowedPackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <WorkflowAllowedPackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
