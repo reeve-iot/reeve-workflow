@@ -43,6 +43,20 @@ internal static class M4Programs
                     "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the block's own client timed out. Using default output.",
                 ],
                 ["attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the block's own client timed out"], "b"),
+            new(CancelName, MachineDifferenceFacet.Message, CancelReason, ["attempt 1: <none>"], ["attempt 1: Workflow execution was cancelled."]),
+        ],
+        "a block that throws a plain cancellation" =>
+        [
+            new(CancelName, MachineDifferenceFacet.Outcome, CancelReason,
+                ["""completed:{"Result":"c()"} in 1 attempt(s)"""], ["cancelled in 1 attempt(s)"]),
+            new(CancelName, MachineDifferenceFacet.Steps, CancelReason,
+                ["""attempt 1: b|script|Succeeded||{"blockTypeId":"script","caughtBy":"errorPolicy","message":"the block gave up","nodeId":"b","policy":"ContinueWithDefault","type":"OperationCanceledException"}|{"In":"a(n)"}|-"""],
+                [], "b"),
+            new(CancelName, MachineDifferenceFacet.Steps, CancelReason,
+                ["""attempt 1: c|script|Succeeded||-|-|{"Extra":"x","Out":"c()"}"""], [], "c"),
+            new(CancelName, MachineDifferenceFacet.Log, CancelReason,
+                ["attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the block gave up. Using default output."], [], "b"),
+            new(CancelName, MachineDifferenceFacet.Message, CancelReason, ["attempt 1: <none>"], ["attempt 1: Workflow execution was cancelled."]),
         ],
         "a suspend failure is not attempted again" =>
         [
@@ -54,7 +68,7 @@ internal static class M4Programs
             new(SuspendName, MachineDifferenceFacet.Log, SuspendReason, [],
                 ["attempt 1: b|Info|Block 'Script' requested suspension."], "b"),
         ],
-        _ => [],
+        _ => LibraryPrograms.Intended(name),
     };
 
     public static MachineScenario Of(string name)
@@ -149,6 +163,12 @@ internal static class M4Programs
             world.State.Throw("b", _ => new TaskCanceledException("the block's own client timed out"));
             return world;
         });
+        table["a block that throws a plain cancellation"] = Plain(() =>
+        {
+            var world = Chain(["a", "b", "c"], Node("b", NodeErrorPolicy.ContinueWithDefault, ("retryCount", 1), ("retryBackoffSeconds", 0)));
+            world.State.Throw("b", _ => new OperationCanceledException("the block gave up"));
+            return world;
+        });
         table["an exhausted timeout that is skipped"] = Plain(() =>
         {
             var world = Chain(["a", "b"], node =>
@@ -230,6 +250,7 @@ internal static class M4Programs
             var clock = new FakeTimeProvider(Start);
             return Chain(["a"], node => Configure(node, ("Other", "expr:${helper.k}")), helpers: new MachineCoreReviewTests.Helpers(clock, TimeSpan.Zero), clock: clock);
         });
+        LibraryPrograms.AddTo(table);
         return table;
     }
 }

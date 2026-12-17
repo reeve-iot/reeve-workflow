@@ -31,31 +31,36 @@ internal sealed class CoreWorld
 
     private CoreWorld(
         WorkflowDefinition graph, RecordingLedger state, FakeTimeProvider clock, bool idempotent, bool retryOnly, bool requiredIn,
-        long maxOutputBytes, IHelperResolver? helpers, IReadOnlyList<WorkflowExpressionNamespace> namespaces)
+        long maxOutputBytes, IHelperResolver? helpers, IReadOnlyList<WorkflowExpressionNamespace> namespaces,
+        CanvasSignature? signature = null, IReadOnlyList<IWorkflowBlockFactory>? extraBlocks = null, Func<IServiceProvider>? services = null,
+        CompilationOptions? compilation = null, CancellationToken cancellation = default, IReadOnlyCollection<string>? durableSleeps = null)
     {
         this.graph = graph;
         State = state;
         Clock = clock;
         RetryOnlyIdempotentBlocks = retryOnly;
         MaxOutputBytes = maxOutputBytes;
-        Func<RegisteredWorkflowBlocks> blocks = () => LeafWorld.BlocksWith(new RecordingBlock(state, idempotent, requiredIn, ScriptBlock.Id, "Script"));
+        signature ??= MachineFixtures.ChainSignature;
+        Func<RegisteredWorkflowBlocks> blocks = () => LeafWorld.BlocksWith(
+            [new RecordingBlock(state, idempotent, requiredIn, ScriptBlock.Id, "Script"), .. extraBlocks ?? []]);
         Blocks = blocks();
         Compiled = MachineFixtures.Compile(
-            graph, new CatalogueBlockShapeSource(Blocks), MachineFixtures.ChainSignature,
-            compilation: helpers is null
+            graph, new CatalogueBlockShapeSource(Blocks), signature,
+            compilation: compilation ?? (helpers is null
                 ? null
                 : new CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
-                    new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") }));
+                    new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") })));
         World = new MachineWorld(
-            new MachineCompiledWorkflow(Compiled.Program, Compiled.Verdict, Compiled.WorkflowId, MachineFixtures.ChainSignature), blocks, clock, Begin(),
+            new MachineCompiledWorkflow(Compiled.Program, Compiled.Verdict, Compiled.WorkflowId, signature), blocks, clock, Begin(),
             time => new WorkflowGraphExecutorOptions
             {
                 TimeProvider = time,
                 RetryOnlyIdempotentBlocks = retryOnly,
                 MaxNodeOutputBytes = maxOutputBytes,
                 ExpressionNamespaces = namespaces,
+                DurableSleepBlockTypeIds = durableSleeps ?? [],
             },
-            helpers is null ? null : () => helpers, NewServices, state);
+            helpers is null ? null : () => helpers, services ?? NewServices, state, cancellation: cancellation);
         Options = World.Options;
         Process = World.Boot();
         Program = Process.Program;
@@ -92,7 +97,7 @@ internal sealed class CoreWorld
     public static CoreWorld Chain(
         string[] nodes, Action<WorkflowNodeDefinition>? tune = null, RecordingLedger? state = null, bool idempotent = true, bool retryOnly = true,
         bool requiredIn = false, long maxOutputBytes = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, FakeTimeProvider? clock = null,
-        IHelperResolver? helpers = null, IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null)
+        IHelperResolver? helpers = null, IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null, CancellationToken cancellation = default)
     {
         var definitions = nodes.Select(id => Node(id, ScriptBlock.Id)).ToList();
         foreach (var definition in definitions)
@@ -104,8 +109,22 @@ internal sealed class CoreWorld
         for (var index = 1; index < nodes.Length; index++)
             edges.Add(Edge($"e{index}", nodes[index - 1], nodes[index], ("Out", "In")));
         edges.Add(Edge("eo", nodes[^1], "out", ("Out", "Result")));
-        return new CoreWorld(Graph(all, edges), state ?? new RecordingLedger(), clock ?? new FakeTimeProvider(Start), idempotent, retryOnly, requiredIn, maxOutputBytes, helpers, namespaces ?? []);
+        return new CoreWorld(Graph(all, edges), state ?? new RecordingLedger(), clock ?? new FakeTimeProvider(Start), idempotent, retryOnly, requiredIn, maxOutputBytes, helpers, namespaces ?? [],
+            cancellation: cancellation);
     }
+
+    public static CoreWorld Custom(
+        WorkflowDefinition graph, CanvasSignature signature, RecordingLedger? state = null, IReadOnlyList<IWorkflowBlockFactory>? extraBlocks = null,
+        Func<IServiceProvider>? services = null, CompilationOptions? compilation = null, IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null,
+        CancellationToken cancellation = default, IReadOnlyCollection<string>? durableSleeps = null, FakeTimeProvider? clock = null,
+        long maxOutputBytes = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes) =>
+        new(graph, state ?? new RecordingLedger(), clock ?? new FakeTimeProvider(Start), true, true, false, maxOutputBytes, null, namespaces ?? [],
+            signature, extraBlocks, services, compilation, cancellation, durableSleeps);
+
+    public MachineRunStart BeginWith(
+        IReadOnlyDictionary<string, object?> parameters, Guid? triggerId = null, TriggerEnvelope? envelope = null, int? timeoutSeconds = null,
+        WorkflowRetryPolicy? retry = null) =>
+        new(ExecutionId, UserId, parameters, triggerId, envelope, timeoutSeconds, retry);
 
     public static CoreWorld FanInOfSkips()
     {
