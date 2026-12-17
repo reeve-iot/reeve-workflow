@@ -145,9 +145,20 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
         {
             if (stopAfterStep is { } first && stepIndex - 1 >= first)
                 return null;
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, world.Cancellation);
+            var token = linked.Token;
             for (var decisions = 0; decisions < options.MaxSteps; decisions++)
             {
                 var now = world.Clock.GetUtcNow();
+                if (token.IsCancellationRequested && Image.Ending is null)
+                {
+                    var cancel = new Cancel();
+                    Persist(cancel, core.Apply(process.Program, process.Policy, Image, cancel, now));
+                    if (stopAfterStep is { } cancelled && stepIndex - 1 >= cancelled)
+                        return null;
+                    continue;
+                }
+
                 switch (core.Decide(process.Program, process.Policy, Image, now))
                 {
                     case Finished finished:
@@ -163,7 +174,16 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                         Persist(started, core.Apply(process.Program, process.Policy, Image, started, now));
                         if (stopAfterStep is { } stop && stepIndex - 1 >= stop)
                             return null;
-                        var result = await MachineReferenceDriver.RunLeafAsync(world, process, Image, invoke, cancellationToken).ConfigureAwait(false);
+                        MachineInput result;
+                        try
+                        {
+                            result = await MachineReferenceDriver.RunLeafAsync(world, process, Image, invoke, token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (token.IsCancellationRequested)
+                        {
+                            result = new Cancel();
+                        }
+
                         Persist(result, core.Apply(process.Program, process.Policy, Image, result, world.Clock.GetUtcNow()));
                         break;
                     case var unknown:

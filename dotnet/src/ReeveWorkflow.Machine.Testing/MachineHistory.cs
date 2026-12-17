@@ -6,23 +6,17 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine.Testing;
 
-/// <summary>The node-level history of a run as comparable lines, for the machine's events and for what the 1.x executor recorded. A step line is
-/// node, block type, status, error message, error JSON without its time, inputs and outputs; a log line is node, level and message.</summary>
 internal static class MachineHistory
 {
     private const int DefaultMaxPayloadValueBytes = 8 * 1024;
 
-    /// <summary>The steps the machine's events record for <paramref name="attempt"/>, in order.</summary>
     public static IReadOnlyList<string> Steps(IEnumerable<MachineEvent> events, int attempt, int maxPayloadValueBytes = DefaultMaxPayloadValueBytes) =>
         [.. StepLines(events, attempt, maxPayloadValueBytes).Select(line => line.Text)];
 
-    /// <summary>The steps the 1.x executor recorded in <paramref name="attempt"/>, in order.</summary>
     public static IReadOnlyList<string> Steps(MachineOneXAttempt attempt) => [.. StepLines(attempt).Select(line => line.Text)];
 
-    /// <summary>The log entries the machine's events record for <paramref name="attempt"/>, in order.</summary>
     public static IReadOnlyList<string> Log(IEnumerable<MachineEvent> events, int attempt) => [.. LogLines(events, attempt).Select(line => line.Text)];
 
-    /// <summary>The log entries the 1.x executor recorded in <paramref name="attempt"/>, in order.</summary>
     public static IReadOnlyList<string> Log(MachineOneXAttempt attempt) => [.. LogLines(attempt).Select(line => line.Text)];
 
     internal static IReadOnlyList<HistoryLine> StepLines(IEnumerable<MachineEvent> events, int attempt, int maxPayloadValueBytes) =>

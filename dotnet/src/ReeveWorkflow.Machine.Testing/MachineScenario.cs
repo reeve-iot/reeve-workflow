@@ -20,10 +20,13 @@ public enum MachineDifferenceFacet
 
     /// <summary>The log entries of every attempt.</summary>
     Log,
+
+    /// <summary>The message each attempt's run ending carries, where 1.x writes one into its journal.</summary>
+    Message,
 }
 
 /// <summary>A difference from the 1.x executor that is intended, passed by the caller to the differential check by name, together with what each side must show.
-/// For <see cref="MachineDifferenceFacet.Outcome"/> that is the outcome line; for steps and log it is the lines of one node over all attempts. The check requires
+/// For <see cref="MachineDifferenceFacet.Outcome"/> that is the outcome line, and for <see cref="MachineDifferenceFacet.Message"/> the message lines of the attempts; for steps and log it is the lines of one node over all attempts. The check requires
 /// the machine to show exactly <see cref="MachineShows"/> and 1.x exactly <see cref="OneXShows"/>, refuses the entry as stale when the two sides show the same
 /// there, and compares everything else. One entry names one facet of one node; a change that touches several is several entries under one name.</summary>
 /// <param name="Name">The name the DESIGN records the change under.</param>
@@ -31,7 +34,7 @@ public enum MachineDifferenceFacet
 /// <param name="Reason">Why the machine differs on purpose.</param>
 /// <param name="MachineShows">The lines the machine produces there.</param>
 /// <param name="OneXShows">The lines 1.x produces there.</param>
-/// <param name="Node">The node whose lines differ; null for the outcome.</param>
+/// <param name="Node">The node whose lines differ; null for the outcome and the message.</param>
 [Experimental("RWMACHINE001")]
 public sealed record MachineIntendedDifference(
     string Name, MachineDifferenceFacet Facet, string Reason, IReadOnlyList<string> MachineShows, IReadOnlyList<string> OneXShows, string? Node = null);

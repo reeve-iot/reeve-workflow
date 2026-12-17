@@ -280,8 +280,8 @@ public static class MachineHarness
         intended ??= [];
         foreach (var difference in intended)
         {
-            if ((difference.Facet == MachineDifferenceFacet.Outcome) != (difference.Node is null))
-                throw new ArgumentException($"The intended difference '{difference.Name}' must name a node for steps and log, and none for the outcome.", nameof(intended));
+            if ((difference.Facet is MachineDifferenceFacet.Outcome or MachineDifferenceFacet.Message) != (difference.Node is null))
+                throw new ArgumentException($"The intended difference '{difference.Name}' must name a node for steps and log, and none for the outcome and the message.", nameof(intended));
         }
 
         var machineWorld = scenario.Create();
@@ -318,6 +318,16 @@ public static class MachineHarness
             actualLog.AddRange(MachineHistory.LogLines(machine.Events, number).Select(line => line with { Text = label + line.Text }));
         }
 
+        var expectedMessages = new List<MachineHistory.HistoryLine>();
+        var actualMessages = new List<MachineHistory.HistoryLine>();
+        foreach (var attempt in oneX.Attempts.Where(candidate => candidate.Ending?.JournalMessage is not null))
+        {
+            var finished = machine.Events.OfType<RunFinished>().FirstOrDefault(ending => ending.Attempt == attempt.Number);
+            expectedMessages.Add(new MachineHistory.HistoryLine("", $"attempt {attempt.Number}: {attempt.Ending!.JournalMessage}"));
+            actualMessages.Add(new MachineHistory.HistoryLine("", $"attempt {attempt.Number}: {finished?.Message ?? "<none>"}"));
+        }
+
+        Facet(scenario, MachineDifferenceFacet.Message, intended, applied, expectedMessages, actualMessages);
         Facet(scenario, MachineDifferenceFacet.Steps, intended, applied, expectedSteps, actualSteps);
         Facet(scenario, MachineDifferenceFacet.Log, intended, applied, expectedLog, actualLog);
         return new MachineDifferentialReport(scenario.Name, attempts, actualSteps.Count, applied);

@@ -6,12 +6,6 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine.Testing;
 
-/// <summary>One attempt of a run on the 1.x executor.</summary>
-/// <param name="Number">The attempt, from 1.</param>
-/// <param name="Steps">The steps it recorded, in order.</param>
-/// <param name="Log">The log entries it recorded, in order.</param>
-/// <param name="Failure">What the walk threw, or null when it finished.</param>
-/// <param name="Ending">How the run's own ending rules (<see cref="WorkflowRunEnding"/>) read the attempt, or null when it finished.</param>
 internal sealed record MachineOneXAttempt(
     int Number, IReadOnlyList<WorkflowExecutionStep> Steps, IReadOnlyList<WorkflowExecutionLogEntry> Log, Exception? Failure, WorkflowRunEnding? Ending)
 {
@@ -25,11 +19,6 @@ internal sealed record MachineOneXRun(
     public MachineOneXAttempt Last => Attempts[^1];
 }
 
-/// <summary>Runs a world's workflow on the 1.x graph executor and its run-attempt rules, on the world's fake clock. The executor's retry jitter reads
-/// the fixed value <see cref="JitterRandomizer"/>, so its delays are repeatable; the machine applies the un-jittered delay, and the two differ only in how long a retry waits.
-/// Each walk runs on one thread under a <see cref="MachinePump"/>: when it has not completed, the clock moves to the next due timer of any kind and the queue is drained again;
-/// with no timer due the run is refused with <see cref="MachineDriverRules.OneXStuck"/>, and a walk that completes work on another thread with <see cref="MachineDriverRules.LeftThePump"/>.
-/// A run that a block suspends ends as suspended and is not attempted again, as 1.x parks it.</summary>
 internal static class MachineOneXRunner
 {
     public const double JitterRandomizer = 0.5;
@@ -55,6 +44,7 @@ internal static class MachineOneXRunner
             using var timeout = start.ExecutionTimeoutSeconds is > 0 and var seconds
                 ? new CancellationTokenSource(TimeSpan.FromSeconds(seconds), world.Time)
                 : null;
+            using var walkToken = CancellationTokenSource.CreateLinkedTokenSource(world.Cancellation, timeout?.Token ?? CancellationToken.None);
             var executed = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
             if (compiled.InputNodeId is { } input)
                 executed[input] = start.Parameters;
@@ -62,13 +52,14 @@ internal static class MachineOneXRunner
                 executed, world.Compiled.WorkflowId, start.ExecutionId, start.UserId, services, log, steps, WorkflowTraceMode.Full,
                 debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
                 inputParametersForRun: start.Parameters, triggerIdForRun: start.TriggerId, triggerEnvelopeForRun: start.Envelope,
-                cancellationToken: timeout?.Token ?? CancellationToken.None, compiled: compiled, parameterSignature: world.Compiled.Signature),
+                cancellationToken: walkToken.Token, compiled: compiled, parameterSignature: world.Compiled.Signature),
                 MachineDriverRules.OneXStuck, $"The 1.x walk of workflow {world.Compiled.WorkflowId}");
             try
             {
                 var all = await walk.ConfigureAwait(false);
+                var outputs = WorkflowExecutionHelpers.BuildResultOutputs(all, compiled);
                 attempts.Add(new MachineOneXAttempt(number, steps, log, null, null));
-                return new MachineOneXRun(attempts, WorkflowExecutionHelpers.BuildResultOutputs(all, compiled), all);
+                return new MachineOneXRun(attempts, outputs, all);
             }
             catch (MachineDriverException)
             {
@@ -86,6 +77,7 @@ internal static class MachineOneXRunner
                     WorkflowId = world.Compiled.WorkflowId,
                     Thrown = ex,
                     TimeoutFired = timeout?.IsCancellationRequested == true,
+                    CallerCancelled = world.Cancellation.IsCancellationRequested,
                     TimeoutSeconds = start.ExecutionTimeoutSeconds,
                     AttemptNumber = number,
                     MaxAttempts = allowed,
