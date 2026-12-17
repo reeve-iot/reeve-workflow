@@ -8,11 +8,12 @@ namespace ReeveWorkflow.Machine.Testing;
 
 /// <summary>The checks every program shape of the machine core has to pass. They take no test framework: a check returns a report or throws <see cref="MachineHarnessException"/>
 /// whose message names the scenario, the cut and the step and shows the first difference.
-/// <para>Contract for the blocks a scenario runs, on the machine and on 1.x alike: everything runs on the calling thread under the harness's one-thread pump, which moves the world's fake clock to the next due timer
-/// whenever the run waits. A block must therefore complete synchronously, wait on the world's <see cref="MachineWorld.Time"/>, or wait on its own token through a registration on it (a
-/// <c>Task.Delay</c> with a token completes its continuation on the thread pool when the token is cancelled, which the harness cannot follow). A run that waits with no timer due is refused with
-/// <see cref="MachineDriverRules.LeafStuck"/> or <see cref="MachineDriverRules.OneXStuck"/>; one that posts back from another thread or creates or changes a world timer from one is refused with
-/// <see cref="MachineDriverRules.LeftThePump"/>.</para></summary>
+/// <para>Contract for the blocks a scenario runs, on the machine and on 1.x alike: everything runs on the calling thread, and the world's fake clock moves to the next due timer whenever the run waits (see <see cref="MachineReferenceDriver"/>).
+/// A block must complete synchronously, wait on the world's <see cref="MachineWorld.Time"/>, or wait on its own token through a registration on it. The harness detects, before it moves the clock, a callback posted or sent from another
+/// thread, a world timer created, changed or disposed from another thread, the world's clock read from another thread, and a run that completes on another thread after it started; it refuses these with <see cref="MachineDriverRules.LeftThePump"/>.
+/// A run that waits with no timer due is refused with <see cref="MachineDriverRules.LeafStuck"/> or <see cref="MachineDriverRules.OneXStuck"/>. Any other hop to the thread pool gives an undefined result, possibly a spurious timeout:
+/// after a block's first await there is no context, so a plain await of anything that is not a world timer or a token registration runs on the pool, and a <c>Task.Delay</c> with a token completes on the pool when the token is cancelled.
+/// Real pooled plugin blocks and I/O-backed services cannot run under the harness; use fakes.</para></summary>
 [Experimental("RWMACHINE001")]
 public static class MachineHarness
 {
@@ -46,7 +47,8 @@ public static class MachineHarness
     /// (node, block type, status, inputs, outputs, error message, error JSON) and the log entries, in order. A difference the caller knows to be intended is named in
     /// <paramref name="intended"/> with what each side must show; one the machine does not show, one 1.x does not show, and one that shows no difference are all refused.
     /// <para>1.x runs with Polly's retry randomizer fixed at 0.5, so its jittered retry delays are repeatable; the machine applies the un-jittered delay. A program whose run deadline falls between the
-    /// jittered and the un-jittered schedule therefore differs from 1.x and must name that difference.</para></summary>
+    /// jittered and the un-jittered schedule therefore differs from 1.x and must name that difference. A program in which the run's deadline cancels a 1.x retry delay, or a 1.x durable sleep
+    /// (<c>WorkflowSleepRunner</c> waits with <c>Task.Delay</c> and a token), has an undefined 1.x result under the harness, because that cancellation completes on the thread pool; such a program is left out of the differential.</para></summary>
     /// <exception cref="MachineHarnessException">The machine differs from 1.x in a way no intended difference states exactly.</exception>
     public static Task<MachineDifferentialReport> DifferentialAsync(MachineScenario scenario, IReadOnlyList<MachineIntendedDifference>? intended = null) =>
         DifferentialAsync(scenario, MachineCoreAdapter.Factory, intended);
@@ -186,13 +188,11 @@ public static class MachineHarness
                 return finished with { StartedAt = resumeAt, DurationMs = (long)(finished.EndedAt - resumeAt).TotalMilliseconds };
             });
             var expectedTyped = continuous.Events.Take(cumulative).Append(Shift(started, delta) with { Recovered = true }).Concat(tail).ToList();
-            var actualTyped = prefix.Events.Concat(resumed.Events).ToList();
-            var expected = MachineCanonical.Events(delta == TimeSpan.Zero ? expectedTyped : expectedTyped.Select(WithoutErrorClock));
-            if (delta != TimeSpan.Zero)
-                actualEvents = MachineCanonical.Events(actualTyped.Select(WithoutErrorClock));
+            var expected = MachineCanonical.Events(expectedTyped);
             Same(scenario, cut, crash, "outcome", [baseline.Outcome], [actualOutcome]);
             Same(scenario, cut, crash, "events", expected, actualEvents);
-            Same(scenario, cut, crash, "final image", [MaskedClock(MachineCanonical.Image(ShiftedImage(continuous.Image, image, delta)))], [MaskedClock(actualImage)]);
+            var failedAt = continuous.Events.Skip(cumulative).OfType<NodeFinished>().GroupBy(finished => finished.Node.NodeId).ToDictionary(group => group.Key, group => group.Last().At);
+            Same(scenario, cut, crash, "final image", [MachineCanonical.Image(ShiftedImage(continuous.Image, image, delta, failedAt))], [actualImage]);
             Same(scenario, cut, crash, "effects", [baseline.Effects], [actualEffects]);
             return;
         }
@@ -223,31 +223,32 @@ public static class MachineHarness
         Same(scenario, cut, refused, "effects", [effectsAtCut], [actualEffects]);
     }
 
-    private static RunImage ShiftedImage(RunImage final, RunImage atCut, TimeSpan by) =>
-        by == TimeSpan.Zero || final.Clock.Attempt == atCut.Clock.Attempt
-            ? final
-            : final with { Clock = final.Clock with { Deadline = final.Clock.Deadline + by, AttemptNotBefore = final.Clock.AttemptNotBefore + by } };
-
-    private static string MaskedClock(string json) =>
-        System.Text.RegularExpressions.Regex.Replace(json, "\"timestampUtc\":\"[^\"]*\"", "\"timestampUtc\":\"moved\"");
-
-    private static MachineEvent WithoutErrorClock(MachineEvent machineEvent)
+    private static RunImage ShiftedImage(RunImage final, RunImage atCut, TimeSpan by, IReadOnlyDictionary<string, DateTimeOffset> failedAt)
     {
-        if (machineEvent is not NodeFinished finished)
-            return machineEvent;
-        var error = finished.Error is { ErrorJson: { } json } note ? note with { ErrorJson = MaskedErrorClock(json) } : finished.Error;
-        var outputs = finished.Outputs?.ToDictionary(
-            entry => entry.Key,
-            entry => entry.Key == "_error" ? System.Text.Json.JsonSerializer.SerializeToElement(MaskedErrorClock(entry.Value.GetRawText())) : entry.Value);
-        return finished with { Error = error, Outputs = outputs };
+        if (by == TimeSpan.Zero)
+            return final;
+        var clock = final.Clock.Attempt == atCut.Clock.Attempt
+            ? final.Clock
+            : final.Clock with { Deadline = final.Clock.Deadline + by, AttemptNotBefore = final.Clock.AttemptNotBefore + by };
+        var values = final.LiveValues.Select(value => value.Output == "_error" && failedAt.TryGetValue(value.Node.ToMachine().NodeId, out var at)
+            ? value with { Value = Element(MovedClock(value.Value.GetRawText(), at, by)) }
+            : value).ToList();
+        return final with { Clock = clock, LiveValues = values };
     }
 
-    private static string MaskedErrorClock(string json)
+    private static System.Text.Json.JsonElement Element(string json)
     {
-        var node = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
-        if (node.ContainsKey("timestampUtc"))
-            node["timestampUtc"] = "moved";
-        return node.ToJsonString();
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static string MovedClock(string text, DateTimeOffset at, TimeSpan by)
+    {
+        var before = System.Text.Json.JsonSerializer.Serialize(at).Trim('"');
+        var after = System.Text.Json.JsonSerializer.Serialize(at + by).Trim('"');
+        const string Escaped = "\\u002B";
+        return text.Replace(before.Replace("+", Escaped, StringComparison.Ordinal), after.Replace("+", Escaped, StringComparison.Ordinal), StringComparison.Ordinal)
+            .Replace(before, after, StringComparison.Ordinal);
     }
 
     private static T Shift<T>(T machineEvent, TimeSpan by) where T : MachineEvent => (T)MoveInTime(machineEvent, by);
@@ -259,7 +260,15 @@ public static class MachineHarness
         NodeLogged logged => logged with { At = logged.At + by },
         NodeWaiting waiting => waiting with { At = waiting.At + by },
         NodeWoke woke => woke with { At = woke.At + by },
-        NodeFinished finished => finished with { At = finished.At + by, StartedAt = finished.StartedAt + by, EndedAt = finished.EndedAt + by },
+        NodeFinished finished => finished with
+        {
+            At = finished.At + by,
+            StartedAt = finished.StartedAt + by,
+            EndedAt = finished.EndedAt + by,
+            Error = finished.Error is { } note ? note with { ErrorJson = MovedClock(note.ErrorJson, finished.At, by) } : null,
+            Outputs = finished.Outputs?.ToDictionary(
+                entry => entry.Key, entry => entry.Key == "_error" ? Element(MovedClock(entry.Value.GetRawText(), finished.At, by)) : entry.Value),
+        },
         RunFinished finished => finished with { At = finished.At + by, NextAttemptNotBefore = finished.NextAttemptNotBefore + by },
         _ => throw new InvalidOperationException($"The harness does not know how to move a {machineEvent.GetType().Name} in time."),
     };

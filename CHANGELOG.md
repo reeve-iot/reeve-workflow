@@ -74,12 +74,16 @@ version number. Removing or renaming a public member is a major change.
   the 1.x executor. `MachineReferenceDriver` runs Decide, the leaf runner and Apply in memory, moves the clock to the wake time of a
   backoff or attempt wait, refuses a wait with no wake time (`machine_driver_wait_never_ends`) or one before the clock
   (`machine_driver_wake_in_the_past`), and refuses a run that takes more than `MachineDriverOptions.MaxSteps` decisions
-  (`machine_driver_step_limit`). Every leaf, and every 1.x walk, runs on the calling thread under a synchronization context that owns a queue:
-  the harness drains the queue and, while the run has not completed, moves the fake clock to the next due timer of any kind (a node timeout, a retry
-  delay) and drains again. A block run under the harness must complete synchronously, wait on the world's `TimeProvider`, or wait on its own token
-  through a registration on it (`Task.Delay` with a token completes its continuation on the thread pool when the token is cancelled, which the harness
-  cannot follow). A run that waits with no timer due is refused (`machine_driver_leaf_stuck`, `machine_driver_one_x_stuck`); one that posts back from
-  another thread or creates or changes a world timer from one is refused (`machine_driver_left_the_pump`).
+  (`machine_driver_step_limit`). Every leaf, and every 1.x walk, runs on the calling thread: a queue-owning synchronization context is current while it
+  starts, then the harness drains the queue and, while the run has not completed, moves the fake clock to the next due timer of any kind and drains again.
+  Before the clock moves, the harness refuses the run (`machine_driver_left_the_pump`) if it has seen a callback posted or sent from another thread,
+  a world timer created, changed or disposed from another thread, the world's clock read from another thread, or the run complete on another thread after it
+  started; a run that waits with no timer due is refused (`machine_driver_leaf_stuck`, `machine_driver_one_x_stuck`). Nothing else is detected. After a
+  block's first await there is no context, so a plain await of anything that is not a world timer or a token registration (`Task.Yield`, `Task.Run`,
+  `WaitAsync`, a service that does I/O) continues on the thread pool and the result is undefined, possibly a spurious timeout; `Task.Delay` with a token
+  completes on the pool when the token is cancelled. A block run under the harness must complete synchronously, wait on the world's `TimeProvider`, or wait on
+  its own token through a registration. Real pooled plugin blocks and I/O-backed services cannot run under the harness; use fakes. A program in which the
+  run's deadline cancels a 1.x retry delay or a 1.x durable sleep has an undefined 1.x result and is left out of the differential.
   `MachineHarness.CutAnywhereAsync` runs a `MachineScenario` once without a break and then again for every persist point (after every
   applied input, including the point after a leaf is started and before its block runs): it writes the image to JSON, drops everything
   else, boots a fresh process and core, and drives the run to its end from the image alone. Every cut is resumed at the instant it was

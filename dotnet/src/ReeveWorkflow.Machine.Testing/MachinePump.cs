@@ -7,6 +7,8 @@ internal sealed class MachinePump : SynchronizationContext
     private readonly Thread owner = Thread.CurrentThread;
     private string? escape;
 
+    public int OwnerId { get; } = Environment.CurrentManagedThreadId;
+
     public bool OnOwnerThread => Thread.CurrentThread == owner;
 
     public void Escaped(string how)
@@ -47,20 +49,30 @@ internal sealed class MachinePump : SynchronizationContext
         {
             var task = start();
             SetSynchronizationContext(null);
+            var completion = new Completion(pump.OwnerId);
+            if (task.IsCompleted)
+                completion.Seen.Set();
+            else
+                task.ContinueWith(static (_, state) => ((Completion)state!).Record(), completion, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             while (true)
             {
                 pump.Drain();
+                if (pump.TakeEscape() is { } how)
+                    throw Left(what, how);
                 if (task.IsCompleted)
+                {
+                    completion.Seen.Wait();
+                    if (completion.On != pump.OwnerId)
+                        throw Left(what, "the run completed on another thread");
                     return task;
-                if (pump.escape is { } how)
-                    throw new MachineDriverException(
-                        MachineDriverRules.LeftThePump,
-                        $"{what} left the harness's thread: {how}. A block run by the harness must complete synchronously, wait on the world's TimeProvider, or wait on its own token.");
+                }
+
                 if (world.Tracking.NextDue() is { } due && due > world.Clock.GetUtcNow())
                 {
                     world.Clock.SetUtcNow(due);
                     continue;
                 }
+
                 throw new MachineDriverException(
                     stuckCode,
                     $"{what} is waiting at {world.Clock.GetUtcNow():O} and no timer is due: it waits for something other than the clock, so no instant the fake clock can reach ends the wait.");
@@ -73,6 +85,16 @@ internal sealed class MachinePump : SynchronizationContext
         }
     }
 
+    private static MachineDriverException Left(string what, string how) => new(
+        MachineDriverRules.LeftThePump,
+        $"{what} left the harness's thread: {how}. A block run by the harness must complete synchronously, wait on the world's TimeProvider, or wait on its own token through a registration.");
+
+    private string? TakeEscape()
+    {
+        lock (gate)
+            return escape;
+    }
+
     private void Drain()
     {
         while (true)
@@ -83,7 +105,21 @@ internal sealed class MachinePump : SynchronizationContext
                 if (!queue.TryDequeue(out next))
                     return;
             }
+
             next.Callback(next.State);
+        }
+    }
+
+    private sealed class Completion(int fallback)
+    {
+        public ManualResetEventSlim Seen { get; } = new();
+
+        public int On { get; private set; } = fallback;
+
+        public void Record()
+        {
+            On = Environment.CurrentManagedThreadId;
+            Seen.Set();
         }
     }
 }

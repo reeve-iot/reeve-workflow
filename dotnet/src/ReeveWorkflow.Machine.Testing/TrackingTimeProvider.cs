@@ -7,11 +7,25 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     private readonly object gate = new();
     private readonly List<TrackedTimer> timers = [];
 
-    public MachinePump? Pump { get; set; }
+    private volatile MachinePump? pump;
 
-    public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
+    public MachinePump? Pump
+    {
+        get => pump;
+        set => pump = value;
+    }
 
-    public override long GetTimestamp() => inner.GetTimestamp();
+    public override DateTimeOffset GetUtcNow()
+    {
+        NotePump("the clock was read from another thread");
+        return inner.GetUtcNow();
+    }
+
+    public override long GetTimestamp()
+    {
+        NotePump("the clock was read from another thread");
+        return inner.GetTimestamp();
+    }
 
     public override long TimestampFrequency => inner.TimestampFrequency;
 
@@ -29,7 +43,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
             state, dueTime, period);
         lock (gate)
             timers.Add(tracked);
-        NotePump();
+        NotePump("a timer was created from another thread");
         return tracked;
     }
 
@@ -45,10 +59,10 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     private DateTimeOffset? DueFrom(TimeSpan dueTime) =>
         dueTime == Timeout.InfiniteTimeSpan ? null : inner.GetUtcNow() + dueTime;
 
-    private void NotePump()
+    private void NotePump(string how)
     {
-        if (Pump is { OnOwnerThread: false } pump)
-            pump.Escaped("a timer was created or changed from another thread");
+        if (Pump is { OnOwnerThread: false } active)
+            active.Escaped(how);
     }
 
     private sealed class TrackedTimer(TrackingTimeProvider owner, TimeSpan dueTime, TimeSpan period) : ITimer
@@ -67,7 +81,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         {
             DueAt = owner.DueFrom(newDueTime);
             Period = newPeriod;
-            owner.NotePump();
+            owner.NotePump("a timer was changed from another thread");
             return Inner.Change(newDueTime, newPeriod);
         }
 
@@ -75,6 +89,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
         public void Dispose()
         {
+            owner.NotePump("a timer was disposed from another thread");
             disposed = true;
             Inner.Dispose();
         }

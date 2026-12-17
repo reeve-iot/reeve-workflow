@@ -65,10 +65,13 @@ public sealed record MachineDriveResult(MachineOutcome Outcome, IReadOnlyList<Ma
 
 /// <summary>The in-memory reference driver: Decide, run the leaf, Apply, over a fake clock. A backoff or attempt wait moves the clock to its wake time. It persists
 /// nothing, owns nothing and wakes nothing: a leaf wait is held until its wake time and then refused, because leaf waits are not delivered here.
-/// <para>Every leaf runs on the driver's one thread, under a <see cref="SynchronizationContext"/> that owns a queue. The driver drains the queue; when the leaf has not completed it moves the
-/// clock to the next due timer of any kind (a node timeout, a retry delay) and drains again. A block must therefore do one of three things: complete synchronously, wait on the world's
-/// <see cref="MachineWorld.Time"/>, or wait on its own token. A leaf that waits with no timer due is refused with <see cref="MachineDriverRules.LeafStuck"/>; one that completes work on
-/// another thread, posts back to the context from it, or creates or changes a world timer from it, is refused with <see cref="MachineDriverRules.LeftThePump"/>.</para></summary>
+/// <para>Every leaf runs on the driver's thread. While the leaf starts, a <see cref="SynchronizationContext"/> that owns a queue is current; then the driver drains the queue and, while the leaf has not completed, moves
+/// the clock to the next due timer of any kind (a node timeout, a retry delay) and drains again. Before the clock moves, the driver refuses the run with <see cref="MachineDriverRules.LeftThePump"/> if it has seen a
+/// callback posted or sent from another thread, a world timer created, changed or disposed from another thread, the world's clock read from another thread, or the leaf's task complete on another thread after it started. Nothing else is detected.
+/// After a block's first await there is no context, so a plain await of anything that is not a world timer or a token registration (<c>Task.Yield</c>, <c>Task.Run</c>, <c>WaitAsync</c>, a service that does I/O) continues on the
+/// thread pool, which the driver cannot follow: the result is undefined, a refusal (<see cref="MachineDriverRules.LeafStuck"/> or <see cref="MachineDriverRules.LeftThePump"/>) or, if the block observes a token the clock has cancelled, a spurious timeout.
+/// A block run under the driver must complete synchronously, wait on <see cref="MachineWorld.Time"/>, or wait on its own token through a registration on it. Real pooled plugin blocks and blocks that do I/O cannot run under it; use fakes.
+/// A leaf that waits with no timer due is refused with <see cref="MachineDriverRules.LeafStuck"/>.</para></summary>
 [Experimental("RWMACHINE001")]
 public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOptions? options = null)
 {

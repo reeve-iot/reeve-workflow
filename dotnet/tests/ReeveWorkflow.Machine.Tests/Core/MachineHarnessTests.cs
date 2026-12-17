@@ -705,5 +705,147 @@ public sealed class MachineHarnessTests
         caught.Which.Message.Should().Contain("started or finished a leaf");
     }
 
+    private sealed class ContinuesOnAnotherThread : System.Runtime.CompilerServices.INotifyCompletion
+    {
+        public bool IsCompleted => false;
+
+        public ContinuesOnAnotherThread GetAwaiter() => this;
+
+        public void GetResult()
+        {
+        }
+
+        public void OnCompleted(Action continuation) => OnAnotherThread(continuation);
+    }
+
+    private static readonly IReadOnlyDictionary<string, object?> NoOutputs = new Dictionary<string, object?>();
+
+    [Theory]
+    [MemberData(nameof(TwentyRows))]
+    public async Task A_block_whose_run_completes_on_another_thread_is_refused_by_name_on_both_sides(int row)
+    {
+        var scenario = Scripted("completes elsewhere " + row, (ledger, _) => ledger.Behaviours["b"] = async _ =>
+        {
+            await Task.Yield();
+            await new ContinuesOnAnotherThread();
+            return NoOutputs;
+        });
+
+        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+    }
+
+    public static TheoryData<int> TwentyRows() => [.. Enumerable.Range(1, 20)];
+
+    [Fact]
+    public async Task A_block_that_yields_twice_leaves_the_pump_after_its_first_await_and_is_never_green_and_never_a_timeout()
+    {
+        var scenario = Scripted("two yields", (ledger, _) => ledger.Behaviours["b"] = async _ =>
+        {
+            await Task.Yield();
+            await Task.Yield();
+            return NoOutputs;
+        });
+        var codes = new List<string>();
+
+        for (var run = 0; run < 20; run++)
+        {
+            var refused = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
+            codes.Add(refused.Which.Code);
+        }
+
+        codes.Should().OnlyContain(code => code == MachineDriverRules.LeftThePump || code == MachineDriverRules.LeafStuck);
+    }
+
+    [Fact]
+    public async Task A_callback_sent_to_the_harness_from_another_thread_is_refused_by_name_on_both_sides()
+    {
+        var scenario = Scripted("sent from a thread", (ledger, _) => ledger.Behaviours["b"] = _ =>
+        {
+            var source = new CancellationTokenSource();
+            source.Token.Register(() => { }, useSynchronizationContext: true);
+            OnAnotherThread(() =>
+            {
+                try
+                {
+                    source.Cancel();
+                }
+                catch (AggregateException)
+                {
+                }
+            });
+            return new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task;
+        });
+
+        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+    }
+
+    [Fact]
+    public async Task A_block_that_reads_the_clock_of_the_world_from_another_thread_is_refused_by_name_on_both_sides()
+    {
+        var scenario = Scripted("clock from a thread", (ledger, world) => ledger.Behaviours["b"] = _ =>
+        {
+            var time = world().Time;
+            OnAnotherThread(() => time.GetUtcNow());
+            return new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task;
+        });
+
+        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+    }
+
+    [Fact]
+    public async Task A_block_that_disposes_a_timer_of_the_world_from_another_thread_is_refused_by_name_on_both_sides()
+    {
+        var scenario = Scripted("dispose from a thread", (ledger, world) => ledger.Behaviours["b"] = _ =>
+        {
+            var timer = world().Time.CreateTimer(_ => { }, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+            OnAnotherThread(timer.Dispose);
+            return new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task;
+        });
+
+        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+    }
+
+    [Fact]
+    public async Task A_block_that_changes_a_timer_of_the_world_from_another_thread_is_refused_by_name_on_both_sides()
+    {
+        var scenario = Scripted("change from a thread", (ledger, world) => ledger.Behaviours["b"] = _ =>
+        {
+            var timer = world().Time.CreateTimer(_ => { }, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+            OnAnotherThread(() => timer.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan));
+            return new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task;
+        });
+
+        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+    }
+
+    [Fact]
+    public async Task A_run_that_touched_a_timer_of_the_world_from_another_thread_is_refused_even_though_it_completes()
+    {
+        var scenario = Scripted("touches and completes", (ledger, world) => ledger.Behaviours["b"] = _ =>
+        {
+            var time = world().Time;
+            OnAnotherThread(() => time.CreateTimer(_ => { }, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan));
+            return Task.FromResult(NoOutputs);
+        });
+
+        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+    }
+
+    [Fact]
+    public void A_task_that_is_completed_on_another_thread_after_it_started_is_refused_even_when_nothing_else_of_the_world_was_touched()
+    {
+        var world = Chain(["a"]).World;
+        var source = new TaskCompletionSource<int>();
+
+        Action run = () => MachinePump.Run(world, () =>
+        {
+            SynchronizationContext.Current!.Post(_ => OnAnotherThread(() => source.SetResult(1)), null);
+            return source.Task;
+        }, MachineDriverRules.LeafStuck, "The task");
+
+        run.Should().Throw<MachineDriverException>().Which.Should().Match<MachineDriverException>(
+            thrown => thrown.Code == MachineDriverRules.LeftThePump && thrown.Message.Contains("completed on another thread"));
+    }
+
     private static Func<IMachineCore> MachineCoreFactory<TCore>() where TCore : IMachineCore, new() => () => new TCore();
 }

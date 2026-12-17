@@ -63,8 +63,7 @@ public sealed class RecordingLedger
             return effects.GetValueOrDefault((run, node));
     }
 
-    /// <summary>Released each time the block of <paramref name="node"/> begins to run.</summary>
-    public SemaphoreSlim Entered(string node)
+    internal SemaphoreSlim Entered(string node)
     {
         lock (entered)
         {
