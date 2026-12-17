@@ -1,0 +1,113 @@
+using AwesomeAssertions;
+using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
+
+namespace ReeveWorkflow.Machine.Tests.Core;
+
+public sealed class MachineCoreInvalidInputTests
+{
+    private static readonly MachineNodePath A = MachineNodePath.Of("a");
+
+    public enum Pending
+    {
+        None,
+        Started,
+        Waiting,
+        Ended,
+    }
+
+    private static readonly MachineLeafError Error = new("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
+
+    private static MachineInput Input(string name, CoreWorld world) => name switch
+    {
+        nameof(LeafStarted) => new LeafStarted(A),
+        nameof(LeafCompleted) => new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" })),
+        nameof(LeafFailed) => new LeafFailed(Error),
+        nameof(LeafTimedOut) => new LeafTimedOut(),
+        nameof(LeafWaits) => new LeafWaits(new RunImageWaitTrigger("k", TimeSpan.FromSeconds(10))),
+        nameof(Woken) => new Woken(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" })),
+        nameof(WaitTimedOut) => new WaitTimedOut(),
+        nameof(RunDeadlineReached) => new RunDeadlineReached(),
+        _ => new Cancel(),
+    };
+
+    private static RunImage ImageIn(CoreWorld world, Pending pending)
+    {
+        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        if (pending == Pending.None)
+            return image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(A), Start).Image;
+        if (pending == Pending.Started)
+            return image;
+        if (pending == Pending.Waiting)
+            return MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(new RunImageWaitTrigger("k", TimeSpan.FromSeconds(10))), Start).Image;
+        return MachineCore.Apply(world.Program, world.Policy, image, new Cancel(), Start).Image;
+    }
+
+    public static TheoryData<Pending, string, string?> Pairs()
+    {
+        const string not = MachineRules.InputNotExpected;
+        string?[,] table =
+        {
+            { null, not, not, not, not, not, not, MachineRules.DeadlineNotDue, null },
+            { null, null, null, MachineRules.TimeoutNotDue, null, not, not, MachineRules.DeadlineNotDue, null },
+            { not, not, not, not, not, null, MachineRules.WaitNotDue, MachineRules.DeadlineNotDue, null },
+            { not, not, not, not, not, not, not, not, null },
+        };
+        string[] inputs =
+        [
+            nameof(LeafStarted), nameof(LeafCompleted), nameof(LeafFailed), nameof(LeafTimedOut), nameof(LeafWaits), nameof(Woken),
+            nameof(WaitTimedOut), nameof(RunDeadlineReached), nameof(Cancel),
+        ];
+        var data = new TheoryData<Pending, string, string?>();
+        foreach (var pending in Enum.GetValues<Pending>())
+        {
+            for (var column = 0; column < inputs.Length; column++)
+                data.Add(pending, inputs[column], table[(int)pending, column == 0 ? 0 : column]);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(Pairs))]
+    public void Every_pair_of_pending_state_and_input_is_applied_or_refused_by_name(Pending pending, string input, string? refusal)
+    {
+        var world = Chain(["a"]);
+        var image = ImageIn(world, pending);
+        var apply = () => MachineCore.Apply(world.Program, world.Policy, image, Input(input, world), Start);
+
+        if (refusal is null)
+            apply.Should().NotThrow();
+        else
+            apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(refusal);
+    }
+
+    [Fact]
+    public void Inputs_naming_the_wrong_leaf_or_arriving_too_early_are_refused()
+    {
+        var world = Chain(["a", "b"]);
+        var image = ImageIn(world, Pending.None);
+
+        var wrongLeaf = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(MachineNodePath.Of("b")), Start);
+        var otherNode = () => MachineCore.Apply(world.Program, world.Policy,
+            image with { Pending = new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("b")), Start) },
+            new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?>())), Start);
+
+        wrongLeaf.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.ImagePendingMismatch);
+        otherNode.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.ImagePendingMismatch);
+    }
+
+    [Fact]
+    public void An_image_of_another_program_is_refused_by_decide_and_apply()
+    {
+        var world = Chain(["a"]);
+        var other = Chain(["a", "b"]);
+        var image = ImageIn(other, Pending.None);
+
+        var decide = () => MachineCore.Decide(world.Program, world.Policy, image, Start);
+        var apply = () => MachineCore.Apply(world.Program, world.Policy, image, new Cancel(), Start);
+
+        decide.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.ProgramMismatch);
+        apply.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.ProgramMismatch);
+    }
+}

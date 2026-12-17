@@ -139,21 +139,8 @@ internal sealed class WorkflowNodeRun(
             : BlockSecrets.For(Scope.Services, Node, Scope.Compiled.Canvas.CanvasPath, Scope.WorkflowId, Inputs.Bound,
                 Inputs.Wired, Inputs.Secret);
 
-        return new WorkflowBlockContext
-        {
-            ExecutionId = Scope.ExecutionId,
-            UserId = Scope.UserId,
-            Logger = new WorkflowBlockLogger(Executor.Loggers.Block, Scope.ExecutionId, Node.NodeId),
-            Services = sandbox?.BlockServices ?? Scope.Services,
-            HostServices = sandbox?.HostServices,
-            SubCanvasExecutor = subCanvasExecutor,
-            NodeId = Node.NodeId,
-            Types = Node.Types,
-            OutputTypes = Node.OutputTypes,
-            DeclaredOutputs = [.. Node.OutputPorts.Select(p => p.Name)],
-            Expressions = sandbox is not null ? sandbox.WrapExpressions(expressions) : expressions,
-            Secrets = secrets ?? WorkflowBlockContext.Unrevealed,
-        };
+        return WorkflowBlockContexts.Create(
+            Scope.ExecutionId, Scope.UserId, Executor.Loggers.Block, Scope.Services, sandbox, subCanvasExecutor, Node, expressions, secrets);
     }
 
     private ISubCanvasExecutor? SubCanvasExecutor(WorkflowBlockSandbox? sandbox)
@@ -180,15 +167,19 @@ internal sealed class WorkflowNodeRun(
         }
     }
 
-    private IReadOnlyDictionary<string, object?> WithPassthrough(IReadOnlyDictionary<string, object?> outputs)
+    private IReadOnlyDictionary<string, object?> WithPassthrough(IReadOnlyDictionary<string, object?> outputs) =>
+        WithPassthrough(Node, Inputs.Bound, outputs);
+
+    internal static IReadOnlyDictionary<string, object?> WithPassthrough(
+        CompiledNode node, IReadOnlyDictionary<string, object?> bound, IReadOnlyDictionary<string, object?> outputs)
     {
-        if (Node.Passthrough is not { Count: > 0 })
+        if (node.Passthrough is not { Count: > 0 })
             return outputs;
 
         var mergedOutputs = new Dictionary<string, object?>(outputs);
-        foreach (var name in Node.Passthrough)
+        foreach (var name in node.Passthrough)
         {
-            if (Inputs.Bound.TryGetValue(name, out var value) && !mergedOutputs.ContainsKey(name))
+            if (bound.TryGetValue(name, out var value) && !mergedOutputs.ContainsKey(name))
                 mergedOutputs[name] = value;
         }
 

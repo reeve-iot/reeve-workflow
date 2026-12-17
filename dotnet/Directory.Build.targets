@@ -40,6 +40,16 @@
     <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Core" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.Machine'">
+    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Core" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.Machine.Testing'">
+    <WorkflowAllowedPackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Core" />
+    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Machine" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.EntityFrameworkCore'">
     <WorkflowAllowedPackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <WorkflowAllowedPackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />

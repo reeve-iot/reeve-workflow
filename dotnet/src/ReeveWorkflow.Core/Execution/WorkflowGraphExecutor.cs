@@ -251,18 +251,12 @@ public sealed class WorkflowGraphExecutor
         var (outputs, parameters) = scope();
 
         WorkflowBlockSandbox? sandbox;
-        TimeZoneInfo homeTimeZone;
-        IReadOnlyCollection<ExpressionNamespaceBinding> hostNamespaces;
-        WorkflowTypeVocabulary? vocabulary;
+        WorkflowWalkExpressions walkExpressions;
         try
         {
             sandbox = _sandbox is null ? null : await _sandbox.SandboxAsync(factory, services, cancellationToken).ConfigureAwait(false);
-            homeTimeZone = await WorkflowHomeTimeZone.ResolveAsync(
-                _options.TimeZone, _options.ResolveTimeZone, services, cancellationToken).ConfigureAwait(false);
-            hostNamespaces = await WorkflowExpressionNamespaces.MergeResolversAsync(
-                _options.ExpressionNamespaces, new ExpressionNamespaceScope(services, executionId, triggerId, envelope),
-                cancellationToken).ConfigureAwait(false);
-            vocabulary = ExpressionNamespaceValues.VocabularyOf(services);
+            walkExpressions = await WorkflowWalkExpressions.ResolveAsync(
+                _options, _clock, services, executionId, triggerId, envelope, parameters, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -282,20 +276,9 @@ public sealed class WorkflowGraphExecutor
                 $"Reading helper values for resumed node '{node.NodeId}' failed: {ex.Message}");
         }
 
-        var expressions = BlockExpressionsFor(node, helperValues, outputs, parameters, homeTimeZone, hostNamespaces, vocabulary);
-        var context = new WorkflowBlockContext
-        {
-            ExecutionId = executionId,
-            UserId = userId,
-            Logger = new WorkflowBlockLogger(_loggers.Block, executionId, node.NodeId),
-            Services = sandbox?.BlockServices ?? services,
-            HostServices = sandbox?.HostServices,
-            NodeId = node.NodeId,
-            Types = node.Types,
-            OutputTypes = node.OutputTypes,
-            DeclaredOutputs = [.. node.OutputPorts.Select(p => p.Name)],
-            Expressions = sandbox is not null ? sandbox.WrapExpressions(expressions) : expressions,
-        };
+        var context = WorkflowBlockContexts.Create(
+            executionId, userId, _loggers.Block, services, sandbox, subCanvasExecutor: null, node,
+            walkExpressions.For(node, helperValues, outputs), secrets: null);
 
         using var outcome = JsonDocument.Parse(outcomeJson);
         IReadOnlyDictionary<string, object?>? built;
@@ -394,11 +377,19 @@ public sealed class WorkflowGraphExecutor
     internal static (int? TimeoutSeconds, bool RetryEnabled, int RetryCount, double RetryBackoffSeconds,
         int? RetryCountIgnored, int EffectiveRetries) ReadResilience(
         ConfiguredResilience configured, string nodeId, IWorkflowBlockFactory factory, bool retryOnlyIdempotentBlocks,
+        int? defaultContainerTimeoutSeconds) =>
+        ReadResilience(
+            configured, nodeId, factory.IsIdempotent, factory.SubCanvasNames.Count > 0, retryOnlyIdempotentBlocks,
+            defaultContainerTimeoutSeconds);
+
+    internal static (int? TimeoutSeconds, bool RetryEnabled, int RetryCount, double RetryBackoffSeconds,
+        int? RetryCountIgnored, int EffectiveRetries) ReadResilience(
+        ConfiguredResilience configured, string nodeId, bool isIdempotent, bool hasSubCanvases, bool retryOnlyIdempotentBlocks,
         int? defaultContainerTimeoutSeconds)
     {
         int? timeoutSeconds = configured.TimeoutSeconds is { } timeout
             ? timeout
-            : factory.SubCanvasNames.Count > 0 ? defaultContainerTimeoutSeconds : DefaultTimeoutSeconds;
+            : hasSubCanvases ? defaultContainerTimeoutSeconds : DefaultTimeoutSeconds;
         var retryCount = configured.RetryCount ?? DefaultRetryCount;
         var retryBackoffSeconds = configured.RetryBackoffSeconds ?? DefaultRetryBackoffSeconds;
 
@@ -409,7 +400,7 @@ public sealed class WorkflowGraphExecutor
         }
         else
         {
-            retryEnabled = !retryOnlyIdempotentBlocks || factory.IsIdempotent;
+            retryEnabled = !retryOnlyIdempotentBlocks || isIdempotent;
         }
 
         int? retryCountIgnored =
@@ -440,7 +431,7 @@ public sealed class WorkflowGraphExecutor
         var key = (retries, backoffSeconds, timeoutSeconds ?? 0);
         if (_pipelines.TryGetValue(key, out var cached))
             return cached;
-        var built = BuildPipeline(retries, backoffSeconds, timeoutSeconds, _clock);
+        var built = BuildPipeline(retries, backoffSeconds, timeoutSeconds, _clock, _options.RetryRandomizer);
         return _pipelines.Count < MaxCachedPipelines ? _pipelines.GetOrAdd(key, built) : built;
     }
 
@@ -464,12 +455,12 @@ public sealed class WorkflowGraphExecutor
     }
 
     private static ResiliencePipeline<IReadOnlyDictionary<string, object?>> BuildPipeline(
-        int retries, double backoffSeconds, int? timeoutSeconds, TimeProvider clock)
+        int retries, double backoffSeconds, int? timeoutSeconds, TimeProvider clock, Func<double>? randomizer = null)
     {
         var pipelineBuilder = new ResiliencePipelineBuilder<IReadOnlyDictionary<string, object?>> { TimeProvider = clock };
         if (retries > 0)
         {
-            pipelineBuilder.AddRetry(new RetryStrategyOptions<IReadOnlyDictionary<string, object?>>
+            var retry = new RetryStrategyOptions<IReadOnlyDictionary<string, object?>>
             {
                 ShouldHandle = args => new ValueTask<bool>(args.Outcome.Exception switch
                 {
@@ -492,7 +483,10 @@ public sealed class WorkflowGraphExecutor
                     }
                     return default;
                 }
-            });
+            };
+            if (randomizer is not null)
+                retry.Randomizer = randomizer;
+            pipelineBuilder.AddRetry(retry);
         }
 
         if (timeoutSeconds is { } deadlineSeconds)
@@ -638,17 +632,6 @@ public sealed class WorkflowGraphExecutor
             builder.Namespace(ns);
         return builder.Build();
     }
-
-    private BlockExpressions BlockExpressionsFor(
-        CompiledNode node,
-        IReadOnlyDictionary<HelperPath, object?> helperValues,
-        Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
-        IReadOnlyDictionary<string, object?>? parameters,
-        TimeZoneInfo homeTimeZone,
-        IReadOnlyCollection<ExpressionNamespaceBinding>? hostNamespaces,
-        WorkflowTypeVocabulary? vocabulary) =>
-        new(node, () => EvaluationScope(
-            helperValues, executedOutputs, parameters, homeTimeZone, hostNamespaces, vocabulary, _clock.GetUtcNow()));
 
     internal static void EvaluateExpressionInputs(
         Dictionary<string, object?> inputs, CompiledNode compiledNode, ExpressionEvaluationScope scope,
@@ -828,6 +811,15 @@ public sealed class WorkflowGraphExecutorOptions
     /// walk. Null is the system clock. A parked sleep is not on it: the waker wakes that against the store's clock, and
     /// a parked condition reads <c>${now}</c> there too.</summary>
     public TimeProvider? TimeProvider { get; init; }
+
+    internal Func<double>? RetryRandomizer { get; private set; }
+
+    internal WorkflowGraphExecutorOptions WithRetryRandomizer(Func<double> randomizer)
+    {
+        var copy = (WorkflowGraphExecutorOptions)MemberwiseClone();
+        copy.RetryRandomizer = randomizer;
+        return copy;
+    }
 
     /// <summary>The walk's options as a deployment's settings state them. One mapping and one only: a second
     /// copy of a rule like <see cref="RetryOnlyIdempotentBlocks"/> is a second place an answer can go missing,

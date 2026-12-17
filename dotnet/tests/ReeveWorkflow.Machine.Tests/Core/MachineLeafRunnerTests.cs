@@ -1,0 +1,134 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Expressions;
+using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine.Tests.Leaf;
+using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
+
+namespace ReeveWorkflow.Machine.Tests.Core;
+
+public sealed class MachineLeafRunnerTests
+{
+    private static readonly MachineNodePath A = MachineNodePath.Of("a");
+
+    private static async Task<(CoreWorld World, RunImage Image, InvokeLeaf Invoke)> ReadyAsync(CoreWorld world)
+    {
+        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var invoke = (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start);
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(invoke.Node), Start).Image;
+        return await Task.FromResult((world, image, invoke));
+    }
+
+    private static Task<MachineInput> RunAsync(CoreWorld world, RunImage image, InvokeLeaf invoke, CancellationToken token = default) =>
+        world.Runner.RunAsync(world.Program, image, invoke, world.NewServices(), token);
+
+    [Fact]
+    public async Task A_leaf_is_bound_from_the_image_run_and_answered_with_canonical_outputs_and_the_inputs_it_saw()
+    {
+        var world = Chain(["a", "b"]);
+        var (_, image, a) = await ReadyAsync(world);
+        image = MachineCore.Apply(world.Program, world.Policy, image, await RunAsync(world, image, a), Start).Image;
+        var b = (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start);
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(b.Node), Start).Image;
+
+        var answer = await RunAsync(world, image, b);
+
+        var completed = answer.Should().BeOfType<LeafCompleted>().Subject;
+        completed.Outputs.Json["Out"].GetString().Should().Be("b(a(n))");
+        completed.ObservedInputs!["In"].Should().Be("a(n)");
+        image.LiveValues.Select(value => $"{value.Node.ToMachine()}.{value.Output}").Should().Equal("a.Out");
+    }
+
+    [Fact]
+    public async Task A_leaf_that_runs_past_its_timeout_answers_timed_out_and_the_caller_cancelling_is_rethrown()
+    {
+        var world = Chain(["a"]);
+        world.State.Hang("a");
+        var (_, image, a) = await ReadyAsync(world);
+
+        var timing = RunAsync(world, image, a);
+        await world.State.Entered("a").WaitAsync();
+        world.Clock.Advance(a.Timeout);
+
+        (await timing).Should().BeOfType<LeafTimedOut>();
+
+        using var cancel = new CancellationTokenSource();
+        var cancelled = RunAsync(world, image, a, cancel.Token);
+        await world.State.Entered("a").WaitAsync();
+        await cancel.CancelAsync();
+        await ((Func<Task>)(async () => await cancelled)).Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Theory]
+    [InlineData("http", "block-failed", true, false)]
+    [InlineData("cancelled", "block-failed", true, false)]
+    [InlineData("rejected", "block-failed", true, false)]
+    [InlineData("quiet", "block-failed", true, false)]
+    [InlineData("plain", "block-failed", false, false)]
+    [InlineData("suspend", MachineRules.BlockSuspends, false, true)]
+    public async Task A_failure_is_coded_and_classified_as_1x_retries_it(string kind, string code, bool retryable, bool escapes)
+    {
+        var world = Chain(["a"]);
+        world.State.Throw("a", _ => kind switch
+        {
+            "http" => new HttpRequestException("net"),
+            "cancelled" => new TaskCanceledException("own"),
+            "rejected" => new Polly.Timeout.TimeoutRejectedException("own pipeline"),
+            "quiet" => new OperationCanceledException("own"),
+            "suspend" => new WorkflowSuspendException(new SuspendResult(WorkflowSuspensionKind.Sleep, "{}", Start)),
+            _ => new InvalidOperationException("boom"),
+        });
+        var (_, image, a) = await ReadyAsync(world);
+
+        var answer = await RunAsync(world, image, a);
+
+        var error = answer.Should().BeOfType<LeafFailed>().Subject.Error;
+        (error.Code, error.Retryable, error.EscapesPolicy).Should().Be((code, retryable, escapes));
+    }
+
+    [Fact]
+    public async Task An_output_the_gate_refuses_fails_the_leaf_with_the_1x_code_and_no_retry()
+    {
+        var world = Chain(["a"]);
+        world.State.Behaviours["a"] = _ => Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["Out"] = 5 });
+        var (_, image, a) = await ReadyAsync(world);
+
+        var answer = await RunAsync(world, image, a);
+
+        var error = answer.Should().BeOfType<LeafFailed>().Subject.Error;
+        error.Code.Should().Be("block-output-type-mismatch");
+        error.Retryable.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_block_the_host_does_not_register_fails_the_run_whatever_the_node_policy()
+    {
+        var world = Chain(["a"]);
+        var (_, image, a) = await ReadyAsync(world);
+        var without = new MachineLeafRunner(
+            LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options);
+
+        var answer = await without.RunAsync(world.Program, image, a, world.NewServices(), CancellationToken.None);
+
+        var error = answer.Should().BeOfType<LeafFailed>().Subject.Error;
+        error.Message.Should().Be("Block type 'script' is not available.");
+        error.EscapesPolicy.Should().BeTrue();
+    }
+
+    [Fact]
+    public void The_policy_reads_idempotence_and_names_from_the_host_and_leaves_out_what_is_not_registered()
+    {
+        var world = Chain(["a"], idempotent: false, retryOnly: false);
+
+        var policy = world.Runner.PolicyFor(world.Program);
+
+        policy.Should().BeEquivalentTo(new MachineBlockPolicy(false, new Dictionary<string, MachineBlockFacts>
+        {
+            [ScriptBlock.Id] = new("Script", false, false),
+        }));
+        new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options)
+            .PolicyFor(world.Program).Blocks.Should().BeEmpty();
+    }
+}

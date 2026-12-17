@@ -2,10 +2,116 @@
 
 All notable changes to Reeve Workflow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and twelve NuGet packages carry one
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and fourteen NuGet packages carry one
 version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
+
+### Added
+
+- `ReeveWorkflow.Machine`, an experimental package (`RWMACHINE001`) that is not wired into execution. `MachineLowering`
+  lowers a compiled workflow without containers to a `MachineProgram`: one leaf per node the 1.x walk runs, in its
+  order, then an end that builds the run's outputs. Each leaf carries its node as compiled, so wires, literal mappings and
+  expressions stay unresolved. Every instruction has the values the run state holds before and after it. A node path
+  names each node with the sub-canvas it sits in. The program has a fingerprint over its versions (each a
+  `MachineProgramVersion` with the workflow, version, definition digest and dependency hash), its instructions and
+  bindings, and its liveness. Refusals are `MachineLoweringException`s whose `Code` and `Node` (a path) name them:
+  `machine-container-not-lowered` for a node with sub-canvases, `machine-subworkflow-not-linked` for a SubWorkflow node or
+  a block that runs a workflow from a reference, `machine-read-of-unwritten-value`, `machine-value-not-fingerprintable` for
+  a configuration value with no JSON form, and `machine-liveness-not-modelled` for try, region and loop instructions.
+- `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions
+  as plain JSON tagged `reeve.run-image/1`: identity (execution, workflow, root version and user) and program fingerprint, parameters and trigger envelope, clock,
+  instruction pointer with loop and region frames and Try handlers, live values, skipped nodes, the pending start or wait
+  (a trigger, a time or a recheck, each with an optional timeout), and per-leaf retry state. It holds no resolved leaf
+  inputs. `RunImageSerializer` writes it deterministically and reports its size in bytes, with no cap. `RunImageValues`
+  writes a leaf's outputs through the 1.x persisted-value codec and reads them straight back, so a value in memory equals
+  the one a resumed run reads, and trims an image to the values liveness keeps. Refusals are `RunImageException`s whose
+  `Code` names them: `output_not_canonical` for an output with no canonical JSON form (a non-finite number inside a Collection or a Map, a value whose
+  type's JSON writer throws, a value no JSON metadata describes; NaN, Infinity and a cycle on a typed port end earlier at the 1.x output gate with
+  `block-output-type-mismatch`, which checks a non-finite number only on a plain Number port), `run_image_constant_not_canonical`, `run_image_program_mismatch` for an image whose fingerprint
+  differs from its program, `run_image_format_unknown` for bytes that are not an image of this format,
+  `run_image_live_value_unknown`, `run_image_value_unreadable`, `run_image_parameter_unknown`, `run_image_term_unresolvable`,
+  `run_image_entry_repeated` and `run_image_ip_outside_program`. The reader refuses an unknown or repeated member, a null
+  list entry, and a repeated entry (`run_image_entry_repeated`, on writing too). A stored trigger carries the spelling of each payload key's port term, resolved through
+  a `WorkflowTypeVocabulary` on read.
+- The machine builds the `WorkflowBlockContext` of a leaf from the run image and the program alone, with the services, block
+  logger, options, clock and sandbox the 1.x executor takes, through the same builder the 1.x walk and a resumed wait use. The
+  execution id and user come from the image, the node's types and output types from the program, `${previous}` reads from the
+  image's live values, `${parameter}` from its parameters and the host namespaces from its trigger envelope; `${now}` reads the
+  clock. No run-scoped `AsyncLocal` is set to build it or to run the block, and the context has no sub-canvas executor. The
+  context is built from one per-leaf scope that also serves input binding, so the host namespaces are resolved once per leaf.
+  A path that is no leaf of the program, a leaf inside a container and a block the host does not register are refused, as is
+  an image of another program (`run_image_program_mismatch`). Every standard
+  leaf block (Coalesce, Expression, Filter, Math, ParseJson, WaitForDuration, HttpRequest, Rethrow and the eight conversions)
+  runs on that context and answers as on the 1.x executor. Out of reach here: TryCatch and the control-flow blocks are
+  containers (machine containers and Try), SubWorkflow is flattened into its caller (sub-workflows), the durable sleep a host
+  names in `DurableSleepBlockTypeIds` bypasses the block and parks the run (waits), and Rethrow is a leaf only inside a Try's
+  catch, where the Try gives its exception meaning.
+- The machine's pure step core and its leaf runner (experimental, `RWMACHINE001`, not wired into execution).
+  `MachineCore.Start`, `Decide` and `Apply` take a program, a `MachineBlockPolicy` (the host's `IsIdempotent` answers and
+  `RetryOnlyIdempotentBlocks`), the image and the time as a value; they do no I/O, read no clock and hold no state, and every image they write is settled on a leaf that can run or on the run's end.
+  `Decide` answers `InvokeLeaf` (node, block type, timeout), `Wait` (a retry backoff, a run attempt's start or a leaf's own
+  wait), `Advance` (an input the image and the time already determine: a wait timeout, the run deadline, the refusal to
+  replay a leaf that is not idempotent) or `Finished` (completed with outputs, failed, cancelled or timed out). `Apply`
+  takes `LeafStarted`, `LeafCompleted`, `LeafFailed`, `LeafTimedOut`, `LeafWaits`, `Woken`, `WaitTimedOut`,
+  `RunDeadlineReached` and `Cancel`, and returns the new image with node-level events (`RunStarted`, `NodeStarted`,
+  `NodeLogged`, `NodeWaiting`, `NodeWoke`, `NodeFinished`, `RunFinished`) that carry what `WorkflowExecutionStep` and
+  `WorkflowExecutionLogEntry` record. It applies the four node error policies (`Skip` as a skipped set in the image), node
+  retry with a doubling backoff and no jitter that waits as data, the node timeout, the absolute run deadline and the run
+  retry policy with the 1.x backoff, and refuses to replay a started leaf whose block is not idempotent with
+  `block_not_idempotent_during_recovery`. `MachineLeafRunner` binds a leaf's inputs from the image and the program through the
+  1.x binding, runs the block, enforces the timeout on the host's `TimeProvider`, canonicalizes the outputs and maps a failure
+  to its 1.x code; a block's own cancellation is a retryable block failure under the node's policy. Refusals are
+  `MachineStepException`s whose `Code` names them: `machine_instruction_not_executable` (also refused when a run starts), `machine_image_not_settled`,
+  `machine_image_pending_mismatch`, `machine_input_not_expected`, `machine_leaf_not_due`, `machine_timeout_not_due`,
+  `machine_deadline_not_due`, `machine_wait_not_due`, `machine_recovery_not_idempotent`, `machine_resilience_not_applicable`
+  (a retry delay or timeout longer than one day, or later than any instant, refused when the run starts),
+  `machine_block_not_registered`. A leaf failure carries its own code: `machine_block_suspends` for a block that asks to suspend, which ends the run and is never attempted again, and `wait_timed_out` for a wait past its timeout. A failure 1.x never retries at run level (a definition the engine cannot run) is not retried here either.
+  `RunImage` gains `Ending`, `Run` (the run's timeout and retry policy), the start time of a started leaf and of a leaf's
+  first attempt; the reader refuses an image that lacks any of them.
+- `ReeveWorkflow.Machine.Testing`, an experimental package (`RWMACHINE001`) for tests of the machine core; it takes no test
+  framework and persists, owns and wakes nothing. `MachineWorld` holds a compiled workflow, a fake clock, the run's start and
+  factories for the block registry, the helper resolver and the service provider, which are called again for every process and for
+  the 1.x executor. `MachineReferenceDriver` runs Decide, the leaf runner and Apply in memory, moves the clock to the wake time of a
+  backoff or attempt wait, refuses a wait with no wake time (`machine_driver_wait_never_ends`) or one before the clock
+  (`machine_driver_wake_in_the_past`), and refuses a run that takes more than `MachineDriverOptions.MaxSteps` decisions
+  (`machine_driver_step_limit`). Every leaf, and every 1.x walk, runs on the calling thread: a queue-owning synchronization context is current while it
+  starts, then the harness drains the queue and, while the run has not completed, moves the fake clock to the next due timer of any kind and drains again.
+  Before the clock moves, the harness refuses the run (`machine_driver_left_the_pump`) if it has seen a callback posted or sent from another thread,
+  a world timer created, changed or disposed from another thread, the world's clock read from another thread, or the run complete on another thread after it
+  started; a run that waits with no timer due is refused (`machine_driver_leaf_stuck`, `machine_driver_one_x_stuck`). Nothing else is detected. After a
+  block's first await there is no context, so a plain await of anything that is not a world timer or a token registration (`Task.Yield`, `Task.Run`,
+  `WaitAsync`, a service that does I/O) continues on the thread pool and the result is undefined, possibly a spurious timeout; `Task.Delay` with a token
+  completes on the pool when the token is cancelled. A block run under the harness must complete synchronously, wait on the world's `TimeProvider`, or wait on
+  its own token through a registration. Real pooled plugin blocks and I/O-backed services cannot run under the harness; use fakes. A program in which the
+  run's deadline cancels a 1.x retry delay or a 1.x durable sleep has an undefined 1.x result and is left out of the differential.
+  `MachineHarness.CutAnywhereAsync` runs a `MachineScenario` once without a break and then again for every persist point (after every
+  applied input, including the point after a leaf is started and before its block runs): it writes the image to JSON, drops everything
+  else, boots a fresh process and core, and drives the run to its end from the image alone. Every cut is resumed at the instant it was
+  cut; a cut that the continuous run follows with a wait is also resumed strictly inside that wait; a crash in the middle of a leaf is
+  also resumed one second later (or half the time left to the run's deadline, and skipped when the continuous run ended at its deadline). The outcome, the events, the final image and the effects
+  each recording block counted must equal the continuous run's. At a crash in the middle of an idempotent leaf the events gain exactly one
+  `NodeStarted` with `Recovered` set, and that step starts at the resume instant (every later event moves with a later resume); a leaf that
+  is not idempotent must end the run `block_not_idempotent_during_recovery`, with the events and the final image the reference core derives
+  for that image, which is exactly one `RunFinished` with the recovery failure and no leaf started or finished, and its effects unchanged. `MachineHarness.DifferentialAsync` runs the same compiled workflow on the 1.x graph executor and
+  its run-attempt rules and compares the outcome, the number of attempts, the result outputs and, for every attempt, the steps and log
+  entries. A difference that is intended is passed by name as a `MachineIntendedDifference` that states the lines each side shows for one
+  node (or the outcome line); one the machine does not show, one 1.x does not show, and one where the two agree are refused. The wall-clock time 1.x
+  writes into an emitted error is not compared, and a failure 1.x does not name a node for is compared without the machine's node. 1.x
+  runs with Polly's retry randomizer fixed at 0.5, so its retry delays are repeatable; the machine applies the un-jittered delay, so a program whose run deadline falls between the two schedules must name the difference. A run that a block suspends ends as suspended on the 1.x side and is not attempted again. A failed check throws a
+  `MachineHarnessException` that names the scenario, the cut and the step and shows the first difference. `RecordingBlock` counts its effect in a
+  `RecordingLedger` keyed by run and node, with scripted failures, outputs and hangs. `ReeveWorkflow.Machine` makes its internals visible to it.
+  `MachineWorld` takes a `cancellation` token that stands for the caller cancelling the run: the reference driver applies `Cancel` when it is
+  cancelled and the 1.x walk is cancelled by it; the scenario factory creates a fresh source on every `Create()`. The differential also compares, for every attempt,
+  the message of the run ending (`MachineDifferenceFacet.Message`): 1.x's journal message, or none, against the `RunFinished` message, or none. `RecordingLedger.Calls` and
+  `Effects` are the methods `CallLog()` and `EffectCounts()`, because each copies a collection.
+- A leaf whose block type the host lists in `DurableSleepBlockTypeIds` is refused at `MachineCore.Start` with `machine_durable_sleep_not_lowered`
+  (`MachineBlockFacts.IsDurableSleep`, read from the same executor option the 1.x walk reads), until durable sleeps are lowered to waits. The refusal holds
+  on a host that has no sleep runner too, where 1.x would run the listed block inline.
+- The machine's leaf cancellation rule is one rule: every `OperationCanceledException` or `TaskCanceledException` raised anywhere inside one leaf's run while the
+  caller has not cancelled (the block body, the helper read, a host namespace lookup or the sandbox while the leaf's scope is built) is a retryable failure under the node's error policy, and
+  the caller cancelling still ends the run cancelled. The helper read keeps the 1.x refusal shape and the inputs bound so far. 1.x lets such a cancellation escape the node's error policy and end the run cancelled, and
+  retries only a `TaskCanceledException` a block throws, besides `TimeoutRejectedException` and `HttpRequestException`; the machine retries all of them.
 
 ## [1.5.0] - 2026-12-17
 

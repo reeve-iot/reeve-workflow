@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591;RWMACHINE001</NoWarn>
+    <IsPackable>true</IsPackable>
+    <PackageId>ReeveWorkflow.Machine.Testing</PackageId>
+    <Description>Test support for the workflow machine core: an in-memory reference driver on a fake clock, the cut-anywhere harness that proves a run can be dumped at every persisted boundary and resumed in a fresh process, the differential check against the 1.x executor, and a recording block. It takes no test framework. Experimental (RWMACHINE001) and for tests only: it persists nothing and owns nothing.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReeveWorkflow.Core\ReeveWorkflow.Core.csproj" />
+    <ProjectReference Include="..\ReeveWorkflow.Machine\ReeveWorkflow.Machine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ReeveWorkflow.Machine.Tests" />
+  </ItemGroup>
+
+</Project>

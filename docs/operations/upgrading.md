@@ -6,7 +6,7 @@ the general procedure.
 
 ## Version policy
 
-- Every package has the same version. The four npm packages and the twelve NuGet packages are released together
+- Every package has the same version. The four npm packages and the fourteen NuGet packages are released together
   under one version, taken from the release tag. Use one version for all of them in a host.
 - Versions follow semantic versioning. Renaming or removing an export, changing a signature, narrowing an
   accepted type, and renaming a persisted name, a wire name or a refusal id are breaking changes and ship only in

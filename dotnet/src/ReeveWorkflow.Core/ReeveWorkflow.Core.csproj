@@ -45,6 +45,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ReeveWorkflow.Machine" />
+    <InternalsVisibleTo Include="ReeveWorkflow.Machine.Testing" />
+    <InternalsVisibleTo Include="ReeveWorkflow.Machine.Tests" />
+    <InternalsVisibleTo Include="ReeveWorkflow.Machine.Probe" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="ReeveWorkflow.AspNetCore" />
     <InternalsVisibleTo Include="ReeveWorkflow.Editor" />
   </ItemGroup>

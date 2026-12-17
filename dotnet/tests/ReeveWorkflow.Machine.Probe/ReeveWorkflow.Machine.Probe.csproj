@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);RWMACHINE001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\ReeveWorkflow.Core.Tests\Compilation\CompilerTestGraphs.cs" Link="Support\CompilerTestGraphs.cs" />
+    <Compile Include="..\ReeveWorkflow.Machine.Tests\Support\MachineFixtures.cs" Link="Support\MachineFixtures.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ReeveWorkflow.Machine\ReeveWorkflow.Machine.csproj" />
+    <ProjectReference Include="..\..\src\ReeveWorkflow.Machine.Testing\ReeveWorkflow.Machine.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

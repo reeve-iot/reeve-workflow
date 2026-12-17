@@ -1,0 +1,400 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Model;
+using static ReeveWorkflow.Machine.Testing.MachineReferenceDriver;
+
+namespace ReeveWorkflow.Machine.Testing;
+
+/// <summary>The checks every program shape of the machine core has to pass. They take no test framework: a check returns a report or throws <see cref="MachineHarnessException"/>
+/// whose message names the scenario, the cut and the step and shows the first difference.
+/// <para>Contract for the blocks a scenario runs, on the machine and on 1.x alike: everything runs on the calling thread, and the world's fake clock moves to the next due timer whenever the run waits (see <see cref="MachineReferenceDriver"/>).
+/// A block must complete synchronously, wait on the world's <see cref="MachineWorld.Time"/>, or wait on its own token through a registration on it. The harness detects, before it moves the clock, a callback posted or sent from another
+/// thread, a world timer created, changed or disposed from another thread, the world's clock read from another thread, and a run that completes on another thread after it started; it refuses these with <see cref="MachineDriverRules.LeftThePump"/>.
+/// A run that waits with no timer due is refused with <see cref="MachineDriverRules.LeafStuck"/> or <see cref="MachineDriverRules.OneXStuck"/>. Any other hop to the thread pool gives an undefined result, possibly a spurious timeout:
+/// after a block's first await there is no context, so a plain await of anything that is not a world timer or a token registration runs on the pool, and a <c>Task.Delay</c> with a token completes on the pool when the token is cancelled.
+/// Real pooled plugin blocks and I/O-backed services cannot run under the harness; use fakes.</para></summary>
+[Experimental("RWMACHINE001")]
+public static class MachineHarness
+{
+    private enum ResumeAt
+    {
+        Cut,
+        InsideWait,
+        Later,
+    }
+
+    private sealed record Baseline(
+        MachineDriveResult Drive, IReadOnlyList<string> Events, string Outcome, string FinalImage, string EffectsAtEnd);
+
+    /// <summary>Runs the scenario once without a break, and then again for every persist point of that run: after every applied input, which includes the point after a leaf is
+    /// started and before its block runs, where a process can crash in the middle of a leaf. Each time the run is driven to the cut, its image written to JSON, everything else
+    /// dropped, a fresh process booted (the program lowered again, a new block registry, helper resolver, runner, policy, service provider and core) and the run driven to its end from the image alone.
+    /// <para>Every cut is resumed at the instant it was cut. A cut that the continuous run follows with a wait is also resumed at an instant strictly inside that wait, and a crash in the middle
+    /// of a leaf, when the rest of the run moves the clock no further, is also resumed one second later (or half the time left to the run's deadline when that is less), so state that depends on
+    /// the time of the cut and lives outside the image is found.</para>
+    /// <para>A resumed run must end as the continuous run did: the same outcome, the same events as canonical JSON, the same final image, and every block's effects counted as often.
+    /// At a crash in the middle of an idempotent leaf the events differ in exactly two ways: one NodeStarted with Recovered set follows the one the crashed process emitted, and the
+    /// NodeFinished of that visit starts at the resume instant, with its duration taken from it, because recovery restarts the leaf's step clock; when the resume is later, every later
+    /// event moves by the same time. A leaf that is not idempotent must not run again: the resumed events must be exactly what the reference core emits for that image, the run must end
+    /// Failed with block_not_idempotent_during_recovery, the final image must equal the reference core's, and the effects must stay what they were at the cut.</para></summary>
+    /// <exception cref="MachineHarnessException">A resumed run differs from the continuous one.</exception>
+    /// <exception cref="MachineDriverException">The run does not end within <see cref="MachineDriverOptions.MaxSteps"/> decisions.</exception>
+    public static Task<MachineCutReport> CutAnywhereAsync(MachineScenario scenario, MachineDriverOptions? options = null) =>
+        CutAnywhereAsync(scenario, MachineCoreAdapter.Factory, options);
+
+    /// <summary>Runs the scenario on the machine and on the 1.x executor and compares how the run ended, its attempts, its result outputs, and its node-level history for every attempt: the steps
+    /// (node, block type, status, inputs, outputs, error message, error JSON) and the log entries, in order. A difference the caller knows to be intended is named in
+    /// <paramref name="intended"/> with what each side must show; one the machine does not show, one 1.x does not show, and one that shows no difference are all refused.
+    /// <para>1.x runs with Polly's retry randomizer fixed at 0.5, so its jittered retry delays are repeatable; the machine applies the un-jittered delay. A program whose run deadline falls between the
+    /// jittered and the un-jittered schedule therefore differs from 1.x and must name that difference. A program in which the run's deadline cancels a 1.x retry delay, or a 1.x durable sleep
+    /// (<c>WorkflowSleepRunner</c> waits with <c>Task.Delay</c> and a token), has an undefined 1.x result under the harness, because that cancellation completes on the thread pool; such a program is left out of the differential.</para></summary>
+    /// <exception cref="MachineHarnessException">The machine differs from 1.x in a way no intended difference states exactly.</exception>
+    public static Task<MachineDifferentialReport> DifferentialAsync(MachineScenario scenario, IReadOnlyList<MachineIntendedDifference>? intended = null) =>
+        DifferentialAsync(scenario, MachineCoreAdapter.Factory, intended);
+
+    internal static async Task<MachineCutReport> CutAnywhereAsync(MachineScenario scenario, Func<IMachineCore> core, MachineDriverOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(scenario);
+        options ??= new MachineDriverOptions();
+        var world = scenario.Create();
+        var first = Begin(world, options, core, null, 0);
+        first.Start(world.Start);
+        var continuous = await first.ContinueAsync(null, CancellationToken.None).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The continuous run was not asked to stop.");
+        var baseline = new Baseline(
+            continuous, MachineCanonical.Events(continuous.Events), MachineCanonical.Outcome(continuous.Outcome), MachineCanonical.Image(continuous.Image), Effects(world));
+        var crashCuts = 0;
+        var resumes = 0;
+        var skipped = 0;
+
+        for (var cut = 0; cut < continuous.Steps.Count; cut++)
+        {
+            var step = continuous.Steps[cut];
+            var crashed = step.Image.Pending is RunImageStarted;
+            var variants = new List<(ResumeAt Kind, DateTimeOffset At)> { (ResumeAt.Cut, step.At) };
+            if (!crashed && first.Waits.TryGetValue(cut, out var wait) && wait.Wake - wait.Now >= TimeSpan.FromTicks(2))
+                variants.Add((ResumeAt.InsideWait, wait.Now + (wait.Wake - wait.Now) / 2));
+            if (crashed)
+            {
+                crashCuts++;
+                if (LaterBy(step, continuous) is { } later)
+                    variants.Add((ResumeAt.Later, step.At + later));
+                else
+                    skipped++;
+            }
+
+            foreach (var (kind, at) in variants)
+            {
+                await CheckAsync(scenario, options, core, baseline, cut, kind, at).ConfigureAwait(false);
+                resumes++;
+            }
+        }
+
+        return new MachineCutReport(scenario.Name, continuous.Steps.Count, crashCuts, continuous.Events.Count, resumes, skipped);
+    }
+
+    private static TimeSpan? LaterBy(MachineDriveStep step, MachineDriveResult continuous)
+    {
+        if (continuous.Outcome is TimedOut)
+            return null;
+        var later = TimeSpan.FromSeconds(1);
+        if (step.Image.Clock.Deadline is { } deadline)
+            later = TimeSpan.FromTicks(Math.Min(later.Ticks, (deadline - continuous.Steps[^1].At).Ticks / 2));
+        return later > TimeSpan.Zero ? later : null;
+    }
+
+    private static async Task CheckAsync(
+        MachineScenario scenario, MachineDriverOptions options, Func<IMachineCore> core, Baseline baseline, int cut, ResumeAt kind, DateTimeOffset resumeAt)
+    {
+        var continuous = baseline.Drive;
+        var step = continuous.Steps[cut];
+        var how = kind switch
+        {
+            ResumeAt.Cut => "at the cut instant",
+            ResumeAt.InsideWait => $"at {resumeAt:O}, inside the wait that follows the cut",
+            _ => $"at {resumeAt:O}, after the cut",
+        };
+        var where = $"scenario '{scenario.Name}', cut {cut} of {continuous.Steps.Count - 1}, after {Describe(step)}, resumed {how}";
+        var cutWorld = scenario.Create();
+        var prefix = Begin(cutWorld, options, core, null, 0);
+        prefix.Start(cutWorld.Start);
+        MachineDriveResult? early;
+        try
+        {
+            early = await prefix.ContinueAsync(cut, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not MachineHarnessException)
+        {
+            throw Fail(scenario, cut, $"{where}: running to the cut threw {ex.GetType().Name}: {ex.Message}", ex);
+        }
+
+        if (early is not null)
+            throw Fail(scenario, cut, $"{where}: the run ended before this cut, which the continuous run reached.", null);
+        var cumulative = continuous.Steps.Take(cut + 1).Sum(applied => applied.Events.Count);
+        var prefixEvents = MachineCanonical.Events(prefix.Events);
+        if (!prefixEvents.SequenceEqual(baseline.Events.Take(cumulative)))
+            throw Fail(scenario, cut, $"{where}: the events up to the cut differ from the continuous run's.\n{Diff(baseline.Events.Take(cumulative).ToList(), prefixEvents)}", null);
+
+        var json = RunImageSerializer.Serialize(prefix.Image).Utf8Json;
+        var image = RunImageSerializer.Deserialize(json);
+        if (!RunImageSerializer.Serialize(image).Utf8Json.AsSpan().SequenceEqual(json))
+            throw Fail(scenario, cut, $"{where}: the image does not write the same JSON after it is read back.", null);
+
+        var effectsAtCut = Effects(cutWorld);
+        var cutAt = cutWorld.Clock.GetUtcNow();
+        if (resumeAt > cutAt)
+            cutWorld.Clock.SetUtcNow(resumeAt);
+        var resumed = Begin(cutWorld, options, core, image, cut + 1);
+        MachineDriveResult? result;
+        try
+        {
+            result = await resumed.ContinueAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not MachineHarnessException and not MachineDriverException)
+        {
+            throw Fail(scenario, cut, $"{where}: resuming threw {ex.GetType().Name}: {ex.Message}", ex);
+        }
+
+        IReadOnlyList<string> actualEvents = MachineCanonical.Events(prefix.Events.Concat(resumed.Events));
+        var actualEffects = Effects(cutWorld);
+        var actualOutcome = MachineCanonical.Outcome(result!.Outcome);
+        var actualImage = MachineCanonical.Image(result.Image);
+        if (image.Pending is not RunImageStarted pendingStart)
+        {
+            Same(scenario, cut, where, "outcome", [baseline.Outcome], [actualOutcome]);
+            Same(scenario, cut, where, "events", baseline.Events, actualEvents);
+            Same(scenario, cut, where, "final image", [baseline.FinalImage], [actualImage]);
+            Same(scenario, cut, where, "effects", [baseline.EffectsAtEnd], [actualEffects]);
+            return;
+        }
+
+        var pending = pendingStart.Node.ToMachine();
+        var leaf = resumed.Process.Program.LeafOf(pending)
+            ?? throw Fail(scenario, cut, $"{where}: the image says '{pending}' is running, and the program has no such leaf.", null);
+        var idempotent = resumed.Process.Policy.Blocks.TryGetValue(leaf.BlockTypeId, out var facts) && facts.IsIdempotent;
+        var delta = resumeAt - cutAt;
+        if (idempotent)
+        {
+            var crash = where + $" (crash in the middle of idempotent leaf '{pending}')";
+            var started = step.Events.OfType<NodeStarted>().Last();
+            var adjusted = false;
+            var tail = continuous.Events.Skip(cumulative).Select(later =>
+            {
+                var moved = Shift(later, delta);
+                if (adjusted || moved is not NodeFinished finished || finished.Node != pending)
+                    return moved;
+                adjusted = true;
+                return finished with { StartedAt = resumeAt, DurationMs = (long)(finished.EndedAt - resumeAt).TotalMilliseconds };
+            });
+            var expectedTyped = continuous.Events.Take(cumulative).Append(Shift(started, delta) with { Recovered = true }).Concat(tail).ToList();
+            var expected = MachineCanonical.Events(expectedTyped);
+            Same(scenario, cut, crash, "outcome", [baseline.Outcome], [actualOutcome]);
+            Same(scenario, cut, crash, "events", expected, actualEvents);
+            var failedAt = continuous.Events.Skip(cumulative).OfType<NodeFinished>().GroupBy(finished => finished.Node.NodeId).ToDictionary(group => group.Key, group => group.Last().At);
+            Same(scenario, cut, crash, "final image", [MachineCanonical.Image(ShiftedImage(continuous.Image, image, delta, failedAt))], [actualImage]);
+            Same(scenario, cut, crash, "effects", [baseline.EffectsAtEnd], [actualEffects]);
+            return;
+        }
+
+        var refused = where + $" (crash in the middle of leaf '{pending}', which is not idempotent)";
+        if (result.Outcome is not Failed { Failure: { } failure } || failure.Code != WorkflowRunRecoverySweep.NotIdempotentReason || failure.NodeId != pending.NodeId)
+            throw Fail(scenario, cut, $"{refused}: the run must end Failed with {WorkflowRunRecoverySweep.NotIdempotentReason} at '{pending.NodeId}', and it ended {actualOutcome}.", null);
+        if (resumed.Events.OfType<NodeStarted>().Any() || resumed.Events.OfType<NodeFinished>().Any())
+            throw Fail(scenario, cut, $"{refused}: the resumed run started or finished a leaf, and a block that is not idempotent must not run again.", null);
+        var message = $"{WorkflowRunRecoverySweep.NotIdempotentReason}: {pending.NodeId}";
+        var expectedEnd = new RunFinished(
+            resumeAt, image.Clock.Attempt, WorkflowExecutionStatus.Failed, message,
+            new MachineFailure(WorkflowRunRecoverySweep.NotIdempotentReason, null, message, pending.NodeId, leaf.BlockTypeId, "NotIdempotentRecovery"), null, false, null);
+        var expectedImage = image with
+        {
+            LiveValues = [],
+            Skipped = [],
+            LeafStates = [],
+            Frames = [],
+            Handlers = [],
+            Pending = new RunImageNotPending(),
+            Ending = new RunImageEnding(
+                RunImageEndingKind.Failed,
+                new RunImageFailure(WorkflowRunRecoverySweep.NotIdempotentReason, null, message, pending.NodeId, leaf.BlockTypeId, "NotIdempotentRecovery")),
+        };
+        Same(scenario, cut, refused, "events", baseline.Events.Take(cumulative).Append(MachineCanonical.Json(expectedEnd)).ToList(), actualEvents);
+        Same(scenario, cut, refused, "final image", [MachineCanonical.Image(expectedImage)], [actualImage]);
+        Same(scenario, cut, refused, "effects", [effectsAtCut], [actualEffects]);
+    }
+
+    private static RunImage ShiftedImage(RunImage final, RunImage atCut, TimeSpan by, IReadOnlyDictionary<string, DateTimeOffset> failedAt)
+    {
+        if (by == TimeSpan.Zero)
+            return final;
+        var clock = final.Clock.Attempt == atCut.Clock.Attempt
+            ? final.Clock
+            : final.Clock with { Deadline = final.Clock.Deadline + by, AttemptNotBefore = final.Clock.AttemptNotBefore + by };
+        var values = final.LiveValues.Select(value => value.Output == "_error" && failedAt.TryGetValue(value.Node.ToMachine().NodeId, out var at)
+            ? value with { Value = Element(MovedClock(value.Value.GetRawText(), at, by)) }
+            : value).ToList();
+        return final with { Clock = clock, LiveValues = values };
+    }
+
+    private static System.Text.Json.JsonElement Element(string json)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static string MovedClock(string text, DateTimeOffset at, TimeSpan by)
+    {
+        var before = System.Text.Json.JsonSerializer.Serialize(at).Trim('"');
+        var after = System.Text.Json.JsonSerializer.Serialize(at + by).Trim('"');
+        const string Escaped = "\\u002B";
+        return text.Replace(before.Replace("+", Escaped, StringComparison.Ordinal), after.Replace("+", Escaped, StringComparison.Ordinal), StringComparison.Ordinal)
+            .Replace(before, after, StringComparison.Ordinal);
+    }
+
+    private static T Shift<T>(T machineEvent, TimeSpan by) where T : MachineEvent => (T)MoveInTime(machineEvent, by);
+
+    private static MachineEvent MoveInTime(MachineEvent machineEvent, TimeSpan by) => by == TimeSpan.Zero ? machineEvent : machineEvent switch
+    {
+        RunStarted started => started with { At = started.At + by, Deadline = started.Deadline + by, NotBefore = started.NotBefore + by },
+        NodeStarted started => started with { At = started.At + by },
+        NodeLogged logged => logged with { At = logged.At + by },
+        NodeWaiting waiting => waiting with { At = waiting.At + by },
+        NodeWoke woke => woke with { At = woke.At + by },
+        NodeFinished finished => finished with
+        {
+            At = finished.At + by,
+            StartedAt = finished.StartedAt + by,
+            EndedAt = finished.EndedAt + by,
+            Error = finished.Error is { } note ? note with { ErrorJson = MovedClock(note.ErrorJson, finished.At, by) } : null,
+            Outputs = finished.Outputs?.ToDictionary(
+                entry => entry.Key, entry => entry.Key == "_error" ? Element(MovedClock(entry.Value.GetRawText(), finished.At, by)) : entry.Value),
+        },
+        RunFinished finished => finished with { At = finished.At + by, NextAttemptNotBefore = finished.NextAttemptNotBefore + by },
+        _ => throw new InvalidOperationException($"The harness does not know how to move a {machineEvent.GetType().Name} in time."),
+    };
+
+    internal static async Task<MachineDifferentialReport> DifferentialAsync(
+        MachineScenario scenario, Func<IMachineCore> core, IReadOnlyList<MachineIntendedDifference>? intended)
+    {
+        ArgumentNullException.ThrowIfNull(scenario);
+        intended ??= [];
+        foreach (var difference in intended)
+        {
+            if ((difference.Facet is MachineDifferenceFacet.Outcome or MachineDifferenceFacet.Message) != (difference.Node is null))
+                throw new ArgumentException($"The intended difference '{difference.Name}' must name a node for steps and log, and none for the outcome and the message.", nameof(intended));
+        }
+
+        var machineWorld = scenario.Create();
+        var run = Begin(machineWorld, new MachineDriverOptions(), core, null, 0);
+        run.Start(machineWorld.Start);
+        var machine = await run.ContinueAsync(null, CancellationToken.None).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The machine run was not asked to stop.");
+        var oneX = await MachineOneXRunner.RunAsync(scenario.Create()).ConfigureAwait(false);
+        var maxBytes = machineWorld.Options.MaxPayloadValueBytes;
+        var machineAttempts = machine.Events.Select(machineEvent => machineEvent.Attempt).Distinct().Count();
+        var attempts = Math.Max(machineAttempts, oneX.Attempts.Count);
+        var applied = new List<string>();
+
+        var oneXOutcome = MachineCanonical.OneXOutcome(oneX);
+        Facet(scenario, MachineDifferenceFacet.Outcome, intended, applied,
+            [new MachineHistory.HistoryLine("", $"{oneXOutcome.Text} in {oneX.Attempts.Count} attempt(s)")],
+            [new MachineHistory.HistoryLine("", $"{MachineCanonical.Outcome(machine.Outcome, oneXOutcome.NamesNode)} in {machineAttempts} attempt(s)")]);
+
+        var expectedSteps = new List<MachineHistory.HistoryLine>();
+        var actualSteps = new List<MachineHistory.HistoryLine>();
+        var expectedLog = new List<MachineHistory.HistoryLine>();
+        var actualLog = new List<MachineHistory.HistoryLine>();
+        for (var number = 1; number <= attempts; number++)
+        {
+            var label = $"attempt {number}: ";
+            var attempt = oneX.Attempts.FirstOrDefault(candidate => candidate.Number == number);
+            if (attempt is not null)
+            {
+                expectedSteps.AddRange(MachineHistory.StepLines(attempt).Select(line => line with { Text = label + line.Text }));
+                expectedLog.AddRange(MachineHistory.LogLines(attempt).Select(line => line with { Text = label + line.Text }));
+            }
+
+            actualSteps.AddRange(MachineHistory.StepLines(machine.Events, number, maxBytes).Select(line => line with { Text = label + line.Text }));
+            actualLog.AddRange(MachineHistory.LogLines(machine.Events, number).Select(line => line with { Text = label + line.Text }));
+        }
+
+        var expectedMessages = new List<MachineHistory.HistoryLine>();
+        var actualMessages = new List<MachineHistory.HistoryLine>();
+        for (var number = 1; number <= attempts; number++)
+        {
+            var journalled = oneX.Attempts.FirstOrDefault(candidate => candidate.Number == number)?.Ending?.JournalMessage;
+            var finished = machine.Events.OfType<RunFinished>().FirstOrDefault(ending => ending.Attempt == number);
+            expectedMessages.Add(new MachineHistory.HistoryLine("", $"attempt {number}: {journalled ?? "<none>"}"));
+            actualMessages.Add(new MachineHistory.HistoryLine("", $"attempt {number}: {finished?.Message ?? "<none>"}"));
+        }
+
+        Facet(scenario, MachineDifferenceFacet.Message, intended, applied, expectedMessages, actualMessages);
+        Facet(scenario, MachineDifferenceFacet.Steps, intended, applied, expectedSteps, actualSteps);
+        Facet(scenario, MachineDifferenceFacet.Log, intended, applied, expectedLog, actualLog);
+        return new MachineDifferentialReport(scenario.Name, attempts, actualSteps.Count, applied);
+    }
+
+    private static void Facet(
+        MachineScenario scenario, MachineDifferenceFacet facet, IReadOnlyList<MachineIntendedDifference> intended, List<string> applied,
+        IReadOnlyList<MachineHistory.HistoryLine> oneX, IReadOnlyList<MachineHistory.HistoryLine> machine)
+    {
+        var named = intended.Where(difference => difference.Facet == facet).ToList();
+        foreach (var difference in named)
+        {
+            var node = difference.Node ?? "";
+            var shownByMachine = machine.Where(line => line.Node == node).Select(line => line.Text).ToList();
+            var shownByOneX = oneX.Where(line => line.Node == node).Select(line => line.Text).ToList();
+            if (shownByMachine.SequenceEqual(shownByOneX))
+                throw new MachineHarnessException(
+                    MachineHarnessFailure.StaleIntendedDifference, scenario.Name, null,
+                    $"scenario '{scenario.Name}': the intended difference '{difference.Name}' says the {facet} of '{node}' differ from 1.x, and they do not. Remove it.");
+            if (!shownByMachine.SequenceEqual(difference.MachineShows))
+                throw new MachineHarnessException(
+                    MachineHarnessFailure.IntendedDifferenceNotShown, scenario.Name, null,
+                    $"scenario '{scenario.Name}': the machine does not show what '{difference.Name}' says for the {facet} of '{node}'.\n{Diff(difference.MachineShows, shownByMachine, "intended", "machine")}");
+            if (!shownByOneX.SequenceEqual(difference.OneXShows))
+                throw new MachineHarnessException(
+                    MachineHarnessFailure.IntendedDifferenceNotShown, scenario.Name, null,
+                    $"scenario '{scenario.Name}': 1.x does not show what '{difference.Name}' says for the {facet} of '{node}'.\n{Diff(difference.OneXShows, shownByOneX, "intended", "1.x")}");
+            applied.Add(difference.Name);
+        }
+
+        var nodes = named.Select(difference => difference.Node ?? "").ToHashSet(StringComparer.Ordinal);
+        var left = oneX.Where(line => !nodes.Contains(line.Node)).Select(line => line.Text).ToList();
+        var right = machine.Where(line => !nodes.Contains(line.Node)).Select(line => line.Text).ToList();
+        if (!left.SequenceEqual(right))
+            throw new MachineHarnessException(
+                MachineHarnessFailure.DifferentialMismatch, scenario.Name, null,
+                $"scenario '{scenario.Name}': the {facet} of the machine differ from 1.x{(named.Count == 0 ? ". If the difference is intended, name it in MachineIntendedDifference." : $" beyond what {string.Join(", ", named.Select(difference => $"'{difference.Name}'").Distinct())} state.")}\n{Diff(left, right, "1.x", "machine")}");
+    }
+
+    private static string Effects(MachineWorld world) => world.Ledger is null ? "-" : MachineCanonical.Json(world.Ledger.EffectCounts());
+
+    private static string Describe(MachineDriveStep step) => step.Input switch
+    {
+        null => "the start",
+        LeafStarted started => $"LeafStarted({started.Node})",
+        var input => input.GetType().Name,
+    };
+
+    private static void Same(MachineScenario scenario, int cut, string where, string what, IReadOnlyList<string> expected, IReadOnlyList<string> actual)
+    {
+        if (!expected.SequenceEqual(actual))
+            throw Fail(scenario, cut, $"{where}: the resumed run's {what} differ from the continuous run's.\n{Diff(expected, actual)}", null);
+    }
+
+    private static MachineHarnessException Fail(MachineScenario scenario, int cut, string message, Exception? inner) =>
+        new(MachineHarnessFailure.CutMismatch, scenario.Name, cut, message, inner);
+
+    private static string Diff(IReadOnlyList<string> expected, IReadOnlyList<string> actual, string left = "continuous", string right = "resumed")
+    {
+        var common = 0;
+        while (common < expected.Count && common < actual.Count && expected[common] == actual[common])
+            common++;
+        var text = new StringBuilder();
+        text.Append($"first difference at line {common} ({left} has {expected.Count} lines, {right} has {actual.Count}):");
+        text.Append($"\n  {left}: {(common < expected.Count ? expected[common] : "<end>")}");
+        text.Append($"\n  {right}: {(common < actual.Count ? actual[common] : "<end>")}");
+        return text.ToString();
+    }
+}
