@@ -21,7 +21,7 @@ public enum MachineDifferenceFacet
     /// <summary>The log entries of every attempt.</summary>
     Log,
 
-    /// <summary>The message each attempt's run ending carries, where 1.x writes one into its journal.</summary>
+    /// <summary>The message each attempt's run ending carries, or none, on each side.</summary>
     Message,
 }
 

@@ -29,7 +29,7 @@ public sealed class MachineWorld
     /// <param name="services">Builds the service provider of one process; defaults to a provider that holds no service.</param>
     /// <param name="ledger">The effects of the recording blocks, when the world uses them.</param>
     /// <param name="sandbox">The sandbox the leaf runner hands to blocks.</param>
-    /// <param name="cancellation">The token whose cancellation stands for the caller cancelling the run: the reference driver applies <see cref="Cancel"/> and the 1.x walk is cancelled by it. A block of the world cancels the source it came from.</param>
+    /// <param name="cancellation">The token whose cancellation stands for the caller cancelling the run: the reference driver applies <see cref="Cancel"/> and the 1.x walk is cancelled by it. A block of the world cancels the source it came from. The scenario factory must create a fresh source on every <c>Create()</c>, because a cancelled source stays cancelled.</param>
     public MachineWorld(
         MachineCompiledWorkflow compiled, Func<IWorkflowBlocks> blocks, FakeTimeProvider clock, MachineRunStart start,
         Func<TimeProvider, WorkflowGraphExecutorOptions>? options = null, Func<IHelperResolver>? helpers = null, Func<IServiceProvider>? services = null,

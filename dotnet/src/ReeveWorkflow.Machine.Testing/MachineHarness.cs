@@ -320,11 +320,12 @@ public static class MachineHarness
 
         var expectedMessages = new List<MachineHistory.HistoryLine>();
         var actualMessages = new List<MachineHistory.HistoryLine>();
-        foreach (var attempt in oneX.Attempts.Where(candidate => candidate.Ending?.JournalMessage is not null))
+        for (var number = 1; number <= attempts; number++)
         {
-            var finished = machine.Events.OfType<RunFinished>().FirstOrDefault(ending => ending.Attempt == attempt.Number);
-            expectedMessages.Add(new MachineHistory.HistoryLine("", $"attempt {attempt.Number}: {attempt.Ending!.JournalMessage}"));
-            actualMessages.Add(new MachineHistory.HistoryLine("", $"attempt {attempt.Number}: {finished?.Message ?? "<none>"}"));
+            var journalled = oneX.Attempts.FirstOrDefault(candidate => candidate.Number == number)?.Ending?.JournalMessage;
+            var finished = machine.Events.OfType<RunFinished>().FirstOrDefault(ending => ending.Attempt == number);
+            expectedMessages.Add(new MachineHistory.HistoryLine("", $"attempt {number}: {journalled ?? "<none>"}"));
+            actualMessages.Add(new MachineHistory.HistoryLine("", $"attempt {number}: {finished?.Message ?? "<none>"}"));
         }
 
         Facet(scenario, MachineDifferenceFacet.Message, intended, applied, expectedMessages, actualMessages);

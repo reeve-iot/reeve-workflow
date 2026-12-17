@@ -63,6 +63,8 @@ internal static class MachineCanonical
                 return JsonValue.Create(choice.ToString());
             case MachineNodePath path:
                 return JsonValue.Create(path.ToString());
+            case double or float when !double.IsFinite(Convert.ToDouble(value, CultureInfo.InvariantCulture)):
+                return JsonValue.Create(Convert.ToDouble(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture));
             case var number when number.GetType().IsPrimitive || number is decimal:
                 return JsonSerializer.SerializeToNode(number, number.GetType());
         }
