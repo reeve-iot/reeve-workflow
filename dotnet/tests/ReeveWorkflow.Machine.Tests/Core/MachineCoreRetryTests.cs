@@ -4,6 +4,7 @@ using Polly.Retry;
 using ReeveWorkflow.Core.Model;
 using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
 
+using ReeveWorkflow.Machine.Testing;
 namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineCoreRetryTests
@@ -16,15 +17,15 @@ public sealed class MachineCoreRetryTests
         Configure(node, config);
     };
 
-    private static async Task<(OneXResult OneX, DriveResult Machine, CoreWorld World, CoreWorld Seen)> BothAsync(
-        Action<ScriptState> script, Action<WorkflowNodeDefinition> tune, bool idempotent = true, TimeSpan advance = default)
+    private static async Task<(MachineOneXRun OneX, MachineDriveResult Machine, CoreWorld World, CoreWorld Seen)> BothAsync(
+        Action<RecordingLedger> script, Action<WorkflowNodeDefinition> tune, bool idempotent = true)
     {
         var seen = Chain(["a", "b", "c"], tune, idempotent: idempotent);
         script(seen.State);
-        var oneX = await OneX.RunAsync(seen, advance);
+        var oneX = await MachineOneXRunner.RunAsync(seen.World);
         var world = Chain(["a", "b", "c"], tune, idempotent: idempotent);
         script(world.State);
-        var machine = await CoreDrive.RunAsync(world, world.Begin());
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
         return (oneX, machine, world, seen);
     }
 
@@ -37,7 +38,7 @@ public sealed class MachineCoreRetryTests
 
         CoreComparison.ShouldAgree(oneX, machine);
         world.State.CallsOf("b").Should().Be(3).And.Be(seen.State.CallsOf("b"));
-        CoreComparison.Log(machine.Events).Should().Contain("b|Warning|Retrying block 'Script' (attempt 1/3) due to: net");
+        MachineHistory.Log(machine.Events, 1).Should().Contain("b|Warning|Retrying block 'Script' (attempt 1/3) due to: net");
     }
 
     [Fact]
@@ -86,19 +87,18 @@ public sealed class MachineCoreRetryTests
             state => state.Throw("b", _ => new HttpRequestException("net")),
             Node("b", NodeErrorPolicy.Skip, ("retryCount", 2)), idempotent: false);
 
-        CoreComparison.Log(machine.Events).Should().Equal(CoreComparison.Log(oneX)).And.Contain(entry => entry.Contains("Retry count 2 is not used"));
+        MachineHistory.Log(machine.Events, 1).Should().Equal(MachineHistory.Log(oneX.Attempts[0])).And.Contain(entry => entry.Contains("Retry count 2 is not used"));
     }
 
     [Fact]
     public async Task A_node_timeout_is_a_failure_with_the_text_of_the_1x_timeout()
     {
         var (oneX, machine, world, _) = await BothAsync(
-            state => state.Hang("b"), Node("b", NodeErrorPolicy.FailWorkflow, ("timeoutSeconds", 5), ("retryEnabled", false)),
-            advance: TimeSpan.FromSeconds(5));
+            state => state.Hang("b"), Node("b", NodeErrorPolicy.FailWorkflow, ("timeoutSeconds", 5), ("retryEnabled", false)));
 
         CoreComparison.ShouldAgree(oneX, machine);
         world.State.CallsOf("b").Should().Be(1);
-        oneX.Failure!.InnerException!.GetType().Name.Should().Be(machine.Outcome.Should().BeOfType<Failed>().Subject.Failure.ExceptionType);
+        oneX.Last.Failure!.InnerException!.GetType().Name.Should().Be(machine.Outcome.Should().BeOfType<Failed>().Subject.Failure.ExceptionType);
     }
 
     [Fact]
@@ -106,8 +106,7 @@ public sealed class MachineCoreRetryTests
     {
         var (oneX, machine, world, seen) = await BothAsync(
             state => state.Hang("b"),
-            Node("b", NodeErrorPolicy.Skip, ("timeoutSeconds", 5), ("retryCount", 2), ("retryBackoffSeconds", 0)),
-            advance: TimeSpan.FromSeconds(5));
+            Node("b", NodeErrorPolicy.Skip, ("timeoutSeconds", 5), ("retryCount", 2), ("retryBackoffSeconds", 0)));
 
         CoreComparison.ShouldAgree(oneX, machine);
         world.State.CallsOf("b").Should().Be(3).And.Be(seen.State.CallsOf("b"));
@@ -119,7 +118,7 @@ public sealed class MachineCoreRetryTests
         var world = Chain(["a", "b", "c"], Node("b", NodeErrorPolicy.ContinueWithDefault, ("retryCount", 1), ("retryBackoffSeconds", 0)));
         world.State.Throw("b", _ => new TaskCanceledException("the block's own client timed out"));
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin());
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
         world.State.CallsOf("b").Should().Be(2);
         machine.Outcome.Should().BeOfType<Completed>();

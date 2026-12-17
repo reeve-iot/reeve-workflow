@@ -13,6 +13,7 @@
     <Project Path="src/ReeveWorkflow.Npgsql/ReeveWorkflow.Npgsql.csproj" />
     <Project Path="src/ReeveWorkflow.Blocks/ReeveWorkflow.Blocks.csproj" />
     <Project Path="src/ReeveWorkflow.Machine/ReeveWorkflow.Machine.csproj" />
+    <Project Path="src/ReeveWorkflow.Machine.Testing/ReeveWorkflow.Machine.Testing.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ReeveWorkflow.Core.Tests/ReeveWorkflow.Core.Tests.csproj" />

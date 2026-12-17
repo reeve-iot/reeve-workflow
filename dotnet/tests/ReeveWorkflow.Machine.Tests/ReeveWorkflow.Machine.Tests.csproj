@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ReeveWorkflow.Machine\ReeveWorkflow.Machine.csproj" />
+    <ProjectReference Include="..\..\src\ReeveWorkflow.Machine.Testing\ReeveWorkflow.Machine.Testing.csproj" />
     <ProjectReference Include="..\..\src\ReeveWorkflow.Blocks\ReeveWorkflow.Blocks.csproj" />
     <ProjectReference Include="..\ReeveWorkflow.Machine.Probe\ReeveWorkflow.Machine.Probe.csproj" />
   </ItemGroup>

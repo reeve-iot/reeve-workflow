@@ -16,6 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ReeveWorkflow.Machine.Testing" />
     <InternalsVisibleTo Include="ReeveWorkflow.Machine.Tests" />
   </ItemGroup>
 

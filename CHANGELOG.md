@@ -2,7 +2,7 @@
 
 All notable changes to Reeve Workflow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and thirteen NuGet packages carry one
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and fourteen NuGet packages carry one
 version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
@@ -68,6 +68,38 @@ version number. Removing or renaming a public member is a major change.
   `machine_block_not_registered`. A leaf failure carries its own code: `machine_block_suspends` for a block that asks to suspend, which ends the run and is never attempted again, and `wait_timed_out` for a wait past its timeout. A failure 1.x never retries at run level (a definition the engine cannot run) is not retried here either.
   `RunImage` gains `Ending`, `Run` (the run's timeout and retry policy), the start time of a started leaf and of a leaf's
   first attempt; the reader refuses an image that lacks any of them.
+- `ReeveWorkflow.Machine.Testing`, an experimental package (`RWMACHINE001`) for tests of the machine core; it takes no test
+  framework and persists, owns and wakes nothing. `MachineWorld` holds a compiled workflow, a fake clock, the run's start and
+  factories for the block registry, the helper resolver and the service provider, which are called again for every process and for
+  the 1.x executor. `MachineReferenceDriver` runs Decide, the leaf runner and Apply in memory, moves the clock to the wake time of a
+  backoff or attempt wait, refuses a wait with no wake time (`machine_driver_wait_never_ends`) or one before the clock
+  (`machine_driver_wake_in_the_past`), and refuses a run that takes more than `MachineDriverOptions.MaxSteps` decisions
+  (`machine_driver_step_limit`). Every leaf, and every 1.x walk, runs on the calling thread: a queue-owning synchronization context is current while it
+  starts, then the harness drains the queue and, while the run has not completed, moves the fake clock to the next due timer of any kind and drains again.
+  Before the clock moves, the harness refuses the run (`machine_driver_left_the_pump`) if it has seen a callback posted or sent from another thread,
+  a world timer created, changed or disposed from another thread, the world's clock read from another thread, or the run complete on another thread after it
+  started; a run that waits with no timer due is refused (`machine_driver_leaf_stuck`, `machine_driver_one_x_stuck`). Nothing else is detected. After a
+  block's first await there is no context, so a plain await of anything that is not a world timer or a token registration (`Task.Yield`, `Task.Run`,
+  `WaitAsync`, a service that does I/O) continues on the thread pool and the result is undefined, possibly a spurious timeout; `Task.Delay` with a token
+  completes on the pool when the token is cancelled. A block run under the harness must complete synchronously, wait on the world's `TimeProvider`, or wait on
+  its own token through a registration. Real pooled plugin blocks and I/O-backed services cannot run under the harness; use fakes. A program in which the
+  run's deadline cancels a 1.x retry delay or a 1.x durable sleep has an undefined 1.x result and is left out of the differential.
+  `MachineHarness.CutAnywhereAsync` runs a `MachineScenario` once without a break and then again for every persist point (after every
+  applied input, including the point after a leaf is started and before its block runs): it writes the image to JSON, drops everything
+  else, boots a fresh process and core, and drives the run to its end from the image alone. Every cut is resumed at the instant it was
+  cut; a cut that the continuous run follows with a wait is also resumed strictly inside that wait; a crash in the middle of a leaf is
+  also resumed one second later (or half the time left to the run's deadline, and skipped when the continuous run ended at its deadline). The outcome, the events, the final image and the effects
+  each recording block counted must equal the continuous run's. At a crash in the middle of an idempotent leaf the events gain exactly one
+  `NodeStarted` with `Recovered` set, and that step starts at the resume instant (every later event moves with a later resume); a leaf that
+  is not idempotent must end the run `block_not_idempotent_during_recovery`, with the events and the final image the reference core derives
+  for that image, which is exactly one `RunFinished` with the recovery failure and no leaf started or finished, and its effects unchanged. `MachineHarness.DifferentialAsync` runs the same compiled workflow on the 1.x graph executor and
+  its run-attempt rules and compares the outcome, the number of attempts, the result outputs and, for every attempt, the steps and log
+  entries. A difference that is intended is passed by name as a `MachineIntendedDifference` that states the lines each side shows for one
+  node (or the outcome line); one the machine does not show, one 1.x does not show, and one where the two agree are refused. The wall-clock time 1.x
+  writes into an emitted error is not compared, and a failure 1.x does not name a node for is compared without the machine's node. 1.x
+  runs with Polly's retry randomizer fixed at 0.5, so its retry delays are repeatable; the machine applies the un-jittered delay, so a program whose run deadline falls between the two schedules must name the difference. A run that a block suspends ends as suspended on the 1.x side and is not attempted again. A failed check throws a
+  `MachineHarnessException` that names the scenario, the cut and the step and shows the first difference. `RecordingBlock` counts its effect in a
+  `RecordingLedger` keyed by run and node, with scripted failures, outputs and hangs. `ReeveWorkflow.Machine` makes its internals visible to it.
 
 ## [1.5.0] - 2026-12-17
 

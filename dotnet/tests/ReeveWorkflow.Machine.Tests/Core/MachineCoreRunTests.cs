@@ -3,6 +3,7 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
 
+using ReeveWorkflow.Machine.Testing;
 namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineCoreRunTests
@@ -19,7 +20,7 @@ public sealed class MachineCoreRunTests
         var retry = new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 10 };
         var image = MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 10, retry: retry), Start).Image;
         image = Running(world, image, A, Start);
-        var completed = await CoreDrive.RunLeafAsync(world, image, (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start));
+        var completed = await MachineReferenceDriver.RunLeafAsync(world.World, world.Process, image, (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start));
         image = MachineCore.Apply(world.Program, world.Policy, image, completed, Start).Image;
         var late = Start.AddSeconds(11);
 
@@ -39,7 +40,7 @@ public sealed class MachineCoreRunTests
         var world = Chain(["a", "b"]);
         world.State.Hang("a");
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin(timeoutSeconds: 10));
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 10));
 
         machine.Outcome.Should().Be(new TimedOut(10));
         machine.Events.OfType<NodeFinished>().Should().BeEmpty();
@@ -53,7 +54,7 @@ public sealed class MachineCoreRunTests
         var world = Chain(["a"], node => Configure(node, ("timeoutSeconds", 5)));
         world.State.Hang("a");
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin(timeoutSeconds: 100));
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 100));
 
         machine.Outcome.Should().BeOfType<Failed>().Which.Failure.NodeId.Should().Be("a");
     }
@@ -64,7 +65,7 @@ public sealed class MachineCoreRunTests
         var world = Chain(["a"], node => Configure(node, ("retryCount", 1), ("retryBackoffSeconds", 20)));
         world.State.Throw("a", _ => new HttpRequestException("net"));
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin(timeoutSeconds: 10));
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 10));
 
         machine.Outcome.Should().Be(new TimedOut(10));
         world.Clock.GetUtcNow().Should().Be(Start.AddSeconds(10));
@@ -103,7 +104,7 @@ public sealed class MachineCoreRunTests
         var world = Chain(["a", "b"]);
         world.State.Throw("b", _ => new InvalidOperationException("boom"));
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin(timeoutSeconds: 60, retry: retry));
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 60, retry: retry));
 
         var second = TimeSpan.FromMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, 2));
         var third = TimeSpan.FromMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, 3));
@@ -153,7 +154,7 @@ public sealed class MachineCoreRunTests
         var world = Chain(["a"]);
         world.State.Hang("a");
 
-        var machine = await CoreDrive.RunAsync(world, world.Begin(timeoutSeconds: 10, retry: retry));
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 10, retry: retry));
 
         machine.Outcome.Should().Be(new TimedOut(10));
         machine.Events.OfType<RunStarted>().Should().ContainSingle();

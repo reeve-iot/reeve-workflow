@@ -1,6 +1,6 @@
 # NativeAOT and trimming
 
-Every NuGet package sets `IsAotCompatible`, and the repository builds them with the trim and AOT analyzer warnings as
+Every NuGet package except `ReeveWorkflow.Machine.Testing` sets `IsAotCompatible`, and the repository builds them with the trim and AOT analyzer warnings as
 errors. A host published with `PublishAot` or `PublishTrimmed` gets no warning from the packages it does not call.
 The warnings it does get name the members that need a process able to generate code at run time.
 
@@ -9,6 +9,7 @@ The warnings it does get name the members that need a process able to generate c
 | Package | In a NativeAOT process |
 | --- | --- |
 | `ReeveWorkflow.Abstractions`, `ReeveWorkflow.Core`, `ReeveWorkflow.Blocks`, `ReeveWorkflow.Machine` | Yes. The engine, the compiler, the expression language, the standard blocks and the machine program. |
+| `ReeveWorkflow.Machine.Testing` | No, and it has no need to: it is test support that compares run history by reflection. |
 | `ReeveWorkflow.AspNetCore` | Yes. The endpoints are compiled by the Request Delegate Generator and carry their own JSON metadata. |
 | `ReeveWorkflow.Npgsql`, `ReeveWorkflow.Redis`, `ReeveWorkflow.DependencyInjection` | Yes. |
 | `ReeveWorkflow.EntityFrameworkCore`, `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | No: they need dynamic code. See below. |

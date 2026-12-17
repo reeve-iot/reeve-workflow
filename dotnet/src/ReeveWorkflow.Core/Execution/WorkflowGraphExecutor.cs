@@ -431,7 +431,7 @@ public sealed class WorkflowGraphExecutor
         var key = (retries, backoffSeconds, timeoutSeconds ?? 0);
         if (_pipelines.TryGetValue(key, out var cached))
             return cached;
-        var built = BuildPipeline(retries, backoffSeconds, timeoutSeconds, _clock);
+        var built = BuildPipeline(retries, backoffSeconds, timeoutSeconds, _clock, _options.RetryRandomizer);
         return _pipelines.Count < MaxCachedPipelines ? _pipelines.GetOrAdd(key, built) : built;
     }
 
@@ -455,12 +455,12 @@ public sealed class WorkflowGraphExecutor
     }
 
     private static ResiliencePipeline<IReadOnlyDictionary<string, object?>> BuildPipeline(
-        int retries, double backoffSeconds, int? timeoutSeconds, TimeProvider clock)
+        int retries, double backoffSeconds, int? timeoutSeconds, TimeProvider clock, Func<double>? randomizer = null)
     {
         var pipelineBuilder = new ResiliencePipelineBuilder<IReadOnlyDictionary<string, object?>> { TimeProvider = clock };
         if (retries > 0)
         {
-            pipelineBuilder.AddRetry(new RetryStrategyOptions<IReadOnlyDictionary<string, object?>>
+            var retry = new RetryStrategyOptions<IReadOnlyDictionary<string, object?>>
             {
                 ShouldHandle = args => new ValueTask<bool>(args.Outcome.Exception switch
                 {
@@ -483,7 +483,10 @@ public sealed class WorkflowGraphExecutor
                     }
                     return default;
                 }
-            });
+            };
+            if (randomizer is not null)
+                retry.Randomizer = randomizer;
+            pipelineBuilder.AddRetry(retry);
         }
 
         if (timeoutSeconds is { } deadlineSeconds)
@@ -808,6 +811,15 @@ public sealed class WorkflowGraphExecutorOptions
     /// walk. Null is the system clock. A parked sleep is not on it: the waker wakes that against the store's clock, and
     /// a parked condition reads <c>${now}</c> there too.</summary>
     public TimeProvider? TimeProvider { get; init; }
+
+    internal Func<double>? RetryRandomizer { get; private set; }
+
+    internal WorkflowGraphExecutorOptions WithRetryRandomizer(Func<double> randomizer)
+    {
+        var copy = (WorkflowGraphExecutorOptions)MemberwiseClone();
+        copy.RetryRandomizer = randomizer;
+        return copy;
+    }
 
     /// <summary>The walk's options as a deployment's settings state them. One mapping and one only: a second
     /// copy of a rule like <see cref="RetryOnlyIdempotentBlocks"/> is a second place an answer can go missing,
