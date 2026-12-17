@@ -58,7 +58,8 @@ public static class MachineLowering
             RefuseReadsOfUnwrittenValues(output, MachineReads.OfOutputs([output], parameterNodes), written);
         instructions.Add(new MachineEnd(outputNodes, endReads));
 
-        return new MachineProgram([version], instructions, MachineLivenessAnalysis.Compute(instructions));
+        return new MachineProgram([version], instructions, MachineLivenessAnalysis.Compute(instructions),
+            root.Nodes.FirstOrDefault(node => node.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId));
     }
 
     private static bool IsBoundary(CompiledNode node) =>

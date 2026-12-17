@@ -35,7 +35,7 @@ All packages carry one version number and are MIT licensed.
 | `ReeveWorkflow.Blocks` | You want branches, loops, Try/Catch, conversions, arithmetic, JSON and an HTTP request without writing them. Opt-in; every block is replaceable by id. |
 | `ReeveWorkflow.Redis` | You run several replicas and want the run budget, fire de-duplication and the cluster signal over Redis. |
 | `ReeveWorkflow.Npgsql` | You run several replicas and want the run lock (and the leader gate derived from it) as PostgreSQL advisory locks. |
-| `ReeveWorkflow.Machine` | You want to inspect a compiled workflow as a machine program. Experimental (`RWMACHINE001`) and not wired into execution. |
+| `ReeveWorkflow.Machine` | You want to inspect a compiled workflow as a machine program, or read and write the plain-JSON image of a run's state (`reeve.run-image/1`). Experimental (`RWMACHINE001`) and not wired into execution. |
 
 ## Requirements
 

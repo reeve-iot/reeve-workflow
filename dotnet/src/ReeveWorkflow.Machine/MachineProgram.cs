@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using ReeveWorkflow.Core.Compilation;
 
 namespace ReeveWorkflow.Machine;
 
@@ -17,10 +18,14 @@ public sealed record MachineLiveness(IReadOnlyList<MachineValueKey> LiveIn, IRea
 [Experimental("RWMACHINE001")]
 public sealed class MachineProgram : IEquatable<MachineProgram>
 {
+    private readonly Dictionary<MachineNodePath, MachineLeaf> leaves;
+
     internal MachineProgram(
         IReadOnlyList<MachineProgramVersion> versions, IReadOnlyList<MachineInstruction> instructions,
-        IReadOnlyList<MachineLiveness> liveness)
+        IReadOnlyList<MachineLiveness> liveness, CompiledNode? parameterNode = null)
     {
+        ParameterNode = parameterNode;
+        leaves = instructions.OfType<MachineLeaf>().ToDictionary(leaf => leaf.Node);
         Versions = versions;
         Instructions = instructions;
         Liveness = liveness;
@@ -38,6 +43,10 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
     /// <summary>The lowercase hex SHA-256 over the versions with their dependency hashes, every instruction with what it binds, and the
     /// liveness. The same compiled workflow has the same fingerprint in every process.</summary>
     public string Fingerprint { get; }
+
+    internal CompiledNode? ParameterNode { get; }
+
+    internal MachineLeaf? LeafOf(MachineNodePath node) => leaves.GetValueOrDefault(node);
 
     public bool Equals(MachineProgram? other) =>
         other is not null && string.Equals(Fingerprint, other.Fingerprint, StringComparison.Ordinal);

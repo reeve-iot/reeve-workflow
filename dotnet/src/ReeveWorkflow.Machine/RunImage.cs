@@ -1,0 +1,232 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace ReeveWorkflow.Machine;
+
+/// <summary>The whole state of a run between two instructions, as plain data. It holds no reference to a process object, so it
+/// serializes to JSON, is read back by another process, and a run resumed from it continues as the original would. Resolved
+/// leaf inputs have no place in it: a leaf's inputs are bound again from the values below when the leaf runs. Every value is
+/// the canonical JSON the persisted-value codec writes for its port term. The image imposes no size cap.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImage
+{
+    /// <summary>The format tag of this image layout, which is the first member of its JSON.</summary>
+    public const string FormatTag = "reeve.run-image/1";
+
+    /// <summary>Always <see cref="FormatTag"/> for an image this library writes; a reader refuses any other tag.</summary>
+    public string Format { get; init; } = FormatTag;
+
+    public required Guid ExecutionId { get; init; }
+
+    public required Guid WorkflowId { get; init; }
+
+    public required Guid RootVersionId { get; init; }
+
+    /// <summary>The workflow versions the run was started with, which a later change of a workflow does not move.</summary>
+    public required IReadOnlyList<RunImagePinnedVersion> PinnedVersions { get; init; }
+
+    /// <summary>The fingerprint of the <see cref="MachineProgram"/> the image belongs to.</summary>
+    public required string ProgramFingerprint { get; init; }
+
+    /// <summary>The run's parameters by name, written through the root canvas's input node.</summary>
+    public required IReadOnlyDictionary<string, JsonElement> Parameters { get; init; }
+
+    /// <summary>The trigger that started the run, or null for a run no trigger started.</summary>
+    public RunImageTrigger? Trigger { get; init; }
+
+    public required RunImageClock Clock { get; init; }
+
+    /// <summary>The index of the instruction the run is at.</summary>
+    public required int Ip { get; init; }
+
+    /// <summary>The frames of the loops and regions the instruction pointer is inside, outermost first.</summary>
+    public required IReadOnlyList<RunImageFrame> Frames { get; init; }
+
+    /// <summary>The Try handlers that are active, outermost first.</summary>
+    public required IReadOnlyList<RunImageHandler> Handlers { get; init; }
+
+    /// <summary>The values the run holds; see <see cref="RunImageValues.Trim"/> for what an image keeps.</summary>
+    public required IReadOnlyList<RunImageLiveValue> LiveValues { get; init; }
+
+    /// <summary>The nodes whose branch did not run.</summary>
+    public required IReadOnlyList<RunImageNodePath> Skipped { get; init; }
+
+    public required RunImagePending Pending { get; init; }
+
+    /// <summary>The micro state of the leaves that carry any.</summary>
+    public required IReadOnlyList<RunImageLeafState> LeafStates { get; init; }
+}
+
+/// <summary>The trigger envelope as the persisted-value codec writes it, with the canonical spelling of the port term each payload
+/// key was written by, which a reader resolves through a <see cref="ReeveWorkflow.Core.Compilation.WorkflowTypeVocabulary"/>.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageTrigger(JsonElement Envelope, IReadOnlyDictionary<string, string> Terms);
+
+/// <summary>One workflow version a run is pinned to.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImagePinnedVersion(Guid WorkflowId, Guid VersionId);
+
+/// <summary>The times a run keeps: when it started, the absolute time it must end by, and its run attempt with the time that
+/// attempt may not start before.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageClock(DateTimeOffset StartedAt, DateTimeOffset? Deadline, int Attempt, DateTimeOffset? AttemptNotBefore);
+
+/// <summary>One step of a node path: a node id and the sub-canvas it sits in, null for the root canvas.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageSegment(string Node, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Branch = null);
+
+/// <summary>The data form of a <see cref="MachineNodePath"/>: a JSON array of segments, outermost first.</summary>
+[Experimental("RWMACHINE001")]
+[JsonConverter(typeof(RunImageNodePathConverter))]
+public sealed record RunImageNodePath(IReadOnlyList<RunImageSegment> Segments)
+{
+    /// <summary>The data form of <paramref name="path"/>.</summary>
+    public static RunImageNodePath Of(MachineNodePath path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return new RunImageNodePath([.. path.Segments.Select(segment => new RunImageSegment(segment.NodeId, segment.Branch))]);
+    }
+
+    /// <summary>The machine's path.</summary>
+    /// <exception cref="RunImageException">The path holds no segment or an empty id, which no run writes
+    /// (<see cref="RunImageRules.FormatUnknown"/>).</exception>
+    public MachineNodePath ToMachine()
+    {
+        try
+        {
+            return MachineNodePath.Of([.. Segments.Select(segment => new MachineNodeSegment(segment.Node, segment.Branch))]);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new RunImageException(RunImageRules.FormatUnknown,
+                "The run image holds a node path with no node or an empty node id. Discard the image and start the run again.", ex);
+        }
+    }
+
+    public bool Equals(RunImageNodePath? other) => other is not null && Segments.SequenceEqual(other.Segments);
+
+    public override int GetHashCode() => Segments.Aggregate(0, (hash, segment) => HashCode.Combine(hash, segment));
+}
+
+/// <summary>One value of the run state: the output <paramref name="Output"/> of the node at <paramref name="Node"/>, as the
+/// canonical JSON of its port term.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageLiveValue(RunImageNodePath Node, string Output, JsonElement Value)
+{
+    /// <summary>The live value of the output of <paramref name="node"/>.</summary>
+    public static RunImageLiveValue Of(MachineNodePath node, string output, JsonElement value) =>
+        new(RunImageNodePath.Of(node), output, value);
+
+    internal MachineValueKey Key => new(Node.ToMachine(), Output);
+}
+
+/// <summary>The data a loop or region keeps while the instruction pointer is inside it.</summary>
+[Experimental("RWMACHINE001")]
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(RunImageLoopFrame), "loop")]
+[JsonDerivedType(typeof(RunImageRegionFrame), "region")]
+public abstract record RunImageFrame
+{
+    private protected RunImageFrame(RunImageNodePath node) => Node = node;
+
+    public RunImageNodePath Node { get; }
+}
+
+/// <summary>A loop in progress: the iteration it is at, the collection it walks, the accumulators it carries and what its
+/// finished iterations produced.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageLoopFrame(
+    RunImageNodePath Node, int Index, IReadOnlyList<JsonElement> Collection,
+    IReadOnlyDictionary<string, JsonElement> Accumulators, IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> IterationOutputs)
+    : RunImageFrame(Node);
+
+/// <summary>A region in progress: the time it must end by, and its retry attempt.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageRegionFrame(RunImageNodePath Node, DateTimeOffset? Deadline, int RetryAttempt) : RunImageFrame(Node);
+
+[Experimental("RWMACHINE001")]
+[JsonConverter(typeof(RunImageHandlerPhaseConverter))]
+public enum RunImageHandlerPhase
+{
+    Body,
+    Catch,
+    Finally,
+}
+
+/// <summary>An active Try handler: the node it belongs to, and the part of it that is running.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageHandler(RunImageNodePath Node, RunImageHandlerPhase Phase);
+
+/// <summary>What the instruction at the instruction pointer has begun.</summary>
+[Experimental("RWMACHINE001")]
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(RunImageNotPending), "none")]
+[JsonDerivedType(typeof(RunImageStarted), "started")]
+[JsonDerivedType(typeof(RunImageWaiting), "waiting")]
+public abstract record RunImagePending
+{
+    private protected RunImagePending()
+    {
+    }
+}
+
+/// <summary>Nothing begun: the instruction has not started.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageNotPending : RunImagePending;
+
+/// <summary>The leaf at <see cref="Node"/> has started and has not reported an outcome.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageStarted(RunImageNodePath Node) : RunImagePending;
+
+/// <summary>The run waits for <see cref="Spec"/>, which began at <see cref="Since"/>.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageWaiting(RunImageWaitSpec Spec, DateTimeOffset Since) : RunImagePending;
+
+/// <summary>What a run waits for. Each kind may carry a timeout, measured from the moment the wait began.</summary>
+[Experimental("RWMACHINE001")]
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(RunImageWaitTrigger), "trigger")]
+[JsonDerivedType(typeof(RunImageWaitUntil), "until")]
+[JsonDerivedType(typeof(RunImageWaitRecheck), "recheck")]
+public abstract record RunImageWaitSpec
+{
+    private protected RunImageWaitSpec(TimeSpan? timeout) => Timeout = timeout;
+
+    public TimeSpan? Timeout { get; }
+}
+
+/// <summary>A wait for the trigger delivery named <paramref name="Key"/>.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageWaitTrigger(string Key, TimeSpan? Timeout = null) : RunImageWaitSpec(Timeout);
+
+/// <summary>A wait for the time <paramref name="Time"/>.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageWaitUntil(DateTimeOffset Time, TimeSpan? Timeout = null) : RunImageWaitSpec(Timeout);
+
+/// <summary>A wait that asks the leaf again every <paramref name="Interval"/> until it is satisfied or times out.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageWaitRecheck(TimeSpan Interval, TimeSpan? Timeout = null) : RunImageWaitSpec(Timeout);
+
+/// <summary>What one leaf carries between its attempts: its retry attempt, the time it may not start before, and its deadline.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageLeafState(RunImageNodePath Node, int RetryAttempt, DateTimeOffset? NotBefore, DateTimeOffset? Deadline);
+
+internal sealed class RunImageHandlerPhaseConverter() : JsonStringEnumConverter<RunImageHandlerPhase>(null, false);
+
+internal sealed class RunImageNodePathConverter : JsonConverter<RunImageNodePath>
+{
+    public override RunImageNodePath Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var segments = JsonSerializer.Deserialize(ref reader, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<RunImageSegment[]>)options.GetTypeInfo(typeof(RunImageSegment[])))
+            ?? throw new JsonException("A node path is not null.");
+        return new RunImageNodePath(segments);
+    }
+
+    public override void Write(Utf8JsonWriter writer, RunImageNodePath value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, [.. value.Segments], (System.Text.Json.Serialization.Metadata.JsonTypeInfo<RunImageSegment[]>)options.GetTypeInfo(typeof(RunImageSegment[])));
+}
+
+[JsonSerializable(typeof(RunImage))]
+[JsonSerializable(typeof(RunImageSegment[]))]
+internal sealed partial class RunImageJsonContext : JsonSerializerContext;
