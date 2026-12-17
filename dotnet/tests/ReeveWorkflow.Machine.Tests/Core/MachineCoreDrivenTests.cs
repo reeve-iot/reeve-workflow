@@ -90,7 +90,7 @@ public sealed class MachineCoreDrivenTests
         MachineCanonical.Outcome(actual.Outcome).Should().Be(MachineCanonical.Outcome(expected.Outcome));
         string.Join("\n", MachineCanonical.Events(actual.Events)).Should().Be(string.Join("\n", MachineCanonical.Events(expected.Events)));
         RunImageSerializer.Serialize(actual.Image).Utf8Json.Should().Equal(RunImageSerializer.Serialize(expected.Image).Utf8Json);
-        stepwise.State.Calls.Should().Equal(continuous.State.Calls);
+        stepwise.State.CallLog().Should().Equal(continuous.State.CallLog());
         expected.Events.Should().NotBeEmpty();
     }
 

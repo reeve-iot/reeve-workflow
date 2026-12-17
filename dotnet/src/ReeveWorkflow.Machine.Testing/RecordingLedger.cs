@@ -15,7 +15,7 @@ public sealed record RecordingCall(string NodeId, int Number, IReadOnlyDictionar
 [Experimental("RWMACHINE001")]
 public sealed class RecordingLedger
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly Dictionary<string, SemaphoreSlim> entered = [];
     private readonly List<string> calls = [];
     private readonly Dictionary<(Guid Run, string Node), int> effects = [];
@@ -30,23 +30,17 @@ public sealed class RecordingLedger
     public HashSet<string> Hangs { get; } = [];
 
     /// <summary>The nodes of every invocation, in the order they happened.</summary>
-    public IReadOnlyList<string> Calls
+    public IReadOnlyList<string> CallLog()
     {
-        get
-        {
-            lock (gate)
-                return [.. calls];
-        }
+        lock (gate)
+            return [.. calls];
     }
 
     /// <summary>The number of effects per node, summed over the runs that happened.</summary>
-    public IReadOnlyDictionary<string, int> Effects
+    public IReadOnlyDictionary<string, int> EffectCounts()
     {
-        get
-        {
-            lock (gate)
-                return effects.GroupBy(entry => entry.Key.Node).ToDictionary(group => group.Key, group => group.Sum(entry => entry.Value), StringComparer.Ordinal);
-        }
+        lock (gate)
+            return effects.GroupBy(entry => entry.Key.Node).ToDictionary(group => group.Key, group => group.Sum(entry => entry.Value), StringComparer.Ordinal);
     }
 
     /// <summary>How many times <paramref name="node"/> ran, over every run.</summary>

@@ -17,7 +17,7 @@ public sealed class MachineCoreFlowTests
 
         CoreComparison.ShouldAgree(oneX, machine);
         CoreComparison.Result(machine.Outcome).Should().Be("c(b(a(n)))");
-        world.State.Calls.Should().Equal("a", "b", "c");
+        world.State.CallLog().Should().Equal("a", "b", "c");
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class MachineCoreFlowTests
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
         CoreComparison.ShouldAgree(oneX, machine);
-        world.State.Calls.Should().Equal("a");
+        world.State.CallLog().Should().Equal("a");
         CoreComparison.Result(machine.Outcome).Should().BeNull();
     }
 

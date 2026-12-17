@@ -4,7 +4,7 @@ namespace ReeveWorkflow.Machine.Testing;
 
 internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvider
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly List<TrackedTimer> timers = [];
 
     private volatile MachinePump? pump;
@@ -65,24 +65,24 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
             active.Escaped(how);
     }
 
-    private sealed class TrackedTimer(TrackingTimeProvider owner, TimeSpan dueTime, TimeSpan period) : ITimer
+    private sealed class TrackedTimer(TrackingTimeProvider owner, TimeSpan initialDueTime, TimeSpan initialPeriod) : ITimer
     {
         private bool disposed;
 
         public ITimer Inner { get; set; } = null!;
 
-        public DateTimeOffset? DueAt { get; private set; } = owner.DueFrom(dueTime);
+        public DateTimeOffset? DueAt { get; private set; } = owner.DueFrom(initialDueTime);
 
-        private TimeSpan Period { get; set; } = period;
+        private TimeSpan Period { get; set; } = initialPeriod;
 
         public bool Disposed => disposed;
 
-        public bool Change(TimeSpan newDueTime, TimeSpan newPeriod)
+        public bool Change(TimeSpan dueTime, TimeSpan period)
         {
-            DueAt = owner.DueFrom(newDueTime);
-            Period = newPeriod;
+            DueAt = owner.DueFrom(dueTime);
+            Period = period;
             owner.NotePump("a timer was changed from another thread");
-            return Inner.Change(newDueTime, newPeriod);
+            return Inner.Change(dueTime, period);
         }
 
         public void Fired() => DueAt = Period == Timeout.InfiniteTimeSpan || Period == TimeSpan.Zero ? null : owner.DueFrom(Period);

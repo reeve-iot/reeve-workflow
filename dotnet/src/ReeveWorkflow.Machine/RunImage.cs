@@ -131,7 +131,8 @@ public sealed record RunImageNodePath(IReadOnlyList<RunImageSegment> Segments)
     {
         try
         {
-            return MachineNodePath.Of([.. Segments.Select(segment => new MachineNodeSegment(segment.Node, segment.Branch))]);
+            MachineNodeSegment[] segments = [.. Segments.Select(segment => new MachineNodeSegment(segment.Node, segment.Branch))];
+            return MachineNodePath.Of(segments);
         }
         catch (ArgumentException ex)
         {
@@ -257,13 +258,13 @@ internal sealed class RunImageNodePathConverter : JsonConverter<RunImageNodePath
 {
     public override RunImageNodePath Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        var segments = JsonSerializer.Deserialize(ref reader, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<RunImageSegment[]>)options.GetTypeInfo(typeof(RunImageSegment[])))
+        var segments = JsonSerializer.Deserialize(ref reader, options.GetTypeInfo<RunImageSegment[]>())
             ?? throw new JsonException("A node path is not null.");
         return new RunImageNodePath(segments);
     }
 
     public override void Write(Utf8JsonWriter writer, RunImageNodePath value, JsonSerializerOptions options) =>
-        JsonSerializer.Serialize(writer, [.. value.Segments], (System.Text.Json.Serialization.Metadata.JsonTypeInfo<RunImageSegment[]>)options.GetTypeInfo(typeof(RunImageSegment[])));
+        JsonSerializer.Serialize(writer, [.. value.Segments], options.GetTypeInfo<RunImageSegment[]>());
 }
 
 [JsonSerializable(typeof(RunImage))]

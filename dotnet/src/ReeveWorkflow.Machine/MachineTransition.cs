@@ -301,7 +301,7 @@ internal sealed class MachineTransition
         switch (config.Policy)
         {
             case NodeErrorPolicy.ContinueWithDefault:
-                ContinueWithDefault(leaf, config, error, message, errorJson, display, inputs, startedAt);
+                ContinueWithDefault(leaf, config, message, errorJson, display, inputs, startedAt);
                 break;
             case NodeErrorPolicy.EmitError:
                 EmitError(leaf, error, message, errorJson, display, inputs, startedAt);
@@ -341,7 +341,7 @@ internal sealed class MachineTransition
     }
 
     private void ContinueWithDefault(
-        MachineLeaf leaf, NodeErrorConfig config, MachineLeafError error, string message, string errorJson, string display,
+        MachineLeaf leaf, NodeErrorConfig config, string message, string errorJson, string display,
         IReadOnlyDictionary<string, object?>? inputs, DateTimeOffset startedAt)
     {
         Log(leaf, LogEntryLevel.Warning, $"Block '{display}' failed with error (ContinueWithDefault policy): {message}. Using default output.");
