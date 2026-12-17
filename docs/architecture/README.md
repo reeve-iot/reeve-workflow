@@ -7,7 +7,7 @@ configures and sees is in [operations/](../operations/README.md); the types and 
 ## What it is
 
 reeve-workflow is a workflow-graph engine in two halves that ship separately. Four npm packages model and edit a
-graph. Twelve NuGet packages (.NET 11) check and execute one. Either half works without the other: the editor
+graph. Thirteen NuGet packages (.NET 11) check and execute one. Either half works without the other: the editor
 runs against any server that speaks its HTTP surface, and the engine runs with no editor at all.
 
 It is a library, not an application. It has no server of its own, no design system and no domain. A host supplies
@@ -45,6 +45,7 @@ The .NET packages:
 | `ReeveWorkflow.Blocks` | The opt-in standard blocks: branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP, sub-workflow, waits. |
 | `ReeveWorkflow.Redis` | Cluster seams over Redis: run-slot gate, fire de-duplication, signal transport. |
 | `ReeveWorkflow.Npgsql` | Cluster seams over PostgreSQL advisory locks: the run lock and the leader gate. |
+| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: lowers a compiled workflow without containers to a flat instruction list with per-instruction liveness and a program fingerprint. |
 
 Dependencies point one way, from the packages that do the work toward the ones that only describe it. `Abstractions`
 depends on logging abstractions only, `DependencyInjection` on the dependency-injection abstractions only, `Core` on

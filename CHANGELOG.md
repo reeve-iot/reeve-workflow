@@ -2,10 +2,23 @@
 
 All notable changes to Reeve Workflow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and twelve NuGet packages carry one
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and thirteen NuGet packages carry one
 version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
+
+### Added
+
+- `ReeveWorkflow.Machine`, an experimental package (`RWMACHINE001`) that is not wired into execution. `MachineLowering`
+  lowers a compiled workflow without containers to a `MachineProgram`: one leaf per node the 1.x walk runs, in its
+  order, then an end that builds the run's outputs. Each leaf carries its node as compiled, so wires, literal mappings and
+  expressions stay unresolved. Every instruction has the values the run state holds before and after it. A node path
+  names each node with the sub-canvas it sits in. The program has a fingerprint over its versions (each a
+  `MachineProgramVersion` with the workflow, version, definition digest and dependency hash), its instructions and
+  bindings, and its liveness. Refusals are `MachineLoweringException`s whose `Code` and `Node` (a path) name them:
+  `machine-container-not-lowered` for a node with sub-canvases, `machine-subworkflow-not-linked` for a SubWorkflow node or
+  a block that runs a workflow from a reference, `machine-read-of-unwritten-value`, `machine-value-not-fingerprintable` for
+  a configuration value with no JSON form, and `machine-liveness-not-modelled` for try, region and loop instructions.
 
 ## [1.5.0] - 2026-12-17
 

@@ -1,7 +1,7 @@
 # Reeve Workflow
 
 Reeve Workflow is a workflow-graph engine in two halves that ship separately. Four npm packages model and edit a
-graph; twelve NuGet packages execute one. Either half works without the other: the editor runs against any server
+graph; thirteen NuGet packages execute one. Either half works without the other: the editor runs against any server
 that speaks the same HTTP surface, and the engine runs with no editor at all.
 
 Part of [Reeve](https://reeve-iot.dev). Available on [NuGet](https://www.nuget.org/packages/ReeveWorkflow.Core).
@@ -35,6 +35,7 @@ All packages carry one version number and are MIT licensed.
 | `ReeveWorkflow.Blocks` | You want branches, loops, Try/Catch, conversions, arithmetic, JSON and an HTTP request without writing them. Opt-in; every block is replaceable by id. |
 | `ReeveWorkflow.Redis` | You run several replicas and want the run budget, fire de-duplication and the cluster signal over Redis. |
 | `ReeveWorkflow.Npgsql` | You run several replicas and want the run lock (and the leader gate derived from it) as PostgreSQL advisory locks. |
+| `ReeveWorkflow.Machine` | You want to inspect a compiled workflow as a machine program. Experimental (`RWMACHINE001`) and not wired into execution. |
 
 ## Requirements
 

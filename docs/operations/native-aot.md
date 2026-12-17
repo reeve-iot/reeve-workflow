@@ -8,7 +8,7 @@ The warnings it does get name the members that need a process able to generate c
 
 | Package | In a NativeAOT process |
 | --- | --- |
-| `ReeveWorkflow.Abstractions`, `ReeveWorkflow.Core`, `ReeveWorkflow.Blocks` | Yes. The engine, the compiler, the expression language and the standard blocks. |
+| `ReeveWorkflow.Abstractions`, `ReeveWorkflow.Core`, `ReeveWorkflow.Blocks`, `ReeveWorkflow.Machine` | Yes. The engine, the compiler, the expression language, the standard blocks and the machine program. |
 | `ReeveWorkflow.AspNetCore` | Yes. The endpoints are compiled by the Request Delegate Generator and carry their own JSON metadata. |
 | `ReeveWorkflow.Npgsql`, `ReeveWorkflow.Redis`, `ReeveWorkflow.DependencyInjection` | Yes. |
 | `ReeveWorkflow.EntityFrameworkCore`, `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | No: they need dynamic code. See below. |
