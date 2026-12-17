@@ -88,7 +88,7 @@ internal sealed class MachineTransition
         switch (input)
         {
             case Cancel:
-                End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, "Workflow execution was cancelled.", null);
+                End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null);
                 return;
             case RunDeadlineReached:
                 if (Image.Clock.Deadline is not { } deadline || now < deadline)
@@ -498,7 +498,7 @@ internal sealed class MachineTransition
 
     private void TimedOut() => End(
         RunImageEndingKind.TimedOut, WorkflowExecutionStatus.TimedOut,
-        $"Workflow execution timed out after {Image.Run.TimeoutSeconds} seconds.", null);
+        WorkflowRunEnding.TimedOutMessage(Image.Run.TimeoutSeconds), null);
 
     private void End(RunImageEndingKind kind, WorkflowExecutionStatus status, string message, RunImageFailure? failure)
     {
