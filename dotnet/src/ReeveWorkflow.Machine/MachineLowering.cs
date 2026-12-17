@@ -19,11 +19,14 @@ public static class MachineLowering
     }
 
     /// <summary>Lowers <paramref name="program"/>, which compiled the workflow version <paramref name="version"/>.</summary>
-    /// <exception cref="MachineLoweringException">The program holds a node the machine does not lower yet.</exception>
+    /// <exception cref="MachineLoweringException">The program holds a node the machine does not lower yet, or a configuration value
+    /// with no JSON form (<see cref="MachineLoweringRules.ValueNotFingerprintable"/>).</exception>
     public static MachineProgram Lower(WorkflowProgram program, MachineProgramVersion version)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(version.DefinitionDigest);
+        ArgumentNullException.ThrowIfNull(version.DependencyHash);
 
         var root = program.Canvases.FirstOrDefault(canvas => canvas.CanvasPath == CanvasPath.Root)
             ?? throw new ArgumentException("The compiled program holds no root canvas.", nameof(program));

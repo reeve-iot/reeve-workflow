@@ -82,7 +82,12 @@ public class MachineFingerprintTests
         other.Fingerprint.Should().NotBe(program.Fingerprint);
     }
 
-    private sealed record Tag(string Name, int Rank);
+    private sealed record Tag(string Name, double Rank);
+
+    private sealed class Loop
+    {
+        public Loop? Self { get; set; }
+    }
 
     private static string WithConfig(object value)
     {
@@ -100,8 +105,51 @@ public class MachineFingerprintTests
     [Fact]
     public void A_configuration_value_of_a_host_type_is_fingerprinted_by_its_content()
     {
-        WithConfig(new Tag("a", 1)).Should().Be(WithConfig(new Tag("a", 1)));
-        WithConfig(new Tag("a", 1)).Should().NotBe(WithConfig(new Tag("a", 2)));
+        WithConfig(new Tag("a", 1.5)).Should().Be(WithConfig(new Tag("a", 1.5)));
+        WithConfig(new Tag("a", 1.5)).Should().NotBe(WithConfig(new Tag("a", 2.5)));
         WithConfig(7L).Should().NotBe(WithConfig(8L));
+    }
+
+    [Fact]
+    public void A_host_type_value_is_fingerprinted_the_same_under_every_culture()
+    {
+        var original = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            var invariant = WithConfig(new Tag("a", 1.5));
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("pl-PL");
+            var polish = WithConfig(new Tag("a", 1.5));
+
+            polish.Should().Be(invariant);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [Fact]
+    public void A_value_the_serializer_refuses_is_refused_by_name()
+    {
+        var cyclic = new Loop();
+        cyclic.Self = cyclic;
+
+        var fingerprint = () => WithConfig(cyclic);
+
+        fingerprint.Should().Throw<MachineLoweringException>().Which.Code.Should().Be(MachineLoweringRules.ValueNotFingerprintable);
+    }
+
+    [Fact]
+    public void A_version_without_a_digest_or_dependency_hash_is_refused()
+    {
+        var fixture = Compile(Chain());
+        var version = new MachineProgramVersion(fixture.WorkflowId, fixture.Verdict.WorkflowVersionId, "d", "h");
+
+        var noDigest = () => MachineLowering.Lower(fixture.Program, version with { DefinitionDigest = null! });
+        var noHash = () => MachineLowering.Lower(fixture.Program, version with { DependencyHash = null! });
+
+        noDigest.Should().Throw<ArgumentNullException>();
+        noHash.Should().Throw<ArgumentNullException>();
     }
 }

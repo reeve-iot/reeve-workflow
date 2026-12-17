@@ -11,17 +11,18 @@ public class MachineDeterminismTests
     {
         var here = FixedProgram().Fingerprint;
 
-        var first = await FingerprintInFreshProcessAsync("pl-PL");
-        var second = await FingerprintInFreshProcessAsync("de-DE");
+        var first = await FingerprintInFreshProcessAsync(string.Empty);
+        var second = await FingerprintInFreshProcessAsync("pl-PL");
 
         first.Should().Be(here);
         second.Should().Be(here);
+        second.Should().Be(first);
     }
 
     private static async Task<string> FingerprintInFreshProcessAsync(string culture)
     {
         var probe = Path.Combine(AppContext.BaseDirectory, "ReeveWorkflow.Machine.Probe.dll");
-        var start = new ProcessStartInfo(DotnetHost(), $"\"{probe}\" {culture}")
+        var start = new ProcessStartInfo(DotnetHost(), $"\"{probe}\" \"{culture}\"")
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,

@@ -12,9 +12,13 @@ version number. Removing or renaming a public member is a major change.
 - `ReeveWorkflow.Machine`, an experimental package (`RWMACHINE001`) that is not wired into execution. `MachineLowering`
   lowers a compiled workflow without containers to a `MachineProgram`: one leaf per node the 1.x walk runs, in its
   order, then an end that builds the run's outputs. Each leaf carries its node as compiled, so wires, literal mappings and
-  expressions stay unresolved. Every instruction has the values the run state holds before and after it, and the program
-  has a fingerprint over its versions, instructions, bindings, liveness and dependency hash. A canvas with a container or
-  a sub-workflow call is refused with `machine-container-not-lowered` or `machine-subworkflow-not-linked`.
+  expressions stay unresolved. Every instruction has the values the run state holds before and after it. A node path
+  names each node with the sub-canvas it sits in. The program has a fingerprint over its versions (each a
+  `MachineProgramVersion` with the workflow, version, definition digest and dependency hash), its instructions and
+  bindings, and its liveness. Refusals are `MachineLoweringException`s whose `Code` and `Node` (a path) name them:
+  `machine-container-not-lowered` for a node with sub-canvases, `machine-subworkflow-not-linked` for a SubWorkflow node or
+  a block that runs a workflow from a reference, `machine-read-of-unwritten-value`, `machine-value-not-fingerprintable` for
+  a configuration value with no JSON form, and `machine-liveness-not-modelled` for try, region and loop instructions.
 
 ## [1.5.0] - 2026-12-17
 

@@ -142,19 +142,26 @@ public class MachineLivenessTests
         compute.Should().Throw<InvalidOperationException>().WithMessage("*outside the program*");
     }
 
-    [Fact]
-    public void Control_flow_liveness_does_not_model_yet_is_refused_by_name()
+    public static TheoryData<string> RefusedKinds() => new() { "try-enter", "try-exit", "region-enter", "region-exit", "loop-enter", "loop-next" };
+
+    [Theory]
+    [MemberData(nameof(RefusedKinds))]
+    public void Control_flow_liveness_does_not_model_yet_is_refused_by_name(string kind)
     {
         var node = MachineNodePath.Of("x");
-        MachineInstruction[] tryEnter = [new MachineTryEnter(node, 1, 1), new MachineEnd([], [])];
-        MachineInstruction[] region = [new MachineRegionEnter(node), new MachineEnd([], [])];
-        MachineInstruction[] loop = [new MachineLoopEnter(node, 1), new MachineEnd([], [])];
-
-        foreach (var instructions in new[] { tryEnter, region, loop })
+        MachineInstruction refused = kind switch
         {
-            var compute = () => MachineLivenessAnalysis.Compute(instructions);
+            "try-enter" => new MachineTryEnter(node, 1, 1),
+            "try-exit" => new MachineTryExit(node),
+            "region-enter" => new MachineRegionEnter(node),
+            "region-exit" => new MachineRegionExit(node),
+            "loop-enter" => new MachineLoopEnter(node, 1),
+            _ => new MachineLoopNext(node, 0),
+        };
+        MachineInstruction[] instructions = [refused, new MachineEnd([], [])];
 
-            compute.Should().Throw<MachineLoweringException>().Which.Code.Should().Be(MachineLoweringRules.LivenessNotModelled);
-        }
+        var compute = () => MachineLivenessAnalysis.Compute(instructions);
+
+        compute.Should().Throw<MachineLoweringException>().Which.Code.Should().Be(MachineLoweringRules.LivenessNotModelled);
     }
 }
