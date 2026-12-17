@@ -81,7 +81,7 @@ public static class RunImageValues
                 spelled[key] = terms![key].Term.ToString();
             return (new RunImageTrigger(document.RootElement.Clone(), spelled), read);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
         {
             throw new RunImageException(RunImageRules.ConstantNotCanonical,
                 $"The trigger envelope has no canonical JSON form: {Reason(ex)} Deliver the trigger with finite numbers and values of its payload terms.", ex);
@@ -197,6 +197,14 @@ public static class RunImageValues
                     $"The run image holds trigger payload '{property.Name}' with no type. Discard the image and start the run again.");
         }
 
+        var written = trigger.Envelope.ValueKind == JsonValueKind.Object
+            && trigger.Envelope.TryGetProperty(TriggerEnvelope.PayloadKey, out var stored) && stored.ValueKind == JsonValueKind.Object
+                ? stored.EnumerateObject().Select(property => property.Name).ToHashSet(StringComparer.Ordinal)
+                : [];
+        foreach (var key in terms.Keys.Where(key => !written.Contains(key)))
+            throw new RunImageException(RunImageRules.TermUnresolvable, null, key,
+                $"The run image spells a type for trigger payload '{key}', which the stored trigger does not hold. Discard the image and start the run again.");
+
         try
         {
             return PersistedValueCodec.ReadTriggerEnvelope(trigger.Envelope.GetRawText(), name => terms.GetValueOrDefault(name));
@@ -224,7 +232,7 @@ public static class RunImageValues
                 values[port] = PersistedValueCodec.ReadOutputs(document.RootElement, node, Path)[port];
                 json[port] = document.RootElement.GetProperty(port).Clone();
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
             {
                 throw refusal(port, ex);
             }

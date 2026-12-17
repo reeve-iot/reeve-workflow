@@ -41,13 +41,13 @@ public static class RunImageSerializer
         if (!string.Equals(image.Format, RunImage.FormatTag, StringComparison.Ordinal))
             throw new RunImageException(RunImageRules.FormatUnknown,
                 $"The run image is tagged '{image.Format}', and this library writes only '{RunImage.FormatTag}'.");
-        Validate(image, RunImageRules.EntryRepeated);
+        Validate(image);
         return new SerializedRunImage(JsonSerializer.SerializeToUtf8Bytes(Normalised(image), Context.RunImage));
     }
 
     /// <summary>Reads an image from UTF-8 JSON.</summary>
     /// <exception cref="RunImageException">The bytes are not JSON, the format tag is missing or unknown, or the image does not read
-    /// (<see cref="RunImageRules.FormatUnknown"/>).</exception>
+    /// (<see cref="RunImageRules.FormatUnknown"/>), or it names an entry twice (<see cref="RunImageRules.EntryRepeated"/>).</exception>
     public static RunImage Deserialize(ReadOnlySpan<byte> utf8Json)
     {
         JsonDocument document;
@@ -87,7 +87,7 @@ public static class RunImageSerializer
         {
             var image = JsonSerializer.Deserialize(root, Context.RunImage)
                 ?? throw new RunImageException(RunImageRules.FormatUnknown, "The run image is empty. Discard it and start the run again.");
-            Validate(image, RunImageRules.FormatUnknown);
+            Validate(image);
             return image;
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
@@ -97,10 +97,12 @@ public static class RunImageSerializer
         }
     }
 
-    private static void Validate(RunImage image, string repeatedCode)
+    private static void Validate(RunImage image)
     {
         if (image.Parameters is null || image.Pending is null || image.Clock is null)
             Malformed("a member that must be present is null");
+        if (image.Trigger is { } trigger && (trigger.Terms is null || trigger.Envelope.ValueKind != JsonValueKind.Object))
+            Malformed("the trigger holds no envelope object or no terms");
         Entries(image.PinnedVersions, "pinned version");
         Entries(image.Frames, "frame");
         Entries(image.Handlers, "handler");
@@ -126,10 +128,10 @@ public static class RunImageSerializer
             node!.ToMachine();
         }
 
-        Unique(image.PinnedVersions, version => version, "pinned version", repeatedCode);
-        Unique(image.LiveValues, value => value.Key, "live value", repeatedCode);
-        Unique(image.Skipped, node => node.ToMachine(), "skipped node", repeatedCode);
-        Unique(image.LeafStates, state => state.Node.ToMachine(), "leaf state", repeatedCode);
+        Unique(image.PinnedVersions, version => version, "pinned version");
+        Unique(image.LiveValues, value => value.Key, "live value");
+        Unique(image.Skipped, node => node.ToMachine(), "skipped node");
+        Unique(image.LeafStates, state => state.Node.ToMachine(), "leaf state");
     }
 
     private static void Entries<T>(IEnumerable<T>? entries, string what)
@@ -142,14 +144,14 @@ public static class RunImageSerializer
         throw new RunImageException(RunImageRules.FormatUnknown,
             $"The run image does not hold together: {reason}. Discard it and start the run again.");
 
-    private static void Unique<T, TKey>(IEnumerable<T> entries, Func<T, TKey> key, string what, string code)
+    private static void Unique<T, TKey>(IEnumerable<T> entries, Func<T, TKey> key, string what)
         where TKey : notnull
     {
         var seen = new HashSet<TKey>();
         foreach (var entry in entries)
         {
             if (!seen.Add(key(entry)))
-                throw new RunImageException(code, $"The run image holds the {what} '{key(entry)}' twice. Discard the image and start the run again.");
+                throw new RunImageException(RunImageRules.EntryRepeated, $"The run image holds the {what} '{key(entry)}' twice. Discard the image and start the run again.");
         }
     }
 

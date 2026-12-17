@@ -286,13 +286,13 @@ public class RunImageSerializerTests
     [InlineData("skipped")]
     [InlineData("leafStates")]
     [InlineData("pinnedVersions")]
-    public void An_entry_read_in_twice_is_refused_with_the_format_code(string list)
+    public void An_entry_read_in_twice_is_refused_with_the_repeated_code(string list)
     {
         var json = Tampered(root => root[list]!.AsArray().Add(root[list]![0]!.DeepClone()));
 
         var refused = () => RunImageSerializer.Deserialize(json);
 
-        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_entry_repeated");
     }
 
     [Fact]
@@ -337,5 +337,32 @@ public class RunImageSerializerTests
         var backward = RunImageSerializer.Serialize(image with { PinnedVersions = [second, first] });
 
         backward.Utf8Json.Should().Equal(forward.Utf8Json);
+    }
+
+    [Fact]
+    public void An_integer_for_a_handler_phase_is_refused_with_the_format_code()
+    {
+        var json = Tampered(root => root["handlers"]![0]!.AsObject()["phase"] = 7);
+
+        var refused = () => RunImageSerializer.Deserialize(json);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    [Fact]
+    public void A_trigger_with_no_terms_or_no_envelope_is_refused_at_writing()
+    {
+        var image = ImageOf(FixedProgram());
+        var bad = new[]
+        {
+            image with { Trigger = new RunImageTrigger(Json("{}"), null!) },
+            image with { Trigger = new RunImageTrigger(default, new Dictionary<string, string>()) },
+        };
+
+        foreach (var broken in bad)
+        {
+            var refused = () => RunImageSerializer.Serialize(broken);
+            refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
+        }
     }
 }

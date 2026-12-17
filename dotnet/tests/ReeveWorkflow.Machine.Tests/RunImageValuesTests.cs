@@ -522,6 +522,69 @@ public class RunImageValuesTests
 
         refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.OutputNotCanonical);
     }
+
+    [Theory]
+    [MemberData(nameof(PortValues))]
+    public void A_trigger_payload_of_each_port_type_round_trips_through_the_spelled_term(string term, Func<ClosedPortType, object?> make)
+    {
+        var program = CompileTyped(term).Lower();
+        var type = OutputType(program, "t", "Out");
+        var original = make(type);
+        var envelope = new TriggerEnvelope(StartedAt, new Dictionary<string, object?> { ["Topic"] = original })
+        {
+            Terms = new Dictionary<string, ClosedPortType> { ["Topic"] = type },
+        };
+
+        var (trigger, held) = RunImageValues.CanonicalizeTrigger(null, envelope);
+        var image = ImageOf(program) with { Trigger = trigger };
+        var (_, read) = RunImageValues.ReadTrigger(
+            RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json), WorkflowTypeVocabulary.Builtin);
+
+        Rendered(type, read!.Payload["Topic"]).Should().Be(Rendered(type, original));
+        Rendered(type, held!.Payload["Topic"]).Should().Be(Rendered(type, read.Payload["Topic"]));
+    }
+
+    [Fact]
+    public void A_trigger_payload_of_a_host_atom_round_trips_through_the_registrys_vocabulary()
+    {
+        var registry = new WorkflowTypeRegistry(
+        [
+            new WorkflowTypeRecord("Reading", typeof(HostReading))
+            {
+                JsonTypeInfo = HostReadingJson.Info,
+                Claims = new HashSet<WorkflowCapability> { WorkflowCapability.JsonSerializable },
+            },
+        ]);
+        var program = CompileTyped("Reading", new CompilationOptions { TypeRegistry = registry }).Lower();
+        var type = OutputType(program, "t", "Out");
+        var reading = new HostReading(21.5, "C");
+        var envelope = new TriggerEnvelope(StartedAt, new Dictionary<string, object?> { ["Topic"] = reading })
+        {
+            Terms = new Dictionary<string, ClosedPortType> { ["Topic"] = type },
+        };
+
+        var image = ImageOf(program) with { Trigger = RunImageValues.CanonicalizeTrigger(null, envelope).Trigger };
+        var bytes = RunImageSerializer.Serialize(image).Utf8Json;
+
+        RunImageValues.ReadTrigger(RunImageSerializer.Deserialize(bytes), registry.Current).Envelope!.Payload["Topic"].Should().Be(reading);
+        var refused = () => RunImageValues.ReadTrigger(RunImageSerializer.Deserialize(bytes), WorkflowTypeVocabulary.Builtin);
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.TermUnresolvable);
+    }
+
+    [Fact]
+    public void A_term_spelled_for_a_key_the_stored_payload_does_not_hold_is_refused()
+    {
+        var image = ImageOf(FixedProgram()) with
+        {
+            Trigger = new RunImageTrigger(Json("""{"firedAt":"2026-12-17T09:15:00+00:00","payload":{"Topic":"x"}}"""),
+                new Dictionary<string, string> { ["Topic"] = "String", ["Ghost"] = "String" }),
+        };
+
+        var refused = () => RunImageValues.ReadTrigger(image, WorkflowTypeVocabulary.Builtin);
+
+        refused.Should().Throw<RunImageException>().Which.Should()
+            .Match<RunImageException>(e => e.Code == RunImageRules.TermUnresolvable && e.Port == "Ghost");
+    }
 }
 
 internal sealed class HostBoom;

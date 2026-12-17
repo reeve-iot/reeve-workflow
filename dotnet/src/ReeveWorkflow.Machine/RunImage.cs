@@ -146,7 +146,7 @@ public sealed record RunImageLoopFrame(
 public sealed record RunImageRegionFrame(RunImageNodePath Node, DateTimeOffset? Deadline, int RetryAttempt) : RunImageFrame(Node);
 
 [Experimental("RWMACHINE001")]
-[JsonConverter(typeof(JsonStringEnumConverter<RunImageHandlerPhase>))]
+[JsonConverter(typeof(RunImageHandlerPhaseConverter))]
 public enum RunImageHandlerPhase
 {
     Body,
@@ -211,6 +211,8 @@ public sealed record RunImageWaitRecheck(TimeSpan Interval, TimeSpan? Timeout = 
 /// <summary>What one leaf carries between its attempts: its retry attempt, the time it may not start before, and its deadline.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageLeafState(RunImageNodePath Node, int RetryAttempt, DateTimeOffset? NotBefore, DateTimeOffset? Deadline);
+
+internal sealed class RunImageHandlerPhaseConverter() : JsonStringEnumConverter<RunImageHandlerPhase>(null, false);
 
 internal sealed class RunImageNodePathConverter : JsonConverter<RunImageNodePath>
 {

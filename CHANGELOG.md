@@ -31,7 +31,7 @@ version number. Removing or renaming a public member is a major change.
   differs from its program, `run_image_format_unknown` for bytes that are not an image of this format,
   `run_image_live_value_unknown`, `run_image_value_unreadable`, `run_image_parameter_unknown`, `run_image_term_unresolvable`,
   `run_image_entry_repeated` and `run_image_ip_outside_program`. The reader refuses an unknown or repeated member, a null
-  list entry and a repeated entry. A stored trigger carries the spelling of each payload key's port term, resolved through
+  list entry, and a repeated entry (`run_image_entry_repeated`, on writing too). A stored trigger carries the spelling of each payload key's port term, resolved through
   a `WorkflowTypeVocabulary` on read.
 
 ## [1.5.0] - 2026-12-17
