@@ -16,8 +16,6 @@ public class SubWorkflowBlock : IWorkflowBlockPlugin
 {
     private static readonly AsyncLocal<ImmutableStack<Guid>> _callChain = new();
 
-    internal static ImmutableStack<Guid>? CurrentCallChain => _callChain.Value;
-
     private const int MaxSubWorkflowDepth = WorkflowRunAdmission.MaxWorkflowCallDepth;
 
     private const string SubWorkflowBlockTypeId = "SubWorkflow";

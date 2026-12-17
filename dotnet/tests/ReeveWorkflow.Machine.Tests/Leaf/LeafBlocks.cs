@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
@@ -45,7 +46,7 @@ internal sealed class SourceBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
 internal sealed record ContextSnapshot(
     Guid ExecutionId, Guid UserId, string? NodeId, IReadOnlyDictionary<string, string> Types, IReadOnlyList<string> DeclaredOutputs,
     IReadOnlyDictionary<string, string> OutputTypes, bool HasSubCanvasExecutor, IReadOnlyDictionary<string, object?> Evaluated,
-    IReadOnlyDictionary<string, string> Revealed, IReadOnlyList<string> AsyncLocalsSet);
+    IReadOnlyDictionary<string, string> Revealed, IReadOnlyList<string> AsyncLocalsSet, bool Sandboxed, bool HasHostServices);
 
 internal sealed class ProbeBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
 {
@@ -63,6 +64,7 @@ internal sealed class ProbeBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
     [
         new("Prev", "Prev", PortValueType.OfDeclaration("Expression<String>"), false),
         new("Param", "Param", PortValueType.OfDeclaration("Expression<String?>"), false),
+        new("Start", "Start", PortValueType.OfDeclaration("Expression<String?>"), false),
         new("Topic", "Topic", PortValueType.OfDeclaration("Expression<String>"), false),
         new("Exec", "Exec", PortValueType.OfDeclaration("Expression<String>"), false),
         new("When", "When", PortValueType.OfDeclaration("Expression<DateTime>"), false),
@@ -77,7 +79,7 @@ internal sealed class ProbeBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
     {
         var none = new Dictionary<string, object?>();
         var evaluated = new Dictionary<string, object?>();
-        foreach (var name in new[] { "Prev", "Param", "Topic", "Exec", "When" })
+        foreach (var name in new[] { "Prev", "Param", "Start", "Topic", "Exec", "When" })
         {
             if (inputs.ContainsKey(name))
                 evaluated[name] = context.Expressions.Evaluate(name, none);
@@ -100,7 +102,7 @@ internal sealed class ProbeBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
             context.SubCanvasExecutor is not null,
             Evaluated(context, inputs),
             revealed,
-            AsyncLocalProbe.Set()));
+            AsyncLocalProbe.Set(), context.Services.GetService(typeof(SandboxMarker)) is not null, context.HostServices is not null));
         return new Dictionary<string, object?> { ["Done"] = true };
     }
 }
@@ -121,39 +123,111 @@ internal sealed class RevealingCodec : IWorkflowSecretCodec
         ValueTask.FromResult($"plain({stored.Substring(4)})@{site.NodeId}/{site.Input}/{site.Key}/{site.CanvasPath}");
 }
 
-internal static class AsyncLocalProbe
+internal sealed class AsyncLocalField(string name, object holder, System.Reflection.PropertyInfo value, Type valueType)
 {
-    public static List<string> Set()
+    public string Name { get; } = name;
+
+    public bool IsDefault
     {
-        var set = new List<string>();
-        if (WorkflowRunPinScope.Consume() is not null)
-            set.Add("WorkflowRunPinScope");
-        if (WorkflowRunObservationScope.Consume() is not null)
-            set.Add("WorkflowRunObservationScope");
-        if (WorkflowSubRunOutcomeScope.Current is not null)
-            set.Add("WorkflowSubRunOutcomeScope");
-        if (WorkflowSubRunResumeScope.Current is not null)
-            set.Add("WorkflowSubRunResumeScope");
-        if (ReeveWorkflow.Blocks.SubWorkflowBlock.CurrentCallChain is not null)
-            set.Add("SubWorkflowBlock._callChain");
-        if (WorkflowCallDepthScope.Current != 0)
-            set.Add("WorkflowCallDepthScope");
-        if (WorkflowCheckpointPolicyScope.Current is not null)
-            set.Add("WorkflowCheckpointPolicyScope");
-        if (WorkflowVersionPinScope.Current is not null)
-            set.Add("WorkflowVersionPinScope");
-        if (WorkflowRunWrites.Find(Guid.Empty) is not null || WorkflowRunWrites.Find(LeafWorld.ExecutionId) is not null)
-            set.Add("WorkflowRunWrites");
-        if (WorkflowRunFrames.Current.Count != 0)
-            set.Add("WorkflowRunFrames");
-        if (WorkflowRunContinuationScope.Current is not null)
-            set.Add("WorkflowRunContinuationScope");
-        if (WorkflowResumedFailure.TakeFor(LeafWorld.ExecutionId, "n") is not null || WorkflowResumedFailure.TakeFor(LeafWorld.ExecutionId, "n") is not null)
-            set.Add("WorkflowResumedFailure");
-        if (WorkflowSleepResumption.Take(LeafWorld.ExecutionId, "n") is not null || WorkflowSleepResumption.Take(LeafWorld.ExecutionId, "n") is not null)
-            set.Add("WorkflowSleepResumption");
-        return set;
+        get
+        {
+            var current = value.GetValue(holder);
+            return current is null || (valueType.IsValueType && Equals(current, Activator.CreateInstance(valueType)));
+        }
     }
 
-    public const int Count = 13;
+    public IDisposable Arm()
+    {
+        value.SetValue(holder, NonDefault(valueType));
+        return new Disarm(Reset);
+    }
+
+    private static object NonDefault(Type type)
+    {
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        if (underlying.IsEnum)
+            return Enum.GetValues(underlying).Cast<object>().First(item => !Equals(item, Activator.CreateInstance(underlying)));
+        if (underlying.IsValueType)
+            return Convert.ChangeType(1, underlying);
+        if (underlying.IsInterface && underlying.IsGenericType)
+        {
+            var arguments = underlying.GetGenericArguments();
+            var definition = underlying.GetGenericTypeDefinition();
+            if (definition == typeof(IReadOnlyDictionary<,>))
+                return Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(arguments))!;
+            if (definition == typeof(IReadOnlyList<>))
+                return Array.CreateInstance(arguments[0], 0);
+        }
+
+        return System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(underlying);
+    }
+
+    private void Reset() => value.SetValue(
+        holder, valueType.IsValueType && Nullable.GetUnderlyingType(valueType) is null ? Activator.CreateInstance(valueType) : null);
+
+    private sealed class Disarm(Action reset) : IDisposable
+    {
+        public void Dispose() => reset();
+    }
+}
+
+internal static class AsyncLocalProbe
+{
+    private static readonly Lazy<IReadOnlyList<AsyncLocalField>> All = new(Enumerate);
+
+    public static IReadOnlyList<AsyncLocalField> Fields => All.Value;
+
+    public static List<string> Set() => [.. Fields.Where(field => !field.IsDefault).Select(field => field.Name)];
+
+    private static IReadOnlyList<AsyncLocalField> Enumerate()
+    {
+        var assemblies = new[]
+        {
+            typeof(WorkflowBlockContext).Assembly, typeof(WorkflowGraphExecutor).Assembly, typeof(ReeveWorkflow.Blocks.SubWorkflowBlock).Assembly,
+        };
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public
+            | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+        var fields = new List<AsyncLocalField>();
+        foreach (var type in assemblies.SelectMany(assembly => assembly.GetTypes()))
+        {
+            foreach (var field in type.GetFields(flags))
+            {
+                if (!field.FieldType.IsGenericType || field.FieldType.GetGenericTypeDefinition() != typeof(AsyncLocal<>))
+                    continue;
+                fields.Add(new AsyncLocalField(
+                    $"{type.FullName}.{field.Name}", field.GetValue(null)!, field.FieldType.GetProperty("Value")!,
+                    field.FieldType.GetGenericArguments()[0]));
+            }
+        }
+
+        return fields.OrderBy(field => field.Name, StringComparer.Ordinal).ToList();
+    }
+}
+
+internal sealed class SandboxMarker;
+
+internal sealed class FakeSandbox : IWorkflowBlockSandbox
+{
+    public Task<WorkflowBlockSandbox?> SandboxAsync(
+        IWorkflowBlockFactory factory, IServiceProvider services, CancellationToken cancellationToken) =>
+        Task.FromResult<WorkflowBlockSandbox?>(new WorkflowBlockSandbox(
+            new FakeHostServices(),
+            new ServiceCollection().AddSingleton(new SandboxMarker()).BuildServiceProvider(),
+            inner => inner,
+            inner => new Bang(inner)));
+
+    private sealed class FakeHostServices : IWorkflowHostServices
+    {
+        public IReadOnlyCollection<string> GrantedPermissions => [];
+
+        public T? TryGet<T>() where T : class => null;
+    }
+
+    private sealed class Bang(IWorkflowBlockExpressions inner) : IWorkflowBlockExpressions
+    {
+        public object? Evaluate(string input, IReadOnlyDictionary<string, object?> variables) =>
+            Mark(inner.Evaluate(input, variables));
+
+        private static object? Mark(object? value) => value is string text ? text + "!" : value;
+    }
 }

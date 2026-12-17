@@ -114,17 +114,22 @@ public sealed class MachineLeafContextTests
         probe.Seen[0].HasSubCanvasExecutor.Should().BeFalse();
     }
 
-    [Fact]
-    public void The_async_local_probe_sees_an_async_local_that_is_set()
-    {
-        using var depth = WorkflowCallDepthScope.Push(2);
-        using var policy = WorkflowCheckpointPolicyScope.Push(RunStateWriteMode.EveryBlock);
-        using var pin = WorkflowVersionPinScope.Push(new Dictionary<Guid, Guid> { [Guid.NewGuid()] = Guid.NewGuid() });
-        using var outcome = WorkflowSubRunOutcomeScope.Push(new WorkflowSubRunOutcome());
+    public static TheoryData<string> AsyncLocalFields() => [.. AsyncLocalProbe.Fields.Select(field => field.Name)];
 
-        AsyncLocalProbe.Set().Should().BeEquivalentTo(
-            "WorkflowCallDepthScope", "WorkflowCheckpointPolicyScope", "WorkflowVersionPinScope", "WorkflowSubRunOutcomeScope");
-        AsyncLocalProbe.Count.Should().Be(13);
+    [Theory]
+    [MemberData(nameof(AsyncLocalFields))]
+    public async Task The_async_local_probe_reports_exactly_the_async_local_that_is_set(string name)
+    {
+        var probe = new ProbeBlock();
+        var world = LeafWorld.Of(ProbeBlock.Id, new() { ["Prev"] = "expr:${previous.src.Text}" }, [],
+            LeafWorld.BlocksWith(new SourceBlock(), probe));
+        var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock());
+
+        using (AsyncLocalProbe.Fields.Single(field => field.Name == name).Arm())
+            await world.RunOnTheMachineAsync(LeafWorld.Services(), host);
+
+        probe.Seen.Should().ContainSingle().Which.AsyncLocalsSet.Should().Equal(name);
+        AsyncLocalProbe.Set().Should().BeEmpty();
     }
 
     [Fact]
@@ -161,12 +166,24 @@ public sealed class MachineLeafContextTests
 
         foreach (var path in new[] { "start", "missing" })
         {
-            var refused = () => MachineLeafContext.BuildAsync(
-                world.Program, image, MachineNodePath.Of(path), host, LeafWorld.Services(), new Dictionary<HelperPath, object?>(),
-                new Dictionary<string, object?>(), null, CancellationToken.None);
+            var refused = () => MachineLeafScope.CreateAsync(
+                world.Program, image, MachineNodePath.Of(path), host, LeafWorld.Services(), CancellationToken.None);
 
             (await refused.Should().ThrowAsync<MachineLeafContextException>()).Which.Code.Should().Be("machine-context-not-a-leaf");
         }
+    }
+
+    [Fact]
+    public async Task A_path_inside_a_container_is_refused_with_its_code()
+    {
+        var world = LeafWorld.Of("Math", new() { ["Op"] = "Add" }, [("Whole", "A"), ("Whole", "B")]);
+        var image = world.ImageBefore(LeafWorld.Node, LeafWorld.SourceOutputs(world.Program));
+        var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock());
+        var nested = MachineNodePath.Of(new MachineNodeSegment("box", null), new MachineNodeSegment(LeafWorld.Node, "Body"));
+
+        var refused = () => MachineLeafScope.CreateAsync(world.Program, image, nested, host, LeafWorld.Services(), CancellationToken.None);
+
+        (await refused.Should().ThrowAsync<MachineLeafContextException>()).Which.Code.Should().Be("machine-context-leaf-nested");
     }
 
     [Fact]
@@ -177,9 +194,8 @@ public sealed class MachineLeafContextTests
         var image = other.ImageBefore(LeafWorld.Node, LeafWorld.SourceOutputs(other.Program));
         var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock());
 
-        var refused = () => MachineLeafContext.BuildAsync(
-            world.Program, image, world.Leaf(LeafWorld.Node), host, LeafWorld.Services(), new Dictionary<HelperPath, object?>(),
-            new Dictionary<string, object?>(), null, CancellationToken.None);
+        var refused = () => MachineLeafScope.CreateAsync(
+            world.Program, image, world.Leaf(LeafWorld.Node), host, LeafWorld.Services(), CancellationToken.None);
 
         (await refused.Should().ThrowAsync<RunImageException>()).Which.Code.Should().Be("run_image_program_mismatch");
     }
@@ -191,11 +207,92 @@ public sealed class MachineLeafContextTests
         var image = world.ImageBefore(LeafWorld.Node, LeafWorld.SourceOutputs(world.Program));
         var host = LeafWorld.Host(new RegisteredWorkflowBlocks([new SourceBlock()]), LeafWorld.Clock());
 
-        var refused = () => MachineLeafContext.BuildAsync(
-            world.Program, image, world.Leaf(LeafWorld.Node), host, LeafWorld.Services(), new Dictionary<HelperPath, object?>(),
-            new Dictionary<string, object?>(), null, CancellationToken.None);
+        var refused = () => MachineLeafScope.CreateAsync(
+            world.Program, image, world.Leaf(LeafWorld.Node), host, LeafWorld.Services(), CancellationToken.None);
 
         (await refused.Should().ThrowAsync<MachineLeafContextException>()).Which.Code.Should().Be("machine-context-block-not-registered");
+    }
+
+    [Fact]
+    public async Task A_host_namespace_is_resolved_once_per_leaf_for_binding_and_context_together()
+    {
+        var factoryCalls = 0;
+        var world = LeafWorld.Of("Math", new() { ["Op"] = "Add" }, [("Whole", "A"), ("Whole", "B")]);
+        IReadOnlyList<WorkflowExpressionNamespace> namespaces =
+            [new("tally", 1, new TallyCheck(), (_, _) =>
+            {
+                factoryCalls++;
+                return Task.FromResult<IExpressionNamespaceResolver>(new CountingNamespace(() => { }));
+            })];
+        var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock(), namespaces);
+
+        await world.RunOnTheMachineAsync(LeafWorld.Services(), host);
+
+        factoryCalls.Should().Be(world.Program.Instructions.OfType<MachineLeaf>().Count());
+    }
+
+    [Fact]
+    public async Task A_protected_header_is_revealed_by_the_machine_as_the_1x_executor_reveals_it()
+    {
+        var sent = new List<string>();
+        var config = new Dictionary<string, object?>
+        {
+            ["Url"] = "https://example.test/ping",
+            ["Headers"] = new Dictionary<string, string> { ["X-Token"] = "enc:AAA" },
+        };
+        var world = LeafWorld.Of("HttpRequest", config, [], LeafWorld.BlocksWith(new SourceBlock(), new FakeHttpFactory(sent)));
+        var services = LeafWorld.Services(s => s.AddSingleton<IWorkflowSecretCodec>(new RevealingCodec()));
+        var clock = LeafWorld.Clock();
+
+        await world.RunOnTheMachineAsync(services, LeafWorld.Host(world.Blocks, clock));
+        await world.RunOnOneXAsync(services, clock);
+
+        sent.Should().HaveCount(2);
+        sent[0].Should().Be(sent[1]).And.StartWith("plain(AAA)");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task The_machine_context_reads_what_the_1x_context_reads(bool withParameters, bool sandboxed)
+    {
+        var probe = new ProbeBlock();
+        var config = new Dictionary<string, object?>
+        {
+            ["Prev"] = "expr:${previous.src.Text}",
+            ["Param"] = "expr:${parameter.Name}",
+            ["Topic"] = "expr:${ctx.topic}",
+            ["Exec"] = "expr:${ctx.exec}",
+            ["When"] = "expr:${now}",
+            ["Key"] = new Dictionary<string, string> { ["k"] = "enc:AAA" },
+        };
+        if (withParameters)
+            config["Start"] = "expr:${previous.start.Name}";
+        var world = LeafWorld.Of(ProbeBlock.Id, config, [], LeafWorld.BlocksWith(new SourceBlock(), probe),
+            new CompilationOptions { NamespaceRegistrations = HostNamespaces() });
+        var parameters = withParameters ? new Dictionary<string, object?> { ["Name"] = "Ada" } : new Dictionary<string, object?>();
+        var services = LeafWorld.Services(s => s.AddSingleton<IWorkflowSecretCodec>(new RevealingCodec()));
+        var sandbox = sandboxed ? new FakeSandbox() : null;
+        var triggerId = Guid.Parse("55555555-5555-5555-5555-555555555555");
+        var text = ((MachineLeaf)world.Program.Instructions.Single(i => i is MachineLeaf leaf && leaf.Node.NodeId == "src")).Compiled.OutputTypes["Text"];
+        var envelope = new TriggerEnvelope(LeafWorld.Now.AddMinutes(-5), new Dictionary<string, object?> { ["Topic"] = "door" })
+        {
+            Terms = new Dictionary<string, ClosedPortType> { ["Topic"] = text },
+        };
+
+        await world.RunOnOneXAsync(services, LeafWorld.Clock(), parameters, HostNamespaces(), triggerId, envelope, sandbox);
+        var trigger = RunImageValues.CanonicalizeTrigger(triggerId, envelope).Trigger;
+        await world.RunOnTheMachineAsync(services, LeafWorld.Host(world.Blocks, LeafWorld.Clock(), HostNamespaces(), sandbox), parameters, trigger);
+
+        probe.Seen.Should().HaveCount(2);
+        probe.Seen[1].Should().BeEquivalentTo(probe.Seen[0], options => options.Excluding(snapshot => snapshot.AsyncLocalsSet));
+        probe.Seen[1].Sandboxed.Should().Be(sandboxed);
+        probe.Seen[1].HasHostServices.Should().Be(sandboxed);
+        if (!withParameters)
+            probe.Seen[1].Evaluated["Param"].Should().BeNull();
+        else
+            probe.Seen[1].Evaluated["Start"].Should().Be(sandboxed ? "Ada!" : "Ada");
     }
 
     private static IReadOnlyList<ReeveWorkflow.Core.Expressions.WorkflowExpressionNamespace> HostNamespaces() =>
@@ -264,20 +361,45 @@ public sealed class MachineLeafContextTests
         };
     }
 
-    private sealed class FakeHttpFactory : HttpRequestBlockFactory
+    private sealed class FakeHttpFactory(List<string> sent) : HttpRequestBlockFactory
     {
-        public override IWorkflowBlockPlugin Create() => new FakeHttpBlock();
+        public FakeHttpFactory() : this([])
+        {
+        }
+
+        public override IWorkflowBlockPlugin Create() => new FakeHttpBlock(sent);
     }
 
-    private sealed class FakeHttpBlock : HttpRequestBlock
+    private sealed class FakeHttpBlock(List<string> sent) : HttpRequestBlock
     {
         protected override HttpClientLease ResolveHttpClient(WorkflowBlockContext context) =>
-            new(new HttpClient(new Pong()), CallerOwnsClient: true);
+            new(new HttpClient(new Pong(sent)), CallerOwnsClient: true);
     }
 
-    private sealed class Pong : HttpMessageHandler
+    private sealed class Pong(List<string> sent) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("pong") });
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            sent.Add(string.Join(",", request.Headers.TryGetValues("X-Token", out var values) ? values : []));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("pong") });
+        }
+    }
+
+    private sealed class CountingNamespace(Action count) : IExpressionNamespaceResolver
+    {
+        public string Namespace => "tally";
+
+        public ResolveResult Resolve(string[] segments)
+        {
+            count();
+            return ResolveResult.Resolved("1");
+        }
+    }
+
+    private sealed class TallyCheck : IExpressionNamespaceStaticCheck
+    {
+        public string Namespace => "tally";
+
+        public NamespacePathCheckAnswer CheckWithKeyType(IReadOnlyList<string> segments) => new(NamespacePathCheck.Yes, "String");
     }
 }

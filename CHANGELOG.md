@@ -37,19 +37,15 @@ version number. Removing or renaming a public member is a major change.
   logger, options, clock and sandbox the 1.x executor takes, through the same builder the 1.x walk and a resumed wait use. The
   execution id and user come from the image, the node's types and output types from the program, `${previous}` reads from the
   image's live values, `${parameter}` from its parameters and the host namespaces from its trigger envelope; `${now}` reads the
-  clock. No run-scoped `AsyncLocal` is set to build it or to run the block, and the context has no sub-canvas executor. A path
-  that is no leaf of the program is refused with `machine-context-not-a-leaf`, a block the host does not register with
-  `machine-context-block-not-registered`, and an image of another program with `run_image_program_mismatch`. Every standard
+  clock. No run-scoped `AsyncLocal` is set to build it or to run the block, and the context has no sub-canvas executor. The
+  context is built from one per-leaf scope that also serves input binding, so the host namespaces are resolved once per leaf.
+  A path that is no leaf of the program, a leaf inside a container and a block the host does not register are refused, as is
+  an image of another program (`run_image_program_mismatch`). Every standard
   leaf block (Coalesce, Expression, Filter, Math, ParseJson, WaitForDuration, HttpRequest, Rethrow and the eight conversions)
   runs on that context and answers as on the 1.x executor. Out of reach here: TryCatch and the control-flow blocks are
   containers (machine containers and Try), SubWorkflow is flattened into its caller (sub-workflows), the durable sleep a host
   names in `DurableSleepBlockTypeIds` bypasses the block and parks the run (waits), and Rethrow is a leaf only inside a Try's
   catch, where the Try gives its exception meaning.
-
-### Changed
-
-- `RunImage` holds the run's user (`userId`), which a leaf's context names; an image without it is refused as
-  `run_image_format_unknown`.
 
 ## [1.5.0] - 2026-12-17
 

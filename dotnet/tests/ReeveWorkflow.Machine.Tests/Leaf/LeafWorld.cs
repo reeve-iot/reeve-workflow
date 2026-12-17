@@ -112,12 +112,13 @@ internal sealed class LeafWorld
 
     public async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunOnOneXAsync(
         IServiceProvider services, TimeProvider clock, IReadOnlyDictionary<string, object?>? parameters = null,
-        IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null, Guid? triggerId = null, TriggerEnvelope? envelope = null)
+        IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null, Guid? triggerId = null, TriggerEnvelope? envelope = null,
+        IWorkflowBlockSandbox? sandbox = null)
     {
         parameters ??= new Dictionary<string, object?>();
         var executor = new WorkflowGraphExecutor(Blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance,
             NullWorkflowNodeObserver.Instance, NullHelperResolver.Instance,
-            new WorkflowGraphExecutorOptions { TimeProvider = clock, ExpressionNamespaces = namespaces ?? [] });
+            new WorkflowGraphExecutorOptions { TimeProvider = clock, ExpressionNamespaces = namespaces ?? [] }, sandbox: sandbox);
         return await executor.ExecuteGraphAsync(
             new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["start"] = parameters },
             Compiled.WorkflowId, ExecutionId, UserId, services, [], [], WorkflowTraceMode.Full,
@@ -158,21 +159,18 @@ internal sealed class LeafWorld
     public async Task<IReadOnlyDictionary<string, object?>> RunLeafAsync(
         RunImage image, MachineLeaf leaf, MachineLeafHost host, IServiceProvider services)
     {
-        var node = leaf.Compiled;
-        var factory = host.Blocks.Find(node.Shape.BlockTypeId)!;
-        var previous = MachineLeafContext.PreviousOutputs(Program, image, leaf.Node);
+        var scope = await MachineLeafScope.CreateAsync(Program, image, leaf.Node, host, services, CancellationToken.None);
+        var node = scope.Node;
         var wired = new HashSet<string>(StringComparer.Ordinal);
-        var bound = WorkflowGraphExecutor.ResolveInputs(node, previous, wired);
+        var bound = WorkflowGraphExecutor.ResolveInputs(node, scope.Previous, wired);
         WorkflowGraphExecutor.MergeCompiledConfigIntoInputs(bound, node);
-        var rawInputs = WorkflowExecutionHelpers.ExpressionInputNames(factory);
-        var expressions = await MachineLeafContext.ExpressionsAsync(Program, image, host, services, CancellationToken.None);
+        var rawInputs = WorkflowExecutionHelpers.ExpressionInputNames(scope.Factory);
         var helperValues = new Dictionary<HelperPath, object?>();
         if (WorkflowExecutionHelpers.HasExpressionInputs(bound, rawInputs))
-            WorkflowGraphExecutor.EvaluateExpressionInputs(bound, node, expressions.Scope(helperValues, previous), rawInputs);
+            WorkflowGraphExecutor.EvaluateExpressionInputs(bound, node, scope.Expressions.Scope(helperValues, scope.Previous), rawInputs);
 
-        var context = await MachineLeafContext.BuildAsync(
-            Program, image, leaf.Node, host, services, helperValues, bound, wired, CancellationToken.None);
-        var outputs = await factory.Create().ExecuteAsync(bound, context, CancellationToken.None);
+        var context = MachineLeafContext.Build(scope, helperValues, bound, wired);
+        var outputs = await scope.Factory.Create().ExecuteAsync(bound, context, CancellationToken.None);
         return ValueGate.Outputs(node, outputs);
     }
 
