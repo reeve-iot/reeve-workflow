@@ -18,11 +18,11 @@ internal static class M4Programs
     public static IEnumerable<string> Comparable => Table.Keys.Where(name => name != CancelledBackoff);
 
 
-    private const string CancelName = "block-cancellation-follows-the-error-policy";
+    internal const string CancelName = "block-cancellation-follows-the-error-policy";
 
     private const string SuspendName = "a-block-that-suspends-is-refused-until-waits-are-held";
 
-    private const string CancelReason = "A block that throws a cancellation nobody asked for, after its retries, is a failure under the node's error policy in the machine; the 1.x walk lets it escape the policy and ends the run cancelled.";
+    internal const string CancelReason = "A block's own cancellation (an OperationCanceledException or TaskCanceledException raised in a leaf's run while the caller has not cancelled: the block body, the helper read, a host lookup) is a retryable failure under the node's error policy in the machine; the 1.x walk lets it escape the policy and ends the run cancelled, and retries only a TaskCanceledException the block throws.";
 
     private const string SuspendReason = "The machine refuses a block that asks to suspend the run with a named failure until leaf waits exist; 1.x parks the run as suspended and does not attempt it again.";
 
@@ -45,19 +45,6 @@ internal static class M4Programs
                 ["attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the block's own client timed out"], "b"),
             new(CancelName, MachineDifferenceFacet.Message, CancelReason, ["attempt 1: <none>"], ["attempt 1: Workflow execution was cancelled."]),
         ],
-        "a block that throws a plain cancellation" =>
-        [
-            new(CancelName, MachineDifferenceFacet.Outcome, CancelReason,
-                ["""completed:{"Result":"c()"} in 1 attempt(s)"""], ["cancelled in 1 attempt(s)"]),
-            new(CancelName, MachineDifferenceFacet.Steps, CancelReason,
-                ["""attempt 1: b|script|Succeeded||{"blockTypeId":"script","caughtBy":"errorPolicy","message":"the block gave up","nodeId":"b","policy":"ContinueWithDefault","type":"OperationCanceledException"}|{"In":"a(n)"}|-"""],
-                [], "b"),
-            new(CancelName, MachineDifferenceFacet.Steps, CancelReason,
-                ["""attempt 1: c|script|Succeeded||-|-|{"Extra":"x","Out":"c()"}"""], [], "c"),
-            new(CancelName, MachineDifferenceFacet.Log, CancelReason,
-                ["attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the block gave up. Using default output."], [], "b"),
-            new(CancelName, MachineDifferenceFacet.Message, CancelReason, ["attempt 1: <none>"], ["attempt 1: Workflow execution was cancelled."]),
-        ],
         "a suspend failure is not attempted again" =>
         [
             new(SuspendName, MachineDifferenceFacet.Outcome, SuspendReason,
@@ -65,6 +52,8 @@ internal static class M4Programs
                 ["suspended:Sleep in 1 attempt(s)"]),
             new(SuspendName, MachineDifferenceFacet.Steps, SuspendReason, [],
                 ["""attempt 1: b|script|Succeeded||-|{"In":"a(n)"}|{"outcome":"suspended"}"""], "b"),
+            new(SuspendName, MachineDifferenceFacet.Message, SuspendReason,
+                ["attempt 1: The block asked to suspend the run, which the machine cannot hold yet. Run this workflow with the 1.x executor."], ["attempt 1: <none>"]),
             new(SuspendName, MachineDifferenceFacet.Log, SuspendReason, [],
                 ["attempt 1: b|Info|Block 'Script' requested suspension."], "b"),
         ],
@@ -161,12 +150,6 @@ internal static class M4Programs
         {
             var world = Chain(["a", "b", "c"], Node("b", NodeErrorPolicy.ContinueWithDefault, ("retryCount", 1), ("retryBackoffSeconds", 0)));
             world.State.Throw("b", _ => new TaskCanceledException("the block's own client timed out"));
-            return world;
-        });
-        table["a block that throws a plain cancellation"] = Plain(() =>
-        {
-            var world = Chain(["a", "b", "c"], Node("b", NodeErrorPolicy.ContinueWithDefault, ("retryCount", 1), ("retryBackoffSeconds", 0)));
-            world.State.Throw("b", _ => new OperationCanceledException("the block gave up"));
             return world;
         });
         table["an exhausted timeout that is skipped"] = Plain(() =>

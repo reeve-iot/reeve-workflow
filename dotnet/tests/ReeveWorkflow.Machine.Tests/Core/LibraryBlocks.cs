@@ -4,7 +4,7 @@ using ReeveWorkflow.Core.Expressions;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
-internal sealed class EmitBlock(PortValueType type, Func<object?> value, string blockTypeId = EmitBlock.Id) : IWorkflowBlockFactory, IWorkflowBlockPlugin
+internal sealed class EmitBlock(PortValueType type, Func<WorkflowBlockContext, object?> value, string blockTypeId = EmitBlock.Id) : IWorkflowBlockFactory, IWorkflowBlockPlugin
 {
     public const string Id = "emit";
 
@@ -20,13 +20,16 @@ internal sealed class EmitBlock(PortValueType type, Func<object?> value, string 
 
     public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["Out"] = value() });
+        Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["Out"] = value(context) });
 }
 
 internal static class LibraryNamespaces
 {
     public static IReadOnlyList<WorkflowExpressionNamespace> Host() =>
         [new("ctx", 1, new ContextCheck(), (scope, _) => Task.FromResult<IExpressionNamespaceResolver>(new ContextResolver(scope)))];
+
+    public static IReadOnlyList<WorkflowExpressionNamespace> Cancelling() =>
+        [new("ctx", 1, new ContextCheck(), (_, _) => throw new OperationCanceledException("the lookup gave up"))];
 
     private sealed class ContextCheck : IExpressionNamespaceStaticCheck
     {

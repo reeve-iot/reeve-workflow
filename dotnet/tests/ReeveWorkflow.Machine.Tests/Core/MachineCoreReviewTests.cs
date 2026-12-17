@@ -185,7 +185,8 @@ public sealed class MachineCoreReviewTests
         var obeyed = () => world.Runner.RunAsync(world.Program, image, invoke, world.NewServices(), cancelled.Token);
 
         var error = answer.Should().BeOfType<LeafFailed>().Subject.Error;
-        (error.Code, error.EscapesPolicy, error.ExceptionType).Should().Be(("block-failed", true, nameof(OperationCanceledException)));
+        (error.Code, error.EscapesPolicy, error.Retryable, error.ExceptionType)
+            .Should().Be(("block-failed", false, true, nameof(OperationCanceledException)));
         await obeyed.Should().ThrowAsync<OperationCanceledException>();
     }
 
@@ -196,7 +197,11 @@ public sealed class MachineCoreReviewTests
         foreach (var failure in failures)
         {
             var clock = new FakeTimeProvider(Start);
-            var world = WithHelper(new Helpers(clock, TimeSpan.Zero, failure), clock, node => node.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.Skip));
+            var world = WithHelper(new Helpers(clock, TimeSpan.Zero, failure), clock, node =>
+            {
+                node.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.Skip);
+                Configure(node, ("retryCount", 0));
+            });
             var (_, image, invoke) = Ready(world);
 
             var answer = await world.Runner.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);
@@ -206,7 +211,7 @@ public sealed class MachineCoreReviewTests
             var expected = WorkflowNodeInputs.HelperReadFailure(((MachineLeaf)world.Program.Instructions[0]).Compiled, failure);
             (error.Code, error.Category, error.Message, error.ExceptionType, error.EscapesPolicy, error.Retryable)
                 .Should().Be((WorkflowFailureCoding.Of(expected).Code, WorkflowFailureCoding.Of(expected).Category, expected.Message,
-                    nameof(ExpressionEvaluationException), false, false));
+                    nameof(ExpressionEvaluationException), false, failure is OperationCanceledException));
             error.Message.Should().StartWith("Reading helper values for node 'a' failed: ").And.Contain(failure.GetType().Name);
             step.Events.OfType<NodeFinished>().Single().Inputs!["In"].Should().Be("n");
         }

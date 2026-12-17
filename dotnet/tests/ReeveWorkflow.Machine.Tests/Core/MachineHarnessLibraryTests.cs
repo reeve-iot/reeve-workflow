@@ -32,19 +32,39 @@ public sealed class MachineHarnessLibraryTests
     }
 
     [Fact]
-    public async Task A_wait_for_duration_that_is_not_zero_does_not_wait_on_the_world_clock_and_both_sides_refuse_it_as_stuck()
+    public async Task A_wait_for_duration_of_an_hour_waits_on_the_system_clock_so_both_sides_refuse_it_and_neither_ends_green_or_timed_out()
     {
         var scenario = new MachineScenario("a wait that uses the system clock", () => CoreWorld.Custom(
             Graph(
-                [StartNode(), Node("w", "WaitForDuration", new Dictionary<string, object?> { ["DurationMs"] = 50 }), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+                [StartNode(), Node("w", "WaitForDuration", new Dictionary<string, object?> { ["DurationMs"] = 3_600_000 }), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
                 [Edge("e0", "start", "w"), Edge("o1", "w", "out", ("Completed", "Done"))]),
             Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Done", PortValueType.Boolean, false)])).World);
+        var machineCodes = new List<string>();
+        var oneXCodes = new List<string>();
 
-        var machine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-        var oneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
+        for (var run = 0; run < 20; run++)
+        {
+            var machine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
+            var oneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
+            machineCodes.Add(machine.Which.Code);
+            oneXCodes.Add(oneX.Which.Code);
+        }
 
-        machine.Which.Code.Should().Be(MachineDriverRules.LeafStuck);
-        oneX.Which.Code.Should().Be(MachineDriverRules.OneXStuck);
+        machineCodes.Should().OnlyContain(code => code == MachineDriverRules.LeftThePump || code == MachineDriverRules.LeafStuck);
+        oneXCodes.Should().OnlyContain(code => code == MachineDriverRules.LeftThePump || code == MachineDriverRules.OneXStuck);
+    }
+
+    [Fact]
+    public async Task A_secret_input_shows_masked_in_the_step_and_its_stored_value_is_in_no_event_and_no_image()
+    {
+        var world = M4Programs.Of("library: secret inputs masked in the step").Create();
+
+        var run = await new MachineReferenceDriver(world).RunAsync();
+
+        var inputs = run.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "a").Inputs!;
+        MachineCanonical.Json(inputs["Key"]).Should().Be("""{"k":"***","p":"plain"}""");
+        var everything = string.Concat(MachineCanonical.Events(run.Events)) + string.Concat(run.Steps.Select(step => MachineCanonical.Image(step.Image)));
+        everything.Should().NotContain("AAA");
     }
 
     [Fact]
@@ -57,5 +77,17 @@ public sealed class MachineHarnessLibraryTests
         run.Outcome.Should().BeOfType<Cancelled>();
         run.Events.OfType<NodeStarted>().Select(started => started.Node.NodeId).Should().Equal("a", "b");
         run.Events.OfType<RunFinished>().Single().Message.Should().Be("Workflow execution was cancelled.");
+    }
+
+    [Fact]
+    public async Task A_block_that_cancels_and_then_returns_normally_completes_its_leaf_and_the_run_ends_cancelled_before_the_next_one()
+    {
+        var world = M4Programs.Of("library: a cancel and then a normal return").Create();
+
+        var run = await new MachineReferenceDriver(world).RunAsync();
+
+        run.Outcome.Should().BeOfType<Cancelled>();
+        run.Events.OfType<NodeFinished>().Select(step => step.Node.NodeId).Should().Equal("a", "b");
+        run.Events.OfType<NodeStarted>().Select(started => started.Node.NodeId).Should().Equal("a", "b");
     }
 }

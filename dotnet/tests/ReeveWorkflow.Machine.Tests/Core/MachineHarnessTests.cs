@@ -389,7 +389,7 @@ public sealed class MachineHarnessTests
     public async Task A_different_number_of_attempts_is_a_mismatch_unless_a_difference_covers_it()
     {
         var scenario = M4Programs.Of("a suspend failure is not attempted again");
-        var onlyTheOutcome = M4Programs.IntendedDifferences("a suspend failure is not attempted again").Where(difference => difference.Facet == MachineDifferenceFacet.Outcome).ToList();
+        var onlyTheOutcome = M4Programs.IntendedDifferences("a suspend failure is not attempted again").Where(difference => difference.Facet is MachineDifferenceFacet.Outcome or MachineDifferenceFacet.Message).ToList();
 
         var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, onlyTheOutcome))
             .Should().ThrowAsync<MachineHarnessException>();
