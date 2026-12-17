@@ -63,7 +63,9 @@ public sealed class MachineLeafRunner
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            return new LeafFailed(ErrorOf(ex, retryable: false, escapes: true, runRetryable: ex is OperationCanceledException ? true : null));
+            return ex is OperationCanceledException
+                ? new LeafFailed(ErrorOf(ex, retryable: true))
+                : new LeafFailed(ErrorOf(ex, retryable: false, escapes: true));
         }
 
         var node = scope.Node;
@@ -73,7 +75,7 @@ public sealed class MachineLeafRunner
 
         var observed = WorkflowGraphExecutor.MaskedInputs(services, node, inputs.Bound);
         if (inputs.Refusal is { } refusal)
-            return new LeafFailed(ErrorOf(refusal, retryable: false), observed);
+            return new LeafFailed(ErrorOf(refusal, retryable: refusal.InnerException is OperationCanceledException), observed);
 
         var timeLeft = image.Clock.Deadline is { } deadline ? deadline - host.Clock.GetUtcNow() : invoke.Timeout;
         if (timeLeft <= TimeSpan.Zero)
@@ -97,7 +99,7 @@ public sealed class MachineLeafRunner
         }
         catch (Exception ex)
         {
-            return new LeafFailed(ErrorOf(ex, retryable: ex is TimeoutRejectedException or HttpRequestException or TaskCanceledException), observed);
+            return new LeafFailed(ErrorOf(ex, retryable: ex is TimeoutRejectedException or HttpRequestException or OperationCanceledException), observed);
         }
 
         try
@@ -112,7 +114,7 @@ public sealed class MachineLeafRunner
         }
     }
 
-    private static MachineLeafError ErrorOf(Exception ex, bool retryable, bool escapes = false, bool? runRetryable = null)
+    private static MachineLeafError ErrorOf(Exception ex, bool retryable, bool escapes = false)
     {
         if (ex is WorkflowSuspendException)
         {
@@ -125,6 +127,6 @@ public sealed class MachineLeafRunner
         var escapesPolicy = escapes || WorkflowGraphExecutor.EscapesErrorPolicy(ex);
         return new MachineLeafError(
             ex is RunImageException image ? image.Code : coded.Code, coded.Category, ex.Message, ex.GetType().Name, ex.StackTrace, retryable,
-            escapesPolicy, runRetryable ?? (!escapesPolicy || WorkflowRunAttempt.Classify(ex, false) == WorkflowAttemptOutcome.Failed));
+            escapesPolicy, !escapesPolicy || WorkflowRunAttempt.Classify(ex, false) == WorkflowAttemptOutcome.Failed);
     }
 }

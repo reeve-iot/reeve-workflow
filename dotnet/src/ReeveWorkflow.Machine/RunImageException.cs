@@ -6,8 +6,9 @@ namespace ReeveWorkflow.Machine;
 [Experimental("RWMACHINE001")]
 public static class RunImageRules
 {
-    /// <summary>A leaf's output has no canonical JSON form (NaN, Infinity, a cycle, a value its port term does not read back, or a
-    /// value whose writer throws), so the node fails under its error policy. For an arbitrary CLR object the refusal means that the
+    /// <summary>A leaf's output has no canonical JSON form (a non-finite number inside a collection or a map, a value its port term does not
+    /// read back, or a value whose writer throws), so the node fails under its error policy. NaN, Infinity and a cycle on a typed port end earlier,
+    /// at the 1.x output gate, with <c>block-output-type-mismatch</c>. For an arbitrary CLR object the refusal means that the
     /// value has no JSON form in this process; whether a type has JSON metadata can depend on how the process is built.</summary>
     public const string OutputNotCanonical = "output_not_canonical";
 
