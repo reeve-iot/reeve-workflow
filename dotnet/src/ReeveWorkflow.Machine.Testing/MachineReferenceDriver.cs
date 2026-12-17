@@ -24,6 +24,15 @@ public static class MachineDriverRules
     /// <summary>Something a run waits for completed on a thread other than the harness's, so no instant of the fake clock ends it.</summary>
     public const string LeftThePump = "machine_driver_left_the_pump";
 
+    /// <summary>In awaited leaf mode a leaf created a timer of the world's clock that is still live while the leaf has not completed, or the 1.x walk's block did, so the leaf waits on a clock that does not move while it runs.</summary>
+    public const string AwaitedLeafWaitsOnTheClock = "machine_driver_awaited_leaf_waits_on_the_clock";
+
+    /// <summary>In awaited leaf mode a leaf moved the world's clock while it ran.</summary>
+    public const string AwaitedClockMoved = "machine_driver_awaited_clock_moved";
+
+    /// <summary>In awaited leaf mode the run would have to move the clock to a node or run timeout, which awaited leaf mode never fires.</summary>
+    public const string AwaitedTimeoutNeeded = "machine_driver_awaited_timeout_needed";
+
     /// <summary>The core answered an action the driver does not know.</summary>
     public const string ActionUnknown = "machine_driver_action_unknown";
 }
@@ -71,7 +80,10 @@ public sealed record MachineDriveResult(MachineOutcome Outcome, IReadOnlyList<Ma
 /// After a block's first await there is no context, so a plain await of anything that is not a world timer or a token registration (<c>Task.Yield</c>, <c>Task.Run</c>, <c>WaitAsync</c>, a service that does I/O) continues on the
 /// thread pool, which the driver cannot follow: the result is undefined, a refusal (<see cref="MachineDriverRules.LeafStuck"/> or <see cref="MachineDriverRules.LeftThePump"/>) or, if the block observes a token the clock has cancelled, a spurious timeout.
 /// A block run under the driver must complete synchronously, wait on <see cref="MachineWorld.Time"/>, or wait on its own token through a registration on it. Real pooled plugin blocks and blocks that do I/O cannot run under it; use fakes.
-/// A leaf that waits with no timer due is refused with <see cref="MachineDriverRules.LeafStuck"/>.</para></summary>
+/// A leaf that waits with no timer due is refused with <see cref="MachineDriverRules.LeafStuck"/>.</para>
+/// <para>A world in <see cref="MachineLeafMode.Awaited"/> mode runs a leaf differently: the driver starts it on the calling thread with no synchronization context and awaits it normally, so the leaf may await real work on the thread pool. The clock does not move while the leaf runs and moves
+/// only between steps, to the wake time of a backoff wait, which is refused with <see cref="MachineDriverRules.AwaitedTimeoutNeeded"/> when it reaches the run's deadline. The driver looks at the leaf when it starts, whenever a world timer is created, changed, disposed or fires, and when the leaf ends: it refuses
+/// the leaf with <see cref="MachineDriverRules.AwaitedLeafWaitsOnTheClock"/> if a world timer other than the runner's own node-timeout timer was created while the leaf ran, is live, and the leaf has not completed. A leaf that moves the clock is refused with <see cref="MachineDriverRules.AwaitedClockMoved"/>.</para></summary>
 [Experimental("RWMACHINE001")]
 public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOptions? options = null)
 {
@@ -101,9 +113,13 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(process);
-        var running = MachinePump.Run(
-            world, () => process.Runner.RunAsync(process.Program, image, invoke, process.Services, cancellationToken), MachineDriverRules.LeafStuck,
-            $"The leaf '{invoke.Node}'");
+        var running = world.LeafMode switch
+        {
+            MachineLeafMode.Awaited => MachineAwaited.RunLeafAsync(world, process, image, invoke, cancellationToken),
+            _ => MachinePump.Run(
+                world, () => process.Runner.RunAsync(process.Program, image, invoke, process.Services, cancellationToken), MachineDriverRules.LeafStuck,
+                $"The leaf '{invoke.Node}'"),
+        };
         return await running.ConfigureAwait(false);
     }
 
@@ -222,6 +238,8 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                 throw new MachineDriverException(
                     MachineDriverRules.WakeInThePast,
                     $"The core asked the driver to wait until {wakeAt:O}, and the clock is already at {now:O}.");
+            if (world.LeafMode == MachineLeafMode.Awaited && wait.Kind == MachineWaitKind.Backoff && Image.Clock.Deadline is { } deadline && wakeAt >= deadline)
+                throw MachineAwaited.WaitReachesTheDeadline("The run", wakeAt, deadline);
             waits.TryAdd(stepIndex - 1, (now, wakeAt));
             world.Clock.SetUtcNow(wakeAt);
         }
