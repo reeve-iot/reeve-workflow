@@ -61,7 +61,7 @@ internal sealed class MachinePump : SynchronizationContext
                     throw Left(what, how);
                 if (task.IsCompleted)
                 {
-                    completion.Seen.Wait();
+                    completion.Seen.Wait(CancellationToken.None);
                     if (completion.On != pump.OwnerId)
                         throw Left(what, "the run completed on another thread");
                     return task;
