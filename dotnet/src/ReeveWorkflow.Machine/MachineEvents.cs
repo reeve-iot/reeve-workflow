@@ -1,0 +1,53 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using ReeveWorkflow.Core.Model;
+
+namespace ReeveWorkflow.Machine;
+
+/// <summary>One thing that happened to a run, in the vocabulary of the 1.x history: what the execution log, its steps and its log entries
+/// record. The driver persists them; nothing here is filtered by trace mode or recording limits.</summary>
+/// <param name="At">The instant the transition was applied at.</param>
+/// <param name="Attempt">The run attempt it belongs to, from 1.</param>
+[Experimental("RWMACHINE001")]
+public abstract record MachineEvent(DateTimeOffset At, int Attempt);
+
+/// <summary>An attempt began. <paramref name="NotBefore"/> is the time it may not start before, when it follows a failed attempt.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunStarted(
+    DateTimeOffset At, int Attempt, Guid ExecutionId, Guid WorkflowId, Guid VersionId, DateTimeOffset StartedAt,
+    DateTimeOffset? Deadline, DateTimeOffset? NotBefore) : MachineEvent(At, Attempt);
+
+/// <summary>A leaf started; <paramref name="Recovered"/> when its run was resumed and the leaf ran again.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record NodeStarted(
+    DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, string DisplayName, int RetryAttempt, bool Recovered)
+    : MachineEvent(At, Attempt);
+
+/// <summary>A node log entry.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record NodeLogged(
+    DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, LogEntryLevel Level, string Message)
+    : MachineEvent(At, Attempt);
+
+[Experimental("RWMACHINE001")]
+public sealed record NodeWaiting(DateTimeOffset At, int Attempt, MachineNodePath Node, RunImageWaitSpec Spec) : MachineEvent(At, Attempt);
+
+[Experimental("RWMACHINE001")]
+public sealed record NodeWoke(DateTimeOffset At, int Attempt, MachineNodePath Node) : MachineEvent(At, Attempt);
+
+/// <summary>What a failed node's step records: the message and stack cut as 1.x cuts them, and the error note as JSON.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineNodeError(string? Message, string? StackTrace, string ErrorJson);
+
+/// <summary>A node ended; this is a <see cref="WorkflowExecutionStep"/>. Its sort order is the order of these events within an attempt.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record NodeFinished(
+    DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, WorkflowExecutionStepStatus Status,
+    DateTimeOffset StartedAt, DateTimeOffset EndedAt, long DurationMs, IReadOnlyDictionary<string, object?>? Inputs,
+    IReadOnlyDictionary<string, JsonElement>? Outputs, MachineNodeError? Error) : MachineEvent(At, Attempt);
+
+/// <summary>An attempt ended; the last event of a run when <paramref name="WillRetry"/> is false.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunFinished(
+    DateTimeOffset At, int Attempt, WorkflowExecutionStatus Status, string? Message, MachineFailure? Failure,
+    IReadOnlyDictionary<string, object?>? Outputs, bool WillRetry, DateTimeOffset? NextAttemptNotBefore) : MachineEvent(At, Attempt);

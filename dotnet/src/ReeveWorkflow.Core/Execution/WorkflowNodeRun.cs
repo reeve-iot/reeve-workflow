@@ -167,15 +167,19 @@ internal sealed class WorkflowNodeRun(
         }
     }
 
-    private IReadOnlyDictionary<string, object?> WithPassthrough(IReadOnlyDictionary<string, object?> outputs)
+    private IReadOnlyDictionary<string, object?> WithPassthrough(IReadOnlyDictionary<string, object?> outputs) =>
+        WithPassthrough(Node, Inputs.Bound, outputs);
+
+    internal static IReadOnlyDictionary<string, object?> WithPassthrough(
+        CompiledNode node, IReadOnlyDictionary<string, object?> bound, IReadOnlyDictionary<string, object?> outputs)
     {
-        if (Node.Passthrough is not { Count: > 0 })
+        if (node.Passthrough is not { Count: > 0 })
             return outputs;
 
         var mergedOutputs = new Dictionary<string, object?>(outputs);
-        foreach (var name in Node.Passthrough)
+        foreach (var name in node.Passthrough)
         {
-            if (Inputs.Bound.TryGetValue(name, out var value) && !mergedOutputs.ContainsKey(name))
+            if (bound.TryGetValue(name, out var value) && !mergedOutputs.ContainsKey(name))
                 mergedOutputs[name] = value;
         }
 

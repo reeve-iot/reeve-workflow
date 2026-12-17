@@ -29,8 +29,8 @@ public class RunImageSerializerTests
             ],
             Handlers = [new RunImageHandler(RunImageNodePath.Of(Path("try")), RunImageHandlerPhase.Catch)],
             Skipped = [RunImageNodePath.Of(Path("b"))],
-            Pending = new RunImageStarted(RunImageNodePath.Of(Path("b"))),
-            LeafStates = [new RunImageLeafState(RunImageNodePath.Of(Path("b")), 2, StartedAt.AddSeconds(30), StartedAt.AddMinutes(2))],
+            Pending = new RunImageStarted(RunImageNodePath.Of(Path("b")), StartedAt.AddSeconds(5)),
+            LeafStates = [new RunImageLeafState(RunImageNodePath.Of(Path("b")), 2, StartedAt.AddSeconds(30), StartedAt.AddMinutes(2), StartedAt.AddSeconds(1))],
         };
     }
 
@@ -74,7 +74,7 @@ public class RunImageSerializerTests
     public static TheoryData<RunImagePending> PendingKinds() => new()
     {
         new RunImageNotPending(),
-        new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("b"))),
+        new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("b")), StartedAt),
         new RunImageWaiting(new RunImageWaitTrigger("door"), StartedAt),
         new RunImageWaiting(new RunImageWaitTrigger("door", TimeSpan.FromMinutes(5)), StartedAt),
         new RunImageWaiting(new RunImageWaitUntil(StartedAt.AddHours(2)), StartedAt),
@@ -125,7 +125,7 @@ public class RunImageSerializerTests
         {
             Parameters = new Dictionary<string, JsonElement> { ["x"] = Json("1"), ["y"] = Json("2") },
             Skipped = [RunImageNodePath.Of(Path("a")), RunImageNodePath.Of(Path("b"))],
-            LeafStates = [new RunImageLeafState(RunImageNodePath.Of(Path("a")), 1, null, null), new RunImageLeafState(RunImageNodePath.Of(Path("b")), 2, null, null)],
+            LeafStates = [new RunImageLeafState(RunImageNodePath.Of(Path("a")), 1, null, null, null), new RunImageLeafState(RunImageNodePath.Of(Path("b")), 2, null, null, null)],
         };
         var backward = ImageOf(program, null, [.. live.Reverse()]) with
         {
@@ -324,7 +324,7 @@ public class RunImageSerializerTests
     {
         var node = RunImageNodePath.Of(Path("b"));
         var version = new RunImagePinnedVersion(WorkflowId, VersionId);
-        var state = new RunImageLeafState(node, 1, null, null);
+        var state = new RunImageLeafState(node, 1, null, null, null);
         var image = ImageOf(FixedProgram());
         var repeats = new[]
         {
