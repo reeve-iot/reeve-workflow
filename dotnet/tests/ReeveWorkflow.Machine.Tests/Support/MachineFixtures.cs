@@ -1,8 +1,7 @@
-using System.Security.Cryptography;
-using System.Text;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine.Testing;
 using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 
 namespace ReeveWorkflow.Machine.Tests.Support;
@@ -110,19 +109,9 @@ internal static class MachineFixtures
         WorkflowDefinition graph, IBlockShapeSource? blocks = null, CanvasSignature? signature = null, string? digest = null,
         CompilationOptions? compilation = null)
     {
-        blocks ??= ShapeCatalogue();
-        var options = compilation ?? new CompilationOptions();
-        var result = WorkflowCompiler.Compile(graph, blocks, signature ?? ChainSignature, options);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(
-                "The fixture does not compile: " + string.Join("; ", result.Diagnostics.Select(d => $"{d.RuleId} {d.Message}")));
-
-        var verdict = new CompilationVerdict(
-            FixedVersionId,
-            digest ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(graph.ToJson()))),
-            DependencyFingerprint.Compute(result.BoundShapes.Values, options, NodePortEnvironment.Empty),
-            true, [], [], DependencyFingerprint.CompilerVersion, DateTimeOffset.UnixEpoch);
-        return new CompiledFixture(result.Program, verdict, FixedWorkflowId);
+        var compiled = MachineCompiledWorkflow.Compile(
+            graph, blocks ?? ShapeCatalogue(), signature ?? ChainSignature, compilation, digest, FixedWorkflowId, FixedVersionId);
+        return new CompiledFixture(compiled.Program, compiled.Verdict, compiled.WorkflowId);
     }
 
     public static WorkflowConnectionDefinition Mixed(

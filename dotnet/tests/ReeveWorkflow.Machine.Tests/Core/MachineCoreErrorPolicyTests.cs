@@ -27,7 +27,7 @@ public sealed class MachineCoreErrorPolicyTests
         return data;
     }
 
-    private static CoreWorld WorldOf(NodeErrorPolicy policy, Failure failure)
+    internal static CoreWorld WorldOf(NodeErrorPolicy policy, Failure failure)
     {
         void Tune(WorkflowNodeDefinition node)
         {

@@ -2,7 +2,7 @@
 
 All notable changes to Reeve Workflow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and thirteen NuGet packages carry one
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and fourteen NuGet packages carry one
 version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
@@ -68,6 +68,23 @@ version number. Removing or renaming a public member is a major change.
   `machine_block_not_registered`. A leaf failure carries its own code: `machine_block_suspends` for a block that asks to suspend, which ends the run and is never attempted again, and `wait_timed_out` for a wait past its timeout. A failure 1.x never retries at run level (a definition the engine cannot run) is not retried here either.
   `RunImage` gains `Ending`, `Run` (the run's timeout and retry policy), the start time of a started leaf and of a leaf's
   first attempt; the reader refuses an image that lacks any of them.
+- `ReeveWorkflow.Machine.Testing`, an experimental package (`RWMACHINE001`) for tests of the machine core; it takes no test
+  framework and persists, owns and wakes nothing. `MachineReferenceDriver` runs Decide, the leaf runner and Apply in memory
+  on a `FakeTimeProvider`, moves the clock to a wait's wake time, takes the block registry from the caller so a host's blocks
+  run on it, and refuses a run that takes more than `MachineDriverOptions.MaxSteps` decisions with `machine_driver_step_limit`.
+  `MachineHarness.CutAnywhereAsync` runs a `MachineScenario` once without a break and then once for every persist point
+  (after every applied input, including the point after a leaf is started and before its block runs): it writes the image to
+  JSON, drops everything else, boots a fresh process (the program lowered again, a new runner, policy, service provider and
+  core) and drives the run to its end from the image alone. The outcome, the events, the final image and the effects each
+  recording block counted must equal the continuous run's; at a crash in the middle of an idempotent leaf the events gain
+  exactly one `NodeStarted` with `Recovered` set and that step's start time moves to the resume, and a leaf that is not
+  idempotent must end the run `block_not_idempotent_during_recovery` with its effects unchanged. `MachineHarness.DifferentialAsync`
+  runs the same compiled workflow on the 1.x graph executor and its run-attempt rules and compares the outcome, the result
+  outputs and, per attempt, the steps and log entries; a difference that is intended is passed by name as a
+  `MachineIntendedDifference`, and one that shows no difference is refused. The wall-clock time 1.x writes into an emitted error
+  is not compared, and a failure 1.x does not name a node for is compared without the machine's node. A failed check throws a `MachineHarnessException` that names the
+  scenario, the cut and the step and shows the first difference. `RecordingBlock` counts its effect in a `RecordingLedger`
+  keyed by run and node, with scripted failures, outputs and hangs. `ReeveWorkflow.Machine` makes its internals visible to it.
 
 ## [1.5.0] - 2026-12-17
 

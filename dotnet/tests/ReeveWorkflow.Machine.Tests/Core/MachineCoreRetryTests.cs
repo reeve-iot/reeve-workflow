@@ -17,11 +17,11 @@ public sealed class MachineCoreRetryTests
     };
 
     private static async Task<(OneXResult OneX, DriveResult Machine, CoreWorld World, CoreWorld Seen)> BothAsync(
-        Action<ScriptState> script, Action<WorkflowNodeDefinition> tune, bool idempotent = true, TimeSpan advance = default)
+        Action<ScriptState> script, Action<WorkflowNodeDefinition> tune, bool idempotent = true)
     {
         var seen = Chain(["a", "b", "c"], tune, idempotent: idempotent);
         script(seen.State);
-        var oneX = await OneX.RunAsync(seen, advance);
+        var oneX = await OneX.RunAsync(seen);
         var world = Chain(["a", "b", "c"], tune, idempotent: idempotent);
         script(world.State);
         var machine = await CoreDrive.RunAsync(world, world.Begin());
@@ -93,8 +93,7 @@ public sealed class MachineCoreRetryTests
     public async Task A_node_timeout_is_a_failure_with_the_text_of_the_1x_timeout()
     {
         var (oneX, machine, world, _) = await BothAsync(
-            state => state.Hang("b"), Node("b", NodeErrorPolicy.FailWorkflow, ("timeoutSeconds", 5), ("retryEnabled", false)),
-            advance: TimeSpan.FromSeconds(5));
+            state => state.Hang("b"), Node("b", NodeErrorPolicy.FailWorkflow, ("timeoutSeconds", 5), ("retryEnabled", false)));
 
         CoreComparison.ShouldAgree(oneX, machine);
         world.State.CallsOf("b").Should().Be(1);
@@ -106,8 +105,7 @@ public sealed class MachineCoreRetryTests
     {
         var (oneX, machine, world, seen) = await BothAsync(
             state => state.Hang("b"),
-            Node("b", NodeErrorPolicy.Skip, ("timeoutSeconds", 5), ("retryCount", 2), ("retryBackoffSeconds", 0)),
-            advance: TimeSpan.FromSeconds(5));
+            Node("b", NodeErrorPolicy.Skip, ("timeoutSeconds", 5), ("retryCount", 2), ("retryBackoffSeconds", 0)));
 
         CoreComparison.ShouldAgree(oneX, machine);
         world.State.CallsOf("b").Should().Be(3).And.Be(seen.State.CallsOf("b"));

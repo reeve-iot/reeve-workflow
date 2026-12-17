@@ -20,7 +20,7 @@ public sealed class MachineCoreReviewTests
 {
     private static readonly MachineNodePath A = MachineNodePath.Of("a");
 
-    private sealed class Helpers(FakeTimeProvider clock, TimeSpan advance, Exception? fail = null) : IHelperResolver
+    internal sealed class Helpers(FakeTimeProvider clock, TimeSpan advance, Exception? fail = null) : IHelperResolver
     {
         public ValueTask<IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer>> CheckAsync(
             IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
@@ -115,7 +115,7 @@ public sealed class MachineCoreReviewTests
 
         var seen = Chain(["a", "b"], Tune);
         seen.State.Hang("b");
-        var oneX = await OneX.RunAsync(seen, TimeSpan.FromSeconds(5));
+        var oneX = await OneX.RunAsync(seen);
         var world = Chain(["a", "b"], Tune);
         world.State.Hang("b");
 

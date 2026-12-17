@@ -8,11 +8,11 @@ public sealed class MachineCoreDrivenTests
 {
     private static readonly WorkflowRetryPolicy RunRetry = new() { MaxAttempts = 2, InitialDelayMs = 700, BackoffStrategy = "exponential" };
 
-    private sealed record Scenario(Func<CoreWorld> World, Func<CoreWorld, MachineRunStart> Begin);
+    internal sealed record Scenario(Func<CoreWorld> World, Func<CoreWorld, MachineRunStart> Begin);
 
     public static TheoryData<string> Names() => [.. Scenarios.Keys];
 
-    private static readonly Dictionary<string, Scenario> Scenarios = new()
+    internal static readonly Dictionary<string, Scenario> Scenarios = new()
     {
         ["a plain chain"] = new(() => Chain(["a", "b", "c"]), world => world.Begin()),
         ["every policy that goes on"] = new(() =>
