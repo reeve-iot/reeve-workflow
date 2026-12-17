@@ -44,16 +44,10 @@ internal sealed class WorkflowGraphWalk
         if (scope.Depth > MaxCallDepth)
             throw new InvalidOperationException($"Workflow execution exceeded max depth of {MaxCallDepth}. Possible recursion.");
 
-        var options = executor.Options;
-        var homeTimeZone = await WorkflowHomeTimeZone.ResolveAsync(
-            options.TimeZone, options.ResolveTimeZone, scope.Services, scope.CancellationToken).ConfigureAwait(false);
         var parameters = WorkflowExecutionHelpers.ParameterScope(scope.InputParameters, scope.ParameterSignature);
-        var hostNamespaces = await WorkflowExpressionNamespaces.MergeResolversAsync(
-            options.ExpressionNamespaces,
-            new ExpressionNamespaceScope(scope.Services, scope.ExecutionId, scope.TriggerId, scope.TriggerEnvelope),
+        var expressions = await WorkflowWalkExpressions.ResolveAsync(
+            executor.Options, executor.Clock, scope.Services, scope.ExecutionId, scope.TriggerId, scope.TriggerEnvelope, parameters,
             scope.CancellationToken).ConfigureAwait(false);
-        var expressions = new WorkflowWalkExpressions(
-            homeTimeZone, parameters, hostNamespaces, ExpressionNamespaceValues.VocabularyOf(scope.Services), executor.Clock);
 
         var walk = new WorkflowGraphWalk(executor, scope, executedOutputs, expressions);
         foreach (var nodeId in scope.Compiled.Canvas.NodeOrder)

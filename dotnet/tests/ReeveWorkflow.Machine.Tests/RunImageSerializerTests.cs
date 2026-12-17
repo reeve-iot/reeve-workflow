@@ -46,6 +46,8 @@ public class RunImageSerializerTests
         RunImageSerializer.Serialize(read).Utf8Json.Should().Equal(serialized.Utf8Json);
         read.Format.Should().Be("reeve.run-image/1");
         read.ExecutionId.Should().Be(image.ExecutionId);
+        read.UserId.Should().Be(image.UserId);
+        read.UserId.Should().NotBe(Guid.Empty);
         read.WorkflowId.Should().Be(image.WorkflowId);
         read.RootVersionId.Should().Be(image.RootVersionId);
         read.PinnedVersions.Should().Equal(image.PinnedVersions);
@@ -203,6 +205,18 @@ public class RunImageSerializerTests
     public void A_tagged_image_with_a_missing_member_is_refused_with_the_format_code()
     {
         var refused = () => RunImageSerializer.Deserialize("""{"format":"reeve.run-image/1","ip":0}""");
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    [Fact]
+    public void An_image_without_its_user_is_refused_with_the_format_code()
+    {
+        var written = System.Text.Encoding.UTF8.GetString(RunImageSerializer.Serialize(ImageOf(FixedProgram())).Utf8Json);
+        var withoutUser = System.Text.RegularExpressions.Regex.Replace(written, "\"userId\":\"[^\"]+\",", "");
+
+        withoutUser.Should().NotBe(written);
+        var refused = () => RunImageSerializer.Deserialize(withoutUser);
 
         refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
     }

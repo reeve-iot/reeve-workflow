@@ -31,7 +31,7 @@ internal static class MachineFixtures
 
     private static readonly Guid FixedVersionId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
-    public static IBlockShapeSource Blocks(bool extraOutput = false, params BlockShape[] more) => Catalogue(
+    public static IBlockShapeSource ShapeCatalogue(bool extraOutput = false, params BlockShape[] more) => Catalogue(
         [
             Shape(WorkflowGraphHelpers.WorkflowInputBlockTypeId),
             Shape(WorkflowGraphHelpers.WorkflowOutputBlockTypeId),
@@ -110,7 +110,7 @@ internal static class MachineFixtures
         WorkflowDefinition graph, IBlockShapeSource? blocks = null, CanvasSignature? signature = null, string? digest = null,
         CompilationOptions? compilation = null)
     {
-        blocks ??= Blocks();
+        blocks ??= ShapeCatalogue();
         var options = compilation ?? new CompilationOptions();
         var result = WorkflowCompiler.Compile(graph, blocks, signature ?? ChainSignature, options);
         if (!result.Succeeded)

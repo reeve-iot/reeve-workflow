@@ -22,9 +22,10 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
 
     internal MachineProgram(
         IReadOnlyList<MachineProgramVersion> versions, IReadOnlyList<MachineInstruction> instructions,
-        IReadOnlyList<MachineLiveness> liveness, CompiledNode? parameterNode = null)
+        IReadOnlyList<MachineLiveness> liveness, CompiledNode? parameterNode = null, CanvasSignature? parameterSignature = null)
     {
         ParameterNode = parameterNode;
+        ParameterSignature = parameterSignature;
         leaves = instructions.OfType<MachineLeaf>().ToDictionary(leaf => leaf.Node);
         Versions = versions;
         Instructions = instructions;
@@ -45,6 +46,8 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
     public string Fingerprint { get; }
 
     internal CompiledNode? ParameterNode { get; }
+
+    internal CanvasSignature? ParameterSignature { get; }
 
     internal MachineLeaf? LeafOf(MachineNodePath node) => leaves.GetValueOrDefault(node);
 

@@ -9,7 +9,7 @@ public class MachineFingerprintTests
     private const string Digest = "digest";
 
     private static string Of(ChainOptions? options = null, bool extraOutput = false) =>
-        Compile(Chain(options), Blocks(extraOutput), digest: Digest).Lower().Fingerprint;
+        Compile(Chain(options), ShapeCatalogue(extraOutput), digest: Digest).Lower().Fingerprint;
 
     [Fact]
     public void The_fingerprint_is_lowercase_sha256_hex()

@@ -16,6 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ReeveWorkflow.Machine.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\ReeveWorkflow.Abstractions\ReeveWorkflow.Abstractions.csproj" />
     <ProjectReference Include="..\ReeveWorkflow.Core\ReeveWorkflow.Core.csproj" />
   </ItemGroup>

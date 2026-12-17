@@ -19,6 +19,9 @@ public sealed record RunImage
 
     public required Guid ExecutionId { get; init; }
 
+    /// <summary>The user the run belongs to, whom a leaf's context names.</summary>
+    public required Guid UserId { get; init; }
+
     public required Guid WorkflowId { get; init; }
 
     public required Guid RootVersionId { get; init; }

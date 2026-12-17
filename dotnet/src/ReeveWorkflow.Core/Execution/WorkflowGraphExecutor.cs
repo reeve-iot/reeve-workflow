@@ -251,18 +251,12 @@ public sealed class WorkflowGraphExecutor
         var (outputs, parameters) = scope();
 
         WorkflowBlockSandbox? sandbox;
-        TimeZoneInfo homeTimeZone;
-        IReadOnlyCollection<ExpressionNamespaceBinding> hostNamespaces;
-        WorkflowTypeVocabulary? vocabulary;
+        WorkflowWalkExpressions walkExpressions;
         try
         {
             sandbox = _sandbox is null ? null : await _sandbox.SandboxAsync(factory, services, cancellationToken).ConfigureAwait(false);
-            homeTimeZone = await WorkflowHomeTimeZone.ResolveAsync(
-                _options.TimeZone, _options.ResolveTimeZone, services, cancellationToken).ConfigureAwait(false);
-            hostNamespaces = await WorkflowExpressionNamespaces.MergeResolversAsync(
-                _options.ExpressionNamespaces, new ExpressionNamespaceScope(services, executionId, triggerId, envelope),
-                cancellationToken).ConfigureAwait(false);
-            vocabulary = ExpressionNamespaceValues.VocabularyOf(services);
+            walkExpressions = await WorkflowWalkExpressions.ResolveAsync(
+                _options, _clock, services, executionId, triggerId, envelope, parameters, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -282,20 +276,9 @@ public sealed class WorkflowGraphExecutor
                 $"Reading helper values for resumed node '{node.NodeId}' failed: {ex.Message}");
         }
 
-        var expressions = BlockExpressionsFor(node, helperValues, outputs, parameters, homeTimeZone, hostNamespaces, vocabulary);
-        var context = new WorkflowBlockContext
-        {
-            ExecutionId = executionId,
-            UserId = userId,
-            Logger = new WorkflowBlockLogger(_loggers.Block, executionId, node.NodeId),
-            Services = sandbox?.BlockServices ?? services,
-            HostServices = sandbox?.HostServices,
-            NodeId = node.NodeId,
-            Types = node.Types,
-            OutputTypes = node.OutputTypes,
-            DeclaredOutputs = [.. node.OutputPorts.Select(p => p.Name)],
-            Expressions = sandbox is not null ? sandbox.WrapExpressions(expressions) : expressions,
-        };
+        var context = WorkflowBlockContexts.Create(
+            executionId, userId, _loggers.Block, services, sandbox, subCanvasExecutor: null, node,
+            walkExpressions.For(node, helperValues, outputs), secrets: null);
 
         using var outcome = JsonDocument.Parse(outcomeJson);
         IReadOnlyDictionary<string, object?>? built;
@@ -638,17 +621,6 @@ public sealed class WorkflowGraphExecutor
             builder.Namespace(ns);
         return builder.Build();
     }
-
-    private BlockExpressions BlockExpressionsFor(
-        CompiledNode node,
-        IReadOnlyDictionary<HelperPath, object?> helperValues,
-        Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
-        IReadOnlyDictionary<string, object?>? parameters,
-        TimeZoneInfo homeTimeZone,
-        IReadOnlyCollection<ExpressionNamespaceBinding>? hostNamespaces,
-        WorkflowTypeVocabulary? vocabulary) =>
-        new(node, () => EvaluationScope(
-            helperValues, executedOutputs, parameters, homeTimeZone, hostNamespaces, vocabulary, _clock.GetUtcNow()));
 
     internal static void EvaluateExpressionInputs(
         Dictionary<string, object?> inputs, CompiledNode compiledNode, ExpressionEvaluationScope scope,
