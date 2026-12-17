@@ -15,7 +15,8 @@ public static class MachineCore
 {
     /// <summary>Begins a run: the image at its first leaf, and the events of its start.</summary>
     /// <exception cref="MachineStepException">A leaf's block is not in <paramref name="policy"/> (<see cref="MachineRules.BlockNotRegistered"/>), or a
-    /// node's timeout or retry delay cannot be applied (<see cref="MachineRules.ResilienceNotApplicable"/>).</exception>
+    /// node's timeout or retry delay cannot be applied (<see cref="MachineRules.ResilienceNotApplicable"/>), or a leaf's
+    /// block is a durable sleep (<see cref="MachineRules.DurableSleepNotLowered"/>).</exception>
     /// <exception cref="RunImageException">A parameter or the trigger has no canonical form.</exception>
     public static MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
     {

@@ -25,7 +25,7 @@ public static class MachineHarness
     }
 
     private sealed record Baseline(
-        MachineDriveResult Drive, IReadOnlyList<string> Events, string Outcome, string FinalImage, string Effects);
+        MachineDriveResult Drive, IReadOnlyList<string> Events, string Outcome, string FinalImage, string EffectsAtEnd);
 
     /// <summary>Runs the scenario once without a break, and then again for every persist point of that run: after every applied input, which includes the point after a leaf is
     /// started and before its block runs, where a process can crash in the middle of a leaf. Each time the run is driven to the cut, its image written to JSON, everything else
@@ -165,7 +165,7 @@ public static class MachineHarness
             Same(scenario, cut, where, "outcome", [baseline.Outcome], [actualOutcome]);
             Same(scenario, cut, where, "events", baseline.Events, actualEvents);
             Same(scenario, cut, where, "final image", [baseline.FinalImage], [actualImage]);
-            Same(scenario, cut, where, "effects", [baseline.Effects], [actualEffects]);
+            Same(scenario, cut, where, "effects", [baseline.EffectsAtEnd], [actualEffects]);
             return;
         }
 
@@ -193,7 +193,7 @@ public static class MachineHarness
             Same(scenario, cut, crash, "events", expected, actualEvents);
             var failedAt = continuous.Events.Skip(cumulative).OfType<NodeFinished>().GroupBy(finished => finished.Node.NodeId).ToDictionary(group => group.Key, group => group.Last().At);
             Same(scenario, cut, crash, "final image", [MachineCanonical.Image(ShiftedImage(continuous.Image, image, delta, failedAt))], [actualImage]);
-            Same(scenario, cut, crash, "effects", [baseline.Effects], [actualEffects]);
+            Same(scenario, cut, crash, "effects", [baseline.EffectsAtEnd], [actualEffects]);
             return;
         }
 
@@ -280,8 +280,8 @@ public static class MachineHarness
         intended ??= [];
         foreach (var difference in intended)
         {
-            if ((difference.Facet == MachineDifferenceFacet.Outcome) != (difference.Node is null))
-                throw new ArgumentException($"The intended difference '{difference.Name}' must name a node for steps and log, and none for the outcome.", nameof(intended));
+            if ((difference.Facet is MachineDifferenceFacet.Outcome or MachineDifferenceFacet.Message) != (difference.Node is null))
+                throw new ArgumentException($"The intended difference '{difference.Name}' must name a node for steps and log, and none for the outcome and the message.", nameof(intended));
         }
 
         var machineWorld = scenario.Create();
@@ -318,6 +318,17 @@ public static class MachineHarness
             actualLog.AddRange(MachineHistory.LogLines(machine.Events, number).Select(line => line with { Text = label + line.Text }));
         }
 
+        var expectedMessages = new List<MachineHistory.HistoryLine>();
+        var actualMessages = new List<MachineHistory.HistoryLine>();
+        for (var number = 1; number <= attempts; number++)
+        {
+            var journalled = oneX.Attempts.FirstOrDefault(candidate => candidate.Number == number)?.Ending?.JournalMessage;
+            var finished = machine.Events.OfType<RunFinished>().FirstOrDefault(ending => ending.Attempt == number);
+            expectedMessages.Add(new MachineHistory.HistoryLine("", $"attempt {number}: {journalled ?? "<none>"}"));
+            actualMessages.Add(new MachineHistory.HistoryLine("", $"attempt {number}: {finished?.Message ?? "<none>"}"));
+        }
+
+        Facet(scenario, MachineDifferenceFacet.Message, intended, applied, expectedMessages, actualMessages);
         Facet(scenario, MachineDifferenceFacet.Steps, intended, applied, expectedSteps, actualSteps);
         Facet(scenario, MachineDifferenceFacet.Log, intended, applied, expectedLog, actualLog);
         return new MachineDifferentialReport(scenario.Name, attempts, actualSteps.Count, applied);
@@ -357,7 +368,7 @@ public static class MachineHarness
                 $"scenario '{scenario.Name}': the {facet} of the machine differ from 1.x{(named.Count == 0 ? ". If the difference is intended, name it in MachineIntendedDifference." : $" beyond what {string.Join(", ", named.Select(difference => $"'{difference.Name}'").Distinct())} state.")}\n{Diff(left, right, "1.x", "machine")}");
     }
 
-    private static string Effects(MachineWorld world) => world.Ledger is null ? "-" : MachineCanonical.Json(world.Ledger.Effects);
+    private static string Effects(MachineWorld world) => world.Ledger is null ? "-" : MachineCanonical.Json(world.Ledger.EffectCounts());
 
     private static string Describe(MachineDriveStep step) => step.Input switch
     {

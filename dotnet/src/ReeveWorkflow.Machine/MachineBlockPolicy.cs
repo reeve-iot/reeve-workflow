@@ -4,8 +4,11 @@ using ReeveWorkflow.Core.Execution;
 namespace ReeveWorkflow.Machine;
 
 /// <summary>What the host knows about one block type that the program does not.</summary>
+/// <param name="DisplayName">What the block is called in history.</param>
+/// <param name="IsIdempotent">Whether the block may run again after a crash in the middle of it.</param>
+/// <param name="IsDurableSleep">Whether the host lists the block among the durable sleeps (<see cref="WorkflowGraphExecutorOptions.DurableSleepBlockTypeIds"/>), which the machine does not lower yet. A listed block is refused at start even on a host that has no sleep runner, where 1.x would run it inline.</param>
 [Experimental("RWMACHINE001")]
-public sealed record MachineBlockFacts(string DisplayName, bool IsIdempotent);
+public sealed record MachineBlockFacts(string DisplayName, bool IsIdempotent, bool IsDurableSleep);
 
 /// <summary>The host facts the pure core reads: whether a node that says nothing about retries retries only idempotent blocks, and
 /// what each block type of the program is called and whether it is idempotent. Plain data.</summary>
@@ -22,7 +25,8 @@ public sealed record MachineBlockPolicy(bool RetryOnlyIdempotentBlocks, IReadOnl
         foreach (var leaf in program.Instructions.OfType<MachineLeaf>())
         {
             if (!facts.ContainsKey(leaf.BlockTypeId) && blocks.Find(leaf.BlockTypeId) is { } factory)
-                facts[leaf.BlockTypeId] = new MachineBlockFacts(factory.DisplayName, factory.IsIdempotent);
+                facts[leaf.BlockTypeId] = new MachineBlockFacts(
+                    factory.DisplayName, factory.IsIdempotent, options.DurableSleepBlockTypeIds.Contains(leaf.BlockTypeId));
         }
 
         return new MachineBlockPolicy(options.RetryOnlyIdempotentBlocks, facts);

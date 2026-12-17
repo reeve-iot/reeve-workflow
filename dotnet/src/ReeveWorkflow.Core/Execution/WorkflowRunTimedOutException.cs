@@ -17,5 +17,5 @@ public sealed class WorkflowRunTimedOutException : OperationCanceledException
 
     public int? TimeoutSeconds { get; }
 
-    private static string BuildMessage(int? timeoutSeconds) => $"Workflow execution timed out after {timeoutSeconds} seconds.";
+    private static string BuildMessage(int? timeoutSeconds) => WorkflowRunEnding.TimedOutMessage(timeoutSeconds);
 }

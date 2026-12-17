@@ -29,10 +29,11 @@ public sealed class MachineWorld
     /// <param name="services">Builds the service provider of one process; defaults to a provider that holds no service.</param>
     /// <param name="ledger">The effects of the recording blocks, when the world uses them.</param>
     /// <param name="sandbox">The sandbox the leaf runner hands to blocks.</param>
+    /// <param name="cancellation">The token whose cancellation stands for the caller cancelling the run: the reference driver applies <see cref="Cancel"/> and the 1.x walk is cancelled by it. A block of the world cancels the source it came from. The scenario factory must create a fresh source on every <c>Create()</c>, because a cancelled source stays cancelled.</param>
     public MachineWorld(
         MachineCompiledWorkflow compiled, Func<IWorkflowBlocks> blocks, FakeTimeProvider clock, MachineRunStart start,
         Func<TimeProvider, WorkflowGraphExecutorOptions>? options = null, Func<IHelperResolver>? helpers = null, Func<IServiceProvider>? services = null,
-        RecordingLedger? ledger = null, IWorkflowBlockSandbox? sandbox = null)
+        RecordingLedger? ledger = null, IWorkflowBlockSandbox? sandbox = null, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(compiled);
         ArgumentNullException.ThrowIfNull(blocks);
@@ -50,6 +51,7 @@ public sealed class MachineWorld
         this.services = services ?? (() => new NoServices());
         Ledger = ledger;
         Sandbox = sandbox;
+        Cancellation = cancellation;
     }
 
     private MachineWorld(MachineWorld source, MachineRunStart start)
@@ -63,6 +65,7 @@ public sealed class MachineWorld
         services = source.services;
         Ledger = source.Ledger;
         Sandbox = source.Sandbox;
+        Cancellation = source.Cancellation;
         Start = start;
     }
 
@@ -83,6 +86,9 @@ public sealed class MachineWorld
 
     /// <summary>The sandbox handed to blocks.</summary>
     public IWorkflowBlockSandbox? Sandbox { get; }
+
+    /// <summary>The token whose cancellation stands for the caller cancelling the run.</summary>
+    public CancellationToken Cancellation { get; }
 
     /// <summary>The time provider the processes and the 1.x executor read; it follows <see cref="Clock"/>.</summary>
     public TimeProvider Time => Tracking;

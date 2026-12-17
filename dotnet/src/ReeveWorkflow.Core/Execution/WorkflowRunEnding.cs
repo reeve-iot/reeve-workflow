@@ -108,7 +108,9 @@ public sealed record WorkflowRunEnding
 {
     private const int JournalMessageLimit = 2000;
     private const int RowReasonLimit = 400;
-    private const string CancelledMessage = "Workflow execution was cancelled.";
+    internal const string CancelledMessage = "Workflow execution was cancelled.";
+
+    internal static string TimedOutMessage(int? timeoutSeconds) => $"Workflow execution timed out after {timeoutSeconds} seconds.";
 
     public required WorkflowRunPhase Phase { get; init; }
 
@@ -245,7 +247,7 @@ public sealed record WorkflowRunEnding
 
     private static WorkflowRunEnding TimedOut(WorkflowRunExit exit, Exception? thrown, bool hasRow)
     {
-        var timedOut = $"Workflow execution timed out after {exit.TimeoutSeconds} seconds.";
+        var timedOut = TimedOutMessage(exit.TimeoutSeconds);
         return new WorkflowRunEnding
         {
             Phase = WorkflowRunPhase.TimedOut,

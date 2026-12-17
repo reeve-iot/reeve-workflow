@@ -192,18 +192,19 @@ public static class RunImageValues
         if (trigger.Envelope.ValueKind == JsonValueKind.Object
             && trigger.Envelope.TryGetProperty(TriggerEnvelope.PayloadKey, out var payload) && payload.ValueKind == JsonValueKind.Object)
         {
-            foreach (var property in payload.EnumerateObject().Where(property => !terms.ContainsKey(property.Name)))
-                throw new RunImageException(RunImageRules.TermUnresolvable, null, property.Name,
-                    $"The run image holds trigger payload '{property.Name}' with no type. Discard the image and start the run again.");
+            var untyped = payload.EnumerateObject().Cast<JsonProperty?>().FirstOrDefault(property => !terms.ContainsKey(property!.Value.Name));
+            if (untyped is { } offender)
+                throw new RunImageException(RunImageRules.TermUnresolvable, null, offender.Name,
+                    $"The run image holds trigger payload '{offender.Name}' with no type. Discard the image and start the run again.");
         }
 
         var written = trigger.Envelope.ValueKind == JsonValueKind.Object
             && trigger.Envelope.TryGetProperty(TriggerEnvelope.PayloadKey, out var stored) && stored.ValueKind == JsonValueKind.Object
                 ? stored.EnumerateObject().Select(property => property.Name).ToHashSet(StringComparer.Ordinal)
                 : [];
-        foreach (var key in terms.Keys.Where(key => !written.Contains(key)))
-            throw new RunImageException(RunImageRules.TermUnresolvable, null, key,
-                $"The run image spells a type for trigger payload '{key}', which the stored trigger does not hold. Discard the image and start the run again.");
+        if (terms.Keys.FirstOrDefault(key => !written.Contains(key)) is { } unwritten)
+            throw new RunImageException(RunImageRules.TermUnresolvable, null, unwritten,
+                $"The run image spells a type for trigger payload '{unwritten}', which the stored trigger does not hold. Discard the image and start the run again.");
 
         try
         {

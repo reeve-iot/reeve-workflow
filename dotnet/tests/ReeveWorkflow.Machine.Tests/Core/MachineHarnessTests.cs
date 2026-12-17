@@ -389,7 +389,7 @@ public sealed class MachineHarnessTests
     public async Task A_different_number_of_attempts_is_a_mismatch_unless_a_difference_covers_it()
     {
         var scenario = M4Programs.Of("a suspend failure is not attempted again");
-        var onlyTheOutcome = M4Programs.IntendedDifferences("a suspend failure is not attempted again").Where(difference => difference.Facet == MachineDifferenceFacet.Outcome).ToList();
+        var onlyTheOutcome = M4Programs.IntendedDifferences("a suspend failure is not attempted again").Where(difference => difference.Facet is MachineDifferenceFacet.Outcome or MachineDifferenceFacet.Message).ToList();
 
         var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, onlyTheOutcome))
             .Should().ThrowAsync<MachineHarnessException>();
@@ -446,7 +446,7 @@ public sealed class MachineHarnessTests
 
         world.State.EffectsOf(ExecutionId, "a").Should().Be(1);
         world.State.EffectsOf(ExecutionId, "b").Should().Be(2);
-        world.State.Effects.Should().Equal(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2, ["c"] = 2 });
+        world.State.EffectCounts().Should().Equal(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2, ["c"] = 2 });
         resumed.Events.OfType<NodeStarted>().Single(started => started.Node.NodeId == "b").Recovered.Should().BeTrue();
         resumed.Outcome.Should().BeOfType<Completed>();
     }
@@ -490,7 +490,7 @@ public sealed class MachineHarnessTests
             var world = Chain(["a", "b", "c"]);
             var first = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 10));
             var image = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(first.Steps[cut].Image).Utf8Json);
-            var callsBefore = world.State.Calls.Count;
+            var callsBefore = world.State.CallLog().Count;
             world.Clock.SetUtcNow(Start.AddSeconds(11));
 
             var resumed = await new MachineReferenceDriver(world.World).ResumeAsync(image);
@@ -498,7 +498,7 @@ public sealed class MachineHarnessTests
             resumed.Outcome.Should().Be(new TimedOut(10));
             resumed.Events.Should().ContainSingle().Which.Should().Be(new RunFinished(
                 Start.AddSeconds(11), 1, WorkflowExecutionStatus.TimedOut, "Workflow execution timed out after 10 seconds.", null, null, false, null));
-            world.State.Calls.Count.Should().Be(callsBefore);
+            world.State.CallLog().Count.Should().Be(callsBefore);
         }
     }
 

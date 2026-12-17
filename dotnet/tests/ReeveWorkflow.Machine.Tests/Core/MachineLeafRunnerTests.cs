@@ -64,6 +64,8 @@ public sealed class MachineLeafRunnerTests
     [Theory]
     [InlineData("http", "block-failed", true, false)]
     [InlineData("cancelled", "block-failed", true, false)]
+    [InlineData("rejected", "block-failed", true, false)]
+    [InlineData("quiet", "block-failed", true, false)]
     [InlineData("plain", "block-failed", false, false)]
     [InlineData("suspend", MachineRules.BlockSuspends, false, true)]
     public async Task A_failure_is_coded_and_classified_as_1x_retries_it(string kind, string code, bool retryable, bool escapes)
@@ -73,6 +75,8 @@ public sealed class MachineLeafRunnerTests
         {
             "http" => new HttpRequestException("net"),
             "cancelled" => new TaskCanceledException("own"),
+            "rejected" => new Polly.Timeout.TimeoutRejectedException("own pipeline"),
+            "quiet" => new OperationCanceledException("own"),
             "suspend" => new WorkflowSuspendException(new SuspendResult(WorkflowSuspensionKind.Sleep, "{}", Start)),
             _ => new InvalidOperationException("boom"),
         });
@@ -122,7 +126,7 @@ public sealed class MachineLeafRunnerTests
 
         policy.Should().BeEquivalentTo(new MachineBlockPolicy(false, new Dictionary<string, MachineBlockFacts>
         {
-            [ScriptBlock.Id] = new("Script", false),
+            [ScriptBlock.Id] = new("Script", false, false),
         }));
         new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options)
             .PolicyFor(world.Program).Blocks.Should().BeEmpty();

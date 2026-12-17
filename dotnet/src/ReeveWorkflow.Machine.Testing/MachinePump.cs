@@ -2,7 +2,7 @@ namespace ReeveWorkflow.Machine.Testing;
 
 internal sealed class MachinePump : SynchronizationContext
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly Queue<(SendOrPostCallback Callback, object? State)> queue = new();
     private readonly Thread owner = Thread.CurrentThread;
     private string? escape;

@@ -88,7 +88,7 @@ internal sealed class MachineTransition
         switch (input)
         {
             case Cancel:
-                End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, "Workflow execution was cancelled.", null);
+                End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null);
                 return;
             case RunDeadlineReached:
                 if (Image.Clock.Deadline is not { } deadline || now < deadline)
@@ -301,7 +301,7 @@ internal sealed class MachineTransition
         switch (config.Policy)
         {
             case NodeErrorPolicy.ContinueWithDefault:
-                ContinueWithDefault(leaf, config, error, message, errorJson, display, inputs, startedAt);
+                ContinueWithDefault(leaf, config, message, errorJson, display, inputs, startedAt);
                 break;
             case NodeErrorPolicy.EmitError:
                 EmitError(leaf, error, message, errorJson, display, inputs, startedAt);
@@ -341,7 +341,7 @@ internal sealed class MachineTransition
     }
 
     private void ContinueWithDefault(
-        MachineLeaf leaf, NodeErrorConfig config, MachineLeafError error, string message, string errorJson, string display,
+        MachineLeaf leaf, NodeErrorConfig config, string message, string errorJson, string display,
         IReadOnlyDictionary<string, object?>? inputs, DateTimeOffset startedAt)
     {
         Log(leaf, LogEntryLevel.Warning, $"Block '{display}' failed with error (ContinueWithDefault policy): {message}. Using default output.");
@@ -498,7 +498,7 @@ internal sealed class MachineTransition
 
     private void TimedOut() => End(
         RunImageEndingKind.TimedOut, WorkflowExecutionStatus.TimedOut,
-        $"Workflow execution timed out after {Image.Run.TimeoutSeconds} seconds.", null);
+        WorkflowRunEnding.TimedOutMessage(Image.Run.TimeoutSeconds), null);
 
     private void End(RunImageEndingKind kind, WorkflowExecutionStatus status, string message, RunImageFailure? failure)
     {
