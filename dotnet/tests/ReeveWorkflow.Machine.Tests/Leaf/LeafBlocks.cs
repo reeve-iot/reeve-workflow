@@ -184,6 +184,7 @@ internal static class AsyncLocalProbe
         var assemblies = new[]
         {
             typeof(WorkflowBlockContext).Assembly, typeof(WorkflowGraphExecutor).Assembly, typeof(ReeveWorkflow.Blocks.SubWorkflowBlock).Assembly,
+            typeof(MachineProgram).Assembly,
         };
         var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public
             | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;

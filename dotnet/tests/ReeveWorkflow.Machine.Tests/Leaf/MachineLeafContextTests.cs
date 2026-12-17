@@ -222,7 +222,7 @@ public sealed class MachineLeafContextTests
             [new("tally", 1, new TallyCheck(), (_, _) =>
             {
                 factoryCalls++;
-                return Task.FromResult<IExpressionNamespaceResolver>(new CountingNamespace(() => { }));
+                return Task.FromResult<IExpressionNamespaceResolver>(new CountingNamespace());
             })];
         var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock(), namespaces);
 
@@ -385,15 +385,11 @@ public sealed class MachineLeafContextTests
         }
     }
 
-    private sealed class CountingNamespace(Action count) : IExpressionNamespaceResolver
+    private sealed class CountingNamespace : IExpressionNamespaceResolver
     {
         public string Namespace => "tally";
 
-        public ResolveResult Resolve(string[] segments)
-        {
-            count();
-            return ResolveResult.Resolved("1");
-        }
+        public ResolveResult Resolve(string[] segments) => ResolveResult.Resolved("1");
     }
 
     private sealed class TallyCheck : IExpressionNamespaceStaticCheck
