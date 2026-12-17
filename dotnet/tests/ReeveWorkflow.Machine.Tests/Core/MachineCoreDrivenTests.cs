@@ -108,7 +108,7 @@ public sealed class MachineCoreDrivenTests
         var scripted = new Queue<Func<InvokeLeaf, MachineInput>>(
         [
             invoke => new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, new Dictionary<string, object?> { ["Out"] = "first" })),
-            _ => new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false)),
+            _ => new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true)),
             invoke => new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, new Dictionary<string, object?> { ["Out"] = "second" })),
         ]);
 

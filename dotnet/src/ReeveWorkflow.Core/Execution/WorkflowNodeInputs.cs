@@ -32,11 +32,12 @@ internal sealed class WorkflowNodeInputs
 
     internal static async Task<WorkflowNodeInputs> BindAsync(
         CompiledNode node, IWorkflowBlockFactory factory, Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
-        WorkflowWalkExpressions expressions, IHelperResolver helperResolver, Exception? resumedFailure, CancellationToken cancellationToken)
+        WorkflowWalkExpressions expressions, IHelperResolver helperResolver, Exception? resumedFailure, CancellationToken cancellationToken,
+        bool refuseQuietCancellationOfHelperRead = false)
     {
         var inputs = new WorkflowNodeInputs(BlockSecrets.InputsOf(node));
         inputs.Refusal = await inputs.RefusalOfAsync(
-            node, factory, executedOutputs, expressions, helperResolver, readsHelpers: resumedFailure is null, cancellationToken).ConfigureAwait(false);
+            node, factory, executedOutputs, expressions, helperResolver, readsHelpers: resumedFailure is null, cancellationToken, refuseQuietCancellationOfHelperRead).ConfigureAwait(false);
         if (resumedFailure is not null)
             inputs.Refusal = resumedFailure;
         return inputs;
@@ -44,7 +45,8 @@ internal sealed class WorkflowNodeInputs
 
     private async Task<Exception?> RefusalOfAsync(
         CompiledNode node, IWorkflowBlockFactory factory, Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
-        WorkflowWalkExpressions expressions, IHelperResolver helperResolver, bool readsHelpers, CancellationToken cancellationToken)
+        WorkflowWalkExpressions expressions, IHelperResolver helperResolver, bool readsHelpers, CancellationToken cancellationToken,
+        bool refuseQuietCancellationOfHelperRead)
     {
         var refusal = Resolve(node, executedOutputs);
         if (refusal is null)
@@ -52,7 +54,7 @@ internal sealed class WorkflowNodeInputs
 
         var helperPaths = node.HelperPaths;
         if (refusal is null && readsHelpers && helperPaths.Count > 0)
-            refusal = await ReadHelpersAsync(node, helperPaths, helperResolver, cancellationToken).ConfigureAwait(false);
+            refusal = await ReadHelpersAsync(node, helperPaths, helperResolver, cancellationToken, refuseQuietCancellationOfHelperRead).ConfigureAwait(false);
 
         var rawInputNames = WorkflowExecutionHelpers.ExpressionInputNames(factory);
         if (refusal is null && WorkflowExecutionHelpers.HasExpressionInputs(Bound, rawInputNames))
@@ -78,20 +80,23 @@ internal sealed class WorkflowNodeInputs
     }
 
     private async Task<Exception?> ReadHelpersAsync(
-        CompiledNode node, IReadOnlyCollection<HelperPath> helperPaths, IHelperResolver helperResolver, CancellationToken cancellationToken)
+        CompiledNode node, IReadOnlyCollection<HelperPath> helperPaths, IHelperResolver helperResolver, CancellationToken cancellationToken,
+        bool refuseQuietCancellation)
     {
         try
         {
             HelperValues = await helperResolver.ReadAsync(helperPaths, cancellationToken).ConfigureAwait(false);
             return null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || (refuseQuietCancellation && !cancellationToken.IsCancellationRequested))
         {
-            return new ExpressionEvaluationException(
-                $"Reading helper values for node '{node.NodeId}' failed: {ex.GetType().Name}: {ex.Message}",
-                HelperReadPosition(node), ex, null);
+            return HelperReadFailure(node, ex);
         }
     }
+
+    internal static ExpressionEvaluationException HelperReadFailure(CompiledNode node, Exception failure) =>
+        new($"Reading helper values for node '{node.NodeId}' failed: {failure.GetType().Name}: {failure.Message}",
+            HelperReadPosition(node), failure, null);
 
     private Exception? Evaluate(
         CompiledNode node, IReadOnlySet<string>? rawInputNames, Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,

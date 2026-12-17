@@ -116,7 +116,7 @@ public sealed class MachineCoreFlowTests
         });
         var started = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
         var running = MachineCore.Apply(world.Program, world.Policy, started, new LeafStarted(MachineNodePath.Of("a")), Start).Image;
-        var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false);
+        var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
 
         var step = MachineCore.Apply(world.Program, world.Policy, running, new LeafFailed(error), Start);
 

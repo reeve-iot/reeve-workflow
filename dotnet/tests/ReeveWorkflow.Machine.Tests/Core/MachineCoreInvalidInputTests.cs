@@ -15,7 +15,7 @@ public sealed class MachineCoreInvalidInputTests
         Ended,
     }
 
-    private static readonly MachineLeafError Error = new("block-failed", null, "boom", "InvalidOperationException", null, false, false);
+    private static readonly MachineLeafError Error = new("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
 
     private static MachineInput Input(string name, CoreWorld world) => name switch
     {

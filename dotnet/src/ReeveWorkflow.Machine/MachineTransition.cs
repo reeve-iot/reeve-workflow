@@ -252,7 +252,7 @@ internal sealed class MachineTransition
         var resilience = MachineResilience.Of(leaf, policy);
         Fail(leaf, new MachineLeafError(
             WorkflowErrorCodes.BlockFailed, null,
-            $"The operation didn't complete within the allowed timeout of '{resilience.Timeout}'.", "TimeoutRejectedException", null, true, false), inputs);
+            $"The operation didn't complete within the allowed timeout of '{resilience.Timeout}'.", "TimeoutRejectedException", null, true, false, true), inputs);
     }
 
     private void WaitTimeOut(MachineLeaf leaf)
@@ -262,7 +262,7 @@ internal sealed class MachineTransition
         if (now < waiting.Since + timeout)
             throw new MachineStepException(MachineRules.WaitNotDue, $"The wait has until {waiting.Since + timeout:O}. Apply its timeout then.");
         Fail(leaf, new MachineLeafError(
-            MachineRules.WaitTimedOut, null, $"The wait timed out after {timeout}.", "WaitTimedOut", null, false, false), null);
+            MachineRules.WaitTimedOut, null, $"The wait timed out after {timeout}.", "WaitTimedOut", null, false, false, true), null);
     }
 
     private void Fail(MachineLeaf leaf, MachineLeafError error, IReadOnlyDictionary<string, object?>? inputs)
@@ -371,7 +371,7 @@ internal sealed class MachineTransition
     private static MachineLeafError ErrorOf(Exception ex)
     {
         var code = WorkflowFailureCoding.Of(ex);
-        return new MachineLeafError(code.Code, code.Category, ex.Message, ex.GetType().Name, null, false, false);
+        return new MachineLeafError(code.Code, code.Category, ex.Message, ex.GetType().Name, null, false, false, true);
     }
 
     private void EmitError(

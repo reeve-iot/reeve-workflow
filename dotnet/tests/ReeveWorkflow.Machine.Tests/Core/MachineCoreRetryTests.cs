@@ -131,7 +131,7 @@ public sealed class MachineCoreRetryTests
     {
         var world = Chain(["a"], Node("a", NodeErrorPolicy.FailWorkflow, ("retryCount", 3), ("retryBackoffSeconds", 2)));
         var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
-        var failure = new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false));
+        var failure = new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true));
         var path = MachineNodePath.Of("a");
 
         var now = Start;
@@ -175,7 +175,7 @@ public sealed class MachineCoreRetryTests
         await pipeline.ExecuteAsync<int>(_ => throw new HttpRequestException("net")).AsTask().ContinueWith(_ => { });
         var world = Chain(["a"], Node("a", NodeErrorPolicy.FailWorkflow, ("retryCount", 4), ("retryBackoffSeconds", baseSeconds)));
         var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
-        var failure = new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false));
+        var failure = new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true));
         var path = MachineNodePath.Of("a");
 
         var machine = new List<TimeSpan>();

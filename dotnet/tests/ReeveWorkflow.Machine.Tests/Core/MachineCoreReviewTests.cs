@@ -67,7 +67,7 @@ public sealed class MachineCoreReviewTests
         var oneX = await OneX.RunAsync(MachineCoreDrivenTests.FanIn());
         var world = MachineCoreDrivenTests.FanIn();
         var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
-        var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false);
+        var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
         foreach (var node in new[] { "a", "b" })
         {
             image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(MachineNodePath.Of(node)), Start).Image;
@@ -87,7 +87,7 @@ public sealed class MachineCoreReviewTests
     {
         var world = MachineCoreDrivenTests.FanIn();
         var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
-        var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false);
+        var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(A), Start).Image;
 
         var afterA = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error), Start).Image;
@@ -189,20 +189,62 @@ public sealed class MachineCoreReviewTests
     }
 
     [Fact]
-    public async Task A_helper_read_that_is_cancelled_while_the_caller_is_not_fails_the_leaf_under_its_policy()
+    public async Task A_helper_read_that_fails_or_is_cancelled_while_the_caller_is_not_is_the_refusal_1x_makes_and_the_step_keeps_its_inputs()
     {
-        var clock = new FakeTimeProvider(Start);
-        var world = WithHelper(new Helpers(clock, TimeSpan.Zero, new TaskCanceledException("the read gave up")), clock);
-        var (_, image, invoke) = Ready(world);
+        var failures = new Exception[] { new TaskCanceledException("the read gave up"), new HttpRequestException("the read gave up") };
+        foreach (var failure in failures)
+        {
+            var clock = new FakeTimeProvider(Start);
+            var world = WithHelper(new Helpers(clock, TimeSpan.Zero, failure), clock, node => node.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.Skip));
+            var (_, image, invoke) = Ready(world);
 
-        var answer = await world.Runner.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);
+            var answer = await world.Runner.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);
+            var step = MachineCore.Apply(world.Program, world.Policy, image, answer, Start);
+
+            var error = answer.Should().BeOfType<LeafFailed>().Subject.Error;
+            var expected = WorkflowNodeInputs.HelperReadFailure(((MachineLeaf)world.Program.Instructions[0]).Compiled, failure);
+            (error.Code, error.Category, error.Message, error.ExceptionType, error.EscapesPolicy, error.Retryable)
+                .Should().Be((WorkflowFailureCoding.Of(expected).Code, WorkflowFailureCoding.Of(expected).Category, expected.Message,
+                    nameof(ExpressionEvaluationException), false, false));
+            error.Message.Should().StartWith("Reading helper values for node 'a' failed: ").And.Contain(failure.GetType().Name);
+            step.Events.OfType<NodeFinished>().Single().Inputs!["In"].Should().Be("n");
+        }
+
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
-        var obeyed = () => world.Runner.RunAsync(world.Program, image, invoke, world.NewServices(), cancelled.Token);
-
-        var error = answer.Should().BeOfType<LeafFailed>().Subject.Error;
-        (error.Code, error.EscapesPolicy, error.ExceptionType).Should().Be(("block-failed", false, nameof(TaskCanceledException)));
+        var clockOfCancelled = new FakeTimeProvider(Start);
+        var cancelledWorld = WithHelper(new Helpers(clockOfCancelled, TimeSpan.Zero, new TaskCanceledException("gave up")), clockOfCancelled);
+        var (_, readyImage, readyInvoke) = Ready(cancelledWorld);
+        var obeyed = () => cancelledWorld.Runner.RunAsync(cancelledWorld.Program, readyImage, readyInvoke, cancelledWorld.NewServices(), cancelled.Token);
         await obeyed.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task A_host_lookup_that_times_out_is_attempted_again_by_the_run_retry_policy()
+    {
+        var failing = new WorkflowExpressionNamespace("ctx", 1, new NoPaths(),
+            (_, _) => throw new OperationCanceledException("the lookup gave up"));
+        var world = Chain(["a"], namespaces: [failing]);
+        var retry = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 };
+
+        var machine = await CoreDrive.RunAsync(world, world.Begin(retry: retry));
+
+        machine.Outcome.Should().BeOfType<Failed>().Which.Failure.ExceptionType.Should().Be(nameof(OperationCanceledException));
+        machine.Events.OfType<RunStarted>().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_leaf_whose_run_deadline_passed_while_it_was_bound_never_reaches_its_block()
+    {
+        var clock = new FakeTimeProvider(Start);
+        var world = WithHelper(new Helpers(clock, TimeSpan.FromSeconds(10)), clock);
+        var (_, image, invoke) = Ready(world, timeoutSeconds: 10);
+
+        var answer = await world.Runner.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);
+
+        answer.Should().BeOfType<LeafTimedOut>().Which.ObservedInputs!["In"].Should().Be("n");
+        world.State.CallsOf("a").Should().Be(0);
+        MachineCore.Apply(world.Program, world.Policy, image, answer, clock.GetUtcNow()).Image.Ending!.Kind.Should().Be(RunImageEndingKind.TimedOut);
     }
 
     [Theory]
@@ -284,7 +326,7 @@ public sealed class MachineCoreReviewTests
     {
         var world = Chain(["a"]);
         var (_, image, _) = Ready(world, timeoutSeconds: 10);
-        var escapes = new MachineLeafError("block-failed", null, "gone", "InvalidBlockTypeException", null, false, true);
+        var escapes = new MachineLeafError("block-failed", null, "gone", "InvalidBlockTypeException", null, false, true, true);
 
         var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(escapes), Start.AddSeconds(10));
 

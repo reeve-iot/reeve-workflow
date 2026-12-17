@@ -89,7 +89,7 @@ public sealed class MachineCoreRunTests
     {
         var world = Chain(["a"]);
         var image = Running(world, MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 10), Start).Image, A, Start);
-        var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false);
+        var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
 
         var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error), Start.AddSeconds(10));
 
@@ -131,7 +131,7 @@ public sealed class MachineCoreRunTests
             new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" })), Start).Image;
         var b = MachineNodePath.Of("b");
         image = Running(world, image, b, Start);
-        var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false);
+        var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
 
         var restarted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error), Start.AddSeconds(3)).Image;
 

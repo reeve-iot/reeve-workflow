@@ -100,7 +100,7 @@ public sealed record Cancel : MachineInput;
 [Experimental("RWMACHINE001")]
 public sealed record MachineLeafError(
     string Code, string? Category, string Message, string ExceptionType, string? StackTrace, bool Retryable, bool EscapesPolicy,
-    bool RunRetryable = true);
+    bool RunRetryable);
 
 /// <summary>How a run failed.</summary>
 [Experimental("RWMACHINE001")]
