@@ -115,11 +115,18 @@ version number. Removing or renaming a public member is a major change.
   the executor reads the world's clock through a view of its own, as the leaf runner does. Awaited mode never fires a timeout. The runner's node-timeout timer and the
   executor's node and run timeout timers exist and stay silent; a wait that reaches the run's deadline (any wait on the machine, any delay on 1.x whose due time is at or
   after a live timeout timer) is refused with `machine_driver_awaited_timeout_needed`.
-  Verdicts depend only on what the leaf or the walk did, never on when the harness looks: nothing that runs in a leaf (the whole leaf run on the machine, including
+  A verdict is a function of what the leaf or the walk did, recorded when it happens, not of when the harness looks: nothing that runs in a leaf (the whole leaf run on the machine, including
   binding, helper reads and the sandbox; the whole walk on 1.x) may create a timer of the world's clock with a due time, or give an existing one a due time, other than the
   runner's own and the executor's own. The first such timer is recorded when it is created and the leaf is refused with `machine_driver_awaited_leaf_waits_on_the_clock`
   at the driver's next look even if the timer was disposed and the leaf completed, naming that leaf (on 1.x the walk). A guard on the world's clock around fast I/O is
-  therefore refused too: host services that leaves use in awaited mode must take a `TimeProvider` that is not the world's for their own guards and timeouts. A leaf that moves the world's clock
+  therefore refused too. A timer a leaf's background work creates after the leaf ended, while the run is between leaves, is refused with
+  `machine_driver_awaited_timer_outside_a_leaf`, and an advance that would fire a live timer neither the leaf runner nor the 1.x executor created is refused with
+  `machine_driver_awaited_advance_fires_a_timer`, on both sides. Host services that leaves use in awaited mode must take a pinned `FakeTimeProvider` that is not the
+  world's, handed in through the world's services factory, for their own guards and timeouts (not `TimeProvider.System`, which would put wall-clock values into outputs).
+  A `now` read from that provider does not follow the world's clock. The 1.x walk applies Polly's jittered retry delay and the machine the un-jittered one, so under awaited
+  mode a program whose jitter changes whether a wait reaches a deadline is refused with `machine_driver_awaited_timeout_needed` on one side only; run such a program pumped.
+  The options factory of a world in awaited mode must build options that read the `TimeProvider` it is given; one that caches its first result is refused with an
+  `ArgumentException`. A leaf that moves the world's clock
   itself is refused with `machine_driver_awaited_clock_moved`, and a program with a block whose factory says `CanSuspend` is refused before anything runs with
   `machine_driver_awaited_block_can_suspend`. Not detected: a leaf that waits for its node timeout on its own token creates no timer and hangs until the test's hang guard,
   and a block that reads a clock other than `MachineWorld.Time`.

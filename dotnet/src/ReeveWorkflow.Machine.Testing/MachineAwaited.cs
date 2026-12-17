@@ -20,26 +20,12 @@ internal sealed record TrackedTimerInfo(TimerKind Kind, DateTimeOffset? DueAt);
 
 internal sealed class AwaitedWindow(TrackingTimeProvider owner) : IDisposable
 {
-    private readonly Lock gate = new();
-    private TrackedTimerInfo? violation;
-
-    public TrackedTimerInfo? Violation
-    {
-        get
-        {
-            lock (gate)
-                return violation;
-        }
-    }
-
-    public void Violate(TrackedTimerInfo timer)
-    {
-        lock (gate)
-            violation ??= timer;
-    }
+    public TrackedTimerInfo? Recorded { get; set; }
 
     public void Dispose() => owner.Closed(this);
 }
+
+internal readonly record struct AwaitedLook(TrackedTimerInfo? Violation, bool Settled);
 
 internal abstract record AwaitedWalkView;
 
@@ -65,11 +51,13 @@ internal static class MachineAwaited
             {
                 var changed = tracking.Changed;
                 var done = leaf.IsCompleted;
-                if (window.Violation is { } timer)
+                tracking.BetweenReads?.Invoke(leaf);
+                var look = tracking.Look(window);
+                if (look.Violation is { } timer)
                     throw CreatedATimer(what, timer);
-                if (done)
+                if (done && look.Settled)
                     break;
-                await Task.WhenAny(leaf, changed).ConfigureAwait(false);
+                await Task.WhenAny(done ? changed : leaf, changed).ConfigureAwait(false);
             }
         }
 
@@ -88,12 +76,20 @@ internal static class MachineAwaited
         {
             var changed = tracking.Changed;
             var done = walk.IsCompleted;
-            if (window.Violation is { } timer)
+            tracking.BetweenReads?.Invoke(walk);
+            var look = tracking.Look(window);
+            if (look.Violation is { } timer)
                 throw CreatedATimer(what, timer);
             if (world.Clock.GetUtcNow() != expected)
                 throw ClockMoved(what);
-            if (done)
+            if (done && look.Settled)
                 return await walk.ConfigureAwait(false);
+            if (done)
+            {
+                await changed.ConfigureAwait(false);
+                continue;
+            }
+
             switch (tracking.ViewOfWalk())
             {
                 case WalkNeedsTimeout needs:
@@ -101,6 +97,7 @@ internal static class MachineAwaited
                         MachineDriverRules.AwaitedTimeoutNeeded,
                         $"{what} waits until {needs.At:O}, which reaches a timeout due at {needs.Deadline:O}. Awaited leaf mode never fires a timeout; run this program in pumped mode.");
                 case WalkParked parked when parked.At > world.Clock.GetUtcNow():
+                    RefuseToFireOtherTimers(world, what, parked.At);
                     world.Clock.SetUtcNow(parked.At);
                     expected = parked.At;
                     break;
@@ -108,6 +105,26 @@ internal static class MachineAwaited
                     await Task.WhenAny(walk, changed).ConfigureAwait(false);
                     break;
             }
+        }
+    }
+
+    public static void RefuseToFireOtherTimers(MachineWorld world, string what, DateTimeOffset target)
+    {
+        if (world.Tracking.LiveOtherDueAtOrBefore(target) is { } timer)
+        {
+            throw new MachineDriverException(
+                MachineDriverRules.AwaitedAdvanceFiresATimer,
+                $"{what} waits until {target:O}, and advancing the clock there would fire a live timer of the world's clock due at {timer.DueAt:O} that the executor or runner did not create. Awaited leaf mode never fires a timer that belongs to anyone else.");
+        }
+    }
+
+    public static void RefuseTimersOutsideALeaf(MachineWorld world, AwaitedWindow run)
+    {
+        if (world.Tracking.Look(run).Violation is { } timer)
+        {
+            throw new MachineDriverException(
+                MachineDriverRules.AwaitedTimerOutsideALeaf,
+                $"A timer of the world's clock due at {timer.DueAt:O} was created while the run was between leaves, which only work a leaf left behind can do. Awaited leaf mode refuses it because the clock moves between steps; a leaf must not leave background work that uses the world's clock.");
         }
     }
 

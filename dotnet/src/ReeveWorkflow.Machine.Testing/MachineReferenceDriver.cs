@@ -36,6 +36,12 @@ public static class MachineDriverRules
     /// <summary>In awaited leaf mode the program has a block that can suspend the run.</summary>
     public const string AwaitedBlockCanSuspend = "machine_driver_awaited_block_can_suspend";
 
+    /// <summary>In awaited leaf mode a timer of the world's clock with a due time was created while a run was between leaves.</summary>
+    public const string AwaitedTimerOutsideALeaf = "machine_driver_awaited_timer_outside_a_leaf";
+
+    /// <summary>In awaited leaf mode a wait would move the clock past a live timer that neither the leaf runner nor the 1.x executor created.</summary>
+    public const string AwaitedAdvanceFiresATimer = "machine_driver_awaited_advance_fires_a_timer";
+
     /// <summary>The core answered an action the driver does not know.</summary>
     public const string ActionUnknown = "machine_driver_action_unknown";
 }
@@ -166,8 +172,11 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                 return null;
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, world.Cancellation);
             var token = linked.Token;
+            using var scope = world.LeafMode == MachineLeafMode.Awaited ? world.Tracking.OpenRun() : null;
             for (var decisions = 0; decisions < options.MaxSteps; decisions++)
             {
+                if (scope is not null)
+                    MachineAwaited.RefuseTimersOutsideALeaf(world, scope);
                 var now = world.Clock.GetUtcNow();
                 if (token.IsCancellationRequested && Image.Ending is null)
                 {
@@ -243,6 +252,8 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                     $"The core asked the driver to wait until {wakeAt:O}, and the clock is already at {now:O}.");
             if (world.LeafMode == MachineLeafMode.Awaited && Image.Clock.Deadline is { } deadline && wakeAt >= deadline)
                 throw MachineAwaited.WaitReachesTheDeadline("The run", wakeAt, deadline);
+            if (world.LeafMode == MachineLeafMode.Awaited)
+                MachineAwaited.RefuseToFireOtherTimers(world, "The run", wakeAt);
             waits.TryAdd(stepIndex - 1, (now, wakeAt));
             world.Clock.SetUtcNow(wakeAt);
         }

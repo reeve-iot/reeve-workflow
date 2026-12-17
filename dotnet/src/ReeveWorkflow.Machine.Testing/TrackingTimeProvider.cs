@@ -10,6 +10,10 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     private volatile MachinePump? pump;
     private TaskCompletionSource changed = NewSignal();
     private AwaitedWindow? current;
+    private AwaitedWindow? run;
+    private int inFlight;
+    private TimeProvider? runnerView;
+    private TimeProvider? executorView;
 
     public MachinePump? Pump
     {
@@ -33,9 +37,13 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
     public override TimeZoneInfo LocalTimeZone => inner.LocalTimeZone;
 
-    public TimeProvider RunnerView => new ViewOf(this, TimerOrigin.Runner);
+    public Action? BetweenPublishAndInner { get; set; }
 
-    public TimeProvider ExecutorView => new ViewOf(this, TimerOrigin.Executor);
+    public Action<Task>? BetweenReads { get; set; }
+
+    public TimeProvider RunnerView => runnerView ??= new ViewOf(this, TimerOrigin.Runner);
+
+    public TimeProvider ExecutorView => executorView ??= new ViewOf(this, TimerOrigin.Executor);
 
     public Task Changed
     {
@@ -58,10 +66,33 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         return window;
     }
 
+    public AwaitedWindow OpenRun()
+    {
+        var scope = new AwaitedWindow(this);
+        lock (gate)
+            run = scope;
+        Notify();
+        return scope;
+    }
+
+    public AwaitedLook Look(AwaitedWindow window)
+    {
+        lock (gate)
+            return inFlight > 0 ? new AwaitedLook(null, false) : new AwaitedLook(window.Recorded, true);
+    }
+
+    public TrackedTimerInfo? LiveOtherDueAtOrBefore(DateTimeOffset at)
+    {
+        lock (gate)
+            return timers.Where(timer => timer.Origin == TimerOrigin.Other && timer.Live && timer.DueAt <= at).Select(timer => new TrackedTimerInfo(timer.Kind, timer.DueAt)).FirstOrDefault();
+    }
+
     public AwaitedWalkView ViewOfWalk()
     {
         lock (gate)
         {
+            if (inFlight > 0)
+                return new WalkRunning();
             var live = timers.Where(timer => timer.Origin == TimerOrigin.Executor && timer.Live).ToList();
             var waits = live.Where(timer => timer.Kind == TimerKind.Wait).Select(timer => timer.DueAt!.Value).ToList();
             if (waits.Count == 0)
@@ -75,20 +106,41 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
     private ITimer CreateTracked(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period, TimerOrigin origin)
     {
-        var tracked = new TrackedTimer(this, dueTime, period, state is CancellationTokenSource ? TimerKind.Deadline : TimerKind.Wait, origin);
+        Begin();
+        try
+        {
+            var tracked = new TrackedTimer(this, dueTime, period, state is CancellationTokenSource ? TimerKind.Deadline : TimerKind.Wait, origin);
+            lock (gate)
+                timers.Add(tracked);
+            Violate(tracked, dueTime);
+            BetweenPublishAndInner?.Invoke();
+            tracked.Inner = inner.CreateTimer(
+                timerState =>
+                {
+                    tracked.Fired();
+                    callback(timerState);
+                },
+                state, dueTime, period);
+            NotePump("a timer was created from another thread");
+            return tracked;
+        }
+        finally
+        {
+            End();
+        }
+    }
+
+    private void Begin()
+    {
         lock (gate)
-            timers.Add(tracked);
-        Violate(tracked, dueTime);
-        tracked.Inner = inner.CreateTimer(
-            timerState =>
-            {
-                tracked.Fired();
-                callback(timerState);
-            },
-            state, dueTime, period);
-        NotePump("a timer was created from another thread");
+            inFlight++;
+    }
+
+    private void End()
+    {
+        lock (gate)
+            inFlight--;
         Notify();
-        return tracked;
     }
 
     private void Violate(TrackedTimer timer, TimeSpan dueTime)
@@ -97,7 +149,11 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
             return;
         var due = DueFrom(dueTime);
         lock (gate)
-            current?.Violate(new TrackedTimerInfo(timer.Kind, due));
+        {
+            var target = current ?? run;
+            if (target is not null)
+                target.Recorded ??= new TrackedTimerInfo(timer.Kind, due);
+        }
     }
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -120,6 +176,8 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         {
             if (ReferenceEquals(current, window))
                 current = null;
+            if (ReferenceEquals(run, window))
+                run = null;
         }
 
         Notify();
@@ -143,6 +201,8 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     {
         lock (gate)
         {
+            if (inFlight > 0)
+                return null;
             timers.RemoveAll(timer => timer.Disposed);
             return timers.Select(timer => timer.DueAt).Where(due => due is not null).Min();
         }
@@ -191,18 +251,24 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
         public bool Live => !Disposed && DueAt is not null;
 
-
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {
-            var due = owner.DueFrom(dueTime);
-            lock (owner.gate)
-                dueAt = due;
-            Period = period;
-            owner.NotePump("a timer was changed from another thread");
-            owner.Violate(this, dueTime);
-            var changedNow = Inner.Change(dueTime, period);
-            owner.Notify();
-            return changedNow;
+            owner.Begin();
+            try
+            {
+                var due = owner.DueFrom(dueTime);
+                lock (owner.gate)
+                    dueAt = due;
+                Period = period;
+                owner.NotePump("a timer was changed from another thread");
+                owner.Violate(this, dueTime);
+                owner.BetweenPublishAndInner?.Invoke();
+                return Inner.Change(dueTime, period);
+            }
+            finally
+            {
+                owner.End();
+            }
         }
 
         public void Fired()
@@ -215,11 +281,19 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
         public void Dispose()
         {
-            owner.NotePump("a timer was disposed from another thread");
-            lock (owner.gate)
-                disposed = true;
-            Inner.Dispose();
-            owner.Notify();
+            owner.Begin();
+            try
+            {
+                owner.NotePump("a timer was disposed from another thread");
+                lock (owner.gate)
+                    disposed = true;
+                owner.BetweenPublishAndInner?.Invoke();
+                Inner.Dispose();
+            }
+            finally
+            {
+                owner.End();
+            }
         }
 
         public ValueTask DisposeAsync()

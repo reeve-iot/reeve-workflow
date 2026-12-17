@@ -141,17 +141,23 @@ public sealed class MachineWorld
         return new MachineProcess(program, runner.PolicyFor(program), runner, NewServices());
     }
 
-    internal WorkflowGraphExecutorOptions ExecutorOptions() => LeafMode switch
-    {
-        MachineLeafMode.Awaited => optionsFactory?.Invoke(Tracking.ExecutorView) ?? new WorkflowGraphExecutorOptions { TimeProvider = Tracking.ExecutorView },
-        _ => Options,
-    };
+    internal WorkflowGraphExecutorOptions ExecutorOptions() => OptionsReading(Tracking.ExecutorView, "executor");
 
     private WorkflowGraphExecutorOptions RunnerOptions() => LeafMode switch
     {
-        MachineLeafMode.Awaited => optionsFactory?.Invoke(Tracking.RunnerView) ?? new WorkflowGraphExecutorOptions { TimeProvider = Tracking.RunnerView },
+        MachineLeafMode.Awaited => OptionsReading(Tracking.RunnerView, "leaf runner"),
         _ => Options,
     };
+
+    private WorkflowGraphExecutorOptions OptionsReading(TimeProvider view, string user)
+    {
+        if (LeafMode != MachineLeafMode.Awaited)
+            return Options;
+        var built = optionsFactory?.Invoke(view) ?? new WorkflowGraphExecutorOptions { TimeProvider = view };
+        return ReferenceEquals(built.TimeProvider, view)
+            ? built
+            : throw new ArgumentException($"In awaited leaf mode the options factory must build options that read the time provider it is given for the {user}; a factory that caches its first result or reads another provider does not.", "options");
+    }
 
     private sealed class NoServices : IServiceProvider
     {
