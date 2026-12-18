@@ -80,6 +80,14 @@ public sealed record Woken(RunImageCanonicalValues Outputs) : MachineInput;
 [Experimental("RWMACHINE001")]
 public sealed record WaitTimedOut : MachineInput;
 
+/// <summary>The deadline of the region of the container at <paramref name="Node"/> has come.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RegionDeadlineReached(MachineNodePath Node) : MachineInput;
+
+/// <summary>The retry backoff of the region of the container at <paramref name="Node"/> is over.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RegionRestarted(MachineNodePath Node) : MachineInput;
+
 /// <summary>The run's deadline has come.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunDeadlineReached : MachineInput;

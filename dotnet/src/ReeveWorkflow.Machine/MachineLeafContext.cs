@@ -20,7 +20,7 @@ internal static class MachineLeafContext
         var secretInputs = BlockSecrets.InputsOf(node);
         var secrets = secretInputs.Count == 0
             ? null
-            : BlockSecrets.For(scope.Services, node, CanvasPath.Root, scope.Image.WorkflowId, boundInputs, wiredInputs, secretInputs);
+            : BlockSecrets.For(scope.Services, node, scope.Leaf.Canvas.Path, scope.Image.WorkflowId, boundInputs, wiredInputs, secretInputs);
 
         return WorkflowBlockContexts.Create(
             scope.Image.ExecutionId, scope.Image.UserId, scope.Host.BlockLogger, scope.Services, scope.Sandbox,

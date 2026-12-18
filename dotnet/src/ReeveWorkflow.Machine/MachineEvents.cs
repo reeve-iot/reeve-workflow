@@ -23,10 +23,10 @@ public sealed record NodeStarted(
     DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, string DisplayName, int RetryAttempt, bool Recovered)
     : MachineEvent(At, Attempt);
 
-/// <summary>A node log entry.</summary>
+/// <summary>A node log entry. <paramref name="IterationIndex"/> is the iteration of the innermost loop the node sits in, null outside every loop.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record NodeLogged(
-    DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, LogEntryLevel Level, string Message)
+    DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, LogEntryLevel Level, string Message, int? IterationIndex)
     : MachineEvent(At, Attempt);
 
 [Experimental("RWMACHINE001")]

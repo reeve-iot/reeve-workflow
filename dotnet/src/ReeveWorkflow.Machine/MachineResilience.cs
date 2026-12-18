@@ -3,16 +3,21 @@ using ReeveWorkflow.Core.Execution;
 namespace ReeveWorkflow.Machine;
 
 internal readonly record struct MachineResilience(
-    int TimeoutSeconds, int EffectiveRetries, int RetryCount, double BackoffSeconds, int? RetryCountIgnored)
+    int? TimeoutSeconds, int EffectiveRetries, int RetryCount, double BackoffSeconds, int? RetryCountIgnored)
 {
-    public static MachineResilience Of(MachineLeaf leaf, MachineBlockPolicy policy)
+    public static MachineResilience Of(MachineLeaf leaf, MachineBlockPolicy policy) => Of(leaf, policy, leaf.Evaluates);
+
+    public static MachineResilience OfContainer(MachineLeaf evaluation, MachineBlockPolicy policy) => Of(evaluation, policy, true);
+
+    private static MachineResilience Of(MachineLeaf leaf, MachineBlockPolicy policy, bool container)
     {
         var read = WorkflowGraphExecutor.ReadResilience(
-            leaf.Compiled.Resilience, leaf.Node.NodeId, policy.IsIdempotent(leaf.BlockTypeId), false, policy.RetryOnlyIdempotentBlocks, null);
-        return new MachineResilience(read.TimeoutSeconds ?? 0, read.EffectiveRetries, read.RetryCount, read.RetryBackoffSeconds, read.RetryCountIgnored);
+            leaf.Compiled.Resilience, leaf.Node.NodeId, policy.IsIdempotent(leaf.BlockTypeId), container, policy.RetryOnlyIdempotentBlocks,
+            policy.DefaultContainerTimeoutSeconds);
+        return new MachineResilience(read.TimeoutSeconds, read.EffectiveRetries, read.RetryCount, read.RetryBackoffSeconds, read.RetryCountIgnored);
     }
 
-    public TimeSpan Timeout => TimeSpan.FromSeconds(TimeoutSeconds);
+    public TimeSpan? Timeout => TimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null;
 
     public DateTimeOffset RetryNotBefore(DateTimeOffset now, int retriesDone)
     {

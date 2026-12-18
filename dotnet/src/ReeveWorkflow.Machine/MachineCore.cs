@@ -40,19 +40,34 @@ public static class MachineCore
 
         if (image.Ending is { } ending)
             return new Finished(OutcomeOf(program, image, ending));
+        MachineTransition.CheckFrames(program, image);
         if (image.Clock.Deadline is { } deadline && now >= deadline)
             return new Advance(new RunDeadlineReached());
+        if (image.Frames.OfType<RunImageRegionFrame>().FirstOrDefault(frame => frame.Deadline is { } due && now >= due) is { } region)
+            return new Advance(new RegionDeadlineReached(region.Node.ToMachine()));
 
         if (image.Pending is RunImageWaiting waiting)
             return Waiting(image, waiting, now);
+
+        if (program.Instructions[image.Ip] is MachineRegionEnter enter && image.Pending is RunImageNotPending)
+        {
+            if (image.Frames.Count > 0 && image.Frames[^1] is RunImageRegionFrame { NotBefore: { } backoff } top && top.Node.ToMachine() == enter.Node)
+            {
+                return now < backoff
+                    ? new Wait(new RunImageWaitUntil(backoff), MachineWaitKind.Backoff, Earliest(backoff, Deadlines(image)))
+                    : new Advance(new RegionRestarted(enter.Node));
+            }
+
+            throw NotSettled(enter.Node);
+        }
 
         var leaf = program.Instructions[image.Ip] switch
         {
             MachineLeaf found when image.Skipped.Any(skipped => skipped.ToMachine() == found.Node) => throw NotSettled(found.Node),
             MachineLeaf found => found,
             MachineEnd => throw NotSettled(null),
-            var other => throw new MachineStepException(MachineRules.InstructionNotExecutable,
-                $"The machine does not execute instruction {image.Ip}, a {other.GetType().Name}, yet. Run this workflow with the 1.x executor."),
+            var other => throw new MachineStepException(MachineRules.ImageNotSettled,
+                $"The run image rests on instruction {image.Ip}, a {other.GetType().Name}, which the machine runs without stopping. Ask Decide about images the machine wrote."),
         };
         var resilience = MachineResilience.Of(leaf, policy);
         var state = image.LeafStates.FirstOrDefault(candidate => candidate.Node.ToMachine() == leaf.Node);
@@ -61,7 +76,7 @@ public static class MachineCore
         {
             if (started.Node.ToMachine() != leaf.Node)
                 throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The run image says '{started.Node.ToMachine()}' is running, and the instruction pointer is at '{leaf.Node}'.");
-            return policy.IsIdempotent(leaf.BlockTypeId)
+            return policy.IsIdempotent(leaf)
                 ? Invoke(image, leaf, resilience, state, now, recovery: true)
                 : new Advance(new LeafFailed(new MachineLeafError(
                     WorkflowRunRecoverySweep.NotIdempotentReason, null, $"{WorkflowRunRecoverySweep.NotIdempotentReason}: {leaf.Node.NodeId}",
@@ -69,9 +84,9 @@ public static class MachineCore
         }
 
         if (image.Clock.AttemptNotBefore is { } attemptNotBefore && now < attemptNotBefore)
-            return new Wait(new RunImageWaitUntil(attemptNotBefore), MachineWaitKind.Attempt, Earliest(attemptNotBefore, image.Clock.Deadline));
+            return new Wait(new RunImageWaitUntil(attemptNotBefore), MachineWaitKind.Attempt, Earliest(attemptNotBefore, Deadlines(image)));
         if (state?.NotBefore is { } notBefore && now < notBefore)
-            return new Wait(new RunImageWaitUntil(notBefore), MachineWaitKind.Backoff, Earliest(notBefore, image.Clock.Deadline));
+            return new Wait(new RunImageWaitUntil(notBefore), MachineWaitKind.Backoff, Earliest(notBefore, Deadlines(image)));
         return Invoke(image, leaf, resilience, state, now, recovery: false);
     }
 
@@ -96,19 +111,26 @@ public static class MachineCore
         if (due is { } at && now >= at)
             return new Advance(new WaitTimedOut());
         var until = waiting.Spec is RunImageWaitUntil wake ? wake.Time : (DateTimeOffset?)null;
-        return new Wait(waiting.Spec, MachineWaitKind.Leaf, Earliest(Earliest(until, due), image.Clock.Deadline));
+        return new Wait(waiting.Spec, MachineWaitKind.Leaf, Earliest(Earliest(until, due), Deadlines(image)));
     }
 
     private static DateTimeOffset? Earliest(DateTimeOffset? first, DateTimeOffset? second) =>
         first is null ? second : second is null ? first : first < second ? first : second;
 
+    private static DateTimeOffset? Deadlines(RunImage image) =>
+        image.Frames.OfType<RunImageRegionFrame>().Select(frame => frame.Deadline).Append(image.Clock.Deadline).Aggregate((DateTimeOffset?)null, Earliest);
+
     private static InvokeLeaf Invoke(
         RunImage image, MachineLeaf leaf, MachineResilience resilience, RunImageLeafState? state, DateTimeOffset now, bool recovery)
     {
-        var timeout = resilience.Timeout;
-        if (image.Clock.Deadline is { } deadline && deadline - now < timeout)
-            timeout = deadline - now;
-        return new InvokeLeaf(leaf.Node, leaf.BlockTypeId, timeout, state?.RetryAttempt ?? 0, recovery);
+        var timeout = leaf.Evaluates ? null : resilience.Timeout;
+        foreach (var deadline in image.Frames.OfType<RunImageRegionFrame>().Select(frame => frame.Deadline).Append(image.Clock.Deadline))
+        {
+            if (deadline is { } at && (timeout is null || at - now < timeout))
+                timeout = at - now;
+        }
+
+        return new InvokeLeaf(leaf.Node, leaf.BlockTypeId, timeout is { } left ? left : Timeout.InfiniteTimeSpan, state?.RetryAttempt ?? 0, recovery);
     }
 
     private static MachineOutcome OutcomeOf(MachineProgram program, RunImage image, RunImageEnding ending) => ending.Kind switch

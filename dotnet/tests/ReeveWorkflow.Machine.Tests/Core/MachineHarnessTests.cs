@@ -103,7 +103,7 @@ public sealed class MachineHarnessTests
             var leaf = program.LeafOf(started.Node)!;
             return step with
             {
-                Events = [.. step.Events, new NodeLogged(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, LogEntryLevel.Info, $"start {++starts}")],
+                Events = [.. step.Events, new NodeLogged(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, LogEntryLevel.Info, $"start {++starts}", null)],
             };
         }
     }
@@ -164,7 +164,7 @@ public sealed class MachineHarnessTests
             if (input is not LeafFailed { Error.Code: WorkflowRunRecoverySweep.NotIdempotentReason })
                 return step;
             var leaf = program.LeafOf(((RunImageStarted)image.Pending).Node.ToMachine())!;
-            return step with { Events = [new NodeLogged(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, LogEntryLevel.Error, "recovery refused"), .. step.Events] };
+            return step with { Events = [new NodeLogged(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, LogEntryLevel.Error, "recovery refused", null), .. step.Events] };
         }
     }
 
@@ -176,7 +176,7 @@ public sealed class MachineHarnessTests
             if (input is not LeafStarted started || image.Clock.Attempt < 2)
                 return step;
             var leaf = program.LeafOf(started.Node)!;
-            return step with { Events = [.. step.Events, new NodeLogged(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, LogEntryLevel.Info, "later attempt")] };
+            return step with { Events = [.. step.Events, new NodeLogged(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, LogEntryLevel.Info, "later attempt", null)] };
         }
     }
 
@@ -517,7 +517,7 @@ public sealed class MachineHarnessTests
             .Should().ThrowAsync<MachineHarnessException>();
 
         caught.Which.Cut.Should().Be(1);
-        caught.Which.Message.Should().Contain("which is not idempotent").And.Contain("the resumed run's events differ").And.Contain("recovery refused");
+        caught.Which.Message.Should().Contain("which is not idempotent").And.Contain("the resumed run's events differ").And.Contain("recovery refused", null);
     }
 
     [Fact]

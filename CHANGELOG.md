@@ -18,7 +18,23 @@ version number. Removing or renaming a public member is a major change.
   bindings, and its liveness. Refusals are `MachineLoweringException`s whose `Code` and `Node` (a path) name them:
   `machine-container-not-lowered` for a node with sub-canvases, `machine-subworkflow-not-linked` for a SubWorkflow node or
   a block that runs a workflow from a reference, `machine-read-of-unwritten-value`, `machine-value-not-fingerprintable` for
-  a configuration value with no JSON form, and `machine-liveness-not-modelled` for try, region and loop instructions.
+  a configuration value with no JSON form, and `machine-liveness-not-modelled` for try instructions.
+- `MachineLowering` also lowers `IfElse`, `IfPresent`, `WhileLoop`, `ForLoop` and `IterateOver`, at any depth, in place of their C#
+  `ExecuteAsync` driving a sub-canvas executor. A container node becomes an evaluation leaf that binds the node's inputs
+  (a condition or a bound is read from live values by the jump or loop instruction that follows), a region carrying the node's
+  error policy, retry and timeout (a retried region restarts its body, and its deadline is in the run image), the control
+  of its kind (`MachineJumpIf`, `MachineBranchEnter`/`MachineBranchExit`, `MachineLoopEnter`/`MachineLoopNext`) and its
+  bodies, whose nodes are addressed by `MachineNodePath` segments with the sub-canvas they sit in. Container outputs equal
+  the 1.x ones (`Iterations`, typed collected lists, `Results`). The run image's loop frame holds the index, the running value of a
+  ForLoop and the outputs collected so far, its region frame the start, deadline, retry attempt and backoff, and the image notes
+  the once-per-attempt log lines. A frame stack that does not fit the instruction pointer is refused (`machine_image_frame_mismatch`),
+  as is a leaf that asks to wait inside a container (`machine_wait_in_region`). `NodeLogged` carries the `IterationIndex` of the
+  innermost loop the node sits in. Lowering refuses by name a node with sub-canvases that is not one of the five
+  (`machine-container-not-lowered`, naming the block type), a lowered type declared with other sub-canvases
+  (`machine-container-shape-unexpected`), a node id that starts with `$` (`machine-node-id-reserved`) and a sub-canvas with several
+  input nodes (`machine-body-input-nodes`). A container that repeats an ancestor's id, or is nested more than ten deep, fails
+  its region when its body is entered, with the 1.x message. `MachineBlockPolicy` carries the host's container timeout ceiling and
+  node output cap. The rules of the five containers live in one place in `ReeveWorkflow.Core`, which the 1.x blocks call too.
 - `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions
   as plain JSON tagged `reeve.run-image/1`: identity (execution, workflow, root version and user) and program fingerprint, parameters and trigger envelope, clock,
   instruction pointer with loop and region frames and Try handlers, live values, skipped nodes, the pending start or wait

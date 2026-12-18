@@ -63,6 +63,9 @@ public sealed record RunImage
     /// <summary>The run's own timeout and retry policy, which a retried attempt and a resumed run read again.</summary>
     public required RunImageRunPolicy Run { get; init; }
 
+    /// <summary>The log lines written once per run attempt, as <c>node id</c>, a NUL and the message.</summary>
+    public required IReadOnlyList<string> Noted { get; init; }
+
     /// <summary>How the run ended, or null while it runs.</summary>
     public RunImageEnding? Ending { get; init; }
 }
@@ -170,17 +173,16 @@ public abstract record RunImageFrame
     public RunImageNodePath Node { get; }
 }
 
-/// <summary>A loop in progress: the iteration it is at, the collection it walks, the accumulators it carries and what its
-/// finished iterations produced.</summary>
+/// <summary>A loop in progress: the iteration it is at, the running value of a ForLoop, and what its finished iterations collected, by output name.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageLoopFrame(
-    RunImageNodePath Node, int Index, IReadOnlyList<JsonElement> Collection,
-    IReadOnlyDictionary<string, JsonElement> Accumulators, IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> IterationOutputs)
+    RunImageNodePath Node, int Index, JsonElement? Current, IReadOnlyDictionary<string, IReadOnlyList<JsonElement>> Collected)
     : RunImageFrame(Node);
 
-/// <summary>A region in progress: the time it must end by, and its retry attempt.</summary>
+/// <summary>A region in progress: when it began, the time it must end by (null for no timeout and during a retry backoff), its retry attempt and the end of its retry backoff.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageRegionFrame(RunImageNodePath Node, DateTimeOffset? Deadline, int RetryAttempt) : RunImageFrame(Node);
+public sealed record RunImageRegionFrame(
+    RunImageNodePath Node, DateTimeOffset StartedAt, DateTimeOffset? Deadline, int RetryAttempt, DateTimeOffset? NotBefore) : RunImageFrame(Node);
 
 [Experimental("RWMACHINE001")]
 [JsonConverter(typeof(RunImageHandlerPhaseConverter))]

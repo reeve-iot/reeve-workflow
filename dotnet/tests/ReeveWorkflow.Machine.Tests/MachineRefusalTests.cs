@@ -34,20 +34,6 @@ public class MachineRefusalTests
     }
 
     [Fact]
-    public void A_program_holding_more_than_the_root_canvas_is_refused_without_a_node()
-    {
-        var fixture = Compile(Chain());
-        var extra = new CompiledCanvas(CanvasPath.Root.Child("x", "Body"), CanvasSignature.Empty, [], []);
-        var program = new WorkflowProgram([.. fixture.Program.Canvases, extra]);
-
-        var lower = () => MachineLowering.Lower(program, fixture.WorkflowId, fixture.Verdict);
-
-        var refusal = lower.Should().Throw<MachineLoweringException>().Which;
-        refusal.Code.Should().Be(MachineLoweringRules.ContainerNotLowered);
-        refusal.Node.Should().BeNull();
-    }
-
-    [Fact]
     public void A_workflow_call_node_is_refused_by_name_with_its_node_id()
     {
         var fixture = Compile(Graph([StartNode(), StepNode("a"), Typed("call", "SubWorkflow")], [Edge("e0", "start", "a"), Edge("e1", "a", "call")]));

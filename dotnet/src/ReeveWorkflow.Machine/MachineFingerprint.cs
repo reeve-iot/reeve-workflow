@@ -51,8 +51,13 @@ internal static class MachineFingerprint
         switch (instruction)
         {
             case MachineLeaf leaf:
-                builder.Text(leaf.BlockTypeId).Text(DependencyFingerprint.RenderShape(leaf.Compiled.Shape));
+                builder.Text(leaf.BlockTypeId).Text(DependencyFingerprint.RenderShape(leaf.Compiled.Shape)).Flag(leaf.Evaluates);
+                builder.Count(leaf.ContinueAt ?? -1);
                 Bindings(builder, leaf.Compiled);
+                builder.Count(leaf.Downstream.Count);
+                foreach (var downstream in leaf.Downstream)
+                    Path(builder, downstream);
+                Canvas(builder, leaf.Canvas);
                 break;
             case MachineEnd end:
                 builder.Count(end.OutputNodes.Count);
@@ -61,8 +66,53 @@ internal static class MachineFingerprint
                 break;
             case MachineJumpIf jumpIf:
                 Key(builder, jumpIf.Condition);
+                builder.Text(jumpIf.Test.ToString());
+                break;
+            case MachineRegionEnter region:
+                builder.Count(region.ExitIndex).Flag(region.CanRetry);
+                break;
+            case MachineLoopEnter loopEnter:
+                builder.Text(loopEnter.ContainerKind.ToString());
+                Body(builder, loopEnter.Body);
+                break;
+            case MachineLoopNext loopNext:
+                builder.Text(loopNext.ContainerKind.ToString());
+                Body(builder, loopNext.Body);
+                break;
+            case MachineBranchEnter branchEnter:
+                Body(builder, branchEnter.Body);
+                break;
+            case MachineBranchExit branchExit:
+                Body(builder, branchExit.Body);
                 break;
         }
+    }
+
+    private static void Canvas(StringBuilder builder, MachineCanvasContext canvas)
+    {
+        builder.Count(canvas.Path.Segments.Count);
+        foreach (var segment in canvas.Path.Segments)
+            builder.Text(segment.NodeId).Text(segment.BranchName);
+        Path(builder, canvas.Container);
+        builder.Text(canvas.Branch).Text(canvas.InputNodeId);
+        Path(builder, canvas.InputNode);
+    }
+
+    private static void Body(StringBuilder builder, MachineBody body)
+    {
+        builder.Text(body.Branch).Flag(body.CircularId).Count(body.Depth);
+        builder.Count(body.InputNodes.Count);
+        foreach (var node in body.InputNodes)
+            Path(builder, node);
+        foreach (var (name, type) in body.Canvas.InputTypes.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            builder.Text(name).Text(type?.Term.ToString());
+        foreach (var (name, type) in body.Canvas.OutputTypes.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            builder.Text(name).Text(type?.Term.ToString());
+        builder.Count(body.OutputNodes.Count);
+        foreach (var output in body.OutputNodes)
+            Bindings(builder, output);
+        Canvas(builder, body.Context);
+        Bindings(builder, body.ContainerNode);
     }
 
     private static void Path(StringBuilder builder, MachineNodePath? path)

@@ -485,7 +485,7 @@ public class RunImageValuesTests
     {
         var program = FixedProgram();
         var leaf = program.Instructions.OfType<MachineLeaf>().Single(l => l.Node.NodeId == "a");
-        var untyped = new MachineLeaf(leaf.Node, leaf.Compiled with { OutputTypes = new Dictionary<string, ClosedPortType>() }, leaf.Reads);
+        var untyped = new MachineLeaf(leaf.Node, leaf.Compiled with { OutputTypes = new Dictionary<string, ClosedPortType>() }, leaf.Reads, MachineCanvasContext.Root(null), []);
         var instructions = program.Instructions.Select(i => ReferenceEquals(i, leaf) ? untyped : i).ToList();
         var bare = new MachineProgram(program.Versions, instructions, program.Liveness);
         var nested = new Dictionary<string, object?> { ["n"] = 1, ["f"] = 2.5, ["l"] = new List<object?> { "s", true, null } };

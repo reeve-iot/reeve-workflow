@@ -570,3 +570,37 @@ public sealed class TypedExpressionCompilerTests
         }
     }
 }
+
+public sealed class TypedExpressionReadsTests
+{
+    private static ExpressionTypingScope Typing() => new ExpressionTypingScope.Builder()
+        .Helper(new Dictionary<HelperPath, NamespacePathCheckAnswer>
+        {
+            [new HelperPath(["a"])] = new(NamespacePathCheck.Yes, "Int"),
+            [new HelperPath(["b"])] = new(NamespacePathCheck.Yes, "Int"),
+        })
+        .Build();
+
+    [Theory]
+    [InlineData("${helper.a} + ${helper.b} * ${helper.a}", "a,b,a")]
+    [InlineData("${helper.a} + 1.5", "a")]
+    [InlineData("${helper.a} > 1 ? ${helper.b} : ${helper.a}", "a,b,a")]
+    [InlineData("1 + 2", "")]
+    public void The_reads_of_a_tree_come_in_pre_order_left_to_right(string expression, string expected)
+    {
+        var result = ExpressionTyper.Type(expression, Typing());
+        result.Refusals.Should().BeEmpty();
+
+        var reads = result.Tree!.Reads().Select(read => string.Join('.', read.Key));
+
+        string.Join(',', reads).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Every_kind_of_typed_node_is_one_the_read_walker_knows()
+    {
+        var kinds = typeof(TypedExpression).Assembly.GetTypes().Where(type => type.IsSubclassOf(typeof(TypedExpression))).Select(type => type.Name);
+
+        kinds.Should().BeEquivalentTo(["TypedLiteral", "TypedRead", "TypedConversion", "TypedOperation", "TypedProjection"]);
+    }
+}

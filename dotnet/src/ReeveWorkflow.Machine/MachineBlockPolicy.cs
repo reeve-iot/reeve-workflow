@@ -10,10 +10,12 @@ namespace ReeveWorkflow.Machine;
 [Experimental("RWMACHINE001")]
 public sealed record MachineBlockFacts(string DisplayName, bool IsIdempotent, bool IsDurableSleep);
 
-/// <summary>The host facts the pure core reads: whether a node that says nothing about retries retries only idempotent blocks, and
+/// <summary>The host facts the pure core reads: the ceiling a container runs under when its node names none, the cap on what a node may output, whether a node that says nothing about retries retries only idempotent blocks, and
 /// what each block type of the program is called and whether it is idempotent. Plain data.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineBlockPolicy(bool RetryOnlyIdempotentBlocks, IReadOnlyDictionary<string, MachineBlockFacts> Blocks)
+public sealed record MachineBlockPolicy(
+    bool RetryOnlyIdempotentBlocks, IReadOnlyDictionary<string, MachineBlockFacts> Blocks, int? DefaultContainerTimeoutSeconds = null,
+    long MaxNodeOutputBytes = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes)
 {
     /// <summary>Reads the facts of every block type the program runs from <paramref name="blocks"/>. A block type that is not registered has no entry.</summary>
     public static MachineBlockPolicy For(MachineProgram program, IWorkflowBlocks blocks, WorkflowGraphExecutorOptions options)
@@ -29,8 +31,10 @@ public sealed record MachineBlockPolicy(bool RetryOnlyIdempotentBlocks, IReadOnl
                     factory.DisplayName, factory.IsIdempotent, options.DurableSleepBlockTypeIds.Contains(leaf.BlockTypeId));
         }
 
-        return new MachineBlockPolicy(options.RetryOnlyIdempotentBlocks, facts);
+        return new MachineBlockPolicy(options.RetryOnlyIdempotentBlocks, facts, options.DefaultContainerTimeoutSeconds, options.MaxNodeOutputBytes);
     }
+
+    internal bool IsIdempotent(MachineLeaf leaf) => leaf.Evaluates || IsIdempotent(leaf.BlockTypeId);
 
     internal bool IsIdempotent(string blockTypeId) => Blocks.TryGetValue(blockTypeId, out var facts) && facts.IsIdempotent;
 }

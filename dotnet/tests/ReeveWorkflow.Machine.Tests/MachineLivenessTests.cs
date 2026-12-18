@@ -86,7 +86,7 @@ public class MachineLivenessTests
     private static MachineLeaf LeafOf(string node, params MachineValueKey[] reads)
     {
         var compiled = Compile(Chain()).Program.Canvases[0].Nodes.First(n => n.NodeId == "a");
-        return new MachineLeaf(MachineNodePath.Of(node), compiled, reads);
+        return new MachineLeaf(MachineNodePath.Of(node), compiled, reads, MachineCanvasContext.Root(null), []);
     }
 
     private static MachineValueKey Key(string node, string? output) => new(MachineNodePath.Of(node), output);
@@ -98,7 +98,7 @@ public class MachineLivenessTests
         [
             LeafOf("x"),
             LeafOf("y", Key("x", "Out")),
-            new MachineJumpIf(null, Key("y", "Done"), 1),
+            new MachineJumpIf(null, Key("y", "Done"), MachineJumpTest.IsTrue, 1),
             new MachineEnd([], []),
         ];
 
@@ -142,7 +142,7 @@ public class MachineLivenessTests
         compute.Should().Throw<InvalidOperationException>().WithMessage("*outside the program*");
     }
 
-    public static TheoryData<string> RefusedKinds() => new() { "try-enter", "try-exit", "region-enter", "region-exit", "loop-enter", "loop-next" };
+    public static TheoryData<string> RefusedKinds() => new() { "try-enter", "try-exit" };
 
     [Theory]
     [MemberData(nameof(RefusedKinds))]
@@ -152,11 +152,7 @@ public class MachineLivenessTests
         MachineInstruction refused = kind switch
         {
             "try-enter" => new MachineTryEnter(node, 1, 1),
-            "try-exit" => new MachineTryExit(node),
-            "region-enter" => new MachineRegionEnter(node),
-            "region-exit" => new MachineRegionExit(node),
-            "loop-enter" => new MachineLoopEnter(node, 1),
-            _ => new MachineLoopNext(node, 0),
+            _ => new MachineTryExit(node),
         };
         MachineInstruction[] instructions = [refused, new MachineEnd([], [])];
 

@@ -15,7 +15,7 @@ internal static class M4Programs
 
     public const string CancelledBackoff = "the deadline during a retry backoff";
 
-    public static IEnumerable<string> Comparable => Table.Keys.Where(name => name != CancelledBackoff);
+    public static IEnumerable<string> Comparable => Table.Keys.Where(name => name != CancelledBackoff && !ContainerPrograms.NotComparable.Contains(name));
 
 
     internal const string CancelName = "block-cancellation-follows-the-error-policy";
@@ -234,6 +234,7 @@ internal static class M4Programs
             return Chain(["a"], node => Configure(node, ("Other", "expr:${helper.k}")), helpers: new MachineCoreReviewTests.Helpers(clock, TimeSpan.Zero), clock: clock);
         });
         LibraryPrograms.AddTo(table);
+        ContainerPrograms.AddTo(table);
         return table;
     }
 }
