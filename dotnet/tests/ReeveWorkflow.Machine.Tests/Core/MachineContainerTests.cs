@@ -64,6 +64,8 @@ public sealed class MachineContainerTests
         var backoff = run.Steps.Single(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any(frame => frame.NotBefore is not null));
         backoff.Image.Frames.OfType<RunImageRegionFrame>().Single().RetryAttempt.Should().Be(1);
         backoff.Image.Frames.OfType<RunImageLoopFrame>().Should().BeEmpty();
+        backoff.Image.LeafStates.Should().BeEmpty("a retried region leaves nothing of the attempt that failed");
+        backoff.Image.LiveValues.Select(value => value.Node.ToMachine()).Should().NotContain(path => path.Segments.Count > 1 && path.NodeId != MachineNodePath.InputsId);
         run.Outcome.Should().BeOfType<Completed>();
     }
 
@@ -298,5 +300,18 @@ public sealed class MachineContainerTests
 
         first.Fingerprint.Should().Be(again.Fingerprint);
         first.Fingerprint.Should().NotBe(other.Fingerprint);
+    }
+
+    [Fact]
+    public async Task A_leaf_in_a_region_is_given_the_time_the_region_has_left()
+    {
+        var world = World("container: a timeout under FailWorkflow");
+        var run = await Drive(world);
+        var process = world.Boot();
+        var rest = run.Steps.First(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any(frame => frame.Deadline is not null) && step.Image.Pending is RunImageNotPending && step.Image.Frames.OfType<RunImageLoopFrame>().Any());
+
+        var action = MachineCore.Decide(process.Program, process.Policy, rest.Image, rest.At.AddSeconds(1));
+
+        action.Should().BeOfType<InvokeLeaf>().Which.Timeout.Should().Be(TimeSpan.FromSeconds(3));
     }
 }

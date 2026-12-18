@@ -289,6 +289,13 @@ internal static class ContainerPrograms
             [Edge("e0", "start", "outer"), Edge("o1", "outer", "out", ("Iterations", "Count"))], Out(("Count", PortValueType.Int)),
             script: world => HangOn(world, "c", 2)));
 
+        table["container: two nested timeouts due at the same instant"] = Run(() => Of(
+            [Box("outer", "ForLoop", Config(("To", 2), ("timeoutSeconds", 3)),
+                 Body(Canvas([Box("inner", "ForLoop", Config(("To", 2), ("timeoutSeconds", 3)), Body(Quiet("c")), Policy(NodeErrorPolicy.Skip))], Edge("e0", "bin", "inner"), Edge("o", "bin", "bout"))), Policy(NodeErrorPolicy.EmitError))
+             , Output()],
+            [Edge("e0", "start", "outer"), Edge("o1", "outer", "out", ("Iterations", "Count"))], Out(("Count", PortValueType.Int)),
+            script: world => HangOn(world, "c", 2)));
+
         table["container: the run deadline in the middle of an iteration"] = new(
             () => ForLoop(CountingBody(), Config(("To", 3)), script: world => HangOn(world, "c", 2)), world => world.Begin(timeoutSeconds: 6));
 
