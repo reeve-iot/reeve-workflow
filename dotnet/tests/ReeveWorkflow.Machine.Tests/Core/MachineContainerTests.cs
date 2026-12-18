@@ -472,7 +472,7 @@ public sealed class MachineContainerTests
 
         pastTheLimit.Code.Should().Be(MachineRules.ImageFrameMismatch);
         offTheValue.Code.Should().Be(MachineRules.ImageFrameMismatch);
-        offTheValue.Message.Should().Contain("iterations reached");
+        offTheValue.Message.Should().Contain("could have reached");
     }
 
     [Fact]
