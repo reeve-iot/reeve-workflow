@@ -317,8 +317,6 @@ internal sealed partial class MachineTransition
 
     private void Write(MachineNodePath path, IReadOnlyDictionary<string, JsonElement> values)
     {
-        if (path.NodeId == MachineNodePath.InputsId)
-            ForgetInputs();
         Image = Image with
         {
             LiveValues =
@@ -602,7 +600,6 @@ internal sealed partial class MachineTransition
         var notBefore = now.AddMilliseconds(WorkflowRunAttempt.BackoffDelayMs(policyOfRun, Attempt + 1));
         var deadline = Image.Run.TimeoutSeconds is > 0 and var seconds ? notBefore + TimeSpan.FromSeconds(seconds) : (DateTimeOffset?)null;
         events.Add(new RunFinished(now, Attempt, WorkflowExecutionStatus.Failed, Cut(failure.Message, ErrorMessageLimit), failure, null, true, notBefore));
-        ForgetInputs();
         Image = Image with
         {
             Ip = 0,
@@ -630,7 +627,6 @@ internal sealed partial class MachineTransition
 
     private void Terminal(RunImageEndingKind kind, RunImageFailure? failure)
     {
-        ForgetInputs();
         Image = Image with
         {
             LiveValues = [],

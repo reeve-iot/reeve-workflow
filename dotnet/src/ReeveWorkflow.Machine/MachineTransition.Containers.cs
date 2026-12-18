@@ -50,10 +50,6 @@ internal sealed partial class MachineTransition
 
     private void ClearBodyScope(MachineNodePath container)
     {
-        foreach (var key in inputsCache.Keys.Where(key => key.IsInBodyOf(container)).ToList())
-            inputsCache.Remove(key);
-        foreach (var key in planCache.Keys.Where(key => key.Item1.IsInBodyOf(container)).ToList())
-            planCache.Remove(key);
         Image = Image with
         {
             LiveValues = [.. Image.LiveValues.Where(value => !value.Node.ToMachine().IsInBodyOf(container))],
@@ -65,12 +61,6 @@ internal sealed partial class MachineTransition
     private readonly Dictionary<MachineNodePath, IReadOnlyDictionary<string, object?>> inputsCache = [];
 
     private readonly Dictionary<(MachineNodePath, Type), object> planCache = [];
-
-    private void ForgetInputs()
-    {
-        inputsCache.Clear();
-        planCache.Clear();
-    }
 
     private IReadOnlyDictionary<string, object?> ReadInputs(MachineNodePath container)
     {
