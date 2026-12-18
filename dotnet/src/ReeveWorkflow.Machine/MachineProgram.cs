@@ -93,7 +93,7 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
     internal MachineValueSchema? SchemaOf(MachineNodePath path) => schemas.GetValueOrDefault(path);
 
     internal int RegionEnterOf(MachineNodePath container) =>
-        regionEnters.TryGetValue(container, out var index) ? index : throw new MachineStepException(MachineRules.ImageFrameMismatch, $"The program has no region of '{container}'.");
+        regionEnters.TryGetValue(container, out var index) ? index : throw new RunImageException(MachineRules.ImageFrameMismatch, $"The program has no region of '{container}'. Apply inputs only to images the machine wrote.");
 
     internal MachineLoopEnter LoopOf(MachineNodePath container) =>
         loopEnters.TryGetValue(container, out var index) ? (MachineLoopEnter)Instructions[index] : throw new RunImageException(MachineRules.ImageFrameMismatch, $"The program has no loop of '{container}'.");

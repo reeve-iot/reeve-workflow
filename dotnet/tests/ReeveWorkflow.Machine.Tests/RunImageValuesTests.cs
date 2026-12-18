@@ -204,7 +204,7 @@ public class RunImageValuesTests
 
         var refused = () => RunImageValues.Canonicalize(program, Path("ghost"), new Dictionary<string, object?>());
 
-        refused.Should().Throw<ArgumentException>();
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.LiveValueUnknown);
     }
 
     [Fact]

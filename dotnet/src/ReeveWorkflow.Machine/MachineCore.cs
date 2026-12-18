@@ -17,6 +17,7 @@ public static class MachineCore
     /// <exception cref="MachineStepException">A leaf's block is not in <paramref name="policy"/> (<see cref="MachineRules.BlockNotRegistered"/>), or a
     /// node's timeout or retry delay cannot be applied (<see cref="MachineRules.ResilienceNotApplicable"/>), or a leaf's
     /// block is a durable sleep (<see cref="MachineRules.DurableSleepNotLowered"/>).</exception>
+    /// <exception cref="MachineStepException">A container's factory is not the one of the standard blocks (<see cref="MachineRules.ContainerFactoryNotStandard"/>).</exception>
     /// <exception cref="RunImageException">A parameter or the trigger has no canonical form.</exception>
     public static MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
     {
@@ -27,7 +28,7 @@ public static class MachineCore
     }
 
     /// <summary>What the driver does next with <paramref name="image"/> at <paramref name="now"/>.</summary>
-    /// <exception cref="RunImageException">The image belongs to another program or points outside it.</exception>
+    /// <exception cref="RunImageException">The image belongs to another program or points outside it, or its frames are not the containers around its instruction pointer (<see cref="MachineRules.ImageFrameMismatch"/>).</exception>
     /// <exception cref="MachineStepException">The image is not one the machine wrote.</exception>
     public static MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now)
     {
@@ -92,7 +93,7 @@ public static class MachineCore
 
     /// <summary>Applies <paramref name="input"/> to <paramref name="image"/> at <paramref name="now"/>.</summary>
     /// <exception cref="MachineStepException">The input does not fit the image (<see cref="MachineRules"/>).</exception>
-    /// <exception cref="RunImageException">The image belongs to another program or points outside it.</exception>
+    /// <exception cref="RunImageException">The image belongs to another program or points outside it, or its frames are not the containers around its instruction pointer (<see cref="MachineRules.ImageFrameMismatch"/>).</exception>
     public static MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(program);

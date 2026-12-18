@@ -46,6 +46,7 @@ internal static class M4Programs
             new(CancelName, MachineDifferenceFacet.Message, CancelReason, ["attempt 1: <none>"], ["attempt 1: Workflow execution was cancelled."]),
         ],
         ContainerPrograms.CancelsItself => ContainerPrograms.CancelDifferences(),
+        ContainerPrograms.CancelsItselfWithoutRetry => ContainerPrograms.CancelWithoutRetryDifferences(),
         "a suspend failure is not attempted again" =>
         [
             new(SuspendName, MachineDifferenceFacet.Outcome, SuspendReason,

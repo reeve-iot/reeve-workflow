@@ -43,6 +43,29 @@ internal static class ContainerPrograms
             ["attempt 1: f|Warning|Retrying block 'For Loop' (attempt 1/1) due to: the block's own client timed out"], "f"),
     ];
 
+    public const string CancelsItselfWithoutRetry = "container: a body block that cancels itself under a container without retry";
+
+    public static IReadOnlyList<MachineIntendedDifference> CancelWithoutRetryDifferences() =>
+    [
+        new(M4Programs.CancelName, MachineDifferenceFacet.Outcome, M4Programs.CancelReason,
+            ["failed:block-failed|f|the block's own client timed out in 1 attempt(s)"], ["cancelled in 1 attempt(s)"]),
+        new(M4Programs.CancelName, MachineDifferenceFacet.Message, M4Programs.CancelReason,
+            ["attempt 1: the block's own client timed out"], ["attempt 1: Workflow execution was cancelled."]),
+        new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
+            [
+                """attempt 1: c|count|Succeeded||-|-|{"Continue":true,"N":1,"Out":"c#1"}""",
+                """attempt 1: c|count|Failed|the block's own client timed out|{"blockTypeId":"count","caughtBy":null,"message":"the block\u0027s own client timed out","nodeId":"c","policy":"FailWorkflow","type":"TaskCanceledException"}|-|-""",
+            ],
+            ["""attempt 1: c|count|Succeeded||-|-|{"Continue":true,"N":1,"Out":"c#1"}"""], "c"),
+        new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
+            ["""attempt 1: f|ForLoop|Failed|the block's own client timed out|{"blockTypeId":"ForLoop","caughtBy":null,"message":"the block\u0027s own client timed out","nodeId":"f","policy":"FailWorkflow","type":"WorkflowNodeExecutionException"}|{"To":3}|-"""],
+            [], "f"),
+        new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
+            ["attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): the block's own client timed out"], [], "c"),
+        new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
+            ["attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): the block's own client timed out"], [], "f"),
+    ];
+
     public const string RegionDeadlineInRetryDelay = "container: the container timeout during a body leaf's retry delay";
 
     public static IReadOnlySet<string> NotComparable => NotComparableReasons.Keys.ToHashSet(StringComparer.Ordinal);
@@ -151,12 +174,12 @@ internal static class ContainerPrograms
         [RegionDeadlineInRetryDelay] = "The container timeout cancels a Polly retry delay of the 1.x body leaf, which completes on the thread pool, so the 1.x result is undefined under the harness.",
     };
 
-    public static MachineCoreDrivenTests.Scenario Big() => Run(() =>
+    public static MachineCoreDrivenTests.Scenario Big(int count = 10_000) => Run(() =>
     {
         var ledger = new RecordingLedger();
         var emit = new EmitBlock(
             PortValueType.OfDeclaration("Collection<Int>"),
-            context => context.Types["Out"].CreateList(Enumerable.Range(0, 10_000).Select(index => (object?)(long)index)), "emit");
+            context => context.Types["Out"].CreateList(Enumerable.Range(0, count).Select(index => (object?)(long)index)), "emit");
         return CoreWorld.Custom(
             Graph(
                 [StartNode(), Node("e", "emit"),
@@ -397,6 +420,11 @@ internal static class ContainerPrograms
         table[CancelsItself] = Run(() => ForLoop(
             Canvas([Lib("c", CountBlock.Id, ("retryEnabled", false))], Edge("e0", "bin", "c"), Edge("o", "c", "bout", ("N", "Squares"))),
             Config(("To", 3), ("retryEnabled", true), ("retryCount", 1), ("retryBackoffSeconds", 0)),
+            script: world => Throwing(world, "c", call => call == 2 ? new TaskCanceledException("the block's own client timed out") : null)));
+
+        table[CancelsItselfWithoutRetry] = Run(() => ForLoop(
+            Canvas([Lib("c", CountBlock.Id, ("retryEnabled", false))], Edge("e0", "bin", "c"), Edge("o", "c", "bout", ("N", "Squares"))),
+            Config(("To", 3)),
             script: world => Throwing(world, "c", call => call == 2 ? new TaskCanceledException("the block's own client timed out") : null)));
 
         table["container: a body with two input nodes"] = Run(() =>

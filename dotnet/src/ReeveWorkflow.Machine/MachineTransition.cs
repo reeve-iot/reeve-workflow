@@ -87,6 +87,8 @@ internal sealed partial class MachineTransition
             throw NotExpected(input);
         }
 
+        inputsCache.Clear();
+        planCache.Clear();
         CheckFrames();
         switch (input)
         {

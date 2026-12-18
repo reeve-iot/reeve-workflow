@@ -65,9 +65,33 @@ internal sealed partial class MachineTransition
     private IReadOnlyDictionary<string, object?> ReadInputs(MachineNodePath container)
     {
         if (!inputsCache.TryGetValue(container, out var inputs))
+        {
+            InputsDecoded++;
             inputsCache[container] = inputs = RunImageValues.ReadNode(Image, program, container.InputsOf());
+        }
+
         return inputs;
     }
+
+    internal int InputsDecoded { get; private set; }
+
+    private static T Rule<T>(Func<T> rule)
+    {
+        try
+        {
+            return rule();
+        }
+        catch (Exception ex) when (MachineErrors.IsRuleFailure(ex))
+        {
+            throw new MachineRuleFailure(ex);
+        }
+    }
+
+    private static void Rule(Action rule) => Rule(() =>
+    {
+        rule();
+        return 0;
+    });
 
     private T Planned<T>(MachineNodePath container, Func<T> make) where T : notnull
     {
@@ -79,15 +103,15 @@ internal sealed partial class MachineTransition
     private sealed record IterateState(IterateOverPlan Plan, IList Items);
 
     private ForLoopPlan ForPlanOf(MachineBody body) => Planned(body.Container, () =>
-        ContainerRules.ForPlan(ReadInputs(body.Container), body.ContainerNode.OutputPorts.Select(port => port.Name), body.ContainerNode.Types));
+        Rule(() => ContainerRules.ForPlan(ReadInputs(body.Container), body.ContainerNode.OutputPorts.Select(port => port.Name), body.ContainerNode.Types)));
 
     private IterateState IterateOf(MachineBody body) => Planned(body.Container, () =>
     {
-        var plan = ContainerRules.IteratePlan(ReadInputs(body.Container), body.ContainerNode.Types);
+        var plan = Rule(() => ContainerRules.IteratePlan(ReadInputs(body.Container), body.ContainerNode.Types));
         return new IterateState(plan, plan.Items as IList ?? plan.Items.Cast<object?>().ToList());
     });
 
-    private long WhileMaxOf(MachineBody body) => Planned(body.Container, () => new Boxed<long>(ContainerRules.WhileMaxIterations(ReadInputs(body.Container)))).Value;
+    private long WhileMaxOf(MachineBody body) => Planned(body.Container, () => new Boxed<long>(Rule(() => ContainerRules.WhileMaxIterations(ReadInputs(body.Container))))).Value;
 
     private sealed record Boxed<T>(T Value);
 
@@ -164,11 +188,11 @@ internal sealed partial class MachineTransition
                     return;
                 }
             }
-            catch (Exception ex) when (MachineErrors.IsFailureOfTheNode(ex))
+            catch (MachineRuleFailure failure)
             {
                 var region = Image.Frames.OfType<RunImageRegionFrame>().LastOrDefault()
-                    ?? throw new RunImageException(MachineRules.ImageFrameMismatch, $"Instruction {Image.Ip} failed outside every region. Apply inputs only to images the machine wrote.", ex);
-                FailRegion(region, MachineErrors.Of(ex, false));
+                    ?? throw new RunImageException(MachineRules.ImageFrameMismatch, $"Instruction {Image.Ip} failed outside every region. Apply inputs only to images the machine wrote.", failure);
+                FailRegion(region, MachineErrors.Of(failure.InnerException!, false));
             }
         }
     }
@@ -185,7 +209,7 @@ internal sealed partial class MachineTransition
             case MachineJumpIf jumpIf:
             {
                 var inputs = ReadInputs(jumpIf.Node!);
-                var branch = jumpIf.Test == MachineJumpTest.IsTrue ? ContainerRules.IfElseBranch(inputs) : ContainerRules.IfPresentBranch(inputs);
+                var branch = jumpIf.Test == MachineJumpTest.IsTrue ? Rule(() => ContainerRules.IfElseBranch(inputs)) : Rule(() => ContainerRules.IfPresentBranch(inputs));
                 Image = Image with { Ip = branch is "Then" or "Present" ? jumpIf.Target : Image.Ip + 1 };
                 return true;
             }
@@ -254,15 +278,15 @@ internal sealed partial class MachineTransition
     {
         ClearBodyScope(body.Container);
         if (body.CircularId)
-            throw new InvalidOperationException($"Circular reference detected at node '{body.Container.NodeId}'. Sub-canvas execution aborted.");
+            throw new MachineRuleFailure(new InvalidOperationException($"Circular reference detected at node '{body.Container.NodeId}'. Sub-canvas execution aborted."));
         var map = new Dictionary<string, object?>(ReadInputs(body.Container));
         foreach (var (name, value) in loopVariables)
             map[name] = value;
-        var admitted = ValueGate.SubCanvasInputs(body.Container.NodeId, body.Branch, body.Canvas, map);
+        var admitted = Rule(() => ValueGate.SubCanvasInputs(body.Container.NodeId, body.Branch, body.Canvas, map));
         if (body.Depth > WorkflowGraphWalk.MaxCallDepth)
-            throw new InvalidOperationException($"Workflow execution exceeded max depth of {WorkflowGraphWalk.MaxCallDepth}. Possible recursion.");
+            throw new MachineRuleFailure(new InvalidOperationException($"Workflow execution exceeded max depth of {WorkflowGraphWalk.MaxCallDepth}. Possible recursion."));
         foreach (var input in body.InputNodes)
-            Write(input, RunImageValues.Canonicalize(program, input, admitted).Json);
+            Write(input, Rule(() => RunImageValues.Canonicalize(program, input, admitted)).Json);
     }
 
     private Dictionary<string, object?> ResultOf(MachineBody body)
@@ -275,7 +299,7 @@ internal sealed partial class MachineTransition
         {
             var resolved = new Dictionary<string, object?>();
             foreach (var edge in outputNode.Incoming)
-                WorkflowExecutionHelpers.ApplyMappings(resolved, edge.SourceNodeId, edge.Mappings, all, outputNode);
+                Rule(() => WorkflowExecutionHelpers.ApplyMappings(resolved, edge.SourceNodeId, edge.Mappings, all, outputNode));
             foreach (var entry in resolved)
                 result[entry.Key] = entry.Value;
         }
@@ -292,9 +316,9 @@ internal sealed partial class MachineTransition
     private void WriteContainerOutputs(MachineNodePath container, CompiledNode node, IReadOnlyDictionary<string, object?> outputs)
     {
         var bound = ReadInputs(container);
-        var gated = ValueGate.Outputs(node, WorkflowNodeRun.WithPassthrough(node, bound, outputs));
-        WorkflowOutputSize.EnsureWithin(node.NodeId, gated, policy.MaxNodeOutputBytes);
-        Write(container, RunImageValues.Canonicalize(program, container, gated).Json);
+        var gated = Rule(() => ValueGate.Outputs(node, WorkflowNodeRun.WithPassthrough(node, bound, outputs)));
+        Rule(() => WorkflowOutputSize.EnsureWithin(node.NodeId, gated, policy.MaxNodeOutputBytes));
+        Write(container, Rule(() => RunImageValues.Canonicalize(program, container, gated)).Json);
     }
 
     private bool LoopTopStops()
@@ -435,7 +459,9 @@ internal sealed partial class MachineTransition
             case MachineContainerKind.WhileLoop:
             {
                 var max = WhileMaxOf(body);
-                if (!ContainerRules.WhileContinues(result))
+                if (index > max)
+                    throw BadFrame(container.ToString(), "is past its limit");
+                if (!Rule(() => ContainerRules.WhileContinues(result)))
                 {
                     FinishLoop(body, node, index, collected, next.ContainerKind, null, null);
                     PopLoop(frame);
@@ -445,7 +471,7 @@ internal sealed partial class MachineTransition
                 NextIteration(next, frame, index, null, new Dictionary<string, object?>(), collected, () =>
                 {
                     if (index >= max)
-                        throw ContainerRules.WhileExceeded(max);
+                        throw new MachineRuleFailure(ContainerRules.WhileExceeded(max));
                 });
                 return;
             }
@@ -453,11 +479,16 @@ internal sealed partial class MachineTransition
             case MachineContainerKind.ForLoop:
             {
                 var plan = ForPlanOf(body);
-                if (frame.Current is not { } running || index > plan.MaxIterations)
-                    throw BadFrame(container.ToString(), "does not hold a running value or is past its limit");
+                if (index > plan.MaxIterations)
+                    throw BadFrame(container.ToString(), "is past its limit");
+                var reached = plan.From;
+                for (var step = 0; step < frame.Index; step++)
+                    reached += plan.Step;
+                if (CurrentValue(body, frame.Current!.Value) != reached)
+                    throw BadFrame(container.ToString(), "does not hold the value its iterations reached");
                 foreach (var name in plan.Collected)
                     Append(collected, name, ItemJson(body, name, result.GetValueOrDefault(name)));
-                var current = CurrentValue(body, running) + plan.Step;
+                var current = reached + plan.Step;
                 if (!plan.Holds(current))
                 {
                     FinishLoop(body, node, index, collected, next.ContainerKind, plan, null);
@@ -468,7 +499,7 @@ internal sealed partial class MachineTransition
                 NextIteration(next, frame, index, CurrentJson(body, current), new Dictionary<string, object?> { ["Index"] = index, ["Current"] = current }, collected, () =>
                 {
                     if (index >= plan.MaxIterations)
-                        throw ContainerRules.ForExceeded(plan.MaxIterations);
+                        throw new MachineRuleFailure(ContainerRules.ForExceeded(plan.MaxIterations));
                 });
                 return;
             }
@@ -490,7 +521,7 @@ internal sealed partial class MachineTransition
                 NextIteration(next, frame, index, null, new Dictionary<string, object?> { ["Item"] = state.Items[index], ["Index"] = index }, collected, () =>
                 {
                     if (index >= state.Plan.MaxItems)
-                        throw ContainerRules.IterateExceeded(state.Plan.MaxItems);
+                        throw new MachineRuleFailure(ContainerRules.IterateExceeded(state.Plan.MaxItems));
                 });
                 return;
             }
@@ -529,7 +560,7 @@ internal sealed partial class MachineTransition
                 foreach (var name in forPlan!.Collected)
                 {
                     var items = (collected.GetValueOrDefault(name) ?? []).Select(json => ItemValue(body, name, json));
-                    outputs[name] = ContainerRules.Collection(node.Types, name, items);
+                    outputs[name] = Rule(() => ContainerRules.Collection(node.Types, name, items));
                 }
 
                 break;
@@ -537,7 +568,7 @@ internal sealed partial class MachineTransition
                 if (iteratePlan!.WritesResults)
                 {
                     var items = (collected.GetValueOrDefault("Results") ?? []).Select(json => ItemValue(body, "Result", json));
-                    outputs["Results"] = ContainerRules.Collection(node.Types, "Results", items);
+                    outputs["Results"] = Rule(() => ContainerRules.Collection(node.Types, "Results", items));
                 }
 
                 break;

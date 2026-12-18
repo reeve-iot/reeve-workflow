@@ -31,7 +31,8 @@ version number. Removing or renaming a public member is a major change.
   innermost loop the node sits in. Lowering refuses by name a node with sub-canvases that is not one of the five
   (`machine-container-not-lowered`, naming the block type), a lowered type declared with other sub-canvases
   (`machine-container-shape-unexpected`), a node id that starts with `$` (`machine-node-id-reserved`) and, at start, a container whose
-  factory is not the one of the standard blocks package (`machine-container-not-lowered`). A container that repeats an ancestor's id, or is nested more than ten deep, fails
+  factory is not the one of the standard blocks package (`machine_container_factory_not_standard`, a step refusal). `MachineBlockFacts` takes
+  `IsStandard` as a required parameter. A container that repeats an ancestor's id, or is nested more than ten deep, fails
   its region when its body is entered, with the 1.x message. `MachineBlockPolicy` carries the host's container timeout ceiling and
   node output cap. The rules of the five containers live in one place in `ReeveWorkflow.Core`, which the 1.x blocks call too.
 - `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions

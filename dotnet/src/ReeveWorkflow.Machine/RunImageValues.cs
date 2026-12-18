@@ -22,7 +22,7 @@ public static class RunImageValues
 
     /// <summary>Writes the outputs of the leaf at <paramref name="node"/> as canonical JSON through the leaf's compiled output terms,
     /// and reads them straight back. A key that is not one of the node's output names is dropped, as the 1.x output gate drops it.</summary>
-    /// <exception cref="ArgumentException">The program has no leaf at <paramref name="node"/>.</exception>
+    /// <exception cref="RunImageException">The program writes no value at <paramref name="node"/> (<see cref="RunImageRules.LiveValueUnknown"/>).</exception>
     /// <exception cref="RunImageException">An output has no canonical form (<see cref="RunImageRules.OutputNotCanonical"/>); the
     /// exception names the node and the port, and the node fails under its error policy.</exception>
     public static RunImageCanonicalValues Canonicalize(
@@ -31,7 +31,7 @@ public static class RunImageValues
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(outputs);
-        var schema = program.SchemaOf(node) ?? throw new ArgumentException($"The program writes no value at '{node}'.", nameof(node));
+        var schema = program.SchemaOf(node) ?? throw new RunImageException(RunImageRules.LiveValueUnknown, node, null, $"The program writes no value at '{node}'. Discard the image and start the run again.");
         var (json, values) = WriteAndRead(schema, outputs, (port, ex) => new RunImageException(
             RunImageRules.OutputNotCanonical, node, port,
             $"Output '{port}' of node '{node}' has no canonical JSON form: {Reason(ex)} "

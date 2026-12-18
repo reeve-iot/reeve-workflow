@@ -388,7 +388,6 @@ public sealed class MachineContainerTests
     [Fact]
     public async Task A_run_resumed_after_a_region_deadline_has_passed_ends_the_region_at_once()
     {
-        var (world, _) = await Ran("container: a timeout under FailWorkflow");
         var probe = await Drive(World("container: a timeout under FailWorkflow"));
         var cut = probe.Steps.First(step => step.Image.Pending is RunImageStarted && step.Image.Frames.OfType<RunImageRegionFrame>().Any());
         var deadline = cut.Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline!.Value;
@@ -399,7 +398,6 @@ public sealed class MachineContainerTests
 
         resumed.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().StartWith("The operation didn't complete within the allowed timeout");
         resumed.Events.OfType<NodeStarted>().Should().BeEmpty("the leaf is not run again once its region is over");
-        world.Should().NotBeNull();
     }
 
     [Fact]
@@ -426,13 +424,13 @@ public sealed class MachineContainerTests
 
         var start = () => MachineCore.Start(process.Program, foreign, world.Start, CoreWorld.Start);
 
-        start.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineLoweringRules.ContainerNotLowered);
+        start.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.ContainerFactoryNotStandard);
     }
 
     [Fact]
     public async Task A_ten_thousand_item_iterate_over_of_pure_body_nodes_completes_with_the_typed_list()
     {
-        var run = await Drive(ContainerPrograms.Big().World().World.WithStart(new CoreWorldStart().Begin()));
+        var run = await Drive(ContainerPrograms.Big().World().World.WithStart(new MachineRunStart(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, null, null)));
 
         var list = run.Outcome.Should().BeOfType<Completed>().Which.Outputs["R"].Should().BeAssignableTo<IList<long>>().Subject;
         list.Should().HaveCount(10_000);
@@ -440,8 +438,89 @@ public sealed class MachineContainerTests
         list[9_999].Should().Be(9_999);
     }
 
-    private sealed class CoreWorldStart
+
+    private async Task<RunImageException> RefusedAt(string name, string container, Func<RunImageLoopFrame, RunImageLoopFrame> tamper, string output)
     {
-        public MachineRunStart Begin() => new(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, null, null);
+        var (world, run) = await Ran(name);
+        var leaf = MachineNodePath.Of(new MachineNodeSegment(container, null), new MachineNodeSegment("c", "Body"));
+        var inside = run.Steps.First(step => step.Image.Pending is RunImageStarted started && started.Node.ToMachine() == leaf && step.Image.Frames.OfType<RunImageLoopFrame>().Any()).Image;
+        var tampered = inside with { Frames = [.. inside.Frames.Select(candidate => candidate is RunImageLoopFrame loop ? tamper(loop) : candidate)] };
+        var process = world.Boot();
+        var outputs = RunImageValues.Canonicalize(process.Program, leaf, new Dictionary<string, object?> { [output] = output == "N" ? 1L : true });
+
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, tampered, new LeafCompleted(outputs), CoreWorld.Start);
+
+        return apply.Should().Throw<RunImageException>().Which;
+    }
+
+    [Fact]
+    public async Task A_while_frame_past_its_limit_is_refused_by_name_and_not_failed_under_the_policy_of_the_container()
+    {
+        var refused = await RefusedAt("container: WhileLoop over its limit under EmitError", "w", loop => loop with { Index = 5 }, "Continue");
+
+        refused.Code.Should().Be(MachineRules.ImageFrameMismatch);
+    }
+
+    [Fact]
+    public async Task A_for_frame_past_its_limit_or_off_the_value_its_iterations_reached_is_refused_by_name()
+    {
+        static System.Text.Json.JsonElement Number(string text) => System.Text.Json.JsonDocument.Parse(text).RootElement.Clone();
+        var squares = (int count) => new Dictionary<string, IReadOnlyList<System.Text.Json.JsonElement>> { ["Squares"] = [.. Enumerable.Repeat(Number("null"), count)] };
+
+        var pastTheLimit = await RefusedAt("container: ForLoop over its limit", "f", loop => loop with { Index = 2, Current = Number("2"), Collected = squares(2) }, "N");
+        var offTheValue = await RefusedAt("container: ForLoop over its limit", "f", loop => loop with { Index = 1, Current = Number("99"), Collected = squares(1) }, "N");
+
+        pastTheLimit.Code.Should().Be(MachineRules.ImageFrameMismatch);
+        offTheValue.Code.Should().Be(MachineRules.ImageFrameMismatch);
+        offTheValue.Message.Should().Contain("iterations reached");
+    }
+
+    [Fact]
+    public async Task The_policy_of_a_host_that_registers_its_own_factory_under_a_container_id_marks_it_not_standard()
+    {
+        var (world, _) = await Ran("container: ForLoop collecting a declared output");
+        var process = world.Boot();
+        var foreign = new ForeignForLoop(world.NewBlocks());
+
+        var policy = MachineBlockPolicy.For(process.Program, foreign, world.Options);
+
+        policy.Blocks["ForLoop"].IsStandard.Should().BeFalse();
+        process.Policy.Blocks["ForLoop"].IsStandard.Should().BeTrue();
+    }
+
+    private sealed class ForeignForLoop(IWorkflowBlocks inner) : IWorkflowBlocks
+    {
+        private readonly IWorkflowBlockFactory foreign = new EmitBlock(PortValueType.Int, _ => 0L, "ForLoop");
+
+        public IWorkflowBlockFactory? Find(string blockTypeId) => blockTypeId == "ForLoop" ? foreign : inner.Find(blockTypeId);
+
+        public bool ContainsPrivilegedBlock(string? definitionJson) => inner.ContainsPrivilegedBlock(definitionJson);
+
+        public IReadOnlyCollection<IWorkflowBlockFactory> GetAll() => inner.GetAll();
+    }
+
+    [Fact]
+    public async Task A_step_decodes_the_inputs_of_a_container_once_however_many_iterations_it_runs()
+    {
+        foreach (var (scenario, pure) in new[] { (ContainerPrograms.Big(50), true), (ContainerPrograms.Of("container: ForLoop collecting a declared output"), false) })
+        {
+            var world = scenario.World().World.WithStart(new MachineRunStart(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, null, null));
+            var run = await Drive(world);
+            var process = world.Boot();
+            var counts = new List<int>();
+
+            for (var index = 1; index < run.Steps.Count; index++)
+            {
+                var step = run.Steps[index];
+                var transition = new MachineTransition(process.Program, process.Policy, run.Steps[index - 1].Image, step.At);
+                transition.Apply(step.Input!);
+                counts.Add(transition.InputsDecoded);
+            }
+
+            counts.Should().OnlyContain(count => count <= 1);
+            counts.Should().Contain(1);
+            if (pure)
+                counts.Count(count => count == 1).Should().BeGreaterThan(0, "all fifty iterations of a pure body run in one step");
+        }
     }
 }

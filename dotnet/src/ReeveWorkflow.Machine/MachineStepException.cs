@@ -45,6 +45,9 @@ public static class MachineRules
     /// <summary>A block asked to suspend, which the machine cannot hold yet.</summary>
     public const string BlockSuspends = "machine_block_suspends";
 
+    /// <summary>A leaf runs a container block whose factory is not the one of the standard blocks, which the machine lowers by block type id.</summary>
+    public const string ContainerFactoryNotStandard = "machine_container_factory_not_standard";
+
     /// <summary>The frames of the image are not the containers the instruction pointer is inside.</summary>
     public const string ImageFrameMismatch = "machine_image_frame_mismatch";
 

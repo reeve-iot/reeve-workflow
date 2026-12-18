@@ -23,7 +23,7 @@ internal static class MachineErrors
             escapesPolicy, !escapesPolicy || WorkflowRunAttempt.Classify(ex, false) == WorkflowAttemptOutcome.Failed);
     }
 
-    public static bool IsFailureOfTheNode(Exception ex) =>
+    public static bool IsRuleFailure(Exception ex) =>
         ex is ArgumentException or InvalidOperationException or PortConversionException or JsonProjectionException
             or WorkflowOutputTypeMismatchException or WorkflowNodeOutputTooLargeException
         || ex is RunImageException { Code: RunImageRules.OutputNotCanonical };
@@ -35,3 +35,5 @@ internal static class MachineErrors
     public static MachineLeafError Wrapper(string message) => new(
         WorkflowErrorCodes.BlockFailed, null, message, nameof(WorkflowNodeExecutionException), null, false, false, true);
 }
+
+internal sealed class MachineRuleFailure(Exception inner) : Exception(inner.Message, inner);

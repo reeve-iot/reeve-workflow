@@ -9,7 +9,7 @@ namespace ReeveWorkflow.Machine;
 /// <param name="IsStandard">Whether the factory is the one of the standard blocks package, which the machine requires of a container it lowers by block type id.</param>
 /// <param name="IsDurableSleep">Whether the host lists the block among the durable sleeps (<see cref="WorkflowGraphExecutorOptions.DurableSleepBlockTypeIds"/>), which the machine does not lower yet. A listed block is refused at start even on a host that has no sleep runner, where 1.x would run it inline.</param>
 [Experimental("RWMACHINE001")]
-public sealed record MachineBlockFacts(string DisplayName, bool IsIdempotent, bool IsDurableSleep, bool IsStandard = true);
+public sealed record MachineBlockFacts(string DisplayName, bool IsIdempotent, bool IsDurableSleep, bool IsStandard);
 
 /// <summary>The host facts the pure core reads: the ceiling a container runs under when its node names none, the cap on what a node may output, whether a node that says nothing about retries retries only idempotent blocks, and
 /// what each block type of the program is called and whether it is idempotent. Plain data.</summary>
