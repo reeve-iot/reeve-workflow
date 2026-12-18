@@ -25,15 +25,32 @@ internal sealed class AwaitedWindow(TrackingTimeProvider owner) : IDisposable
     public void Dispose() => owner.Closed(this);
 }
 
-internal readonly record struct AwaitedLook(TrackedTimerInfo? Violation, bool Settled);
+internal readonly record struct AwaitedRead(Task Work, bool Done, Task Changed);
+
+internal abstract record AwaitedState;
+
+internal sealed record AwaitedUnsettled : AwaitedState
+{
+    public static readonly AwaitedUnsettled Instance = new();
+}
+
+internal sealed record AwaitedClean : AwaitedState
+{
+    public static readonly AwaitedClean Instance = new();
+}
+
+internal sealed record AwaitedViolated(TrackedTimerInfo Timer) : AwaitedState;
 
 internal abstract record AwaitedWalkView;
 
-internal sealed record WalkRunning : AwaitedWalkView;
+internal sealed record WalkRunning : AwaitedWalkView
+{
+    public static readonly WalkRunning Instance = new();
+}
 
 internal sealed record WalkNeedsTimeout(DateTimeOffset At, DateTimeOffset Deadline) : AwaitedWalkView;
 
-internal sealed record WalkParked(DateTimeOffset At) : AwaitedWalkView;
+internal sealed record WalkParked(DateTimeOffset At, TrackingTimeProvider.TrackedTimer Timer, int FiresSeen) : AwaitedWalkView;
 
 internal static class MachineAwaited
 {
@@ -47,65 +64,80 @@ internal static class MachineAwaited
         using (var window = tracking.OpenWindow())
         {
             leaf = OffTheContext(() => process.Runner.RunAsync(process.Program, image, invoke, process.Services, cancellationToken));
-            while (true)
-            {
-                var changed = tracking.Changed;
-                var done = leaf.IsCompleted;
-                tracking.BetweenReads?.Invoke(leaf);
-                var look = tracking.Look(window);
-                if (look.Violation is { } timer)
-                    throw CreatedATimer(what, timer);
-                if (done && look.Settled)
-                    break;
-                await Task.WhenAny(done ? changed : leaf, changed).ConfigureAwait(false);
-            }
+            await SettleAsync(tracking, leaf, window, what).ConfigureAwait(false);
         }
 
         var result = await leaf.ConfigureAwait(false);
         return world.Clock.GetUtcNow() == before ? result : throw ClockMoved(what);
     }
 
+    private static async Task SettleAsync(TrackingTimeProvider tracking, Task leaf, AwaitedWindow window, string what)
+    {
+        while (true)
+        {
+            var changed = tracking.Changed;
+            var done = leaf.IsCompleted;
+            tracking.BetweenReads?.Invoke(new AwaitedRead(leaf, done, changed));
+            switch (tracking.Look(window))
+            {
+                case AwaitedViolated violated:
+                    throw CreatedATimer(what, violated.Timer);
+                case AwaitedClean when done:
+                    return;
+            }
+
+            await (done ? changed : Task.WhenAny(leaf, changed)).ConfigureAwait(false);
+        }
+    }
+
     public static async Task<T> RunWalkAsync<T>(MachineWorld world, Func<Task<T>> start, string what)
     {
         var tracking = world.Tracking;
         var expected = world.Clock.GetUtcNow();
-        Task<T> walk;
         using var window = tracking.OpenWindow();
-        walk = OffTheContext(start);
+        var walk = OffTheContext(start);
         while (true)
         {
             var changed = tracking.Changed;
             var done = walk.IsCompleted;
-            tracking.BetweenReads?.Invoke(walk);
-            var look = tracking.Look(window);
-            if (look.Violation is { } timer)
-                throw CreatedATimer(what, timer);
-            if (world.Clock.GetUtcNow() != expected)
-                throw ClockMoved(what);
-            if (done && look.Settled)
-                return await walk.ConfigureAwait(false);
-            if (done)
+            tracking.BetweenReads?.Invoke(new AwaitedRead(walk, done, changed));
+            switch (tracking.Look(window))
             {
-                await changed.ConfigureAwait(false);
-                continue;
+                case AwaitedViolated violated:
+                    throw CreatedATimer(what, violated.Timer);
+                case AwaitedState when world.Clock.GetUtcNow() != expected:
+                    throw ClockMoved(what);
+                case AwaitedClean when done:
+                    return await walk.ConfigureAwait(false);
+                case AwaitedClean:
+                    switch (tracking.ViewOfWalk())
+                    {
+                        case WalkNeedsTimeout needs:
+                            throw new MachineDriverException(
+                                MachineDriverRules.AwaitedTimeoutNeeded,
+                                $"{what} waits until {needs.At:O}, which reaches a timeout due at {needs.Deadline:O}. Awaited leaf mode never fires a timeout; run this program in pumped mode.");
+                        case WalkParked parked when parked.At > world.Clock.GetUtcNow():
+                            expected = Advance(world, what, parked);
+                            continue;
+                    }
+
+                    break;
             }
 
-            switch (tracking.ViewOfWalk())
-            {
-                case WalkNeedsTimeout needs:
-                    throw new MachineDriverException(
-                        MachineDriverRules.AwaitedTimeoutNeeded,
-                        $"{what} waits until {needs.At:O}, which reaches a timeout due at {needs.Deadline:O}. Awaited leaf mode never fires a timeout; run this program in pumped mode.");
-                case WalkParked parked when parked.At > world.Clock.GetUtcNow():
-                    RefuseToFireOtherTimers(world, what, parked.At);
-                    world.Clock.SetUtcNow(parked.At);
-                    expected = parked.At;
-                    break;
-                default:
-                    await Task.WhenAny(walk, changed).ConfigureAwait(false);
-                    break;
-            }
+            await (done ? changed : Task.WhenAny(walk, changed)).ConfigureAwait(false);
         }
+    }
+
+    private static DateTimeOffset Advance(MachineWorld world, string what, WalkParked parked)
+    {
+        RefuseToFireOtherTimers(world, what, parked.At);
+        world.Tracking.BetweenParkAndAdvance?.Invoke();
+        world.Clock.SetUtcNow(parked.At);
+        return world.Tracking.FiredSince(parked)
+            ? parked.At
+            : throw new MachineDriverException(
+                MachineDriverRules.AwaitedWaitCancelled,
+                $"{what} waited until {parked.At:O} on a delay of the 1.x executor, and the delay was cancelled from another thread before the clock reached it, so the clock moved past the instant the walk went on from. Awaited leaf mode refuses it because the walk's timestamps would depend on thread timing; cancel the run from inside a block, or run this program in pumped mode.");
     }
 
     public static void RefuseToFireOtherTimers(MachineWorld world, string what, DateTimeOffset target)
@@ -118,13 +150,14 @@ internal static class MachineAwaited
         }
     }
 
-    public static void RefuseTimersOutsideALeaf(MachineWorld world, AwaitedWindow run)
+    public static async Task RefuseTimersOutsideALeafAsync(MachineWorld world, AwaitedWindow run)
     {
-        if (world.Tracking.Look(run).Violation is { } timer)
+        switch (await world.Tracking.SettleAsync(run).ConfigureAwait(false))
         {
-            throw new MachineDriverException(
-                MachineDriverRules.AwaitedTimerOutsideALeaf,
-                $"A timer of the world's clock due at {timer.DueAt:O} was created while the run was between leaves, which only work a leaf left behind can do. Awaited leaf mode refuses it because the clock moves between steps; a leaf must not leave background work that uses the world's clock.");
+            case AwaitedViolated violated:
+                throw new MachineDriverException(
+                    MachineDriverRules.AwaitedTimerOutsideALeaf,
+                    $"A timer of the world's clock due at {violated.Timer.DueAt:O} was created while the run was between leaves. Work a leaf left running does that, and so does a block, options, helper or services factory called while the driver boots a process between steps. Awaited leaf mode refuses it because the clock moves between steps; a leaf must not leave background work that uses the world's clock, and a factory must not create a timer of the world's clock with a due time.");
         }
     }
 

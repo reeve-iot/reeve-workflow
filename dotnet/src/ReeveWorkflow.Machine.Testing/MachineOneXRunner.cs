@@ -39,10 +39,17 @@ internal static class MachineOneXRunner
         var retry = start.RunRetryPolicy;
         var allowed = WorkflowRunAttempt.AttemptsAllowed(retry);
         var attempts = new List<MachineOneXAttempt>();
+        var what = $"The 1.x walk of workflow {world.Compiled.WorkflowId}";
         for (var number = 1; ; number++)
         {
             if (number > 1)
-                world.Clock.Advance(TimeSpan.FromMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, number)));
+            {
+                var backoff = TimeSpan.FromMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, number));
+                if (awaited)
+                    MachineAwaited.RefuseToFireOtherTimers(world, what, world.Clock.GetUtcNow() + backoff);
+                world.Clock.Advance(backoff);
+            }
+
             var steps = new List<WorkflowExecutionStep>();
             var log = new List<WorkflowExecutionLogEntry>();
             using var timeout = start.ExecutionTimeoutSeconds is > 0 and var seconds
@@ -57,7 +64,6 @@ internal static class MachineOneXRunner
                 debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
                 inputParametersForRun: start.Parameters, triggerIdForRun: start.TriggerId, triggerEnvelopeForRun: start.Envelope,
                 cancellationToken: walkToken.Token, compiled: compiled, parameterSignature: world.Compiled.Signature);
-            var what = $"The 1.x walk of workflow {world.Compiled.WorkflowId}";
             var walk = awaited
                 ? MachineAwaited.RunWalkAsync(world, startWalk, what)
                 : MachinePump.Run(world, startWalk, MachineDriverRules.OneXStuck, what);

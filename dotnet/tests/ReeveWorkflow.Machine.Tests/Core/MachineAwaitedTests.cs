@@ -325,7 +325,7 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_timer_created_in_the_gap_between_the_tracker_and_the_inner_timer_never_shows_the_walk_as_parked()
+    public async Task A_timer_operation_in_flight_never_shows_the_walk_as_parked_or_the_run_as_settled()
     {
         await using var echo = new EchoServer();
         var scenario = Awaited("backoff after io", (core, _) =>
@@ -335,19 +335,19 @@ public sealed class MachineAwaitedTests
                 return call.Number < 3 ? throw new HttpRequestException(echoed) : Answer(call, echoed);
             }, tune: node => Configured(node, "b", ("retryCount", 2), ("retryBackoffSeconds", 2)));
         var world = scenario.Create();
-        var seen = new List<(AwaitedWalkView View, DateTimeOffset? Next, bool Settled)>();
+        var seen = new List<(AwaitedWalkView View, AwaitedState Look)>();
         using var scope = world.Tracking.OpenRun();
-        world.Tracking.BetweenPublishAndInner = () =>
+        world.Tracking.BetweenBeginAndRecord = () =>
         {
             lock (seen)
-                seen.Add((world.Tracking.ViewOfWalk(), world.Tracking.NextDue(), world.Tracking.Look(scope).Settled));
+                seen.Add((world.Tracking.ViewOfWalk(), world.Tracking.Look(scope)));
         };
 
         var run = await MachineOneXRunner.RunAsync(world);
 
         run.Outputs.Should().NotBeNull();
         seen.Should().NotBeEmpty();
-        seen.Should().OnlyContain(entry => entry.View is WalkRunning && entry.Next == null && !entry.Settled);
+        seen.Should().OnlyContain(entry => entry.View is WalkRunning && entry.Look is AwaitedUnsettled);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -384,11 +384,7 @@ public sealed class MachineAwaitedTests
             var core = Chain(["a"], node => Configured(node, "a", ("retryCount", 1), ("retryBackoffSeconds", 2)));
             core.State.Throw("a", call => call < 2 ? new HttpRequestException("net") : null);
             var world = core.World.WithLeafMode(MachineLeafMode.Awaited);
-            _ = Task.Run(async () =>
-            {
-                while (true)
-                    await Task.Delay(TimeSpan.FromSeconds(1), world.Time);
-            });
+            world.Time.CreateTimer(_ => { }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
             return world;
         });
 
@@ -398,35 +394,327 @@ public sealed class MachineAwaitedTests
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_leaf_that_creates_a_timer_at_the_moment_it_completes_is_refused_because_the_driver_reads_completion_before_the_flag()
     {
-        var go = new TaskCompletionSource();
-        var armed = false;
-        var scenario = Awaited("create and complete", (core, world) =>
-            core.State.Behaviours["b"] = async call =>
-            {
-                armed = true;
-                await go.Task;
-                await Task.Run(() => world().Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan));
-                return Answer(call, "late");
-            });
-        Action<Task> release = leaf =>
-        {
-            if (!armed)
-                return;
-            go.TrySetResult();
-            leaf.Wait();
-        };
-        var onTheMachine = scenario.Create();
-        onTheMachine.Tracking.BetweenReads = release;
-
-        var machine = await FluentActions.Awaiting(() => new MachineReferenceDriver(onTheMachine).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-        armed = false;
-        go = new TaskCompletionSource();
-        var onOneX = scenario.Create();
-        onOneX.Tracking.BetweenReads = release;
-        var oneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(onOneX)).Should().ThrowAsync<MachineDriverException>();
+        var machine = await FluentActions.Awaiting(() => new MachineReferenceDriver(CreatesAtTheMomentItCompletes()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
+        var oneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(CreatesAtTheMomentItCompletes())).Should().ThrowAsync<MachineDriverException>();
 
         machine.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
         oneX.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+    }
+
+    private static MachineWorld CreatesAtTheMomentItCompletes()
+    {
+        var go = new TaskCompletionSource();
+        var armed = new TaskCompletionSource();
+        var world = Awaited("create and complete", (core, world) =>
+            core.State.Behaviours["b"] = async call =>
+            {
+                armed.TrySetResult();
+                world().Time.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan).Dispose();
+                await go.Task;
+                await Task.Run(() => world().Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan));
+                return Answer(call, "late");
+            }).Create();
+        world.Tracking.BetweenReads = read =>
+        {
+            if (read.Done || !armed.Task.IsCompleted)
+                return;
+            go.TrySetResult();
+            read.Work.Wait();
+        };
+        return world;
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_leaf_that_completes_while_a_timer_it_started_is_still_being_created_is_not_accepted_and_is_refused_once_the_creation_ends()
+    {
+        var creation = new HeldCreation();
+        var world = CompletesMidCreation(creation);
+        var looks = new CompletedLooks(world.Tracking, creation);
+        var core = new AcceptanceOf("b", creation);
+        var run = MachineReferenceDriver.Begin(world, new MachineDriverOptions(), () => core, null, 0);
+        run.Start(world.Start);
+
+        try
+        {
+            var refused = await FluentActions.Awaiting(() => run.ContinueAsync(null, CancellationToken.None)).Should().ThrowAsync<MachineDriverException>();
+
+            refused.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+            refused.Which.Message.Should().StartWith("The leaf 'b'");
+            core.Accepted.Should().BeFalse();
+            looks.Count.Should().BeGreaterThanOrEqualTo(2);
+            looks.Spun.Should().BeFalse();
+        }
+        finally
+        {
+            creation.Release();
+        }
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_1x_walk_that_completes_while_a_timer_a_block_started_is_still_being_created_is_not_accepted_and_is_refused_once_the_creation_ends()
+    {
+        var creation = new HeldCreation();
+        var world = CompletesMidCreation(creation);
+        var looks = new CompletedLooks(world.Tracking, creation);
+
+        try
+        {
+            var refused = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(world)).Should().ThrowAsync<MachineDriverException>();
+
+            refused.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+            looks.Count.Should().BeGreaterThanOrEqualTo(2);
+            looks.Spun.Should().BeFalse();
+        }
+        finally
+        {
+            creation.Release();
+        }
+    }
+
+    private static MachineWorld CompletesMidCreation(HeldCreation creation)
+    {
+        var world = Awaited("completes mid-creation", (core, world) =>
+            core.State.Behaviours["b"] = async call =>
+            {
+                _ = Task.Run(() =>
+                {
+                    creation.Arm();
+                    world().Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
+                });
+                await creation.Held;
+                return Answer(call, "left mid-creation");
+            }).Create();
+        world.Tracking.BetweenBeginAndRecord = creation.Hook;
+        return world;
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_leaf_that_waits_on_the_clock_is_refused_at_once_even_while_another_thread_never_finishes_creating_a_timer_on_both_sides()
+    {
+        var onTheMachine = new HeldCreation();
+        var onOneX = new HeldCreation();
+
+        try
+        {
+            var machine = await FluentActions.Awaiting(() => new MachineReferenceDriver(WaitsBesideAStuckCreation(onTheMachine)).RunAsync()).Should().ThrowAsync<MachineDriverException>();
+            var oneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(WaitsBesideAStuckCreation(onOneX))).Should().ThrowAsync<MachineDriverException>();
+
+            machine.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+            oneX.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+        }
+        finally
+        {
+            onTheMachine.Release();
+            onOneX.Release();
+        }
+    }
+
+    private static MachineWorld WaitsBesideAStuckCreation(HeldCreation creation)
+    {
+        var world = Awaited("a wait beside a stuck creation", (core, world) =>
+            core.State.Behaviours["b"] = async call =>
+            {
+                _ = Task.Run(() =>
+                {
+                    creation.Arm();
+                    world().Time.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                });
+                await creation.Held;
+                await Task.Delay(TimeSpan.FromHours(1), world().Time);
+                return Answer(call, "late");
+            }).Create();
+        world.Tracking.BetweenBeginAndRecord = creation.Hook;
+        return world;
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_that_another_thread_is_still_creating_does_not_stop_the_pump_from_moving_the_clock_to_the_next_due_timer()
+    {
+        var creation = new HeldCreation();
+        var core = Chain(["a"]);
+        var world = core.World;
+        core.State.Behaviours["a"] = async call =>
+        {
+            _ = Task.Run(() =>
+            {
+                creation.Arm();
+                world.Time.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            });
+            creation.WaitUntilHeld();
+            await Task.Delay(TimeSpan.FromSeconds(1), world.Time);
+            return Answer(call, "on time");
+        };
+        world.Tracking.BetweenBeginAndRecord = creation.Hook;
+
+        MachineDriveResult run;
+        try
+        {
+            run = await new MachineReferenceDriver(world).RunAsync();
+        }
+        finally
+        {
+            creation.Release();
+        }
+
+        run.Outcome.Should().BeOfType<Completed>();
+        world.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(1));
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_the_world_clock_refuses_to_create_leaves_nothing_behind_for_the_pump()
+    {
+        var core = Chain(["a"]);
+        var world = core.World;
+        core.State.Behaviours["a"] = async call =>
+        {
+            var refused = Record.Exception(() => world.Time.CreateTimer(_ => { }, null, TimeSpan.FromSeconds(-5), Timeout.InfiniteTimeSpan));
+            await Task.Delay(TimeSpan.FromSeconds(1), world.Time);
+            return Answer(call, refused?.GetType().Name ?? "created");
+        };
+
+        var run = await new MachineReferenceDriver(world).RunAsync();
+
+        run.Outcome.Should().BeOfType<Completed>();
+        run.Events.OfType<NodeFinished>().Single().Outputs!["Out"].GetString().Should().Be("a:ArgumentOutOfRangeException");
+        world.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(1));
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_the_world_clock_refuses_to_create_in_a_leaf_is_neither_refused_nor_in_the_way_of_a_later_wait_on_both_sides()
+    {
+        var scenario = Awaited("a refused timer", (core, world) =>
+        {
+            core.State.Behaviours["a"] = call =>
+            {
+                var refused = Record.Exception(() => world().Time.CreateTimer(_ => { }, null, TimeSpan.FromSeconds(-5), Timeout.InfiniteTimeSpan));
+                return Task.FromResult(Answer(call, refused?.GetType().Name ?? "created"));
+            };
+            core.State.Throw("b", call => call < 2 ? new HttpRequestException("net") : null);
+        }, ["a", "b"], node => Configured(node, "b", ("retryCount", 1), ("retryBackoffSeconds", 2)));
+
+        var onTheMachine = scenario.Create();
+        var run = await new MachineReferenceDriver(onTheMachine).RunAsync();
+        var onOneX = scenario.Create();
+        var walk = await MachineOneXRunner.RunAsync(onOneX);
+
+        run.Outcome.Should().BeOfType<Completed>();
+        run.Events.OfType<NodeFinished>().First().Outputs!["Out"].GetString().Should().Be("a:ArgumentOutOfRangeException");
+        onTheMachine.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(2));
+        walk.Outputs.Should().NotBeNull();
+        onOneX.Clock.GetUtcNow().Should().BeAfter(Start);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_run_attempt_backoff_that_would_fire_a_live_timer_of_someone_else_is_refused_by_name_on_both_sides()
+    {
+        var scenario = new MachineScenario("an attempt wait past a foreign timer", () =>
+        {
+            var core = Chain(["a"]);
+            core.State.Throw("a", call => call < 2 ? new InvalidOperationException("boom") : null);
+            var world = core.World.WithStart(core.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 3000 })).WithLeafMode(MachineLeafMode.Awaited);
+            world.Time.CreateTimer(_ => { }, null, TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
+            return world;
+        });
+
+        await RefusedEveryTimeAsync(scenario, MachineDriverRules.AwaitedAdvanceFiresATimer);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_resume_later_that_would_fire_a_live_timer_of_someone_else_is_refused_by_name()
+    {
+        var scenario = new MachineScenario("a resume past a foreign timer", () =>
+        {
+            var world = Chain(["a", "b"]).World.WithLeafMode(MachineLeafMode.Awaited);
+            world.Time.CreateTimer(_ => { }, null, TimeSpan.FromMilliseconds(500), Timeout.InfiniteTimeSpan);
+            return world;
+        });
+
+        var refused = await FluentActions.Awaiting(() => MachineHarness.CutAnywhereAsync(scenario)).Should().ThrowAsync<MachineDriverException>();
+
+        refused.Which.Code.Should().Be(MachineDriverRules.AwaitedAdvanceFiresATimer);
+        refused.Which.Message.Should().StartWith("The resumed run");
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_delay_of_the_1x_walk_cancelled_from_another_thread_before_the_clock_reaches_it_is_refused_by_name()
+    {
+        using var cancel = new CancellationTokenSource();
+        var core = Chain(["a"], node => Configured(node, "a", ("retryCount", 1), ("retryBackoffSeconds", 2)), cancellation: cancel.Token);
+        core.State.Throw("a", call => call < 2 ? new HttpRequestException("net") : null);
+        var world = core.World.WithLeafMode(MachineLeafMode.Awaited);
+        world.Tracking.BetweenParkAndAdvance = cancel.Cancel;
+
+        var refused = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(world)).Should().ThrowAsync<MachineDriverException>();
+
+        refused.Which.Code.Should().Be(MachineDriverRules.AwaitedWaitCancelled);
+        world.Ledger!.CallsOf("a").Should().Be(1);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_a_services_factory_creates_while_the_driver_reboots_between_leaves_is_refused_as_outside_a_leaf()
+    {
+        var core = Chain(["a", "b"]);
+        MachineWorld? world = null;
+        world = new MachineWorld(
+            core.World.Compiled, () => LeafWorld.BlocksWith(new RecordingBlock(core.State, true, false, ScriptBlock.Id, "Script")), core.Clock, core.Begin(),
+            services: () =>
+            {
+                world!.Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
+                return new ServiceCollection().BuildServiceProvider();
+            },
+            leafMode: MachineLeafMode.Awaited);
+
+        var refused = await FluentActions.Awaiting(() => new MachineReferenceDriver(world, new MachineDriverOptions { RebootEveryStep = true }).RunAsync())
+            .Should().ThrowAsync<MachineDriverException>();
+
+        refused.Which.Code.Should().Be(MachineDriverRules.AwaitedTimerOutsideALeaf);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_that_work_left_behind_creates_after_the_last_leaf_while_the_core_decides_the_run_is_finished_is_refused()
+    {
+        var released = new ManualResetEventSlim();
+        var created = new ManualResetEventSlim();
+        var world = Awaited("work left behind at the end", (core, world) =>
+            core.State.Behaviours["a"] = call =>
+            {
+                _ = Task.Run(() =>
+                {
+                    released.Wait();
+                    world().Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
+                    created.Set();
+                });
+                return Task.FromResult(Answer(call, "left"));
+            }, ["a"]).Create();
+        var run = MachineReferenceDriver.Begin(world, new MachineDriverOptions(), () => new ReleasesBeforeFinishing(released, created), null, 0);
+        run.Start(world.Start);
+
+        var refused = await FluentActions.Awaiting(() => run.ContinueAsync(null, CancellationToken.None)).Should().ThrowAsync<MachineDriverException>();
+
+        refused.Which.Code.Should().Be(MachineDriverRules.AwaitedTimerOutsideALeaf);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task The_run_between_leaves_is_not_settled_while_a_timer_is_being_created_and_is_refused_once_it_is()
+    {
+        var creation = new HeldCreation();
+        var world = Chain(["a"]).World.WithLeafMode(MachineLeafMode.Awaited);
+        world.Tracking.BetweenBeginAndRecord = creation.Hook;
+        using var scope = world.Tracking.OpenRun();
+        _ = Task.Run(() =>
+        {
+            creation.Arm();
+            world.Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
+        });
+        await creation.Held;
+
+        var refusing = MachineAwaited.RefuseTimersOutsideALeafAsync(world, scope);
+        var settledWhileHeld = refusing.IsCompleted;
+        creation.Release();
+        var refused = await FluentActions.Awaiting(() => refusing).Should().ThrowAsync<MachineDriverException>();
+
+        settledWhileHeld.Should().BeFalse();
+        refused.Which.Code.Should().Be(MachineDriverRules.AwaitedTimerOutsideALeaf);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -632,6 +920,110 @@ public sealed class MachineAwaitedTests
             await echo.RoundTripAsync("budget").WaitAsync(TimeSpan.FromSeconds(30), time, cancellationToken);
             return new Dictionary<string, object?> { ["Out"] = "budgeted" };
         }
+    }
+
+    private sealed class HeldCreation
+    {
+        private readonly ManualResetEventSlim held = new();
+        private readonly ManualResetEventSlim release = new();
+        private readonly TaskCompletionSource heldSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int armed;
+
+        public Task Held => heldSignal.Task;
+
+        public void Arm() => Volatile.Write(ref armed, 1);
+
+        public void Hook()
+        {
+            if (Interlocked.Exchange(ref armed, 0) == 0)
+                return;
+            held.Set();
+            heldSignal.TrySetResult();
+            release.Wait();
+        }
+
+        public void WaitUntilHeld() => held.Wait();
+
+        public void Release() => release.Set();
+    }
+
+    private sealed class CompletedLooks
+    {
+        private readonly TrackingTimeProvider tracking;
+        private readonly HeldCreation creation;
+        private Task? previous;
+
+        public CompletedLooks(TrackingTimeProvider tracking, HeldCreation creation)
+        {
+            this.tracking = tracking;
+            this.creation = creation;
+            tracking.BetweenReads = Seen;
+        }
+
+        public int Count { get; private set; }
+
+        public bool Spun { get; private set; }
+
+        private void Seen(AwaitedRead read)
+        {
+            if (!read.Done || !creation.Held.IsCompleted)
+                return;
+            Spun |= ReferenceEquals(read.Changed, previous);
+            previous = read.Changed;
+            Count++;
+            switch (Count)
+            {
+                case 1:
+                    _ = Task.Run(() => tracking.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan).Dispose());
+                    break;
+                case 2:
+                    creation.Release();
+                    break;
+            }
+        }
+    }
+
+    private sealed class AcceptanceOf(string node, HeldCreation creation) : IMachineCore
+    {
+        public bool Accepted { get; private set; }
+
+        public MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
+            MachineCoreAdapter.Instance.Start(program, policy, start, now);
+
+        public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
+            MachineCoreAdapter.Instance.Decide(program, policy, image, now);
+
+        public MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
+        {
+            if (input is LeafCompleted && image.Pending is RunImageStarted started && started.Node.ToMachine().NodeId == node)
+            {
+                Accepted = true;
+                creation.Release();
+            }
+
+            return MachineCoreAdapter.Instance.Apply(program, policy, image, input, now);
+        }
+    }
+
+    private sealed class ReleasesBeforeFinishing(ManualResetEventSlim released, ManualResetEventSlim created) : IMachineCore
+    {
+        public MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
+            MachineCoreAdapter.Instance.Start(program, policy, start, now);
+
+        public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now)
+        {
+            var decided = MachineCoreAdapter.Instance.Decide(program, policy, image, now);
+            if (decided is Finished)
+            {
+                released.Set();
+                created.Wait();
+            }
+
+            return decided;
+        }
+
+        public MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now) =>
+            MachineCoreAdapter.Instance.Apply(program, policy, image, input, now);
     }
 
     private sealed class ReleasesAfter(string node, ManualResetEventSlim released, ManualResetEventSlim created) : IMachineCore
