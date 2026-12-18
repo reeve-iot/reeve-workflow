@@ -27,39 +27,53 @@ internal static class MachineOneXRunner
     {
         ArgumentNullException.ThrowIfNull(world);
         var start = world.Start;
+        var awaited = world.LeafMode == MachineLeafMode.Awaited;
+        var registry = blocks ?? world.NewBlocks();
+        if (awaited)
+            MachineAwaited.RefuseSuspendingBlocks(registry, world.Compiled.Lower());
         var executor = new WorkflowGraphExecutor(
-            blocks ?? world.NewBlocks(), NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance, world.NewHelpers(),
-            world.Options.WithRetryRandomizer(() => JitterRandomizer));
+            registry, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance, world.NewHelpers(),
+            world.ExecutorOptions().WithRetryRandomizer(() => JitterRandomizer));
         var compiled = CompiledWalk.Root(world.Compiled.Program);
         var services = world.NewServices();
         var retry = start.RunRetryPolicy;
         var allowed = WorkflowRunAttempt.AttemptsAllowed(retry);
         var attempts = new List<MachineOneXAttempt>();
+        var what = $"The 1.x walk of workflow {world.Compiled.WorkflowId}";
+        using var between = awaited ? world.Tracking.OpenRun() : null;
         for (var number = 1; ; number++)
         {
             if (number > 1)
-                world.Clock.Advance(TimeSpan.FromMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, number)));
+            {
+                var backoff = TimeSpan.FromMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, number));
+                if (between is not null)
+                    await MachineAwaited.BeforeMovingTheClockAsync(world, between, what, world.Clock.GetUtcNow() + backoff).ConfigureAwait(false);
+                world.Clock.Advance(backoff);
+            }
+
             var steps = new List<WorkflowExecutionStep>();
             var log = new List<WorkflowExecutionLogEntry>();
             using var timeout = start.ExecutionTimeoutSeconds is > 0 and var seconds
-                ? new CancellationTokenSource(TimeSpan.FromSeconds(seconds), world.Time)
+                ? new CancellationTokenSource(TimeSpan.FromSeconds(seconds), awaited ? world.Tracking.ExecutorView : world.Time)
                 : null;
             using var walkToken = CancellationTokenSource.CreateLinkedTokenSource(world.Cancellation, timeout?.Token ?? CancellationToken.None);
             var executed = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
             if (compiled.InputNodeId is { } input)
                 executed[input] = start.Parameters;
-            var walk = MachinePump.Run(world, () => executor.ExecuteGraphAsync(
+            Func<Task<Dictionary<string, IReadOnlyDictionary<string, object?>>>> startWalk = () => executor.ExecuteGraphAsync(
                 executed, world.Compiled.WorkflowId, start.ExecutionId, start.UserId, services, log, steps, WorkflowTraceMode.Full,
                 debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
                 inputParametersForRun: start.Parameters, triggerIdForRun: start.TriggerId, triggerEnvelopeForRun: start.Envelope,
-                cancellationToken: walkToken.Token, compiled: compiled, parameterSignature: world.Compiled.Signature),
-                MachineDriverRules.OneXStuck, $"The 1.x walk of workflow {world.Compiled.WorkflowId}");
+                cancellationToken: walkToken.Token, compiled: compiled, parameterSignature: world.Compiled.Signature);
+            var walk = awaited
+                ? MachineAwaited.RunWalkAsync(world, startWalk, what)
+                : MachinePump.Run(world, startWalk, MachineDriverRules.OneXStuck, what);
             try
             {
                 var all = await walk.ConfigureAwait(false);
                 var outputs = WorkflowExecutionHelpers.BuildResultOutputs(all, compiled);
                 attempts.Add(new MachineOneXAttempt(number, steps, log, null, null));
-                return new MachineOneXRun(attempts, outputs, all);
+                return await Ended(world, between, new MachineOneXRun(attempts, outputs, all)).ConfigureAwait(false);
             }
             catch (MachineDriverException)
             {
@@ -68,7 +82,7 @@ internal static class MachineOneXRunner
             catch (SuspendedWorkflowException suspended)
             {
                 attempts.Add(new MachineOneXAttempt(number, steps, log, suspended, null));
-                return new MachineOneXRun(attempts, null);
+                return await Ended(world, between, new MachineOneXRun(attempts, null)).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -84,8 +98,15 @@ internal static class MachineOneXRunner
                 });
                 attempts.Add(new MachineOneXAttempt(number, steps, log, ex, ending));
                 if (!ending.TryAgain)
-                    return new MachineOneXRun(attempts, null);
+                    return await Ended(world, between, new MachineOneXRun(attempts, null)).ConfigureAwait(false);
             }
         }
+    }
+
+    private static async Task<MachineOneXRun> Ended(MachineWorld world, AwaitedWindow? between, MachineOneXRun run)
+    {
+        if (between is not null)
+            await MachineAwaited.RefuseTimersOutsideALeafAsync(world, between).ConfigureAwait(false);
+        return run;
     }
 }
