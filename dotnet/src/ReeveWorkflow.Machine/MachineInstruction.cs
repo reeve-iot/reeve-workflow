@@ -30,19 +30,95 @@ public abstract record MachineInstruction
     public virtual bool FallsThrough => true;
 
     internal abstract string Kind { get; }
+
+    internal virtual IEnumerable<(MachineNodePath Path, MachineValueSchema Schema)> Schemas => [];
 }
 
-/// <summary>Runs one block. Carries the node as the 1.x compiler produced it, so its wires, literal mappings, expressions and
+/// <summary>The kind of container a body belongs to.</summary>
+[Experimental("RWMACHINE001")]
+public enum MachineContainerKind
+{
+    IfElse,
+    IfPresent,
+    WhileLoop,
+    ForLoop,
+    IterateOver,
+}
+
+/// <summary>Where a leaf's node sits: the canvas it belongs to, and, for a node of a sub-canvas, the node that holds the canvas's parameters.</summary>
+internal sealed record MachineCanvasContext(
+    CanvasPath Path, MachineNodePath? Container, string? Branch, MachineNodePath? InputNode, CanvasSignature? ParameterSignature)
+{
+    public static MachineCanvasContext Root(CanvasSignature? signature) => new(CanvasPath.Root, null, null, null, signature);
+
+    public bool IsRoot => Container is null;
+
+    public MachineNodePath PathOf(string nodeId) => Container is null
+        ? MachineNodePath.Of(nodeId)
+        : Container.Child(nodeId, Branch!);
+}
+
+/// <summary>What a body needs to be entered and left: the facts of its sub-canvas as compiled.</summary>
+[Experimental("RWMACHINE001")]
+public sealed class MachineBody
+{
+    internal MachineBody(
+        MachineNodePath container, CompiledNode containerNode, string branch, CompiledCanvas canvas, IReadOnlyList<MachineNodePath> inputNodes,
+        IReadOnlyList<CompiledNode> outputNodes, IReadOnlyList<MachineValueKey> resultReads, bool circularId, int depth, MachineCanvasContext context)
+    {
+        Container = container;
+        ContainerNode = containerNode;
+        Branch = branch;
+        Canvas = canvas;
+        InputNodes = inputNodes;
+        OutputNodes = outputNodes;
+        ResultReads = resultReads;
+        CircularId = circularId;
+        Depth = depth;
+        Context = context;
+    }
+
+    public MachineNodePath Container { get; }
+
+    public string Branch { get; }
+
+    public IReadOnlyList<MachineNodePath> InputNodes { get; }
+
+    public bool CircularId { get; }
+
+    public int Depth { get; }
+
+    internal CompiledNode ContainerNode { get; }
+
+    internal CompiledCanvas Canvas { get; }
+
+    internal IReadOnlyList<CompiledNode> OutputNodes { get; }
+
+    internal IReadOnlyList<MachineValueKey> ResultReads { get; }
+
+    internal MachineCanvasContext Context { get; }
+
+    internal IEnumerable<(MachineNodePath Path, MachineValueSchema Schema)> InputSchemas =>
+        InputNodes.Select(node => (node, MachineValueSchema.OfCanvasInputs(Canvas)));
+}
+
+/// <summary>Runs one block, or, when <see cref="Evaluates"/>, binds the inputs of a container node and writes them as the live values of the node's inputs. Carries the node as the 1.x compiler produced it, so its wires, literal mappings, expressions and
 /// configuration are bound when the leaf runs, never earlier.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record MachineLeaf : MachineInstruction
 {
-    internal MachineLeaf(MachineNodePath node, CompiledNode compiled, IReadOnlyList<MachineValueKey> reads)
+    internal MachineLeaf(
+        MachineNodePath node, CompiledNode compiled, IReadOnlyList<MachineValueKey> reads, MachineCanvasContext canvas,
+        IReadOnlyList<MachineNodePath> downstream, bool evaluates = false, int? continueAt = null)
     {
         Node = node;
         Compiled = compiled;
         Reads = reads;
-        Writes = [node];
+        Canvas = canvas;
+        Downstream = downstream;
+        Evaluates = evaluates;
+        ContinueAt = continueAt;
+        Writes = [evaluates ? node.InputsOf() : node];
     }
 
     public override MachineNodePath Node { get; }
@@ -53,11 +129,25 @@ public sealed record MachineLeaf : MachineInstruction
     /// <summary>The block type the leaf runs.</summary>
     public string BlockTypeId => Compiled.Shape.BlockTypeId;
 
+    /// <summary>Whether the leaf only binds the inputs of a container node: it runs no block, has no timeout and may run again after a crash.</summary>
+    public bool Evaluates { get; }
+
+    /// <summary>The instruction to continue at when the node ends by its error policy or is skipped, null for the next one.</summary>
+    public int? ContinueAt { get; }
+
+    public IReadOnlyList<MachineNodePath> Downstream { get; }
+
+    internal MachineCanvasContext Canvas { get; }
+
     public override IReadOnlyList<MachineValueKey> Reads { get; }
 
     public override IReadOnlyList<MachineNodePath> Writes { get; }
 
-    internal override string Kind => "leaf";
+    internal override string Kind => Evaluates ? "evaluate" : "leaf";
+
+    internal override IEnumerable<(MachineNodePath Path, MachineValueSchema Schema)> Schemas => Evaluates
+        ? [(Node.InputsOf(), MachineValueSchema.OpenInputsOf(Compiled)), (Node, MachineValueSchema.OutputsOf(Compiled))]
+        : [(Node, MachineValueSchema.OutputsOf(Compiled))];
 }
 
 /// <summary>Continues at <see cref="Target"/>.</summary>
@@ -99,15 +189,23 @@ public sealed record MachineEnd : MachineInstruction
     internal override string Kind => "end";
 }
 
-/// <summary>Declared for conditions and branches: continues at <see cref="Target"/> when the value at
-/// <see cref="Condition"/> holds, and with the next instruction otherwise. Lowering does not emit it yet.</summary>
+/// <summary>What <see cref="MachineJumpIf"/> asks of its value.</summary>
+[Experimental("RWMACHINE001")]
+public enum MachineJumpTest
+{
+    IsTrue,
+    IsPresent,
+}
+
+/// <summary>Continues at <see cref="Target"/> when the value at <see cref="Condition"/> holds, and with the next instruction otherwise.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record MachineJumpIf : MachineInstruction
 {
-    internal MachineJumpIf(MachineNodePath? node, MachineValueKey condition, int target)
+    internal MachineJumpIf(MachineNodePath? node, MachineValueKey condition, MachineJumpTest test, int target)
     {
         Node = node;
         Condition = condition;
+        Test = test;
         Target = target;
     }
 
@@ -115,53 +213,124 @@ public sealed record MachineJumpIf : MachineInstruction
 
     public MachineValueKey Condition { get; }
 
+    public MachineJumpTest Test { get; }
+
     public int Target { get; }
 
-    public override IReadOnlyList<MachineValueKey> Reads => [Condition];
+    public override IReadOnlyList<MachineValueKey> Reads => Node is null ? [Condition] : [Condition, new MachineValueKey(Node.InputsOf(), null)];
 
     public override IReadOnlyList<int> Targets => [Target];
 
     internal override string Kind => "jump-if";
 }
 
-/// <summary>Declared for loops: opens the loop of the node and continues at <see cref="ExitTarget"/> when it has no
-/// iteration. Lowering does not emit it yet.</summary>
+/// <summary>Opens the loop of the node: checks its bounds, enters the body for the first iteration, and continues at <see cref="ExitTarget"/> when there is no iteration.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record MachineLoopEnter : MachineInstruction
 {
-    internal MachineLoopEnter(MachineNodePath node, int exitTarget)
+    internal MachineLoopEnter(MachineNodePath node, MachineContainerKind containerKind, MachineBody body, int exitTarget)
     {
         Node = node;
+        ContainerKind = containerKind;
+        Body = body;
         ExitTarget = exitTarget;
+        Writes = [.. body.InputNodes, node];
     }
 
     public override MachineNodePath Node { get; }
 
+    public MachineContainerKind ContainerKind { get; }
+
+    public MachineBody Body { get; }
+
     public int ExitTarget { get; }
+
+    public override IReadOnlyList<MachineValueKey> Reads => [new MachineValueKey(Node.InputsOf(), null)];
+
+    public override IReadOnlyList<MachineNodePath> Writes { get; }
 
     public override IReadOnlyList<int> Targets => [ExitTarget];
 
     internal override string Kind => "loop-enter";
+
+    internal override IEnumerable<(MachineNodePath Path, MachineValueSchema Schema)> Schemas => Body.InputSchemas;
 }
 
-/// <summary>Declared for loops: ends an iteration, continuing at <see cref="BodyTarget"/> for the next one and with the
-/// instruction after it when the loop is done. Lowering does not emit it yet.</summary>
+/// <summary>Ends an iteration: collects what the body produced, and either enters the body again at <see cref="BodyTarget"/> or writes the container's outputs and continues with the next instruction.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record MachineLoopNext : MachineInstruction
 {
-    internal MachineLoopNext(MachineNodePath node, int bodyTarget)
+    internal MachineLoopNext(MachineNodePath node, MachineContainerKind containerKind, MachineBody body, int bodyTarget)
     {
         Node = node;
+        ContainerKind = containerKind;
+        Body = body;
         BodyTarget = bodyTarget;
+        Writes = [.. body.InputNodes, node];
     }
 
     public override MachineNodePath Node { get; }
 
+    public MachineContainerKind ContainerKind { get; }
+
+    public MachineBody Body { get; }
+
     public int BodyTarget { get; }
+
+    public override IReadOnlyList<MachineValueKey> Reads => [.. Body.ResultReads, new MachineValueKey(Node.InputsOf(), null)];
+
+    public override IReadOnlyList<MachineNodePath> Writes { get; }
 
     public override IReadOnlyList<int> Targets => [BodyTarget];
 
     internal override string Kind => "loop-next";
+
+    internal override IEnumerable<(MachineNodePath Path, MachineValueSchema Schema)> Schemas => Body.InputSchemas;
+}
+
+/// <summary>Enters the sub-canvas an If container chose: clears the scope of the container's bodies and writes the body's inputs.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineBranchEnter : MachineInstruction
+{
+    internal MachineBranchEnter(MachineNodePath node, MachineBody body)
+    {
+        Node = node;
+        Body = body;
+        Writes = [.. body.InputNodes];
+    }
+
+    public override MachineNodePath Node { get; }
+
+    public MachineBody Body { get; }
+
+    public override IReadOnlyList<MachineValueKey> Reads => [new MachineValueKey(Node.InputsOf(), null)];
+
+    public override IReadOnlyList<MachineNodePath> Writes { get; }
+
+    internal override string Kind => "branch-enter";
+
+    internal override IEnumerable<(MachineNodePath Path, MachineValueSchema Schema)> Schemas => Body.InputSchemas;
+}
+
+/// <summary>Leaves the sub-canvas an If container chose: the container's outputs are the body's result.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineBranchExit : MachineInstruction
+{
+    internal MachineBranchExit(MachineNodePath node, MachineBody body)
+    {
+        Node = node;
+        Body = body;
+    }
+
+    public override MachineNodePath Node { get; }
+
+    public MachineBody Body { get; }
+
+    public override IReadOnlyList<MachineValueKey> Reads => [.. Body.ResultReads, new MachineValueKey(Node.InputsOf(), null)];
+
+    public override IReadOnlyList<MachineNodePath> Writes => [Node];
+
+    internal override string Kind => "branch-exit";
 }
 
 /// <summary>Declared for Try: opens a handler whose catch and finally code start at the given indices. Lowering does not
@@ -198,24 +367,38 @@ public sealed record MachineTryExit : MachineInstruction
     internal override string Kind => "try-exit";
 }
 
-/// <summary>Declared for a node that spans many instructions: opens its region. Lowering does not emit it yet.</summary>
+/// <summary>Opens the region of a container node: its frame, its deadline and its retry. A retried region restarts here. <see cref="ExitIndex"/> is the region's <see cref="MachineRegionExit"/>
+/// and <see cref="ContinueAt"/> the instruction after it.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record MachineRegionEnter : MachineInstruction
 {
-    internal MachineRegionEnter(MachineNodePath node) => Node = node;
+    internal MachineRegionEnter(MachineNodePath node, int exitIndex, bool canRetry)
+    {
+        Node = node;
+        ExitIndex = exitIndex;
+        CanRetry = canRetry;
+    }
 
     public override MachineNodePath Node { get; }
+
+    public int ExitIndex { get; }
+
+    public int ContinueAt => ExitIndex + 1;
+
+    public bool CanRetry { get; }
 
     internal override string Kind => "region-enter";
 }
 
-/// <summary>Declared for a node that spans many instructions: closes its region. Lowering does not emit it yet.</summary>
+/// <summary>Closes the region of a container node and records the node's step.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record MachineRegionExit : MachineInstruction
 {
     internal MachineRegionExit(MachineNodePath node) => Node = node;
 
     public override MachineNodePath Node { get; }
+
+    public override IReadOnlyList<MachineValueKey> Reads => [new MachineValueKey(Node, null), new MachineValueKey(Node.InputsOf(), null)];
 
     internal override string Kind => "region-exit";
 }

@@ -45,6 +45,21 @@ public static class MachineRules
     /// <summary>A block asked to suspend, which the machine cannot hold yet.</summary>
     public const string BlockSuspends = "machine_block_suspends";
 
+    /// <summary>A leaf runs a container block whose factory is not the one of the standard blocks, which the machine lowers by block type id.</summary>
+    public const string ContainerFactoryNotStandard = "machine_container_factory_not_standard";
+
+    /// <summary>The frames of the image are not the containers the instruction pointer is inside.</summary>
+    public const string ImageFrameMismatch = "machine_image_frame_mismatch";
+
+    /// <summary>A region was reported past its deadline before it.</summary>
+    public const string RegionDeadlineNotDue = "machine_region_deadline_not_due";
+
+    /// <summary>A region was restarted before its retry backoff was over, or when it is not in backoff.</summary>
+    public const string RegionNotDue = "machine_region_not_due";
+
+    /// <summary>A leaf inside a container asked to wait, which the machine cannot hold yet.</summary>
+    public const string WaitInRegion = "machine_wait_in_region";
+
     /// <summary>The failure code of a wait that ran past its timeout.</summary>
     public const string WaitTimedOut = "wait_timed_out";
 }

@@ -292,8 +292,8 @@ public sealed class MachineCoreReviewTests
     public void Start_refuses_a_program_that_holds_an_instruction_the_machine_does_not_execute()
     {
         var world = Chain(["a"]);
-        var instructions = new MachineInstruction[] { world.Program.Instructions[0], new MachineJump(2), world.Program.Instructions[1] };
-        var program = new MachineProgram(world.Program.Versions, instructions, MachineLivenessAnalysis.Compute(instructions));
+        var instructions = new MachineInstruction[] { world.Program.Instructions[0], new MachineTryExit(MachineNodePath.Of("a")), world.Program.Instructions[1] };
+        var program = new MachineProgram(world.Program.Versions, instructions, instructions.Select(_ => new MachineLiveness([], [])).ToList());
 
         var start = () => MachineCore.Start(program, world.Policy, world.Begin(), Start);
 

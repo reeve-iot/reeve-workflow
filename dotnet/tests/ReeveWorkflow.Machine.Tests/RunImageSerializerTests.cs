@@ -22,10 +22,9 @@ public class RunImageSerializerTests
             Clock = new RunImageClock(StartedAt, StartedAt.AddHours(1), 2, StartedAt.AddMinutes(5)),
             Frames =
             [
-                new RunImageLoopFrame(path, 3, [Json("1"), Json("{\"k\":[true]}")],
-                    new Dictionary<string, JsonElement> { ["sum"] = Json("6") },
-                    [new Dictionary<string, JsonElement> { ["Out"] = Json("\"i0\"") }, new Dictionary<string, JsonElement>()]),
-                new RunImageRegionFrame(RunImageNodePath.Of(Path("region")), StartedAt.AddMinutes(30), 1),
+                new RunImageLoopFrame(path, 3, Json("0.30000000000000004"),
+                    new Dictionary<string, IReadOnlyList<JsonElement>> { ["Squares"] = [Json("1"), Json("null"), Json("{\"k\":[true]}")] }),
+                new RunImageRegionFrame(RunImageNodePath.Of(Path("region")), StartedAt.AddMinutes(10), StartedAt.AddMinutes(30), 1, StartedAt.AddMinutes(11)),
             ],
             Handlers = [new RunImageHandler(RunImageNodePath.Of(Path("try")), RunImageHandlerPhase.Catch)],
             Skipped = [RunImageNodePath.Of(Path("b"))],
@@ -64,10 +63,8 @@ public class RunImageSerializerTests
         var loop = read.Frames[0].Should().BeOfType<RunImageLoopFrame>().Subject;
         loop.Node.ToMachine().Segments.Should().Equal(new MachineNodeSegment("loop", null), new MachineNodeSegment("body", "Body"));
         loop.Index.Should().Be(3);
-        loop.Collection.Select(item => item.GetRawText()).Should().Equal("1", "{\"k\":[true]}");
-        loop.Accumulators["sum"].GetInt32().Should().Be(6);
-        loop.IterationOutputs.Should().HaveCount(2);
-        loop.IterationOutputs[0]["Out"].GetString().Should().Be("i0");
+        loop.Current!.Value.GetDouble().Should().Be(0.30000000000000004);
+        loop.Collected["Squares"].Select(item => item.GetRawText()).Should().Equal("1", "null", "{\"k\":[true]}");
         read.Frames[1].Should().Be(image.Frames[1]);
     }
 

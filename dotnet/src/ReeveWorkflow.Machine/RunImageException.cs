@@ -41,7 +41,7 @@ public static class RunImageRules
 }
 
 /// <summary>A run image, or a value going into one, that the machine refuses. <see cref="Code"/> is one of
-/// <see cref="RunImageRules"/>; the message says what the operator can do.</summary>
+/// <see cref="RunImageRules"/>, or <see cref="MachineRules.ImageFrameMismatch"/> for an image whose frames are not the containers around its instruction pointer; the message says what the operator can do.</summary>
 [Experimental("RWMACHINE001")]
 public sealed class RunImageException : Exception
 {

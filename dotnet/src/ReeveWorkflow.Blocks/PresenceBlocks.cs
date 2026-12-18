@@ -1,4 +1,5 @@
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Execution;
 
 namespace ReeveWorkflow.Blocks;
 
@@ -56,7 +57,7 @@ public sealed class IfPresentBlock : IWorkflowBlockPlugin
         if (context.SubCanvasExecutor is null)
             throw new InvalidOperationException("IfPresent block requires a SubCanvasExecutor.");
 
-        var branchName = inputs.TryGetValue("Value", out var value) && value is not null ? "Present" : "Absent";
+        var branchName = ContainerRules.IfPresentBranch(inputs);
         return await context.SubCanvasExecutor.ExecuteAsync(branchName, inputs, cancellationToken).ConfigureAwait(false);
     }
 }

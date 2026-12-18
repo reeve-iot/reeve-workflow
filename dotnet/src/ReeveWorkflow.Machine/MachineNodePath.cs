@@ -80,6 +80,25 @@ public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<M
         return segments.Length.CompareTo(other.segments.Length);
     }
 
+    internal const string InputsId = "$inputs";
+
+    internal MachineNodePath InputsOf() => new([.. segments, new MachineNodeSegment(InputsId, null)]);
+
+    internal MachineNodePath Child(string nodeId, string branch) => new([.. segments, new MachineNodeSegment(nodeId, branch)]);
+
+    internal bool IsInBodyOf(MachineNodePath container)
+    {
+        if (segments.Length <= container.segments.Length || segments[container.segments.Length].Branch is null)
+            return false;
+        for (var index = 0; index < container.segments.Length; index++)
+        {
+            if (segments[index] != container.segments[index])
+                return false;
+        }
+
+        return true;
+    }
+
     public override string ToString() => string.Join('/', segments);
 
     public static bool operator ==(MachineNodePath? left, MachineNodePath? right) => Equals(left, right);

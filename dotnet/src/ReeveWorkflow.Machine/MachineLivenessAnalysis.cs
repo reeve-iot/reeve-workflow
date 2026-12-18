@@ -7,10 +7,10 @@ internal static class MachineLivenessAnalysis
         var count = instructions.Count;
         foreach (var instruction in instructions)
         {
-            if (instruction is MachineTryEnter or MachineTryExit or MachineRegionEnter or MachineRegionExit or MachineLoopEnter or MachineLoopNext)
+            if (instruction is MachineTryEnter or MachineTryExit)
             {
                 throw new MachineLoweringException(MachineLoweringRules.LivenessNotModelled, instruction.Node,
-                    $"Liveness does not model the handler and retry edges of '{instruction.Kind}' yet, so a program holding it cannot be analysed. "
+                    $"Liveness does not model the handler edges of '{instruction.Kind}' yet, so a program holding it cannot be analysed. "
                     + "Run this workflow with the 1.x executor.");
             }
         }
@@ -18,6 +18,15 @@ internal static class MachineLivenessAnalysis
         var successors = new int[count][];
         for (var index = 0; index < count; index++)
             successors[index] = SuccessorsOf(instructions, index);
+        for (var enter = 0; enter < count; enter++)
+        {
+            if (instructions[enter] is not MachineRegionEnter { CanRetry: true } region)
+                continue;
+            if (region.ExitIndex <= enter || region.ExitIndex >= count)
+                throw new InvalidOperationException($"Instruction {enter} (region-enter) names the exit {region.ExitIndex}, outside its place in the program.");
+            for (var inside = enter + 1; inside < region.ExitIndex; inside++)
+                successors[inside] = [.. successors[inside].Append(enter).Distinct().Order()];
+        }
 
         var liveIn = new SortedSet<MachineValueKey>[count];
         var liveOut = new SortedSet<MachineValueKey>[count];

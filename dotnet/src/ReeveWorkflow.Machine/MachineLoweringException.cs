@@ -6,7 +6,7 @@ namespace ReeveWorkflow.Machine;
 [Experimental("RWMACHINE001")]
 public static class MachineLoweringRules
 {
-    /// <summary>A node holds sub-canvases, so it is a container, which the machine does not lower yet.</summary>
+    /// <summary>A node holds sub-canvases and is not IfElse, IfPresent, WhileLoop, ForLoop or IterateOver, so the machine does not lower it.</summary>
     public const string ContainerNotLowered = "machine-container-not-lowered";
 
     /// <summary>A node calls another workflow, which the machine will flatten into its caller but does not link yet.</summary>
@@ -17,6 +17,12 @@ public static class MachineLoweringRules
 
     /// <summary>A configuration value has no JSON form, which the fingerprint renders it through.</summary>
     public const string ValueNotFingerprintable = "machine-value-not-fingerprintable";
+
+    /// <summary>A lowered container's block type declares sub-canvases other than the ones the machine lowers, or a declared sub-canvas has no compiled canvas.</summary>
+    public const string ContainerShapeUnexpected = "machine-container-shape-unexpected";
+
+    /// <summary>A node id starts with the character the machine reserves for the inputs of a container.</summary>
+    public const string NodeIdReserved = "machine-node-id-reserved";
 
     /// <summary>The program holds an instruction whose control flow liveness does not model yet.</summary>
     public const string LivenessNotModelled = "machine-liveness-not-modelled";

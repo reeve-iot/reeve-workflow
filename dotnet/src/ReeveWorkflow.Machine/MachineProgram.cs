@@ -19,7 +19,10 @@ public sealed record MachineLiveness(IReadOnlyList<MachineValueKey> LiveIn, IRea
 public sealed class MachineProgram : IEquatable<MachineProgram>
 {
     private readonly Dictionary<MachineNodePath, MachineLeaf> leaves;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<MachineNodePath, IReadOnlyList<MachineNodePath>> downstream = new();
+    private readonly Dictionary<MachineNodePath, MachineValueSchema> schemas = [];
+    private readonly Dictionary<MachineNodePath, int> regionEnters = [];
+    private readonly Dictionary<MachineNodePath, int> loopEnters = [];
+    private readonly IReadOnlyList<(MachineNodePath Path, bool Loop)>[] frames;
 
     internal MachineProgram(
         IReadOnlyList<MachineProgramVersion> versions, IReadOnlyList<MachineInstruction> instructions,
@@ -28,6 +31,39 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
         ParameterNode = parameterNode;
         ParameterSignature = parameterSignature;
         leaves = instructions.OfType<MachineLeaf>().ToDictionary(leaf => leaf.Node);
+        foreach (var instruction in instructions)
+        {
+            foreach (var (path, schema) in instruction.Schemas)
+                schemas.TryAdd(path, schema);
+        }
+
+        if (parameterNode is not null)
+            Parameters = MachineValueSchema.OutputsOf(parameterNode);
+        for (var index = 0; index < instructions.Count; index++)
+        {
+            if (instructions[index] is MachineRegionEnter enter)
+                regionEnters[enter.Node] = index;
+            if (instructions[index] is MachineLoopEnter loop)
+                loopEnters[loop.Node] = index;
+        }
+
+        frames = new IReadOnlyList<(MachineNodePath, bool)>[instructions.Count];
+        for (var index = 0; index < instructions.Count; index++)
+        {
+            var chain = new List<(MachineNodePath, bool)>();
+            foreach (var (path, enter) in regionEnters.OrderBy(entry => entry.Value).Select(entry => (entry.Key, entry.Value)))
+            {
+                var exit = ((MachineRegionEnter)instructions[enter]).ExitIndex;
+                if (enter > index || index >= exit)
+                    continue;
+                chain.Add((path, false));
+                if (loopEnters.TryGetValue(path, out var loop) && index > loop)
+                    chain.Add((path, true));
+            }
+
+            frames[index] = chain;
+        }
+
         Versions = versions;
         Instructions = instructions;
         Liveness = liveness;
@@ -50,29 +86,23 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
 
     internal CanvasSignature? ParameterSignature { get; }
 
+    internal MachineValueSchema? Parameters { get; }
+
     internal MachineLeaf? LeafOf(MachineNodePath node) => leaves.GetValueOrDefault(node);
 
-    internal IReadOnlyList<MachineNodePath> DownstreamOf(MachineNodePath node) =>
-        downstream.GetOrAdd(node, ComputeDownstream);
+    internal MachineValueSchema? SchemaOf(MachineNodePath path) => schemas.GetValueOrDefault(path);
 
-    private IReadOnlyList<MachineNodePath> ComputeDownstream(MachineNodePath node)
-    {
-        var reached = new HashSet<MachineNodePath>();
-        var pending = new Stack<MachineNodePath>();
-        pending.Push(node);
-        while (pending.TryPop(out var source))
-        {
-            foreach (var leaf in leaves.Values)
-            {
-                if (leaf.Compiled.Incoming.Any(edge => string.Equals(edge.SourceNodeId, source.NodeId, StringComparison.Ordinal))
-                    && reached.Add(leaf.Node))
-                    pending.Push(leaf.Node);
-            }
-        }
+    internal int RegionEnterOf(MachineNodePath container) =>
+        regionEnters.TryGetValue(container, out var index) ? index : throw new RunImageException(MachineRules.ImageFrameMismatch, $"The program has no region of '{container}'. Apply inputs only to images the machine wrote.");
 
-        reached.Remove(node);
-        return [.. reached.Order()];
-    }
+    internal MachineLoopEnter LoopOf(MachineNodePath container) =>
+        loopEnters.TryGetValue(container, out var index) ? (MachineLoopEnter)Instructions[index] : throw new RunImageException(MachineRules.ImageFrameMismatch, $"The program has no loop of '{container}'.");
+
+    internal MachineRegionEnter RegionOf(MachineNodePath container) => (MachineRegionEnter)Instructions[RegionEnterOf(container)];
+
+    internal MachineLeaf EvaluationOf(MachineNodePath container) => (MachineLeaf)Instructions[RegionEnterOf(container) - 1];
+
+    internal IReadOnlyList<(MachineNodePath Path, bool Loop)> FramesAt(int ip) => frames[ip];
 
     public bool Equals(MachineProgram? other) =>
         other is not null && string.Equals(Fingerprint, other.Fingerprint, StringComparison.Ordinal);

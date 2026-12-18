@@ -267,7 +267,9 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                 throw new MachineDriverException(
                     MachineDriverRules.WakeInThePast,
                     $"The core asked the driver to wait until {wakeAt:O}, and the clock is already at {now:O}.");
-            if (world.LeafMode == MachineLeafMode.Awaited && Image.Clock.Deadline is { } deadline && wakeAt >= deadline)
+            if (world.LeafMode == MachineLeafMode.Awaited
+                && Image.Frames.OfType<RunImageRegionFrame>().Select(frame => frame.Deadline).Append(Image.Clock.Deadline).Where(due => due is not null).Min() is { } deadline
+                && wakeAt >= deadline)
                 throw MachineAwaited.WaitReachesTheDeadline("The run", wakeAt, deadline);
             if (world.LeafMode == MachineLeafMode.Awaited)
                 MachineAwaited.RefuseToFireOtherTimers(world, "The run", wakeAt);

@@ -109,11 +109,11 @@ public static class RunImageSerializer
         Entries(image.LiveValues, "live value");
         Entries(image.Skipped, "skipped node");
         Entries(image.LeafStates, "leaf state");
+        Entries(image.Noted, "noted line");
         foreach (var frame in image.Frames.OfType<RunImageLoopFrame>())
         {
-            if (frame.Collection is null || frame.Accumulators is null)
-                Malformed("a loop frame holds a null collection or accumulators");
-            Entries(frame.IterationOutputs, "iteration output");
+            if (frame.Collected is null || frame.Collected.Values.Any(list => list is null))
+                Malformed("a loop frame holds null collected outputs");
         }
 
         var nodes = image.Frames.Select(frame => frame.Node).Concat(image.Handlers.Select(handler => handler.Node))
@@ -132,6 +132,8 @@ public static class RunImageSerializer
         Unique(image.LiveValues, value => value.Key, "live value");
         Unique(image.Skipped, node => node.ToMachine(), "skipped node");
         Unique(image.LeafStates, state => state.Node.ToMachine(), "leaf state");
+        Unique(image.Noted, line => line, "noted line");
+        Unique(image.Frames, frame => (frame.GetType(), frame.Node.ToMachine()), "frame");
     }
 
     private static void Entries<T>(IEnumerable<T>? entries, string what)
@@ -163,10 +165,11 @@ public static class RunImageSerializer
         Skipped = [.. image.Skipped.OrderBy(node => node.ToMachine())],
         LeafStates = [.. image.LeafStates.OrderBy(state => state.Node.ToMachine())],
         Frames = [.. image.Frames.Select(NormalisedFrame)],
+        Noted = [.. image.Noted.Order(StringComparer.Ordinal)],
     };
 
     private static RunImageFrame NormalisedFrame(RunImageFrame frame) => frame is RunImageLoopFrame loop
-        ? loop with { Accumulators = Ordered(loop.Accumulators), IterationOutputs = [.. loop.IterationOutputs.Select(Ordered)] }
+        ? loop with { Collected = new SortedDictionary<string, IReadOnlyList<JsonElement>>(loop.Collected.ToDictionary(), StringComparer.Ordinal) }
         : frame;
 
     private static IReadOnlyDictionary<string, JsonElement> Ordered(IReadOnlyDictionary<string, JsonElement> values) =>

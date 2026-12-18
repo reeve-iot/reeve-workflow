@@ -50,34 +50,37 @@ public abstract record TypedExpression
 
     private sealed record HelperPathCache(IReadOnlyCollection<HelperPath> Paths);
 
-    private static IEnumerable<HelperPath> Collect(TypedExpression node)
+    internal IEnumerable<TypedRead> Reads()
     {
-        switch (node)
+        var pending = new Stack<TypedExpression>();
+        pending.Push(this);
+        while (pending.TryPop(out var current))
         {
-            case TypedRead { Namespace: "helper" } read: yield return new HelperPath(read.Key); break;
-            case TypedConversion conversion:
-                foreach (var path in Collect(conversion.Operand))
-                {
-                    yield return path;
-                }
-
-                break;
-            case TypedOperation operation:
-                foreach (var path in operation.Operands.SelectMany(Collect))
-                {
-                    yield return path;
-                }
-
-                break;
-            case TypedProjection projection:
-                foreach (var path in Collect(projection.Subject))
-                {
-                    yield return path;
-                }
-
-                break;
+            switch (current)
+            {
+                case TypedLiteral:
+                    break;
+                case TypedRead read:
+                    yield return read;
+                    break;
+                case TypedConversion conversion:
+                    pending.Push(conversion.Operand);
+                    break;
+                case TypedOperation operation:
+                    for (var index = operation.Operands.Count - 1; index >= 0; index--)
+                        pending.Push(operation.Operands[index]);
+                    break;
+                case TypedProjection projection:
+                    pending.Push(projection.Subject);
+                    break;
+                default:
+                    throw new InvalidOperationException($"The typed expression node '{current.GetType().Name}' is not known to the read walker.");
+            }
         }
     }
+
+    private static IEnumerable<HelperPath> Collect(TypedExpression node) =>
+        node.Reads().Where(read => read.Namespace == "helper").Select(read => new HelperPath(read.Key));
 }
 
 /// <summary>A literal: an <c>Int</c> (<see cref="long"/>), a <c>Number</c> (<see cref="double"/>), a <c>String</c>, a

@@ -54,9 +54,6 @@ internal sealed class MachineLeafScope
         ArgumentNullException.ThrowIfNull(services);
 
         RunImageValues.Verify(image, program);
-        if (leaf.Segments.Count != 1)
-            throw new MachineLeafContextException(MachineLeafContextRules.LeafNested, leaf,
-                $"Node '{leaf}' sits inside a container, whose leaves the machine core does not run yet. Run this workflow with the 1.x executor.");
         var instruction = program.LeafOf(leaf) ?? throw new MachineLeafContextException(
             MachineLeafContextRules.NotALeaf, leaf,
             $"The program has no leaf at '{leaf}'. Only a node that runs a block has a context; a container or a boundary node does not.");
@@ -64,38 +61,42 @@ internal sealed class MachineLeafScope
             MachineLeafContextRules.BlockNotRegistered, leaf,
             $"No block is registered under '{instruction.BlockTypeId}', which node '{leaf}' runs. Register the block, or run the workflow where it is.");
 
-        var live = RunImageValues.ReadLiveValues(image, program);
-        var parameters = RunImageValues.ReadParameters(image, program);
+        var canvas = instruction.Canvas;
+        IReadOnlyDictionary<string, object?> parameters;
+        Guid? triggerId = null;
+        TriggerEnvelope? envelope = null;
         var vocabulary = ExpressionNamespaceValues.VocabularyOf(services) ?? WorkflowTypeVocabulary.Builtin;
-        var (triggerId, envelope) = RunImageValues.ReadTrigger(image, vocabulary);
+        if (canvas.IsRoot)
+        {
+            parameters = RunImageValues.ReadParameters(image, program);
+            (triggerId, envelope) = RunImageValues.ReadTrigger(image, vocabulary);
+        }
+        else
+        {
+            parameters = canvas.InputNode is { } input ? RunImageValues.ReadNode(image, program, input) : new Dictionary<string, object?>();
+        }
 
         var sandbox = host.Sandbox is null
             ? null
             : await host.Sandbox.SandboxAsync(factory, services, cancellationToken).ConfigureAwait(false);
         var expressions = await WorkflowWalkExpressions.ResolveAsync(
             host.Options, host.Clock, services, image.ExecutionId, triggerId, envelope,
-            WorkflowExecutionHelpers.ParameterScope(parameters, program.ParameterSignature), cancellationToken).ConfigureAwait(false);
+            WorkflowExecutionHelpers.ParameterScope(parameters, canvas.ParameterSignature), cancellationToken).ConfigureAwait(false);
 
         return new MachineLeafScope(
-            program, image, instruction, factory, host, services, sandbox, expressions, PreviousOutputs(program, live, parameters));
+            program, image, instruction, factory, host, services, sandbox, expressions, PreviousOutputs(program, image, canvas, parameters));
     }
 
     private static Dictionary<string, IReadOnlyDictionary<string, object?>> PreviousOutputs(
-        MachineProgram program, IReadOnlyDictionary<MachineValueKey, object?> live, IReadOnlyDictionary<string, object?> parameters)
+        MachineProgram program, RunImage image, MachineCanvasContext canvas, IReadOnlyDictionary<string, object?> parameters)
     {
-        var outputs = new Dictionary<string, Dictionary<string, object?>>(StringComparer.Ordinal);
-        foreach (var (key, value) in live)
+        var previous = RunImageValues.ReadCanvas(image, program, canvas.Container, canvas.Branch);
+        if (canvas.IsRoot)
         {
-            if (key.Output is not { } output)
-                continue;
-            if (!outputs.TryGetValue(key.Node.NodeId, out var node))
-                outputs[key.Node.NodeId] = node = new Dictionary<string, object?>(StringComparer.Ordinal);
-            node[output] = value;
+            if (program.ParameterNode is { } input)
+                previous[input.NodeId] = parameters;
         }
 
-        var previous = outputs.ToDictionary(entry => entry.Key, entry => (IReadOnlyDictionary<string, object?>)entry.Value, StringComparer.Ordinal);
-        if (program.ParameterNode is { } input)
-            previous[input.NodeId] = parameters;
         return previous;
     }
 }

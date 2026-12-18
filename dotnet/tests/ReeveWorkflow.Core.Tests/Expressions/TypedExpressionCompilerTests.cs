@@ -570,3 +570,60 @@ public sealed class TypedExpressionCompilerTests
         }
     }
 }
+
+public sealed class TypedExpressionReadsTests
+{
+    private static ExpressionTypingScope Typing() => new ExpressionTypingScope.Builder()
+        .Helper(new Dictionary<HelperPath, NamespacePathCheckAnswer>
+        {
+            [new HelperPath(["a"])] = new(NamespacePathCheck.Yes, "Int"),
+            [new HelperPath(["b"])] = new(NamespacePathCheck.Yes, "Int"),
+        })
+        .Build();
+
+    [Theory]
+    [InlineData("${helper.a} + ${helper.b} * ${helper.a}", "a,b,a")]
+    [InlineData("${helper.a} + 1.5", "a")]
+    [InlineData("${helper.a} > 1 ? ${helper.b} : ${helper.a}", "a,b,a")]
+    [InlineData("1 + 2", "")]
+    public void The_reads_of_a_tree_come_in_pre_order_left_to_right(string expression, string expected)
+    {
+        var result = ExpressionTyper.Type(expression, Typing());
+        result.Refusals.Should().BeEmpty();
+
+        var reads = result.Tree!.Reads().Select(read => string.Join('.', read.Key));
+
+        string.Join(',', reads).Should().Be(expected);
+    }
+
+    [Fact]
+    public void One_tree_holding_every_kind_of_node_gives_its_reads_in_order()
+    {
+        var typing = new ExpressionTypingScope.Builder()
+            .Helper(new Dictionary<HelperPath, NamespacePathCheckAnswer>
+            {
+                [new HelperPath(["a"])] = new(NamespacePathCheck.Yes, "Int"),
+                [new HelperPath(["b"])] = new(NamespacePathCheck.Yes, "Int"),
+                [new HelperPath(["j"])] = new(NamespacePathCheck.Yes, "Json"),
+            })
+            .Build();
+        var result = ExpressionTyper.Type("${helper.a} + 1.5 > 2 ? jsonPath(${helper.j}, \"$[0]\", \"Int\") + ${helper.b} : 0", typing);
+        result.Refusals.Should().BeEmpty();
+        var kinds = new HashSet<string>();
+        void Walk(TypedExpression node)
+        {
+            kinds.Add(node.GetType().Name);
+            switch (node)
+            {
+                case TypedConversion conversion: Walk(conversion.Operand); break;
+                case TypedOperation operation: operation.Operands.ToList().ForEach(Walk); break;
+                case TypedProjection projection: Walk(projection.Subject); break;
+            }
+        }
+
+        Walk(result.Tree!);
+
+        kinds.Should().BeEquivalentTo(["TypedLiteral", "TypedRead", "TypedConversion", "TypedOperation", "TypedProjection"]);
+        string.Join(',', result.Tree!.Reads().Select(read => string.Join('.', read.Key))).Should().Be("a,j,b");
+    }
+}

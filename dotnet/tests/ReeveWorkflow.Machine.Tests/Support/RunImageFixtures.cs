@@ -54,6 +54,7 @@ internal static class RunImageFixtures
         Skipped = [],
         Pending = new RunImageNotPending(),
         LeafStates = [],
+        Noted = [],
         Run = RunImageRunPolicy.Once,
     };
 

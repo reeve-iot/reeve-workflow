@@ -1,3 +1,4 @@
+using ReeveWorkflow.Core.Execution;
 using System.Collections;
 using System.Text.Json;
 using ReeveWorkflow.Abstractions;
@@ -7,22 +8,7 @@ namespace ReeveWorkflow.Blocks;
 
 internal static class BlockValues
 {
-    public static IEnumerable ReadCollection(IReadOnlyDictionary<string, object?> inputs, string input)
-    {
-        inputs.TryGetValue(input, out var raw);
-        return raw switch
-        {
-            string or JsonElement { ValueKind: JsonValueKind.String } =>
-                throw new ArgumentException($"Input '{input}' must be a collection, not text."),
-            JsonElement { ValueKind: JsonValueKind.Array } array => (IEnumerable)WorkflowGraphHelpers.JsonToValue(array)!,
-            JsonElement { ValueKind: JsonValueKind.Object } or IDictionary =>
-                throw new ArgumentException($"Input '{input}' must be a collection, not an object."),
-            not null when PortMaps.IsMap(raw) =>
-                throw new ArgumentException($"Input '{input}' must be a collection, not an object."),
-            IEnumerable collection => collection,
-            _ => throw new ArgumentException($"Input '{input}' is required and must be an IEnumerable."),
-        };
-    }
+    public static IEnumerable ReadCollection(IReadOnlyDictionary<string, object?> inputs, string input) => ContainerRules.ReadCollection(inputs, input);
 
     public static void RequireCompiled(WorkflowBlockContext context)
     {
@@ -38,16 +24,9 @@ internal static class BlockValues
             : throw new InvalidOperationException($"The type of '{name}' is not known: the context of the compiled node holds none.");
     }
 
-    public static bool Writes(WorkflowBlockContext context, string output, string? boundBy = null)
-    {
-        RequireCompiled(context);
-        if (context.Types.ContainsKey(output))
-            return true;
-        if (boundBy is not null && !context.Types.ContainsKey(boundBy))
-            return false;
-        throw new InvalidOperationException($"The type of output '{output}' is not known: the context of the compiled node holds none.");
-    }
+    public static bool Writes(WorkflowBlockContext context, string output, string? boundBy = null) =>
+        ContainerRules.Writes(context.Types, output, boundBy);
 
     public static IList Collection(WorkflowBlockContext context, string output, IEnumerable<object?> items) =>
-        TypeOf(context, output).CreateList(items);
+        ContainerRules.Collection(context.Types, output, items);
 }
