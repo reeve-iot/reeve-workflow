@@ -144,11 +144,14 @@ public static class MachineHarness
 
         var effectsAtCut = Effects(cutWorld);
         var cutAt = cutWorld.Clock.GetUtcNow();
-        if (resumeAt > cutAt)
+        using (var gap = cutWorld.LeafMode == MachineLeafMode.Awaited ? cutWorld.Tracking.OpenRun() : null)
         {
-            if (cutWorld.LeafMode == MachineLeafMode.Awaited)
-                MachineAwaited.RefuseToFireOtherTimers(cutWorld, "The resumed run", resumeAt);
-            cutWorld.Clock.SetUtcNow(resumeAt);
+            if (resumeAt > cutAt)
+            {
+                if (gap is not null)
+                    await MachineAwaited.BeforeMovingTheClockAsync(cutWorld, gap, "The resumed run", resumeAt).ConfigureAwait(false);
+                cutWorld.Clock.SetUtcNow(resumeAt);
+            }
         }
 
         var resumed = Begin(cutWorld, options, core, image, cut + 1);

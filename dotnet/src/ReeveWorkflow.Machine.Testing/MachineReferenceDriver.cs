@@ -36,7 +36,7 @@ public static class MachineDriverRules
     /// <summary>In awaited leaf mode the program has a block that can suspend the run.</summary>
     public const string AwaitedBlockCanSuspend = "machine_driver_awaited_block_can_suspend";
 
-    /// <summary>In awaited leaf mode a timer of the world's clock with a due time was created while a run was between leaves.</summary>
+    /// <summary>In awaited leaf mode a timer of the world's clock with a due time was created while no leaf ran: after a leaf was accepted, between leaves, between 1.x attempts, or between a cut and a later resume.</summary>
     public const string AwaitedTimerOutsideALeaf = "machine_driver_awaited_timer_outside_a_leaf";
 
     /// <summary>In awaited leaf mode a wait would move the clock past a live timer that neither the leaf runner nor the 1.x executor created.</summary>
@@ -95,8 +95,8 @@ public sealed record MachineDriveResult(MachineOutcome Outcome, IReadOnlyList<Ma
 /// A leaf that waits with no timer due is refused with <see cref="MachineDriverRules.LeafStuck"/>.</para>
 /// <para>A world in <see cref="MachineLeafMode.Awaited"/> mode runs a leaf differently: the driver starts it on the calling thread with no synchronization context and awaits it normally, so the leaf may await real work on the thread pool. The clock does not move while the leaf runs and moves
 /// only between steps, to the wake time of a wait. The driver refuses, by name:
-/// a leaf run in which anything other than the runner's own node-timeout timer creates a timer of the world's clock with a due time, or gives one a due time, with <see cref="MachineDriverRules.AwaitedLeafWaitsOnTheClock"/>, even when the timer was disposed and the leaf completed;
-/// a timer of the world's clock with a due time created while the run is between leaves, by work a leaf left running or by one of the world's factories while a process boots, with <see cref="MachineDriverRules.AwaitedTimerOutsideALeaf"/>, checked at every decision and before a finished run is returned;
+/// a leaf run in which anything other than the runner's own node-timeout timer creates a timer of the world's clock with a due time, or gives one a due time (a timer the runner's view creates that is not a cancellation timer included), with <see cref="MachineDriverRules.AwaitedLeafWaitsOnTheClock"/>, even when the timer was disposed and the leaf completed;
+/// a timer of the world's clock with a due time created after a leaf was accepted or while the run is between leaves, by work a leaf left running or by one of the world's factories while a process boots, with <see cref="MachineDriverRules.AwaitedTimerOutsideALeaf"/>, checked at every decision and before the driver returns;
 /// a wait that would move the clock past a live timer the runner did not create, with <see cref="MachineDriverRules.AwaitedAdvanceFiresATimer"/>;
 /// a wait that reaches the run's deadline, with <see cref="MachineDriverRules.AwaitedTimeoutNeeded"/>;
 /// a leaf that moves the clock, with <see cref="MachineDriverRules.AwaitedClockMoved"/>;
@@ -179,9 +179,17 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
         {
             if (stopAfterStep is { } first && stepIndex - 1 >= first)
                 return null;
+            using var scope = world.LeafMode == MachineLeafMode.Awaited ? world.Tracking.OpenRun() : null;
+            var result = await DriveAsync(stopAfterStep, scope, cancellationToken).ConfigureAwait(false);
+            if (scope is not null)
+                await MachineAwaited.RefuseTimersOutsideALeafAsync(world, scope).ConfigureAwait(false);
+            return result;
+        }
+
+        private async Task<MachineDriveResult?> DriveAsync(int? stopAfterStep, AwaitedWindow? scope, CancellationToken cancellationToken)
+        {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, world.Cancellation);
             var token = linked.Token;
-            using var scope = world.LeafMode == MachineLeafMode.Awaited ? world.Tracking.OpenRun() : null;
             for (var decisions = 0; decisions < options.MaxSteps; decisions++)
             {
                 if (scope is not null)
@@ -199,8 +207,6 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                 switch (core.Decide(process.Program, process.Policy, Image, now))
                 {
                     case Finished finished:
-                        if (scope is not null)
-                            await MachineAwaited.RefuseTimersOutsideALeafAsync(world, scope).ConfigureAwait(false);
                         return new MachineDriveResult(finished.Outcome, events, Image, steps);
                     case Advance advance:
                         Persist(advance.Input, core.Apply(process.Program, process.Policy, Image, advance.Input, now));

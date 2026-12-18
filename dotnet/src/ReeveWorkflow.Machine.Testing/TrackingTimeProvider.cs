@@ -43,6 +43,10 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
     public Action? BetweenParkAndAdvance { get; set; }
 
+    public Action? BetweenSettleAndClose { get; set; }
+
+    public Action? BeforeMovingTheClock { get; set; }
+
     public TimeProvider RunnerView => runnerView ??= new ViewOf(this, TimerOrigin.Runner);
 
     public TimeProvider ExecutorView => executorView ??= new ViewOf(this, TimerOrigin.Executor);
@@ -174,9 +178,16 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         Notify();
     }
 
+    private static bool Owned(TrackedTimer timer) => (timer.Origin, timer.Kind) switch
+    {
+        (TimerOrigin.Other, _) => false,
+        (TimerOrigin.Runner, TimerKind.Wait) => false,
+        _ => true,
+    };
+
     private void Violate(TrackedTimer timer, TimeSpan dueTime)
     {
-        if (timer.Origin != TimerOrigin.Other || dueTime == Timeout.InfiniteTimeSpan)
+        if (Owned(timer) || dueTime == Timeout.InfiniteTimeSpan)
             return;
         var due = DueFrom(dueTime);
         lock (gate)
@@ -206,7 +217,12 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         lock (gate)
         {
             if (ReferenceEquals(current, window))
+            {
                 current = null;
+                if (run is not null)
+                    run.Recorded ??= window.Recorded;
+            }
+
             if (ReferenceEquals(run, window))
                 run = null;
         }

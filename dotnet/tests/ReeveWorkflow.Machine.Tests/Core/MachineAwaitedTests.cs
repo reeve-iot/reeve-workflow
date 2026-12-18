@@ -489,7 +489,7 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_leaf_that_waits_on_the_clock_is_refused_at_once_even_while_another_thread_never_finishes_creating_a_timer_on_both_sides()
+    public async Task A_leaf_that_waits_on_the_clock_is_refused_while_another_thread_is_still_creating_a_timer_on_both_sides()
     {
         var onTheMachine = new HeldCreation();
         var onOneX = new HeldCreation();
@@ -497,10 +497,14 @@ public sealed class MachineAwaitedTests
         try
         {
             var machine = await FluentActions.Awaiting(() => new MachineReferenceDriver(WaitsBesideAStuckCreation(onTheMachine)).RunAsync()).Should().ThrowAsync<MachineDriverException>();
+            var machineStillHeld = !onTheMachine.Released;
             var oneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(WaitsBesideAStuckCreation(onOneX))).Should().ThrowAsync<MachineDriverException>();
+            var oneXStillHeld = !onOneX.Released;
 
             machine.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
             oneX.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+            machineStillHeld.Should().BeTrue();
+            oneXStillHeld.Should().BeTrue();
         }
         finally
         {
@@ -511,6 +515,7 @@ public sealed class MachineAwaitedTests
 
     private static MachineWorld WaitsBesideAStuckCreation(HeldCreation creation)
     {
+        var recorded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var world = Awaited("a wait beside a stuck creation", (core, world) =>
             core.State.Behaviours["b"] = async call =>
             {
@@ -520,11 +525,148 @@ public sealed class MachineAwaitedTests
                     world().Time.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
                 });
                 await creation.Held;
-                await Task.Delay(TimeSpan.FromHours(1), world().Time);
+                var delay = Task.Delay(TimeSpan.FromHours(1), world().Time);
+                recorded.TrySetResult();
+                await delay;
                 return Answer(call, "late");
             }).Create();
         world.Tracking.BetweenBeginAndRecord = creation.Hook;
+        var reads = 0;
+        world.Tracking.BetweenReads = read =>
+        {
+            if (!recorded.Task.IsCompleted)
+                return;
+            switch (++reads)
+            {
+                case 1:
+                    _ = Task.Run(() => world.Time.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan).Dispose());
+                    break;
+                case 2:
+                    creation.Release();
+                    break;
+            }
+        };
         return world;
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_created_after_a_leaf_settled_and_before_its_window_closed_is_refused_as_outside_a_leaf_on_both_sides()
+    {
+        var onTheMachine = CreatesAtTheClose();
+        var onOneX = CreatesAtTheClose();
+
+        var machine = await FluentActions.Awaiting(() => new MachineReferenceDriver(onTheMachine).RunAsync()).Should().ThrowAsync<MachineDriverException>();
+        var oneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(onOneX)).Should().ThrowAsync<MachineDriverException>();
+
+        machine.Which.Code.Should().Be(MachineDriverRules.AwaitedTimerOutsideALeaf);
+        oneX.Which.Code.Should().Be(MachineDriverRules.AwaitedTimerOutsideALeaf);
+    }
+
+    private static MachineWorld CreatesAtTheClose()
+    {
+        var world = Awaited("a timer at the close of a leaf", (_, _) => { }, ["a", "b"]).Create();
+        var once = 0;
+        world.Tracking.BetweenSettleAndClose = () =>
+        {
+            if (Interlocked.Exchange(ref once, 1) == 0)
+                world.Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
+        };
+        return world;
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_created_between_two_attempts_of_the_1x_walk_is_refused_before_the_backoff_moves_the_clock()
+    {
+        var core = Chain(["a"]);
+        core.State.Throw("a", call => call < 2 ? new InvalidOperationException("boom") : null);
+        var world = core.World.WithStart(core.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 3000 })).WithLeafMode(MachineLeafMode.Awaited);
+        world.Tracking.BeforeMovingTheClock = () => world.Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
+
+        var refused = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(world)).Should().ThrowAsync<MachineDriverException>();
+
+        refused.Which.Code.Should().Be(MachineDriverRules.AwaitedTimerOutsideALeaf);
+        world.Ledger!.CallsOf("a").Should().Be(1);
+        world.Clock.GetUtcNow().Should().Be(Start);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_timer_created_between_the_cut_and_a_later_resume_is_refused_before_the_harness_moves_the_clock()
+    {
+        var scenario = new MachineScenario("a timer before the resume", () =>
+        {
+            var world = Chain(["a", "b"]).World.WithLeafMode(MachineLeafMode.Awaited);
+            world.Tracking.BeforeMovingTheClock = () => world.Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
+            return world;
+        });
+
+        var refused = await FluentActions.Awaiting(() => MachineHarness.CutAnywhereAsync(scenario)).Should().ThrowAsync<MachineDriverException>();
+
+        refused.Which.Code.Should().Be(MachineDriverRules.AwaitedTimerOutsideALeaf);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task An_options_factory_that_waits_on_the_time_provider_it_is_given_is_refused_by_name_on_the_machine()
+    {
+        var core = Chain(["a"]);
+        var world = new MachineWorld(
+            core.World.Compiled, () => LeafWorld.BlocksWith(new RecordingBlock(core.State, true, false, ScriptBlock.Id, "Script")), core.Clock, core.Begin(),
+            time => new WorkflowGraphExecutorOptions
+            {
+                TimeProvider = time,
+                ResolveTimeZone = async (_, token) =>
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), time, token);
+                    return TimeZoneInfo.Utc;
+                },
+            },
+            leafMode: MachineLeafMode.Awaited);
+
+        var refused = await FluentActions.Awaiting(() => new MachineReferenceDriver(world).RunAsync()).Should().ThrowAsync<MachineDriverException>();
+
+        refused.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
+        refused.Which.Message.Should().StartWith("The leaf 'a'");
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_block_that_cancels_the_world_in_the_attempt_after_a_1x_retry_delay_is_not_refused_on_either_side()
+    {
+        var scenario = new MachineScenario("a cancel after a retry delay", () =>
+        {
+            var cancel = new CancellationTokenSource();
+            var core = Chain(["a", "b"], node => Configured(node, "a", ("retryCount", 1), ("retryBackoffSeconds", 2)), cancellation: cancel.Token);
+            core.State.Behaviours["a"] = call =>
+            {
+                if (call.Number < 2)
+                    throw new HttpRequestException("net");
+                cancel.Cancel();
+                return Task.FromResult(Answer(call, "cancelled"));
+            };
+            return core.World.WithLeafMode(MachineLeafMode.Awaited);
+        });
+
+        var onTheMachine = scenario.Create();
+        var run = await new MachineReferenceDriver(onTheMachine).RunAsync();
+        var onOneX = scenario.Create();
+        var walk = await MachineOneXRunner.RunAsync(onOneX);
+
+        run.Outcome.Should().BeOfType<Cancelled>();
+        onTheMachine.Ledger!.CallsOf("a").Should().Be(2);
+        walk.Last.Failure.Should().BeAssignableTo<OperationCanceledException>();
+        onOneX.Ledger!.CallsOf("a").Should().Be(2);
+    }
+
+    [Fact]
+    public void A_leaf_mode_that_is_not_defined_is_refused_by_the_world()
+    {
+        var core = Chain(["a"]);
+
+        var created = FluentActions.Invoking(() => new MachineWorld(
+            core.World.Compiled, () => LeafWorld.BlocksWith(new RecordingBlock(core.State, true, false, ScriptBlock.Id, "Script")), core.Clock, core.Begin(),
+            leafMode: (MachineLeafMode)7));
+        var switched = FluentActions.Invoking(() => core.World.WithLeafMode((MachineLeafMode)7));
+
+        created.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("leafMode");
+        switched.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("leafMode");
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -943,6 +1085,8 @@ public sealed class MachineAwaitedTests
         }
 
         public void WaitUntilHeld() => held.Wait();
+
+        public bool Released => release.IsSet;
 
         public void Release() => release.Set();
     }

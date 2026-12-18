@@ -36,13 +36,13 @@ public sealed class MachineWorld
     /// <param name="blocks">Builds the block registry of one process.</param>
     /// <param name="clock">The clock every part of the world reads; only the driver advances it.</param>
     /// <param name="start">How the run starts.</param>
-    /// <param name="options">Builds the executor options from the time provider the world hands out; defaults to options with that time provider.</param>
+    /// <param name="options">Builds the executor options from the time provider the world hands out; defaults to options with that time provider. The factory may use that provider only as the options' <c>TimeProvider</c>: in <see cref="MachineLeafMode.Awaited"/> mode a resolver that waits on it is refused on the machine and not seen on 1.x.</param>
     /// <param name="helpers">Builds the resolver of host helper namespaces of one process.</param>
     /// <param name="services">Builds the service provider of one process; defaults to a provider that holds no service.</param>
     /// <param name="ledger">The effects of the recording blocks, when the world uses them.</param>
     /// <param name="sandbox">The sandbox the leaf runner hands to blocks.</param>
     /// <param name="leafMode">How leaves run; <see cref="MachineLeafMode.Pumped"/> unless the world opts in to <see cref="MachineLeafMode.Awaited"/>. The mode never changes by itself, and a leaf is never run the other way.</param>
-    /// <param name="cancellation">The token whose cancellation stands for the caller cancelling the run: the reference driver applies <see cref="Cancel"/> and the 1.x walk is cancelled by it. A block of the world cancels the source it came from. The scenario factory must create a fresh source on every <c>Create()</c>, because a cancelled source stays cancelled.</param>
+    /// <param name="cancellation">The token whose cancellation stands for the caller cancelling the run: the reference driver applies <see cref="Cancel"/> and the 1.x walk is cancelled by it. A block of the world cancels the source it came from. The scenario factory must create a fresh source on every <c>Create()</c>, because a cancelled source stays cancelled. Cancelling it from outside a block while a <see cref="MachineLeafMode.Awaited"/> 1.x walk runs is outside this contract, and its outcome depends on timing.</param>
     public MachineWorld(
         MachineCompiledWorkflow compiled, Func<IWorkflowBlocks> blocks, FakeTimeProvider clock, MachineRunStart start,
         Func<TimeProvider, WorkflowGraphExecutorOptions>? options = null, Func<IHelperResolver>? helpers = null, Func<IServiceProvider>? services = null,
@@ -52,6 +52,7 @@ public sealed class MachineWorld
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(start);
+        RefuseUndefined(leafMode);
         Compiled = compiled;
         this.blocks = blocks;
         Clock = clock;
@@ -71,6 +72,7 @@ public sealed class MachineWorld
 
     private MachineWorld(MachineWorld source, MachineRunStart start, MachineLeafMode leafMode)
     {
+        RefuseUndefined(leafMode);
         optionsFactory = source.optionsFactory;
         LeafMode = leafMode;
         Compiled = source.Compiled;
@@ -157,6 +159,12 @@ public sealed class MachineWorld
         return ReferenceEquals(built.TimeProvider, view)
             ? built
             : throw new ArgumentException($"In awaited leaf mode the options factory must build options that read the time provider it is given for the {user}; a factory that caches its first result or reads another provider does not.", "options");
+    }
+
+    private static void RefuseUndefined(MachineLeafMode leafMode)
+    {
+        if (!Enum.IsDefined(leafMode))
+            throw new ArgumentOutOfRangeException(nameof(leafMode), leafMode, "The leaf mode must be Pumped or Awaited.");
     }
 
     private sealed class NoServices : IServiceProvider

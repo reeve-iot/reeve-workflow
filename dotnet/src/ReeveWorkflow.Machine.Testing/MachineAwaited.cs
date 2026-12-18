@@ -65,6 +65,7 @@ internal static class MachineAwaited
         {
             leaf = OffTheContext(() => process.Runner.RunAsync(process.Program, image, invoke, process.Services, cancellationToken));
             await SettleAsync(tracking, leaf, window, what).ConfigureAwait(false);
+            tracking.BetweenSettleAndClose?.Invoke();
         }
 
         var result = await leaf.ConfigureAwait(false);
@@ -108,6 +109,7 @@ internal static class MachineAwaited
                 case AwaitedState when world.Clock.GetUtcNow() != expected:
                     throw ClockMoved(what);
                 case AwaitedClean when done:
+                    tracking.BetweenSettleAndClose?.Invoke();
                     return await walk.ConfigureAwait(false);
                 case AwaitedClean:
                     switch (tracking.ViewOfWalk())
@@ -150,6 +152,13 @@ internal static class MachineAwaited
         }
     }
 
+    public static async Task BeforeMovingTheClockAsync(MachineWorld world, AwaitedWindow run, string what, DateTimeOffset target)
+    {
+        world.Tracking.BeforeMovingTheClock?.Invoke();
+        await RefuseTimersOutsideALeafAsync(world, run).ConfigureAwait(false);
+        RefuseToFireOtherTimers(world, what, target);
+    }
+
     public static async Task RefuseTimersOutsideALeafAsync(MachineWorld world, AwaitedWindow run)
     {
         switch (await world.Tracking.SettleAsync(run).ConfigureAwait(false))
@@ -157,7 +166,7 @@ internal static class MachineAwaited
             case AwaitedViolated violated:
                 throw new MachineDriverException(
                     MachineDriverRules.AwaitedTimerOutsideALeaf,
-                    $"A timer of the world's clock due at {violated.Timer.DueAt:O} was created while the run was between leaves. Work a leaf left running does that, and so does a block, options, helper or services factory called while the driver boots a process between steps. Awaited leaf mode refuses it because the clock moves between steps; a leaf must not leave background work that uses the world's clock, and a factory must not create a timer of the world's clock with a due time.");
+                    $"A timer of the world's clock due at {violated.Timer.DueAt:O} was created while no leaf ran: on the machine between leaves, on 1.x between attempts, in the cut-anywhere harness between the cut and the resume. Work a leaf left running does that, and so does one of the world's factories (blocks, helpers, options, services) called while a process boots. Awaited leaf mode refuses it because the clock moves between steps; a leaf must not leave background work that uses the world's clock, and a factory must not create a timer of the world's clock with a due time.");
         }
     }
 

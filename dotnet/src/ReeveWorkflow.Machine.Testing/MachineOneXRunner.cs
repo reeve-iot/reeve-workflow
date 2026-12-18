@@ -40,13 +40,14 @@ internal static class MachineOneXRunner
         var allowed = WorkflowRunAttempt.AttemptsAllowed(retry);
         var attempts = new List<MachineOneXAttempt>();
         var what = $"The 1.x walk of workflow {world.Compiled.WorkflowId}";
+        using var between = awaited ? world.Tracking.OpenRun() : null;
         for (var number = 1; ; number++)
         {
             if (number > 1)
             {
                 var backoff = TimeSpan.FromMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, number));
-                if (awaited)
-                    MachineAwaited.RefuseToFireOtherTimers(world, what, world.Clock.GetUtcNow() + backoff);
+                if (between is not null)
+                    await MachineAwaited.BeforeMovingTheClockAsync(world, between, what, world.Clock.GetUtcNow() + backoff).ConfigureAwait(false);
                 world.Clock.Advance(backoff);
             }
 
@@ -72,7 +73,7 @@ internal static class MachineOneXRunner
                 var all = await walk.ConfigureAwait(false);
                 var outputs = WorkflowExecutionHelpers.BuildResultOutputs(all, compiled);
                 attempts.Add(new MachineOneXAttempt(number, steps, log, null, null));
-                return new MachineOneXRun(attempts, outputs, all);
+                return await Ended(world, between, new MachineOneXRun(attempts, outputs, all)).ConfigureAwait(false);
             }
             catch (MachineDriverException)
             {
@@ -81,7 +82,7 @@ internal static class MachineOneXRunner
             catch (SuspendedWorkflowException suspended)
             {
                 attempts.Add(new MachineOneXAttempt(number, steps, log, suspended, null));
-                return new MachineOneXRun(attempts, null);
+                return await Ended(world, between, new MachineOneXRun(attempts, null)).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -97,8 +98,15 @@ internal static class MachineOneXRunner
                 });
                 attempts.Add(new MachineOneXAttempt(number, steps, log, ex, ending));
                 if (!ending.TryAgain)
-                    return new MachineOneXRun(attempts, null);
+                    return await Ended(world, between, new MachineOneXRun(attempts, null)).ConfigureAwait(false);
             }
         }
+    }
+
+    private static async Task<MachineOneXRun> Ended(MachineWorld world, AwaitedWindow? between, MachineOneXRun run)
+    {
+        if (between is not null)
+            await MachineAwaited.RefuseTimersOutsideALeafAsync(world, between).ConfigureAwait(false);
+        return run;
     }
 }
