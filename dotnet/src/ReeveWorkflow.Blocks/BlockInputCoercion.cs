@@ -6,13 +6,7 @@ namespace ReeveWorkflow.Blocks;
 
 internal static class BlockInputCoercion
 {
-    public static long? Int(IReadOnlyDictionary<string, object?> inputs, string port)
-    {
-        if (!inputs.TryGetValue(port, out var raw)) return null;
-        if (RunTimeValueReading.TryInt(raw, out var integer))
-            return integer;
-        throw new ArgumentException($"Input '{port}' cannot be read as Int.");
-    }
+    public static long? Int(IReadOnlyDictionary<string, object?> inputs, string port) => ContainerRules.Int(inputs, port);
 
     public static long Within(long value, long max, string port)
     {
@@ -21,13 +15,7 @@ internal static class BlockInputCoercion
         return value;
     }
 
-    public static double? Number(IReadOnlyDictionary<string, object?> inputs, string port)
-    {
-        if (!inputs.TryGetValue(port, out var raw)) return null;
-        if (raw is double number)
-            return number;
-        throw new ArgumentException($"Input '{port}' cannot be read as Number.");
-    }
+    public static double? Number(IReadOnlyDictionary<string, object?> inputs, string port) => ContainerRules.Number(inputs, port);
 
     public static bool? Boolean(IReadOnlyDictionary<string, object?> inputs, string port)
     {

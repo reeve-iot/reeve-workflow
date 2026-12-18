@@ -327,7 +327,7 @@ internal sealed class InlineSubCanvasExecutor(
         return result;
     }
 
-    private static CanvasSignature BodyParameterSignature(CanvasSignature signature, IReadOnlyList<string> passthrough)
+    internal static CanvasSignature BodyParameterSignature(CanvasSignature signature, IReadOnlyList<string> passthrough)
     {
         var names = signature.Inputs.Select(port => port.Name)
             .Concat(signature.UntypedInputs.Select(port => port.Name))

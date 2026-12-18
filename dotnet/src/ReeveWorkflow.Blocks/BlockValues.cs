@@ -1,3 +1,4 @@
+using ReeveWorkflow.Core.Execution;
 using System.Collections;
 using System.Text.Json;
 using ReeveWorkflow.Abstractions;
@@ -7,22 +8,7 @@ namespace ReeveWorkflow.Blocks;
 
 internal static class BlockValues
 {
-    public static IEnumerable ReadCollection(IReadOnlyDictionary<string, object?> inputs, string input)
-    {
-        inputs.TryGetValue(input, out var raw);
-        return raw switch
-        {
-            string or JsonElement { ValueKind: JsonValueKind.String } =>
-                throw new ArgumentException($"Input '{input}' must be a collection, not text."),
-            JsonElement { ValueKind: JsonValueKind.Array } array => (IEnumerable)WorkflowGraphHelpers.JsonToValue(array)!,
-            JsonElement { ValueKind: JsonValueKind.Object } or IDictionary =>
-                throw new ArgumentException($"Input '{input}' must be a collection, not an object."),
-            not null when PortMaps.IsMap(raw) =>
-                throw new ArgumentException($"Input '{input}' must be a collection, not an object."),
-            IEnumerable collection => collection,
-            _ => throw new ArgumentException($"Input '{input}' is required and must be an IEnumerable."),
-        };
-    }
+    public static IEnumerable ReadCollection(IReadOnlyDictionary<string, object?> inputs, string input) => ContainerRules.ReadCollection(inputs, input);
 
     public static void RequireCompiled(WorkflowBlockContext context)
     {

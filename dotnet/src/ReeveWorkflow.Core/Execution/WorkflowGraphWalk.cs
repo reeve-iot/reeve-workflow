@@ -7,7 +7,7 @@ namespace ReeveWorkflow.Core.Execution;
 
 internal sealed class WorkflowGraphWalk
 {
-    private const int MaxCallDepth = 10;
+    internal const int MaxCallDepth = 10;
 
     private readonly WorkflowPreBlockWriter preBlock;
     private readonly WorkflowWalkParking parking;
