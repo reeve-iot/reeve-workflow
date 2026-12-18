@@ -206,7 +206,7 @@ internal sealed class InlineSubCanvasExecutor(
         CancellationToken cancellationToken)
     {
         if (visitedNodeIds.Contains(node.NodeId))
-            throw new InvalidOperationException($"Circular reference detected at node '{node.NodeId}'. Sub-canvas execution aborted.");
+            throw new InvalidOperationException(WorkflowWalkTexts.CircularReference(node.NodeId));
 
         var body = Compiled.Child(node.NodeId, subCanvasName)
             ?? throw new InvalidOperationException($"Sub-canvas '{subCanvasName}' not found on node '{node.NodeId}'.");
