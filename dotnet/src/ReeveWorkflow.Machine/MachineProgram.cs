@@ -95,6 +95,9 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
     internal int RegionEnterOf(MachineNodePath container) =>
         regionEnters.TryGetValue(container, out var index) ? index : throw new MachineStepException(MachineRules.ImageFrameMismatch, $"The program has no region of '{container}'.");
 
+    internal MachineLoopEnter LoopOf(MachineNodePath container) =>
+        loopEnters.TryGetValue(container, out var index) ? (MachineLoopEnter)Instructions[index] : throw new RunImageException(MachineRules.ImageFrameMismatch, $"The program has no loop of '{container}'.");
+
     internal MachineRegionEnter RegionOf(MachineNodePath container) => (MachineRegionEnter)Instructions[RegionEnterOf(container)];
 
     internal MachineLeaf EvaluationOf(MachineNodePath container) => (MachineLeaf)Instructions[RegionEnterOf(container) - 1];

@@ -517,7 +517,7 @@ public sealed class MachineHarnessTests
             .Should().ThrowAsync<MachineHarnessException>();
 
         caught.Which.Cut.Should().Be(1);
-        caught.Which.Message.Should().Contain("which is not idempotent").And.Contain("the resumed run's events differ").And.Contain("recovery refused", null);
+        caught.Which.Message.Should().Contain("which is not idempotent").And.Contain("the resumed run's events differ").And.Contain("recovery refused");
     }
 
     [Fact]

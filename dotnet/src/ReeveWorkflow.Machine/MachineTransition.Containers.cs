@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Immutable;
 using System.Text.Json;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -14,7 +15,7 @@ internal sealed partial class MachineTransition
 
     private RunImageRegionFrame RegionFrameOf(MachineNodePath container) =>
         Image.Frames.OfType<RunImageRegionFrame>().FirstOrDefault(frame => frame.Node.ToMachine() == container)
-            ?? throw new MachineStepException(MachineRules.ImageFrameMismatch, $"The run image holds no region of '{container}'.");
+            ?? throw new RunImageException(MachineRules.ImageFrameMismatch, $"The run image holds no region of '{container}'. Apply inputs only to images the machine wrote.");
 
     private void RegionDeadline(MachineNodePath container)
     {
@@ -49,6 +50,10 @@ internal sealed partial class MachineTransition
 
     private void ClearBodyScope(MachineNodePath container)
     {
+        foreach (var key in inputsCache.Keys.Where(key => key.IsInBodyOf(container)).ToList())
+            inputsCache.Remove(key);
+        foreach (var key in planCache.Keys.Where(key => key.Item1.IsInBodyOf(container)).ToList())
+            planCache.Remove(key);
         Image = Image with
         {
             LiveValues = [.. Image.LiveValues.Where(value => !value.Node.ToMachine().IsInBodyOf(container))],
@@ -57,8 +62,44 @@ internal sealed partial class MachineTransition
         };
     }
 
-    private IReadOnlyDictionary<string, object?> ReadInputs(MachineNodePath container) =>
-        RunImageValues.ReadNode(Image, program, container.InputsOf());
+    private readonly Dictionary<MachineNodePath, IReadOnlyDictionary<string, object?>> inputsCache = [];
+
+    private readonly Dictionary<(MachineNodePath, Type), object> planCache = [];
+
+    private void ForgetInputs()
+    {
+        inputsCache.Clear();
+        planCache.Clear();
+    }
+
+    private IReadOnlyDictionary<string, object?> ReadInputs(MachineNodePath container)
+    {
+        if (!inputsCache.TryGetValue(container, out var inputs))
+            inputsCache[container] = inputs = RunImageValues.ReadNode(Image, program, container.InputsOf());
+        return inputs;
+    }
+
+    private T Planned<T>(MachineNodePath container, Func<T> make) where T : notnull
+    {
+        if (!planCache.TryGetValue((container, typeof(T)), out var plan))
+            planCache[(container, typeof(T))] = plan = make();
+        return (T)plan;
+    }
+
+    private sealed record IterateState(IterateOverPlan Plan, IList Items);
+
+    private ForLoopPlan ForPlanOf(MachineBody body) => Planned(body.Container, () =>
+        ContainerRules.ForPlan(ReadInputs(body.Container), body.ContainerNode.OutputPorts.Select(port => port.Name), body.ContainerNode.Types));
+
+    private IterateState IterateOf(MachineBody body) => Planned(body.Container, () =>
+    {
+        var plan = ContainerRules.IteratePlan(ReadInputs(body.Container), body.ContainerNode.Types);
+        return new IterateState(plan, plan.Items as IList ?? plan.Items.Cast<object?>().ToList());
+    });
+
+    private long WhileMaxOf(MachineBody body) => Planned(body.Container, () => new Boxed<long>(ContainerRules.WhileMaxIterations(ReadInputs(body.Container)))).Value;
+
+    private sealed record Boxed<T>(T Value);
 
     private void FailRegion(RunImageRegionFrame frame, MachineLeafError? error)
     {
@@ -136,7 +177,7 @@ internal sealed partial class MachineTransition
             catch (Exception ex) when (MachineErrors.IsFailureOfTheNode(ex))
             {
                 var region = Image.Frames.OfType<RunImageRegionFrame>().LastOrDefault()
-                    ?? throw new MachineStepException(MachineRules.ImageFrameMismatch, $"Instruction {Image.Ip} failed outside every region.", ex);
+                    ?? throw new RunImageException(MachineRules.ImageFrameMismatch, $"Instruction {Image.Ip} failed outside every region. Apply inputs only to images the machine wrote.", ex);
                 FailRegion(region, MachineErrors.Of(ex, false));
             }
         }
@@ -285,9 +326,7 @@ internal sealed partial class MachineTransition
 
     private RunImageLoopFrame LoopFrameOf(MachineNodePath container) =>
         Image.Frames.OfType<RunImageLoopFrame>().FirstOrDefault(frame => frame.Node.ToMachine() == container)
-            ?? throw new MachineStepException(MachineRules.ImageFrameMismatch, $"The run image holds no loop of '{container}'.");
-
-    private static string CollectedKey(MachineContainerKind kind, string name) => kind == MachineContainerKind.IterateOver ? "Results" : name;
+            ?? throw new RunImageException(MachineRules.ImageFrameMismatch, $"The run image holds no loop of '{container}'. Apply inputs only to images the machine wrote.");
 
     private static JsonElement NullElement()
     {
@@ -315,59 +354,69 @@ internal sealed partial class MachineTransition
 
     private static string Quoted(string name) => "\"" + JsonEncodedText.Encode(name) + "\"";
 
-    private static Dictionary<string, List<JsonElement>> CopyCollected(RunImageLoopFrame frame) =>
-        frame.Collected.ToDictionary(entry => entry.Key, entry => entry.Value.ToList(), StringComparer.Ordinal);
+    private static IReadOnlyDictionary<string, ClosedPortType?> CurrentTypes(MachineBody body) =>
+        new Dictionary<string, ClosedPortType?> { ["Current"] = body.Canvas.InputTypes.GetValueOrDefault("Current") };
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<JsonElement>> Frozen(Dictionary<string, List<JsonElement>> collected) =>
-        collected.ToDictionary(entry => entry.Key, entry => (IReadOnlyList<JsonElement>)entry.Value, StringComparer.Ordinal);
-
-    private static JsonElement Number(double value)
+    private static JsonElement CurrentJson(MachineBody body, double value)
     {
-        using var document = JsonDocument.Parse(value.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
-        return document.RootElement.Clone();
+        using var document = JsonDocument.Parse(PersistedValueCodec.WriteAnswer(new Dictionary<string, object?> { ["Current"] = value }, CurrentTypes(body)));
+        return document.RootElement.GetProperty("Current").Clone();
     }
+
+    private static double CurrentValue(MachineBody body, JsonElement json) =>
+        Convert.ToDouble(
+            PersistedValueCodec.ReadAnswer($"{{\"Current\":{json.GetRawText()}}}", CurrentTypes(body), "frame", body.ContainerNode.NodeId)["Current"],
+            System.Globalization.CultureInfo.InvariantCulture);
+
+    private static Dictionary<string, IReadOnlyList<JsonElement>> CopyCollected(RunImageLoopFrame frame) =>
+        new(frame.Collected, StringComparer.Ordinal);
+
+    private static void Append(Dictionary<string, IReadOnlyList<JsonElement>> collected, string name, JsonElement item) =>
+        collected[name] = ((collected.GetValueOrDefault(name) as ImmutableList<JsonElement>) ?? ImmutableList.CreateRange(collected.GetValueOrDefault(name) ?? [])).Add(item);
+
+    private static RunImageException BadFrame(string container, string why) =>
+        new(MachineRules.ImageFrameMismatch, $"The loop frame of '{container}' {why}. Apply inputs only to images the machine wrote.");
 
     private void LoopEnter(MachineLoopEnter enter)
     {
         var container = enter.Node;
         var node = enter.Body.ContainerNode;
-        var bound = ReadInputs(container);
         var path = RunImageNodePath.Of(container);
+        var empty = new Dictionary<string, IReadOnlyList<JsonElement>>(StringComparer.Ordinal);
         switch (enter.ContainerKind)
         {
             case MachineContainerKind.WhileLoop:
             {
-                _ = ContainerRules.WhileMaxIterations(bound);
-                StartLoop(enter, new RunImageLoopFrame(path, 0, null, Frozen(new Dictionary<string, List<JsonElement>>())), new Dictionary<string, object?>());
+                _ = WhileMaxOf(enter.Body);
+                StartLoop(enter, new RunImageLoopFrame(path, 0, null, empty), new Dictionary<string, object?>());
                 return;
             }
 
             case MachineContainerKind.ForLoop:
             {
-                var plan = ContainerRules.ForPlan(bound, node.OutputPorts.Select(port => port.Name), node.Types);
+                var plan = ForPlanOf(enter.Body);
                 if (!plan.Holds(plan.From))
                 {
-                    FinishLoop(enter.Body, node, 0, plan.Collected.ToDictionary(name => name, _ => new List<JsonElement>(), StringComparer.Ordinal), null, enter.ContainerKind, plan, null);
+                    FinishLoop(enter.Body, node, 0, empty, enter.ContainerKind, plan, null);
                     Image = Image with { Ip = enter.ExitTarget };
                     return;
                 }
 
-                StartLoop(enter, new RunImageLoopFrame(path, 0, Number(plan.From), Frozen(new Dictionary<string, List<JsonElement>>())), new Dictionary<string, object?> { ["Index"] = 0, ["Current"] = plan.From });
+                StartLoop(enter, new RunImageLoopFrame(path, 0, CurrentJson(enter.Body, plan.From), empty), new Dictionary<string, object?> { ["Index"] = 0, ["Current"] = plan.From });
                 return;
             }
 
             default:
             {
-                var plan = ContainerRules.IteratePlan(bound, node.Types);
-                var items = plan.Items.Cast<object?>().ToList();
-                if (items.Count == 0)
+                var state = IterateOf(enter.Body);
+                if (state.Items.Count == 0)
                 {
-                    FinishLoop(enter.Body, node, 0, new Dictionary<string, List<JsonElement>>(), plan.WritesResults, enter.ContainerKind, null, plan);
+                    FinishLoop(enter.Body, node, 0, empty, enter.ContainerKind, null, state.Plan);
                     Image = Image with { Ip = enter.ExitTarget };
                     return;
                 }
 
-                StartLoop(enter, new RunImageLoopFrame(path, 0, null, Frozen(new Dictionary<string, List<JsonElement>>())), new Dictionary<string, object?> { ["Item"] = items[0], ["Index"] = 0 });
+                StartLoop(enter, new RunImageLoopFrame(path, 0, null, empty), new Dictionary<string, object?> { ["Item"] = state.Items[0], ["Index"] = 0 });
                 return;
             }
         }
@@ -388,7 +437,6 @@ internal sealed partial class MachineTransition
         var body = next.Body;
         var node = body.ContainerNode;
         var frame = LoopFrameOf(container);
-        var bound = ReadInputs(container);
         var result = ResultOf(body);
         var collected = CopyCollected(frame);
         var index = frame.Index + 1;
@@ -396,57 +444,64 @@ internal sealed partial class MachineTransition
         {
             case MachineContainerKind.WhileLoop:
             {
-                var max = ContainerRules.WhileMaxIterations(bound);
+                var max = WhileMaxOf(body);
                 if (!ContainerRules.WhileContinues(result))
                 {
-                    FinishLoop(body, node, index, collected, null, next.ContainerKind, null, null);
+                    FinishLoop(body, node, index, collected, next.ContainerKind, null, null);
                     PopLoop(frame);
                     return;
                 }
 
-                NextIteration(next, frame, index, null, new Dictionary<string, object?>(), collected);
+                NextIteration(next, frame, index, null, new Dictionary<string, object?>(), collected, () =>
+                {
+                    if (index >= max)
+                        throw ContainerRules.WhileExceeded(max);
+                });
                 return;
             }
 
             case MachineContainerKind.ForLoop:
             {
-                var plan = ContainerRules.ForPlan(bound, node.OutputPorts.Select(port => port.Name), node.Types);
+                var plan = ForPlanOf(body);
+                if (frame.Current is not { } running || index > plan.MaxIterations)
+                    throw BadFrame(container.ToString(), "does not hold a running value or is past its limit");
                 foreach (var name in plan.Collected)
-                {
-                    collected[name] = collected.GetValueOrDefault(name) ?? [];
-                    collected[name].Add(ItemJson(body, name, result.GetValueOrDefault(name)));
-                }
-
-                var current = frame.Current!.Value.GetDouble() + plan.Step;
+                    Append(collected, name, ItemJson(body, name, result.GetValueOrDefault(name)));
+                var current = CurrentValue(body, running) + plan.Step;
                 if (!plan.Holds(current))
                 {
-                    FinishLoop(body, node, index, collected, null, next.ContainerKind, plan, null);
+                    FinishLoop(body, node, index, collected, next.ContainerKind, plan, null);
                     PopLoop(frame);
                     return;
                 }
 
-                NextIteration(next, frame, index, Number(current), new Dictionary<string, object?> { ["Index"] = index, ["Current"] = current }, collected);
+                NextIteration(next, frame, index, CurrentJson(body, current), new Dictionary<string, object?> { ["Index"] = index, ["Current"] = current }, collected, () =>
+                {
+                    if (index >= plan.MaxIterations)
+                        throw ContainerRules.ForExceeded(plan.MaxIterations);
+                });
                 return;
             }
 
             default:
             {
-                var plan = ContainerRules.IteratePlan(bound, node.Types);
+                var state = IterateOf(body);
+                if (index > state.Items.Count)
+                    throw BadFrame(container.ToString(), "is past the end of its collection");
                 if (result.TryGetValue("Result", out var produced))
+                    Append(collected, "Results", ItemJson(body, "Result", produced));
+                if (index >= state.Items.Count)
                 {
-                    collected["Results"] = collected.GetValueOrDefault("Results") ?? [];
-                    collected["Results"].Add(ItemJson(body, "Result", produced));
-                }
-
-                var items = plan.Items.Cast<object?>().ToList();
-                if (index >= items.Count)
-                {
-                    FinishLoop(body, node, index, collected, plan.WritesResults, next.ContainerKind, null, plan);
+                    FinishLoop(body, node, index, collected, next.ContainerKind, null, state.Plan);
                     PopLoop(frame);
                     return;
                 }
 
-                NextIteration(next, frame, index, null, new Dictionary<string, object?> { ["Item"] = items[index], ["Index"] = index }, collected);
+                NextIteration(next, frame, index, null, new Dictionary<string, object?> { ["Item"] = state.Items[index], ["Index"] = index }, collected, () =>
+                {
+                    if (index >= state.Plan.MaxItems)
+                        throw ContainerRules.IterateExceeded(state.Plan.MaxItems);
+                });
                 return;
             }
         }
@@ -459,38 +514,18 @@ internal sealed partial class MachineTransition
 
     private void NextIteration(
         MachineLoopNext next, RunImageLoopFrame frame, int index, JsonElement? current, IReadOnlyDictionary<string, object?> variables,
-        Dictionary<string, List<JsonElement>> collected)
+        Dictionary<string, IReadOnlyList<JsonElement>> collected, Action limit)
     {
         if (LoopTopStops())
             return;
-        var bound = ReadInputs(next.Node);
-        var node = next.Body.ContainerNode;
-        switch (next.ContainerKind)
-        {
-            case MachineContainerKind.WhileLoop:
-                var whileMax = ContainerRules.WhileMaxIterations(bound);
-                if (index >= whileMax)
-                    throw ContainerRules.WhileExceeded(whileMax);
-                break;
-            case MachineContainerKind.ForLoop:
-                var plan = ContainerRules.ForPlan(bound, node.OutputPorts.Select(port => port.Name), node.Types);
-                if (index >= plan.MaxIterations)
-                    throw ContainerRules.ForExceeded(plan.MaxIterations);
-                break;
-            default:
-                var iterate = ContainerRules.IteratePlan(bound, node.Types);
-                if (index >= iterate.MaxItems)
-                    throw ContainerRules.IterateExceeded(iterate.MaxItems);
-                break;
-        }
-
+        limit();
         EnterBody(next.Body, variables);
-        ReplaceFrame(frame, new RunImageLoopFrame(frame.Node, index, current, Frozen(collected)));
+        ReplaceFrame(frame, new RunImageLoopFrame(frame.Node, index, current, collected));
         Image = Image with { Ip = next.BodyTarget };
     }
 
     private void FinishLoop(
-        MachineBody body, CompiledNode node, int iterations, Dictionary<string, List<JsonElement>> collected, bool? writesResults,
+        MachineBody body, CompiledNode node, int iterations, Dictionary<string, IReadOnlyList<JsonElement>> collected,
         MachineContainerKind kind, ForLoopPlan? forPlan, IterateOverPlan? iteratePlan)
     {
         var outputs = new Dictionary<string, object?>(StringComparer.Ordinal);

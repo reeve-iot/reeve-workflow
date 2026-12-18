@@ -96,10 +96,6 @@ internal sealed class MachineLeafScope
             if (program.ParameterNode is { } input)
                 previous[input.NodeId] = parameters;
         }
-        else if (canvas.InputNodeId is { } inputId)
-        {
-            previous[inputId] = parameters;
-        }
 
         return previous;
     }

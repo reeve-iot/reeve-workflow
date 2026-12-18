@@ -24,16 +24,9 @@ internal static class BlockValues
             : throw new InvalidOperationException($"The type of '{name}' is not known: the context of the compiled node holds none.");
     }
 
-    public static bool Writes(WorkflowBlockContext context, string output, string? boundBy = null)
-    {
-        RequireCompiled(context);
-        if (context.Types.ContainsKey(output))
-            return true;
-        if (boundBy is not null && !context.Types.ContainsKey(boundBy))
-            return false;
-        throw new InvalidOperationException($"The type of output '{output}' is not known: the context of the compiled node holds none.");
-    }
+    public static bool Writes(WorkflowBlockContext context, string output, string? boundBy = null) =>
+        ContainerRules.Writes(context.Types, output, boundBy);
 
     public static IList Collection(WorkflowBlockContext context, string output, IEnumerable<object?> items) =>
-        TypeOf(context, output).CreateList(items);
+        ContainerRules.Collection(context.Types, output, items);
 }

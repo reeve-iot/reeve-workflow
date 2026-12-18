@@ -14,9 +14,38 @@ internal static class ContainerPrograms
 {
     public const string CancelledBackoff = "container: the run deadline during a container retry backoff";
 
+    public const string CancelsItself = "container: a body block that cancels itself under a retried container";
+
+    public static IReadOnlyList<MachineIntendedDifference> CancelDifferences() =>
+    [
+        new(M4Programs.CancelName, MachineDifferenceFacet.Outcome, M4Programs.CancelReason,
+            ["failed:block-failed|f|the block's own client timed out in 1 attempt(s)"], ["""completed:{"Count":3,"Squares":[3,4,5]} in 1 attempt(s)"""]),
+        new(M4Programs.CancelName, MachineDifferenceFacet.Message, M4Programs.CancelReason, ["attempt 1: the block's own client timed out"], ["attempt 1: <none>"]),
+        new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
+            [
+                """attempt 1: c|count|Succeeded||-|-|{"Continue":true,"N":1,"Out":"c#1"}""",
+                """attempt 1: c|count|Failed|the block's own client timed out|{"blockTypeId":"count","caughtBy":null,"message":"the block\u0027s own client timed out","nodeId":"c","policy":"FailWorkflow","type":"TaskCanceledException"}|-|-""",
+            ],
+            [
+                """attempt 1: c|count|Succeeded||-|-|{"Continue":true,"N":1,"Out":"c#1"}""",
+                """attempt 1: c|count|Succeeded||-|-|{"Continue":false,"N":3,"Out":"c#3"}""",
+                """attempt 1: c|count|Succeeded||-|-|{"Continue":false,"N":4,"Out":"c#4"}""",
+                """attempt 1: c|count|Succeeded||-|-|{"Continue":false,"N":5,"Out":"c#5"}""",
+            ], "c"),
+        new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
+            ["""attempt 1: f|ForLoop|Failed|the block's own client timed out|{"blockTypeId":"ForLoop","caughtBy":null,"message":"the block\u0027s own client timed out","nodeId":"f","policy":"FailWorkflow","type":"WorkflowNodeExecutionException"}|{"To":3}|-"""],
+            ["""attempt 1: f|ForLoop|Succeeded||-|{"To":3}|{"Iterations":3,"Squares":[3,4,5]}"""], "f"),
+        new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
+            ["attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): the block's own client timed out"],
+            [], "c"),
+        new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
+            ["attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): the block's own client timed out"],
+            ["attempt 1: f|Warning|Retrying block 'For Loop' (attempt 1/1) due to: the block's own client timed out"], "f"),
+    ];
+
     public const string RegionDeadlineInRetryDelay = "container: the container timeout during a body leaf's retry delay";
 
-    public static readonly IReadOnlySet<string> NotComparable = new HashSet<string>(StringComparer.Ordinal) { CancelledBackoff, RegionDeadlineInRetryDelay };
+    public static IReadOnlySet<string> NotComparable => NotComparableReasons.Keys.ToHashSet(StringComparer.Ordinal);
 
     private static readonly PortValueType IntList = PortValueType.OfDeclaration("Collection<Int?>");
 
@@ -68,6 +97,11 @@ internal static class ContainerPrograms
     private static MachineCoreDrivenTests.Scenario Run(Func<CoreWorld> world, Func<CoreWorld, MachineRunStart>? begin = null) =>
         new(world, begin ?? (built => built.Begin()));
 
+    private static void Throwing(CoreWorld world, string node, Func<int, Exception?> failure) =>
+        world.State.Behaviours[node] = call => failure(call.Number) is { } thrown
+            ? throw thrown
+            : Task.FromResult(CountBlock.Default(call, call.Inputs));
+
     private static void HangOn(CoreWorld world, string node, params int[] calls) =>
         world.State.Behaviours[node] = async call =>
         {
@@ -110,6 +144,27 @@ internal static class ContainerPrograms
 
     private static WorkflowDefinition Leafy(string node, string block = CountBlock.Id) =>
         Canvas([Lib(node, block)], Edge("e0", "bin", node), Edge("o", node, "bout", ("Out", "v")));
+
+    public static readonly IReadOnlyDictionary<string, string> NotComparableReasons = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [CancelledBackoff] = "The run deadline cancels a Polly retry delay of 1.x, a Task.Delay with a token whose cancellation completes on the thread pool, so the 1.x result is undefined under the harness.",
+        [RegionDeadlineInRetryDelay] = "The container timeout cancels a Polly retry delay of the 1.x body leaf, which completes on the thread pool, so the 1.x result is undefined under the harness.",
+    };
+
+    public static MachineCoreDrivenTests.Scenario Big() => Run(() =>
+    {
+        var ledger = new RecordingLedger();
+        var emit = new EmitBlock(
+            PortValueType.OfDeclaration("Collection<Int>"),
+            context => context.Types["Out"].CreateList(Enumerable.Range(0, 10_000).Select(index => (object?)(long)index)), "emit");
+        return CoreWorld.Custom(
+            Graph(
+                [StartNode(), Node("e", "emit"),
+                 Box("it", "IterateOver", [], Body(Canvas([], Edge("o", "bin", "bout", ("Item", "Result")))), null),
+                 Output()],
+                [Edge("e0", "start", "e"), Edge("e1", "e", "it", ("Out", "Collection")), Edge("o1", "it", "out", ("Results", "R"))]),
+            Out(("R", PortValueType.OfDeclaration("Collection<Int>"))), ledger, [emit]);
+    });
 
     public static IEnumerable<string> Names => Table.Keys;
 
@@ -223,7 +278,7 @@ internal static class ContainerPrograms
             var body = Canvas(
                 [Lib("s", CountBlock.Id), Lib("t", CountBlock.Id)], Edge("a", "bin", "s"), Edge("b", "s", "t"), Edge("o", "t", "bout", ("N", "Squares")));
             body.Nodes.First(node => node.Id == "s").ErrorPolicy = Policy(NodeErrorPolicy.Skip);
-            return ForLoop(body, Config(("To", 3)), script: world => world.State.Throw("s", call => call == 2 ? new InvalidOperationException("skip me") : null));
+            return ForLoop(body, Config(("To", 3)), script: world => Throwing(world, "s", call => call == 2 ? new InvalidOperationException("skip me") : null));
         });
 
         foreach (var (label, bodyPolicy, boxPolicy) in new[]
@@ -241,13 +296,13 @@ internal static class ContainerPrograms
                 var body = CountingBody();
                 body.Nodes.First(node => node.Id == "c").ErrorPolicy = inBody == NodeErrorPolicy.ContinueWithDefault
                     ? Policy(inBody, """{"N":99}""") : Policy(inBody);
-                return ForLoop(body, Config(("To", 3)), Policy(onBox), script: world => world.State.Throw("c", call => call == 2 ? new InvalidOperationException("body failed") : null));
+                return ForLoop(body, Config(("To", 3)), Policy(onBox), script: world => Throwing(world, "c", call => call == 2 ? new InvalidOperationException("body failed") : null));
             });
         }
 
         table["container: ContinueWithDefault on the container after its body failed"] = Run(() =>
             ForLoop(CountingBody(), Config(("To", 3)), Policy(NodeErrorPolicy.ContinueWithDefault, """{"Iterations":7}"""),
-                script: world => world.State.Throw("c", _ => new InvalidOperationException("body failed"))));
+                script: world => Throwing(world, "c", _ => new InvalidOperationException("body failed"))));
 
         table["container: a container input that cannot be evaluated"] = Run(() => Of(
             [Node("src2", "src"),
@@ -258,7 +313,7 @@ internal static class ContainerPrograms
         table["container: a container skipped by an upstream Skip"] = Run(() => Of(
             [Lib("a", CountBlock.Id), Box("f", "ForLoop", Config(("To", 2)), Body(Quiet("c"))), Output()],
             [Edge("e0", "start", "a"), Edge("e1", "a", "f"), Edge("o1", "start", "out", ("Name", "Count"))], Out(("Count", PortValueType.String)),
-            script: world => world.State.Throw("a", _ => new InvalidOperationException("a failed"))));
+            script: world => Throwing(world, "a", _ => new InvalidOperationException("a failed"))));
 
         table["container: a retried container restarts its body once per attempt"] = Run(() => ForLoop(
             CountingBody(), Config(("To", 3), ("timeoutSeconds", 5), ("retryEnabled", true), ("retryCount", 2), ("retryBackoffSeconds", 2)),
@@ -300,7 +355,7 @@ internal static class ContainerPrograms
             () => ForLoop(CountingBody(), Config(("To", 3)), script: world => HangOn(world, "c", 2)), world => world.Begin(timeoutSeconds: 6));
 
         table["container: a run attempted again over a failing loop"] = new(
-            () => ForLoop(CountingBody(), Config(("To", 3)), script: world => world.State.Throw("c", call => call == 2 ? new InvalidOperationException("first attempt") : null)),
+            () => ForLoop(CountingBody(), Config(("To", 3)), script: world => Throwing(world, "c", call => call == 2 ? new InvalidOperationException("first attempt") : null)),
             world => world.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1000 }));
 
         table[CancelledBackoff] = new(
@@ -310,7 +365,7 @@ internal static class ContainerPrograms
         table[RegionDeadlineInRetryDelay] = Run(() => ForLoop(
             Canvas([Lib("c", CountBlock.Id, ("retryEnabled", true), ("retryCount", 1), ("retryBackoffSeconds", 60))], Edge("e0", "bin", "c"), Edge("o", "c", "bout", ("N", "Squares"))),
             Config(("To", 3), ("timeoutSeconds", 5)), Policy(NodeErrorPolicy.EmitError),
-            script: world => world.State.Throw("c", _ => new HttpRequestException("net"))));
+            script: world => Throwing(world, "c", _ => new HttpRequestException("net"))));
 
         table["container: a body that returns after the container deadline"] = Run(() =>
         {
@@ -338,6 +393,55 @@ internal static class ContainerPrograms
             };
             return world;
         });
+
+        table[CancelsItself] = Run(() => ForLoop(
+            Canvas([Lib("c", CountBlock.Id, ("retryEnabled", false))], Edge("e0", "bin", "c"), Edge("o", "c", "bout", ("N", "Squares"))),
+            Config(("To", 3), ("retryEnabled", true), ("retryCount", 1), ("retryBackoffSeconds", 0)),
+            script: world => Throwing(world, "c", call => call == 2 ? new TaskCanceledException("the block's own client timed out") : null)));
+
+        table["container: a body with two input nodes"] = Run(() =>
+        {
+            var body = Graph(
+                [Node("bin", WorkflowGraphHelpers.WorkflowInputBlockTypeId), Node("bin2", WorkflowGraphHelpers.WorkflowInputBlockTypeId),
+                 Lib("x", "Coalesce", ("Default", 0)), Lib("y", "Coalesce", ("Default", 0)), Node("bout", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+                [Edge("a", "bin", "x", ("Index", "Value")), Edge("b", "bin2", "y", ("Index", "Value")), Edge("c", "x", "y"), Edge("o", "y", "bout", ("Result", "Squares"))]);
+            return ForLoop(body, Config(("To", 3)));
+        });
+
+        table["container: a body with no input node that reads its parameter"] = Run(() =>
+        {
+            var body = Graph(
+                [Lib("x", "Coalesce", ("Default", 0), ("Value", "expr:${parameter.Index}")), Node("bout", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+                [Edge("o", "x", "bout", ("Result", "Squares"))]);
+            return ForLoop(body, Config(("To", 3)));
+        });
+
+        table["container: a body leaf that returns after the container deadline is followed by another"] = Run(() =>
+        {
+            var world = ForLoop(
+                Canvas([Lib("c", CountBlock.Id), Lib("d", CountBlock.Id)], Edge("e0", "bin", "c"), Edge("e1", "c", "d"), Edge("o", "d", "bout", ("N", "Squares"))),
+                Config(("To", 3), ("timeoutSeconds", 5)), Policy(NodeErrorPolicy.EmitError));
+            var time = world.World.Time;
+            world.State.Behaviours["c"] = async call =>
+            {
+                if (call.Number == 2)
+                    await Task.Delay(TimeSpan.FromSeconds(6), time).ConfigureAwait(false);
+                return CountBlock.Default(call, call.Inputs);
+            };
+            return world;
+        });
+
+        table["container: a ForLoop with a zero step"] = Run(() => ForLoop(CountingBody(), Config(("To", 3), ("Step", 0)), Policy(NodeErrorPolicy.EmitError)));
+        table["container: a ForLoop with no iteration allowed"] = Run(() => ForLoop(CountingBody(), Config(("To", 3), ("MaxIterations", 0)), Policy(NodeErrorPolicy.EmitError)));
+        table["container: a WhileLoop with no iteration allowed"] = Run(() => Of(
+            [Box("w", "WhileLoop", Config(("MaxIterations", 0)), Body(Emit("c")), Policy(NodeErrorPolicy.EmitError)), Output()],
+            [Edge("e0", "start", "w"), Edge("o1", "w", "out", ("Iterations", "Count"))], Out(("Count", PortValueType.Int))));
+        table["container: an IterateOver with no item allowed"] = Run(() => Of(
+            [Node("src2", "src"),
+             Box("it", "IterateOver", Config(("MaxItems", 0)), Body(Canvas([Lib("c", CountBlock.Id)], Edge("b", "bin", "c"), Edge("o", "c", "bout", ("N", "Result")))), Policy(NodeErrorPolicy.EmitError)),
+             Output()],
+            [Edge("e0", "start", "src2"), Edge("e1", "src2", "it", ("Items", "Collection")), Edge("o1", "it", "out", ("Results", "R"))],
+            Out(("R", PortValueType.OfDeclaration("Collection<Int>")))));
 
         table["container: an unused retry count in a body is noted once per run"] = Run(() => ForLoop(
             Canvas([Lib("c", CountBlock.Id, ("retryCount", 2))], Edge("e0", "bin", "c"), Edge("o", "c", "bout", ("N", "Squares"))), Config(("To", 3)), idempotent: false));

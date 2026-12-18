@@ -24,9 +24,6 @@ public static class MachineLoweringRules
     /// <summary>A node id starts with the character the machine reserves for the inputs of a container.</summary>
     public const string NodeIdReserved = "machine-node-id-reserved";
 
-    /// <summary>A sub-canvas holds more than one input node, or none where a node reads its parameters.</summary>
-    public const string BodyInputNodes = "machine-body-input-nodes";
-
     /// <summary>The program holds an instruction whose control flow liveness does not model yet.</summary>
     public const string LivenessNotModelled = "machine-liveness-not-modelled";
 }

@@ -1,4 +1,5 @@
 using Polly.Timeout;
+using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 
@@ -23,8 +24,9 @@ internal static class MachineErrors
     }
 
     public static bool IsFailureOfTheNode(Exception ex) =>
-        ex is not (MachineStepException or OperationCanceledException or OutOfMemoryException)
-        && (ex is not RunImageException image || image.Code == RunImageRules.OutputNotCanonical);
+        ex is ArgumentException or InvalidOperationException or PortConversionException or JsonProjectionException
+            or WorkflowOutputTypeMismatchException or WorkflowNodeOutputTooLargeException
+        || ex is RunImageException { Code: RunImageRules.OutputNotCanonical };
 
     public static MachineLeafError Timeout(TimeSpan timeout) => new(
         WorkflowErrorCodes.BlockFailed, null, $"The operation didn't complete within the allowed timeout of '{timeout}'.", nameof(TimeoutRejectedException),

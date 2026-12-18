@@ -222,24 +222,20 @@ public static class MachineLowering
             var child = walk.Child(node.NodeId, branch)
                 ?? throw new MachineLoweringException(MachineLoweringRules.ContainerShapeUnexpected, path,
                     $"Node '{node.NodeId}' (block '{node.Shape.BlockTypeId}') has no compiled sub-canvas '{branch}'. Run this workflow with the 1.x executor.");
-            var inputs = child.Canvas.Nodes.Where(n => n.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId).ToList();
-            if (inputs.Count > 1)
-            {
-                throw new MachineLoweringException(MachineLoweringRules.BodyInputNodes, path,
-                    $"Sub-canvas '{branch}' of node '{node.NodeId}' holds {inputs.Count} input nodes, and the machine core lowers one. Run this workflow with the 1.x executor.");
-            }
-
-            var inputPath = inputs.Count == 1 ? path.Child(inputs[0].NodeId, branch) : null;
+            var inputs = child.Canvas.Nodes.Where(n => n.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId)
+                .Select(n => path.Child(n.NodeId, branch)).ToList();
+            if (inputs.Count == 0)
+                inputs.Add(path.Child("$input", branch));
             var bodyContext = new MachineCanvasContext(
-                child.Canvas.CanvasPath, path, branch, inputs.Count == 1 ? inputs[0].NodeId : null, inputPath,
+                child.Canvas.CanvasPath, path, branch, inputs[0],
                 InlineSubCanvasExecutor.BodyParameterSignature(child.Canvas.Signature, node.Passthrough));
-            if (inputPath is not null)
-                written.Add(inputPath);
+            foreach (var input in inputs)
+                written.Add(input);
             var outputNodes = child.Canvas.OutputNodeOrder.Select(child.Required).ToList();
             var inputIds = InputIds(child.Canvas);
             var resultReads = MachineReads.OfOutputs(outputNodes, bodyContext, inputIds);
             var body = new MachineBody(
-                path, node, branch, child.Canvas, inputPath is null ? [] : [inputPath], outputNodes, resultReads, ancestors.Contains(node.NodeId),
+                path, node, branch, child.Canvas, inputs, outputNodes, resultReads, ancestors.Contains(node.NodeId),
                 ancestors.Count + 1, bodyContext);
             return body;
         }

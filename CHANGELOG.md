@@ -19,8 +19,7 @@ version number. Removing or renaming a public member is a major change.
   `machine-container-not-lowered` for a node with sub-canvases, `machine-subworkflow-not-linked` for a SubWorkflow node or
   a block that runs a workflow from a reference, `machine-read-of-unwritten-value`, `machine-value-not-fingerprintable` for
   a configuration value with no JSON form, and `machine-liveness-not-modelled` for try instructions.
-- `MachineLowering` also lowers `IfElse`, `IfPresent`, `WhileLoop`, `ForLoop` and `IterateOver`, at any depth, in place of their C#
-  `ExecuteAsync` driving a sub-canvas executor. A container node becomes an evaluation leaf that binds the node's inputs
+- `MachineLowering` also lowers `IfElse`, `IfPresent`, `WhileLoop`, `ForLoop` and `IterateOver`, at any depth. A container node becomes an evaluation leaf that binds the node's inputs
   (a condition or a bound is read from live values by the jump or loop instruction that follows), a region carrying the node's
   error policy, retry and timeout (a retried region restarts its body, and its deadline is in the run image), the control
   of its kind (`MachineJumpIf`, `MachineBranchEnter`/`MachineBranchExit`, `MachineLoopEnter`/`MachineLoopNext`) and its
@@ -31,8 +30,8 @@ version number. Removing or renaming a public member is a major change.
   as is a leaf that asks to wait inside a container (`machine_wait_in_region`). `NodeLogged` carries the `IterationIndex` of the
   innermost loop the node sits in. Lowering refuses by name a node with sub-canvases that is not one of the five
   (`machine-container-not-lowered`, naming the block type), a lowered type declared with other sub-canvases
-  (`machine-container-shape-unexpected`), a node id that starts with `$` (`machine-node-id-reserved`) and a sub-canvas with several
-  input nodes (`machine-body-input-nodes`). A container that repeats an ancestor's id, or is nested more than ten deep, fails
+  (`machine-container-shape-unexpected`), a node id that starts with `$` (`machine-node-id-reserved`) and, at start, a container whose
+  factory is not the one of the standard blocks package (`machine-container-not-lowered`). A container that repeats an ancestor's id, or is nested more than ten deep, fails
   its region when its body is entered, with the 1.x message. `MachineBlockPolicy` carries the host's container timeout ceiling and
   node output cap. The rules of the five containers live in one place in `ReeveWorkflow.Core`, which the 1.x blocks call too.
 - `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions

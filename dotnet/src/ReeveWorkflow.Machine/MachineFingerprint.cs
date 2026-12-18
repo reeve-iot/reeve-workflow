@@ -94,7 +94,7 @@ internal static class MachineFingerprint
         foreach (var segment in canvas.Path.Segments)
             builder.Text(segment.NodeId).Text(segment.BranchName);
         Path(builder, canvas.Container);
-        builder.Text(canvas.Branch).Text(canvas.InputNodeId);
+        builder.Text(canvas.Branch);
         Path(builder, canvas.InputNode);
     }
 
@@ -104,8 +104,10 @@ internal static class MachineFingerprint
         builder.Count(body.InputNodes.Count);
         foreach (var node in body.InputNodes)
             Path(builder, node);
+        builder.Count(body.Canvas.InputTypes.Count);
         foreach (var (name, type) in body.Canvas.InputTypes.OrderBy(entry => entry.Key, StringComparer.Ordinal))
             builder.Text(name).Text(type?.Term.ToString());
+        builder.Count(body.Canvas.OutputTypes.Count);
         foreach (var (name, type) in body.Canvas.OutputTypes.OrderBy(entry => entry.Key, StringComparer.Ordinal))
             builder.Text(name).Text(type?.Term.ToString());
         builder.Count(body.OutputNodes.Count);

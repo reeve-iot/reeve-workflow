@@ -51,7 +51,7 @@ internal static class MachineReads
         if (inputIds.Contains(sourceId))
         {
             if (!canvas.IsRoot)
-                reads.Add(new MachineValueKey(canvas.InputNode ?? throw NoInput(sourceId), output));
+                reads.Add(new MachineValueKey(canvas.PathOf(sourceId), output));
             return;
         }
 
@@ -59,9 +59,5 @@ internal static class MachineReads
     }
 
     private static MachineNodePath InputNodeOf(MachineCanvasContext canvas, CompiledNode node) =>
-        canvas.InputNode ?? throw new MachineLoweringException(MachineLoweringRules.BodyInputNodes, canvas.PathOf(node.NodeId),
-            $"Node '{node.NodeId}' reads a parameter of a sub-canvas that holds no input node. Give the sub-canvas its input node.");
-
-    private static MachineLoweringException NoInput(string sourceId) =>
-        new(MachineLoweringRules.BodyInputNodes, null, $"A node reads input node '{sourceId}' of a sub-canvas whose input node the machine cannot name.");
+        canvas.InputNode ?? throw new InvalidOperationException($"The sub-canvas of node '{node.NodeId}' has no node that holds its parameters.");
 }

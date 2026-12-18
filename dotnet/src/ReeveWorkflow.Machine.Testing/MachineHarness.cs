@@ -100,13 +100,14 @@ public static class MachineHarness
         if (continuous.Outcome is TimedOut)
             return null;
         var later = TimeSpan.FromSeconds(1);
-        foreach (var regionDeadline in step.Image.Frames.OfType<RunImageRegionFrame>().Select(frame => frame.Deadline))
+        foreach (var frame in step.Image.Frames.OfType<RunImageRegionFrame>())
         {
-            if (regionDeadline is not { } due)
+            if (frame.Deadline is not { } due)
                 continue;
-            if (continuous.Events.Any(machineEvent => machineEvent.At == due))
+            var left = continuous.Events.OfType<NodeFinished>().FirstOrDefault(finished => finished.Node == frame.Node.ToMachine() && finished.At >= step.At);
+            if (left is null || left.At >= due)
                 return null;
-            later = TimeSpan.FromTicks(Math.Min(later.Ticks, (due - step.At).Ticks / 2));
+            later = TimeSpan.FromTicks(Math.Min(later.Ticks, (due - left.At).Ticks / 2));
         }
 
         if (step.Image.Clock.Deadline is { } deadline)

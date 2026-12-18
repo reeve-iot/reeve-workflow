@@ -45,6 +45,10 @@ internal readonly record struct MachineResilience(
             throw new MachineStepException(MachineRules.DurableSleepNotLowered,
                 $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, is a durable sleep. The machine runs it as a wait once the lowering of durable sleeps (M9) is built, and does not run it before. Run this workflow with the 1.x executor.");
 
+        if (leaf.Evaluates && !policy.Blocks[leaf.BlockTypeId].IsStandard)
+            throw new MachineStepException(MachineLoweringRules.ContainerNotLowered,
+                $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, holds sub-canvases and is not the container of the standard blocks, which the machine core lowers. Run this workflow with the 1.x executor.");
+
         var resilience = Of(leaf, policy);
         try
         {

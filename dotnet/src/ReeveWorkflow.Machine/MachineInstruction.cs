@@ -47,9 +47,9 @@ public enum MachineContainerKind
 
 /// <summary>Where a leaf's node sits: the canvas it belongs to, and, for a node of a sub-canvas, the node that holds the canvas's parameters.</summary>
 internal sealed record MachineCanvasContext(
-    CanvasPath Path, MachineNodePath? Container, string? Branch, string? InputNodeId, MachineNodePath? InputNode, CanvasSignature? ParameterSignature)
+    CanvasPath Path, MachineNodePath? Container, string? Branch, MachineNodePath? InputNode, CanvasSignature? ParameterSignature)
 {
-    public static MachineCanvasContext Root(CanvasSignature? signature) => new(CanvasPath.Root, null, null, null, null, signature);
+    public static MachineCanvasContext Root(CanvasSignature? signature) => new(CanvasPath.Root, null, null, null, signature);
 
     public bool IsRoot => Container is null;
 

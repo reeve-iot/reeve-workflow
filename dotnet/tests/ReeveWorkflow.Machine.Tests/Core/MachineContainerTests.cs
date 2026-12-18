@@ -117,7 +117,7 @@ public sealed class MachineContainerTests
     }
 
     [Fact]
-    public void A_loop_keeps_what_it_reads_while_it_runs_and_only_that()
+    public void A_loops_inputs_are_live_through_its_body_and_a_body_value_is_dead_after_the_iteration_that_read_it()
     {
         var program = M4Programs.Of("container: ForLoop collecting a declared output").Create().Boot().Program;
         var enter = program.Instructions.OfType<MachineLoopEnter>().Single();
@@ -172,7 +172,7 @@ public sealed class MachineContainerTests
 
         var decide = () => MachineCore.Decide(process.Program, process.Policy, tampered, CoreWorld.Start);
 
-        decide.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.ImageFrameMismatch);
+        decide.Should().Throw<RunImageException>().Which.Code.Should().Be(MachineRules.ImageFrameMismatch);
     }
 
     [Fact]
@@ -313,5 +313,135 @@ public sealed class MachineContainerTests
         var action = MachineCore.Decide(process.Program, process.Policy, rest.Image, rest.At.AddSeconds(1));
 
         action.Should().BeOfType<InvokeLeaf>().Which.Timeout.Should().Be(TimeSpan.FromSeconds(3));
+    }
+
+    private static async Task<(MachineWorld World, MachineDriveResult Run)> Ran(string name)
+    {
+        var world = World(name);
+        return (world, await Drive(world));
+    }
+
+    [Fact]
+    public async Task A_bad_loop_frame_is_refused_by_name_and_never_becomes_the_error_of_the_container()
+    {
+        var (world, run) = await Ran("container: ForLoop over its limit");
+        var inside = run.Steps.First(step => step.Image.Frames.OfType<RunImageLoopFrame>().Any()).Image;
+        var loop = inside.Frames.OfType<RunImageLoopFrame>().Single();
+        var process = world.Boot();
+        RunImageFrame[] bad =
+        [
+            loop with { Current = null },
+            loop with { Index = -1 },
+            loop with { Index = 3 },
+            loop with { Collected = new Dictionary<string, IReadOnlyList<System.Text.Json.JsonElement>> { ["Nope"] = [] } },
+        ];
+
+        foreach (var frame in bad)
+        {
+            var tampered = inside with { Frames = [.. inside.Frames.Select(candidate => candidate is RunImageLoopFrame ? frame : candidate)] };
+            var decide = () => MachineCore.Decide(process.Program, process.Policy, tampered, CoreWorld.Start);
+            decide.Should().Throw<RunImageException>().Which.Code.Should().Be(MachineRules.ImageFrameMismatch);
+        }
+    }
+
+    [Fact]
+    public async Task A_loop_frame_past_the_end_of_its_collection_is_refused_at_the_end_of_the_iteration()
+    {
+        var (world, run) = await Ran("container: IterateOver with typed results");
+        var leaf = MachineNodePath.Of(new MachineNodeSegment("it", null), new MachineNodeSegment("c", "Body"));
+        var inside = run.Steps.First(step => step.Image.Pending is RunImageStarted started && started.Node.ToMachine() == leaf).Image;
+        var loop = inside.Frames.OfType<RunImageLoopFrame>().Single();
+        var tampered = inside with { Frames = [.. inside.Frames.Select(candidate => candidate is RunImageLoopFrame ? loop with { Index = 99 } : candidate)] };
+        var process = world.Boot();
+        var outputs = RunImageValues.Canonicalize(process.Program, leaf, new Dictionary<string, object?> { ["N"] = 1L });
+
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, tampered, new LeafCompleted(outputs), CoreWorld.Start);
+
+        apply.Should().Throw<RunImageException>().Which.Code.Should().Be(MachineRules.ImageFrameMismatch);
+    }
+
+    [Fact]
+    public async Task A_retry_backoff_on_a_frame_that_is_not_at_its_entry_is_refused_by_name()
+    {
+        var (world, run) = await Ran("container: a retried container restarts its body once per attempt");
+        var inside = run.Steps.First(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any() && step.Image.Pending is RunImageStarted).Image;
+        var tampered = inside with { Frames = [.. inside.Frames.Select(candidate => candidate is RunImageRegionFrame region ? region with { NotBefore = CoreWorld.Start } : candidate)] };
+        var process = world.Boot();
+
+        var decide = () => MachineCore.Decide(process.Program, process.Policy, tampered, CoreWorld.Start);
+
+        decide.Should().Throw<RunImageException>().Which.Code.Should().Be(MachineRules.ImageFrameMismatch);
+    }
+
+    [Fact]
+    public async Task An_evaluation_leaf_that_is_reported_timed_out_with_nothing_due_is_refused()
+    {
+        var (world, run) = await Ran("container: ForLoop collecting a declared output");
+        var started = run.Steps.First(step => step.Image.Pending is RunImageStarted pending && pending.Node.ToMachine() == MachineNodePath.Of("f")).Image;
+        var process = world.Boot();
+
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafTimedOut(), CoreWorld.Start);
+
+        apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.TimeoutNotDue);
+    }
+
+    [Fact]
+    public async Task A_run_resumed_after_a_region_deadline_has_passed_ends_the_region_at_once()
+    {
+        var (world, _) = await Ran("container: a timeout under FailWorkflow");
+        var probe = await Drive(World("container: a timeout under FailWorkflow"));
+        var cut = probe.Steps.First(step => step.Image.Pending is RunImageStarted && step.Image.Frames.OfType<RunImageRegionFrame>().Any());
+        var deadline = cut.Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline!.Value;
+        var fresh = World("container: a timeout under FailWorkflow");
+        fresh.Clock.SetUtcNow(deadline.AddSeconds(30));
+
+        var resumed = await new MachineReferenceDriver(fresh).ResumeAsync(RunImageSerializer.Deserialize(RunImageSerializer.Serialize(cut.Image).Utf8Json));
+
+        resumed.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().StartWith("The operation didn't complete within the allowed timeout");
+        resumed.Events.OfType<NodeStarted>().Should().BeEmpty("the leaf is not run again once its region is over");
+        world.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_declared_sub_canvas_with_no_compiled_canvas_is_refused_by_name()
+    {
+        var program = M4Programs.Of("container: IfElse takes the Then branch").Create().Compiled;
+        var canvases = program.Program.Canvases.Where(canvas => canvas.CanvasPath.Segments.LastOrDefault().BranchName != "Else");
+        var tampered = new ReeveWorkflow.Core.Compilation.WorkflowProgram([.. canvases]);
+
+        var lower = () => MachineLowering.Lower(tampered, program.WorkflowId, program.Verdict);
+
+        lower.Should().Throw<MachineLoweringException>().Which.Code.Should().Be(MachineLoweringRules.ContainerShapeUnexpected);
+    }
+
+    [Fact]
+    public async Task A_container_whose_factory_is_not_the_standard_one_is_refused_at_the_start_by_name()
+    {
+        var (world, _) = await Ran("container: ForLoop collecting a declared output");
+        var process = world.Boot();
+        var foreign = process.Policy with
+        {
+            Blocks = process.Policy.Blocks.ToDictionary(entry => entry.Key, entry => entry.Key == "ForLoop" ? entry.Value with { IsStandard = false } : entry.Value),
+        };
+
+        var start = () => MachineCore.Start(process.Program, foreign, world.Start, CoreWorld.Start);
+
+        start.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineLoweringRules.ContainerNotLowered);
+    }
+
+    [Fact]
+    public async Task A_ten_thousand_item_iterate_over_of_pure_body_nodes_completes_with_the_typed_list()
+    {
+        var run = await Drive(ContainerPrograms.Big().World().World.WithStart(new CoreWorldStart().Begin()));
+
+        var list = run.Outcome.Should().BeOfType<Completed>().Which.Outputs["R"].Should().BeAssignableTo<IList<long>>().Subject;
+        list.Should().HaveCount(10_000);
+        list[0].Should().Be(0);
+        list[9_999].Should().Be(9_999);
+    }
+
+    private sealed class CoreWorldStart
+    {
+        public MachineRunStart Begin() => new(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, null, null);
     }
 }

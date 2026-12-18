@@ -147,6 +147,37 @@ internal sealed partial class MachineTransition
 
     private void CheckFrames() => CheckFrames(program, Image);
 
+    private static void CheckLoopFrame(MachineProgram program, RunImageLoopFrame loop)
+    {
+        var container = loop.Node.ToMachine();
+        var enter = program.LoopOf(container);
+        var names = loop.Collected.Keys.Order(StringComparer.Ordinal).ToList();
+        if (loop.Index < 0)
+            throw FramesRefused($"The loop frame of '{container}' holds a negative index.");
+        switch (enter.ContainerKind)
+        {
+            case MachineContainerKind.WhileLoop when loop.Current is not null || names.Count > 0:
+                throw FramesRefused($"The loop frame of '{container}' holds a value a WhileLoop does not keep.");
+            case MachineContainerKind.ForLoop:
+            {
+                var declared = enter.Body.ContainerNode.OutputPorts.Select(port => port.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+                if (loop.Current is not { ValueKind: System.Text.Json.JsonValueKind.Number })
+                    throw FramesRefused($"The loop frame of '{container}' holds no running number.");
+                if (!(loop.Index == 0 ? names.Count == 0 : names.SequenceEqual(declared)) || loop.Collected.Values.Any(list => list.Count != loop.Index))
+                    throw FramesRefused($"The loop frame of '{container}' collects outputs that do not fit its iteration.");
+                break;
+            }
+
+            case MachineContainerKind.IterateOver:
+                if (loop.Current is not null || names.Any(name => name != "Results") || loop.Collected.Values.Any(list => list.Count > loop.Index))
+                    throw FramesRefused($"The loop frame of '{container}' collects outputs that do not fit its iteration.");
+                break;
+        }
+    }
+
+    private static RunImageException FramesRefused(string why) =>
+        new(MachineRules.ImageFrameMismatch, $"{why} Apply inputs only to images the machine wrote.");
+
     internal static void CheckFrames(MachineProgram program, RunImage image)
     {
         if (image.Ip < 0 || image.Ip >= program.Instructions.Count)
@@ -155,9 +186,19 @@ internal sealed partial class MachineTransition
         var actual = image.Frames;
         if (expected.Count != actual.Count
             || expected.Where((frame, index) => actual[index].Node.ToMachine() != frame.Path || (actual[index] is RunImageLoopFrame) != frame.Loop).Any())
+            throw FramesRefused($"The frames of the run image are not the containers around instruction {image.Ip}.");
+        for (var index = 0; index < actual.Count; index++)
         {
-            throw new MachineStepException(MachineRules.ImageFrameMismatch,
-                $"The frames of the run image are not the containers around instruction {image.Ip}. Apply inputs only to images the machine wrote.");
+            switch (actual[index])
+            {
+                case RunImageRegionFrame { NotBefore: not null } when index != actual.Count - 1 || program.Instructions[image.Ip] is not MachineRegionEnter:
+                    throw FramesRefused("A region frame waits out a retry backoff away from its entry.");
+                case RunImageRegionFrame { NotBefore: null } when index == actual.Count - 1 && program.Instructions[image.Ip] is MachineRegionEnter && image.Pending is RunImageNotPending:
+                    throw FramesRefused("The region frame at its entry is not in a retry backoff.");
+                case RunImageLoopFrame loop:
+                    CheckLoopFrame(program, loop);
+                    break;
+            }
         }
     }
 
@@ -274,7 +315,10 @@ internal sealed partial class MachineTransition
 
     private long Milliseconds(DateTimeOffset startedAt) => (long)(now - startedAt).TotalMilliseconds;
 
-    private void Write(MachineNodePath path, IReadOnlyDictionary<string, JsonElement> values) =>
+    private void Write(MachineNodePath path, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        if (path.NodeId == MachineNodePath.InputsId)
+            ForgetInputs();
         Image = Image with
         {
             LiveValues =
@@ -283,6 +327,7 @@ internal sealed partial class MachineTransition
                 .. values.Select(entry => RunImageLiveValue.Of(path, entry.Key, entry.Value)),
             ],
         };
+    }
 
     private void Keep(MachineNodePath path, IReadOnlyDictionary<string, JsonElement> outputs, int? continueAt)
     {
@@ -310,6 +355,8 @@ internal sealed partial class MachineTransition
             return;
         }
 
+        if (leaf.Evaluates)
+            throw new MachineStepException(MachineRules.TimeoutNotDue, $"The leaf '{leaf.Node}' binds the inputs of a container and has no timeout of its own, so it cannot time out.");
         if (StateOf(leaf.Node)?.Deadline is { } deadline && now < deadline)
             throw new MachineStepException(MachineRules.TimeoutNotDue, $"The leaf '{leaf.Node}' has until {deadline:O}. Apply its timeout then.");
         var resilience = MachineResilience.Of(leaf, policy);
@@ -555,6 +602,7 @@ internal sealed partial class MachineTransition
         var notBefore = now.AddMilliseconds(WorkflowRunAttempt.BackoffDelayMs(policyOfRun, Attempt + 1));
         var deadline = Image.Run.TimeoutSeconds is > 0 and var seconds ? notBefore + TimeSpan.FromSeconds(seconds) : (DateTimeOffset?)null;
         events.Add(new RunFinished(now, Attempt, WorkflowExecutionStatus.Failed, Cut(failure.Message, ErrorMessageLimit), failure, null, true, notBefore));
+        ForgetInputs();
         Image = Image with
         {
             Ip = 0,
@@ -580,7 +628,9 @@ internal sealed partial class MachineTransition
         Terminal(kind, failure);
     }
 
-    private void Terminal(RunImageEndingKind kind, RunImageFailure? failure) =>
+    private void Terminal(RunImageEndingKind kind, RunImageFailure? failure)
+    {
+        ForgetInputs();
         Image = Image with
         {
             LiveValues = [],
@@ -592,6 +642,7 @@ internal sealed partial class MachineTransition
             Pending = new RunImageNotPending(),
             Ending = new RunImageEnding(kind, failure),
         };
+    }
 
     private static string Cut(string value, int max) => value.Length > max ? value[..max] : value;
 }
