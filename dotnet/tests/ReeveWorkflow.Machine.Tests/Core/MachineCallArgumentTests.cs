@@ -155,10 +155,12 @@ public sealed class MachineCallArgumentTests
     public async Task The_validator_is_not_asked_when_no_argument_holds_a_host_type()
     {
         var validator = new Validator(_ => throw new InvalidOperationException("asked"));
-        var scenario = ScenarioOf("call: a callee of one leaf");
-        var world = scenario.World();
+        var ledger = new RecordingLedger();
+        var world = CoreWorld.Custom(
+            Root(Call("call", A)), Sig, ledger, [new SourceBlock(), new CountBlock(ledger)],
+            services: () => new ServiceCollection().AddSingleton<IWorkflowStartArgumentValidator>(validator).BuildServiceProvider(), callees: [CalleeOf(A, Callee())]);
 
-        var driven = await new MachineReferenceDriver(world.World.WithStart(scenario.Begin(world))).RunAsync();
+        var driven = await new MachineReferenceDriver(world.World.WithStart(world.Begin())).RunAsync();
 
         driven.Outcome.Should().BeOfType<Completed>();
         validator.Asked.Should().BeEmpty();
