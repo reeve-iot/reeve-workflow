@@ -311,9 +311,9 @@ public sealed record RunImageRestartPoint(
     public RunImageRestartFault? Fault { get; init; }
 }
 
-/// <summary>The fault a wake built once, and the inputs the park recorded. A restart applies it again under the node's error policy; the block does not run and the wait does not park again.</summary>
+/// <summary>The fault a wake built once. A restart applies it again under the node's error policy; the block does not run and the wait does not park again.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageRestartFault(MachineLeafError Error, string ObservedJson);
+public sealed record RunImageRestartFault(MachineLeafError Error);
 
 /// <summary>What one leaf carries between its attempts: its retry attempt, the time it may not start before, its deadline, and when it first started.</summary>
 [Experimental("RWMACHINE001")]

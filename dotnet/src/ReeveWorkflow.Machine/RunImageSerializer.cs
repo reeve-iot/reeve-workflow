@@ -118,8 +118,6 @@ public static class RunImageSerializer
             {
                 if (fault.Error is null || string.IsNullOrWhiteSpace(fault.Error.Code) || fault.Error.Message is null || string.IsNullOrWhiteSpace(fault.Error.ExceptionType))
                     Malformed("a restart point's fault holds no error or an error without its code, message or exception type");
-                if (RunImageWaitRules.ObjectJson(fault.ObservedJson, "the restart fault's observed inputs") is { } observed)
-                    Malformed(observed);
             }
         }
 

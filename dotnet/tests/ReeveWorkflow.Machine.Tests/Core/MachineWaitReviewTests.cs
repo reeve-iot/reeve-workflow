@@ -476,7 +476,7 @@ public sealed class MachineWaitReviewTests
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(Keys), T);
         var woken = Apply(world, image, new Woken(RunImageValues.Canonicalize(world.Program, W, new Dictionary<string, object?> { ["Out"] = "w" }), MachineWakeCause.Trigger), T.AddMinutes(1));
-        var fault = new RunImageRestartFault(Error("the wake faults"), "{}");
+        var fault = new RunImageRestartFault(Error("the wake faults"));
         var misplaced = woken with { Restart = woken.Restart! with { Ip = world.Program.Instructions.Count - 1, Fault = fault } };
 
         var refused = () => MachineCore.Decide(world.Program, world.Policy, misplaced, T.AddMinutes(1));

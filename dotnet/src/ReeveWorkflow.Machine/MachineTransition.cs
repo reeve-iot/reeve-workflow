@@ -120,7 +120,7 @@ internal sealed partial class MachineTransition
                     EndWait(failedWait, now);
                     var observed = failed.ObservedInputs ?? ObservedOf(failedWait);
                     if (RestartsAtWake(failedWait))
-                        TakeRestartPoint(new RunImageRestartFault(failed.Error, ObservedJsonOf(observed)));
+                        TakeRestartPoint(new RunImageRestartFault(failed.Error));
                     Fail(leaf, failed.Error, observed);
                     break;
                 }
@@ -691,7 +691,7 @@ internal sealed partial class MachineTransition
             replayed = leaf.Node;
             try
             {
-                Fail(leaf, fault.Error, ObservedFrom(fault.ObservedJson));
+                Fail(leaf, fault.Error, null);
             }
             finally
             {
