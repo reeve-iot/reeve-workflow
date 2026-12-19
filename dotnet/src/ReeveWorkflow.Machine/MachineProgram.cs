@@ -115,6 +115,8 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
 
     internal bool IsCall(MachineNodePath node) => callIndexes.ContainsKey(node);
 
+    internal bool HasCalls => callIndexes.Count > 0;
+
     internal MachineCall CallOf(MachineNodePath node) => (MachineCall)Instructions[callIndexes[node]];
 
     internal Guid? WorkflowAt(int ip) => blocks.First(block => ip >= block.Start && ip <= block.End).Workflow;

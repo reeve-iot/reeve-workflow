@@ -199,14 +199,35 @@ public sealed class MachineCallArgumentTests
             $"The start was refused (start-arguments-invalid): 1 problem(s), the first is {finding.Code}: {finding.Message}");
     }
 
-    [Fact]
-    public async Task A_leaf_runner_built_without_the_hosts_compilation_options_names_what_is_missing_when_a_call_is_reached()
+    [Theory]
+    [InlineData("FailWorkflow")]
+    [InlineData("ContinueWithDefault")]
+    [InlineData("EmitError")]
+    [InlineData("Skip")]
+    public async Task A_leaf_runner_built_without_the_hosts_compilation_options_refuses_a_program_with_a_call_before_the_run_starts_under_any_policy(string policyName)
     {
-        var world = HostWorld(new Validator(_ => []));
+        var policy = Enum.Parse<NodeErrorPolicy>(policyName);
+        var world = HostWorld(new Validator(_ => []), new NodeErrorConfig(policy, policy == NodeErrorPolicy.ContinueWithDefault ? "{\"Result\":\"fallback\"}" : null));
+        var bare = world.World.WithCompiled(world.Root with { Compilation = null });
+
+        var refused = await Record.ExceptionAsync(() => new MachineReferenceDriver(bare).RunAsync());
+
+        refused.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.CallVocabularyMissing);
+        refused!.Message.Should().Be(
+            $"Node 'call' calls workflow {A}, and its arguments are read in the type vocabulary of the host's compilation options, which this leaf runner was built without. Build the runner with the CompilationOptions the host compiles with.");
+        world.State.CallLog().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_leaf_runner_built_without_compilation_options_runs_a_program_with_no_call()
+    {
+        var ledger = new RecordingLedger();
+        var world = CoreWorld.Custom(
+            Graph([StartNode(), Lib("c", CountBlock.Id), Output()], [Edge("e0", "start", "c", ("Name", "In")), Edge("o", "c", "out", ("Out", "Result"))]), Sig, ledger, [new CountBlock(ledger)]);
         var bare = world.World.WithCompiled(world.Root with { Compilation = null });
 
         var driven = await new MachineReferenceDriver(bare).RunAsync();
 
-        driven.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().Contain("type vocabulary of the host's compilation options");
+        driven.Outcome.Should().BeOfType<Completed>();
     }
 }

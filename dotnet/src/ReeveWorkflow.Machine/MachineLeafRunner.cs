@@ -37,7 +37,17 @@ public sealed class MachineLeafRunner
     }
 
     /// <summary>The host facts <see cref="MachineCore"/> reads for <paramref name="program"/>.</summary>
-    public MachineBlockPolicy PolicyFor(MachineProgram program) => MachineBlockPolicy.For(program, blocks, options);
+    /// <exception cref="MachineStepException"><see cref="MachineRules.CallVocabularyMissing"/>: <paramref name="program"/> calls another workflow and the runner was built without compilation options.</exception>
+    public MachineBlockPolicy PolicyFor(MachineProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        if (program.HasCalls && host.Compilation is null)
+            throw VocabularyMissing(program.Instructions.OfType<MachineCall>().First());
+        return MachineBlockPolicy.For(program, blocks, options);
+    }
+
+    private static MachineStepException VocabularyMissing(MachineCall call) => new(MachineRules.CallVocabularyMissing,
+        $"Node '{call.Node}' calls workflow {call.Target.WorkflowId}, and its arguments are read in the type vocabulary of the host's compilation options, which this leaf runner was built without. Build the runner with the CompilationOptions the host compiles with.");
 
     /// <summary>Runs the leaf <paramref name="invoke"/> names against <paramref name="image"/> and answers <see cref="LeafCompleted"/>,
     /// <see cref="LeafFailed"/> or <see cref="LeafTimedOut"/>. The timeout starts when the block does.</summary>
@@ -153,10 +163,7 @@ public sealed class MachineLeafRunner
         var chain = image.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Callee).ToList();
         if (SubWorkflowCallChain.Refusal(chain, call.Target.WorkflowId) is not null)
             return null;
-        if (compilation is null)
-            return new MachineStepException(MachineRules.CallVocabularyMissing,
-                $"Node '{leaf.Node}' calls workflow {call.Target.WorkflowId}, and its arguments are read in the type vocabulary of the host's compilation options, which this leaf runner was built without. Build the runner with the CompilationOptions the host compiles with.");
-        var vocabulary = compilation.Vocabulary;
+        var vocabulary = (compilation ?? throw VocabularyMissing(call)).Vocabulary;
         var arguments = bound.Where(entry => entry.Key != "WorkflowId").ToDictionary(entry => entry.Key, entry => entry.Value);
         var read = WorkflowStartArguments.Check(call.Callee.Canvas.Signature, arguments, vocabulary);
         var findings = new List<WorkflowValidationFinding>(read.Findings);

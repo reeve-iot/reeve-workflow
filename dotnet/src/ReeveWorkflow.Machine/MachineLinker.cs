@@ -127,16 +127,15 @@ public static class MachineLinker
                 $"Node '{site}' calls '{reference}', which is not a workflow id. Recompile the workflow; a compiled workflow always names its callee by id.", site);
     }
 
-    private const string ErrorOutputName = "_error";
-
     private static void RefuseChangedPorts(CompiledNode node, MachineNodePath site, Guid calleeId, WorkflowProgram program, Guid versionId)
     {
         var declared = program.Canvases.First(canvas => canvas.CanvasPath == CanvasPath.Root).OutputTypes;
         foreach (var (name, called) in node.OutputTypes)
         {
-            if (name == ErrorOutputName)
+            var calleeDeclares = declared.TryGetValue(name, out var type);
+            if (AddedByTheCompiler(node, name, calleeDeclares))
                 continue;
-            if (!declared.TryGetValue(name, out var type))
+            if (!calleeDeclares)
                 throw new MachineLinkException(MachineLinkRules.CalleeUnavailable,
                     $"Node '{site}' was compiled against output '{name}' of workflow {calleeId}, and the callee version {versionId} declares no such output. Recompile the workflow.", site, calleeId);
             if (!string.Equals(called.Term.ToString(), type?.Term.ToString(), StringComparison.Ordinal))
@@ -144,6 +143,9 @@ public static class MachineLinker
                     $"Node '{site}' was compiled against output '{name}' of type {called.Term} of workflow {calleeId}, and the callee version {versionId} declares {type?.Term}. Recompile the workflow.", site, calleeId);
         }
     }
+
+    private static bool AddedByTheCompiler(CompiledNode node, string name, bool calleeDeclares) =>
+        name == EffectivePorts.ErrorOutputName || (!calleeDeclares && node.Passthrough.Contains(name, StringComparer.Ordinal));
 
     private static MachineNodePath SiteOf(CompiledCanvas canvas, CompiledNode node)
     {

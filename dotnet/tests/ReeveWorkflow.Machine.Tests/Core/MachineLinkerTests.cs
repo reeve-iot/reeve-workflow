@@ -1,6 +1,7 @@
 using System.Reflection;
 using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
@@ -310,6 +311,41 @@ public sealed class MachineLinkerTests
         var refused = await Record.ExceptionAsync(() => changed.LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None));
 
         refused.Should().BeOfType<MachineLinkException>().Which.Message.Should().StartWith("Node 'call' was compiled against output 'Result' of type String");
+    }
+
+    [Fact]
+    public async Task A_passthrough_input_the_callee_does_not_return_is_linked_and_one_the_callee_returns_is_checked_against_it()
+    {
+        static MachineCompiledWorkflow Passing(MachineCompiledWorkflow compiledAgainst, MachineCompiledWorkflow linked)
+        {
+            var call = Call("call", A);
+            call.Passthrough = ["Name"];
+            var root = MachineCompiledWorkflow.CompileCalling(
+                Graph([StartNode(), call, Output()], [Edge("e0", "start", "call", ("Name", "Name")), Edge("o", "call", "out", ("Name", "Result"))]), Shapes(), Sig, [compiledAgainst]);
+            return root with { Callees = new Dictionary<Guid, MachineCompiledWorkflow> { [A] = linked } };
+        }
+
+        static CanvasSignature Returning(PortValueType name) =>
+            Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Result", PortValueType.String, false), ("Name", name, false)]);
+        var plain = CalleeOf(A, Callee());
+
+        var linked = await Passing(plain, plain).LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None);
+        var refused = await Record.ExceptionAsync(() => Passing(CalleeOf(A, Callee(), signature: Returning(PortValueType.String)), CalleeOf(A, Callee(), signature: Returning(PortValueType.Number)))
+            .LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None));
+
+        linked.Instructions.OfType<MachineCall>().Should().ContainSingle().Which.Target.WorkflowId.Should().Be(A);
+        refused.Should().BeOfType<MachineLinkException>().Which.Message.Should().StartWith("Node 'call' was compiled against output 'Name' of type String");
+    }
+
+    [Fact]
+    public void A_call_node_with_outputs_of_its_own_does_not_compile()
+    {
+        var call = Call("call", A);
+        call.OutputPorts = [new SubCanvasOutputPortDefinition { Name = "Own", DisplayName = "Own", Type = "String" }];
+
+        var refused = Record.Exception(() => MachineCompiledWorkflow.CompileCalling(Root(call), Shapes(), Sig, [CalleeOf(A, Callee())]));
+
+        refused.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain(CompilationRules.DeclaredOutputsUnsupported);
     }
 
     [Fact]

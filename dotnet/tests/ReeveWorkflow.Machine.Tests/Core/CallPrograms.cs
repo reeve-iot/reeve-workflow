@@ -99,6 +99,8 @@ internal static class CallPrograms
 
     internal static MachineCoreDrivenTests.Scenario ScenarioOf(string name) => Table[name];
 
+    public const string PassthroughTheCalleeDoesNotReturn = "call: passthrough of an input the callee does not return";
+
     public const string ExecutionId = "call-execution-id";
 
     public const string ExecutionIdReason = "A callee leaf sees the run's execution id, not the id of a child run, so a block that counts by (execution id, node id) keeps one count across the calls of a callee, and across the root and a call of the root, where 1.x counts from one in every child run.";
@@ -329,6 +331,16 @@ internal static class CallPrograms
             return CoreWorld.Custom(
                 Graph([StartNode(), call, Output()], [Edge("e0", "start", "call", ("Name", "Name")), Edge("o", "call", "out", ("Name", "Result"))]),
                 Sig, ledger, [new SourceBlock(), new CountBlock(ledger)], callees: [callee]);
+        });
+
+        table[PassthroughTheCalleeDoesNotReturn] = Run(() =>
+        {
+            var call = Call("call", A);
+            call.Passthrough = ["Name"];
+            var ledger = new RecordingLedger();
+            return CoreWorld.Custom(
+                Graph([StartNode(), call, Output()], [Edge("e0", "start", "call", ("Name", "Name")), Edge("o", "call", "out", ("Name", "Result"))]),
+                Sig, ledger, [new SourceBlock(), new CountBlock(ledger)], callees: [CalleeOf(A, Callee())]);
         });
 
         table["call: values the caller reads after the call stay alive inside the callee"] = Run(() => World(

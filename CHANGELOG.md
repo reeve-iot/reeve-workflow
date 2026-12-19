@@ -76,7 +76,7 @@ version number. Removing or renaming a public member is a major change.
   that times out around a Try of its callee is retried where 1.x fails the call (`container-around-a-try-fails-with-its-own-timeout`).
   `MachineLinkException` carries the code of a refusal; every new public type is experimental. `MachineBlockFacts` takes
   `IsStandardCall`. In `ReeveWorkflow.Core` the call answer reading and the call chain rule are shared with `SubWorkflowBlock`,
-  with no change in behaviour; `Decide` and `Apply` keep their signatures and stay pure functions. A leaf runner reads the type vocabulary of a call's arguments from the `CompilationOptions` it is built with (as 1.x reads `compiler.Options.Vocabulary`) and names a missing one with `machine_call_vocabulary_missing`.
+  with no change in behaviour; `Decide` and `Apply` keep their signatures and stay pure functions. A leaf runner reads the type vocabulary of a call's arguments from the `CompilationOptions` it is built with (as 1.x reads `compiler.Options.Vocabulary`) and refuses a program that calls another workflow when it was built without them, before the run starts, with `machine_call_vocabulary_missing`.
 - `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions
   as plain JSON tagged `reeve.run-image/1`: identity (execution, workflow, root version and user) and program fingerprint, parameters and trigger envelope, clock,
   instruction pointer with loop and region frames and Try handlers, live values, skipped nodes, the pending start or wait
