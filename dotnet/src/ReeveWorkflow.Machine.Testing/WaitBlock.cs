@@ -12,6 +12,8 @@ public sealed class WaitPlan
 {
     public Dictionary<string, Func<RecordingCall, WorkflowWait?>> Nodes { get; } = [];
 
+    public HashSet<string> Silent { get; } = [];
+
     public WaitPlan Trigger(string node, IReadOnlyCollection<string> keys, TimeSpan? timeout = null, WorkflowWaitCheck? check = null, string? hostJson = null)
     {
         Nodes[node] = _ => new WorkflowWaitTrigger(keys, check, timeout, hostJson);
@@ -66,6 +68,7 @@ public sealed class WaitBlock(
         new("Out", "Out", PortValueType.String, false),
         new("Outcome", "Outcome", PortValueType.String, false),
         new("Data", "Data", PortValueType.String, false),
+        new("Doc", "Doc", PortValueType.OfDeclaration("Json?"), false),
     ];
 
     public IWorkflowBlockPlugin Create() => this;
@@ -82,6 +85,8 @@ public sealed class WaitBlock(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         var (call, wait) = Planned(inputs, context, cancellationToken);
+        if (plan.Silent.Contains(context.NodeId!))
+            return Task.FromResult<WorkflowLeafAnswer>(null!);
         WorkflowLeafAnswer answer = wait is null ? new WorkflowLeafDone(RecordingBlock.Default(call)) : new WorkflowLeafWaits(wait);
         return Task.FromResult(answer);
     }
@@ -129,11 +134,16 @@ public sealed class WaitBlock(
             throw new OperationCanceledException("the test block gave up");
         if (data == "\"unreadable\"")
             throw new PersistedValueReadException(PortTerm.Atom("String"), "the test block cannot read what it was given");
-        return new Dictionary<string, object?>
+        if (outcome.TryGetProperty("value", out var scoped) && scoped.GetRawText() == "99")
+            throw new OperationCanceledException("the test block gave up on a scope value");
+        var outputs = new Dictionary<string, object?>
         {
             ["Out"] = $"{context.NodeId}({name}{(data is null ? "" : ":" + data)})",
             ["Outcome"] = name,
             ["Data"] = data ?? "",
         };
+        if (data == "\"doc\"")
+            outputs["Doc"] = JsonDocument.Parse("{\"a\":[1]}").RootElement.Clone();
+        return outputs;
     }
 }

@@ -27,6 +27,18 @@ internal static class WaitPrograms
         return new WaitWorld(world, waitPlan, clock);
     }
 
+    public static WaitWorld UnbuildableEnd(Action<WaitPlan, FakeTimeProvider> plan)
+    {
+        var clock = new FakeTimeProvider(CoreWorld.Start);
+        var state = new RecordingLedger();
+        var waitPlan = new WaitPlan();
+        plan(waitPlan, clock);
+        var graph = Graph(
+            [StartNode(), Node("a", ScriptBlock.Id), Node("w", WaitBlock.DefaultTypeId), Output()],
+            [Edge("e0", "start", "a", ("Name", "In")), Edge("e1", "a", "w", ("Out", "In")), ProjectionEdge("o1", "w", "out", "Doc", "Missing", "$.a[5]")]);
+        return new WaitWorld(CoreWorld.Custom(graph, Out(("Missing", PortValueType.Int)), state, [new WaitBlock(state, waitPlan, clock)], clock: clock), waitPlan, clock);
+    }
+
     public static WaitWorld Predicate(Action<WaitPlan, FakeTimeProvider>? plan = null, string condition = "expr:${value} > 5", TimeSpan? timeout = null) =>
         Root(plan ?? ((waits, _) => waits.Trigger("w", ["k"], timeout, new WorkflowWaitCheck(WaitBlock.PredicatePort.Name), """{"h":1}""")),
             node =>

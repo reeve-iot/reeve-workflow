@@ -103,8 +103,6 @@ public sealed partial class MachineLeafRunner
         var leaf = program.LeafOf(nodePath) ?? throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The run image says it waits at '{nodePath}', which is not a leaf of the program.");
         var policy = PolicyFor(program);
         var started = host.Clock.GetUtcNow();
-        var checks = waiting.Spec is RunImageWaitRecheck || waiting.Spec is RunImageWaitTrigger { Check: not null };
-
         if (delivery is not null)
         {
             var keys = waiting.Spec switch
@@ -122,11 +120,11 @@ public sealed partial class MachineLeafRunner
         {
             scope = await MachineLeafScope.CreateAsync(program, image, nodePath, host, services, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (Ordinary(ex, cancellationToken))
         {
             if (ex is MachineLeafContextException { Code: MachineLeafContextRules.BlockNotRegistered })
                 throw new MachineStepException(MachineRules.WaitBlockChanged, $"The run waits at '{nodePath}', and no block is registered under '{leaf.BlockTypeId}' any more.", ex);
-            return LookupFailed(waiting, delivery, checks, nodePath, ex);
+            return LookupFailed(waiting, delivery, due, nodePath, ex);
         }
 
         var plugin = scope.Factory.Create();
@@ -156,22 +154,20 @@ public sealed partial class MachineLeafRunner
         {
             return new WakeRanOut(started);
         }
-        catch (OperationCanceledException ex)
-        {
-            return checks
-                ? LookupFailed(waiting, delivery, checks, nodePath, ex)
-                : new LeafFailed(ErrorOf(ex, retryable: false));
-        }
     }
 
-    private MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, bool checks, MachineNodePath node, Exception ex)
+    private static MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, MachineDue? due, MachineNodePath node, Exception ex)
     {
-        if (checks && delivery is null && waiting.Spec is RunImageWaitRecheck)
-            return new WaitRechecked();
+        var checks = waiting.Spec is RunImageWaitRecheck || waiting.Spec is RunImageWaitTrigger { Check: not null };
         if (checks && delivery is not null)
             return null;
+        if (due == MachineDue.RecheckDue && waiting.Spec is RunImageWaitRecheck)
+            return new WaitRechecked();
         throw new MachineStepException(MachineRules.WakeLookupFailed, $"A host lookup failed while the wake of the wait at '{node}' was prepared: {ex.Message}", ex);
     }
+
+    private static bool Ordinary(Exception ex, CancellationToken cancellationToken) =>
+        ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested;
 
     private async Task<MachineInput?> WakeAsync(
         MachineProgram program, RunImage image, RunImageWaiting waiting, MachineLeafScope scope, IWorkflowBlockPlugin plugin, MachineDue? due,
@@ -249,7 +245,7 @@ public sealed partial class MachineLeafRunner
         {
             return new LeafFailed(FaultOf(ex.Code, ex.Category, ex.Message));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (Ordinary(ex, cancellationToken))
         {
             return new LeafFailed(ErrorOf(ex, retryable: false));
         }
@@ -286,7 +282,7 @@ public sealed partial class MachineLeafRunner
             if (node.HelperPaths.Count > 0)
                 helperValues = await host.HelperResolver.ReadAsync(node.HelperPaths, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (Ordinary(ex, cancellationToken))
         {
             throw new WorkflowResumedFaultException(WorkflowErrorCodes.ExpressionRuntimeError, null,
                 $"Reading helper values for resumed node '{node.NodeId}' failed: {ex.Message}");
@@ -320,7 +316,7 @@ public sealed partial class MachineLeafRunner
                 written = PersistedValueCodec.WriteVariables(admitted, node.ScopeVariables.GetValueOrDefault(input) ?? new Dictionary<string, ClosedPortType>())
                     .ToDictionary(pair => pair.Key, pair => (object?)pair.Value);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (Ordinary(ex, cancellationToken))
             {
                 return new CheckAnswer(null, null);
             }
@@ -332,7 +328,7 @@ public sealed partial class MachineLeafRunner
             if (condition.Tree.HelperPaths.Count > 0)
                 helperValues = await host.HelperResolver.ReadAsync(condition.Tree.HelperPaths, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (Ordinary(ex, cancellationToken))
         {
             return new CheckAnswer(null, new LeafFailed(FaultOf(
                 WorkflowErrorCodes.ExpressionRuntimeError, null, $"Reading helper values for the parked candidate failed: {ex.GetType().Name}: {ex.Message}")));
@@ -343,7 +339,7 @@ public sealed partial class MachineLeafRunner
         {
             answer = scope.Expressions.For(node, helperValues, scope.Previous).Evaluate(input, admitted);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (Ordinary(ex, cancellationToken))
         {
             var code = WorkflowFailureCoding.Of(ex);
             return new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, code.Category, ex.Message)));

@@ -104,26 +104,39 @@ public static class RunImageSerializer
         if (image.Trigger is { } trigger && (trigger.Terms is null || trigger.Envelope.ValueKind != JsonValueKind.Object))
             Malformed("the trigger holds no envelope object or no terms");
         Entries(image.PinnedVersions, "pinned version");
-        Entries(image.Frames, "frame");
-        Entries(image.Handlers, "handler");
-        Entries(image.LiveValues, "live value");
-        Entries(image.Skipped, "skipped node");
         Entries(image.LeafStates, "leaf state");
         Entries(image.Noted, "noted line");
-        foreach (var handler in image.Handlers)
+        if (image.Clock.SegmentFirstAttempt < 1 || image.Clock.SegmentFirstAttempt > image.Clock.Attempt)
+            Malformed("the segment's first attempt is outside the run's attempts");
+        var held = new List<Held> { new(image.Frames, image.Handlers, image.LiveValues, image.Skipped, string.Empty) };
+        if (image.Restart is { } restart)
         {
-            if (handler.Node is null || handler.CatchResult is RunImageCatchFailed { Error: null })
-                Malformed("a handler holds no node or an empty catch error");
+            if (image.Run is null || image.Run.MaxAttempts <= 1)
+                Malformed("a restart point exists in a run that has no run retry");
+            held.Add(new(restart.Frames, restart.Handlers, restart.LiveValues, restart.Skipped, "restart "));
         }
 
-        foreach (var frame in image.Frames.OfType<RunImageLoopFrame>())
+        foreach (var list in held)
         {
-            if (frame.Collected is null || frame.Collected.Values.Any(list => list is null))
-                Malformed("a loop frame holds null collected outputs");
+            Entries(list.Frames, $"{list.Prefix}frame");
+            Entries(list.Handlers, $"{list.Prefix}handler");
+            Entries(list.LiveValues, $"{list.Prefix}live value");
+            Entries(list.Skipped, $"{list.Prefix}skipped node");
+            foreach (var handler in list.Handlers)
+            {
+                if (handler.Node is null || handler.CatchResult is RunImageCatchFailed { Error: null })
+                    Malformed($"a {list.Prefix}handler holds no node or an empty catch error");
+            }
+
+            foreach (var frame in list.Frames.OfType<RunImageLoopFrame>())
+            {
+                if (frame.Collected is null || frame.Collected.Values.Any(values => values is null))
+                    Malformed($"a {list.Prefix}loop frame holds null collected outputs");
+            }
         }
 
-        var nodes = image.Frames.Select(frame => frame.Node).Concat(image.Handlers.Select(handler => handler.Node))
-            .Concat(image.LiveValues.Select(value => value.Node)).Concat(image.Skipped)
+        var nodes = held.SelectMany(list => list.Frames.Select(frame => frame.Node).Concat(list.Handlers.Select(handler => handler.Node))
+                .Concat(list.LiveValues.Select(value => value.Node)).Concat(list.Skipped))
             .Concat(image.LeafStates.Select(state => state.Node));
         if (image.Pending is RunImageStarted started)
             nodes = nodes.Append(started.Node);
@@ -136,19 +149,6 @@ public static class RunImageSerializer
             nodes = nodes.Append(waiting.Node);
         }
 
-        if (image.Restart is { } restart)
-        {
-            if (image.Run is null || image.Run.MaxAttempts <= 1)
-                Malformed("a restart point exists in a run that has no run retry");
-            if (image.Clock.SegmentFirstAttempt < 1 || image.Clock.SegmentFirstAttempt > image.Clock.Attempt)
-                Malformed("the segment's first attempt is outside the run's attempts");
-            Entries(restart.Frames, "restart frame");
-            Entries(restart.Handlers, "restart handler");
-            Entries(restart.LiveValues, "restart live value");
-            Entries(restart.Skipped, "restart skipped node");
-            nodes = nodes.Concat(restart.Frames.Select(frame => frame.Node)).Concat(restart.Handlers.Select(handler => handler.Node))
-                .Concat(restart.LiveValues.Select(value => value.Node)).Concat(restart.Skipped);
-        }
         foreach (var node in nodes)
         {
             if (node is null || node.Segments is null || node.Segments.Any(segment => segment is null))
@@ -157,13 +157,20 @@ public static class RunImageSerializer
         }
 
         Unique(image.PinnedVersions, version => version, "pinned version");
-        Unique(image.LiveValues, value => value.Key, "live value");
-        Unique(image.Skipped, node => node.ToMachine(), "skipped node");
         Unique(image.LeafStates, state => state.Node.ToMachine(), "leaf state");
         Unique(image.Noted, line => line, "noted line");
-        Unique(image.Handlers, handler => handler.Node.ToMachine(), "handler");
-        Unique(image.Frames, frame => (frame.GetType(), frame.Node.ToMachine()), "frame");
+        foreach (var list in held)
+        {
+            Unique(list.LiveValues, value => value.Key, $"{list.Prefix}live value");
+            Unique(list.Skipped, node => node.ToMachine(), $"{list.Prefix}skipped node");
+            Unique(list.Handlers, handler => handler.Node.ToMachine(), $"{list.Prefix}handler");
+            Unique(list.Frames, frame => (frame.GetType(), frame.Node.ToMachine()), $"{list.Prefix}frame");
+        }
     }
+
+    private sealed record Held(
+        IReadOnlyList<RunImageFrame> Frames, IReadOnlyList<RunImageHandler> Handlers, IReadOnlyList<RunImageLiveValue> LiveValues,
+        IReadOnlyList<RunImageNodePath> Skipped, string Prefix);
 
     private static void Entries<T>(IEnumerable<T>? entries, string what)
     {
@@ -194,18 +201,10 @@ public static class RunImageSerializer
         Skipped = [.. image.Skipped.OrderBy(node => node.ToMachine())],
         LeafStates = [.. image.LeafStates.OrderBy(state => state.Node.ToMachine())],
         Frames = [.. image.Frames.Select(NormalisedFrame)],
-        Pending = image.Pending is RunImageWaiting waiting ? waiting with { Spec = SortedKeys(waiting.Spec) } : image.Pending,
         Restart = image.Restart is { } restart
             ? restart with { Frames = [.. restart.Frames.Select(NormalisedFrame)], LiveValues = [.. restart.LiveValues.OrderBy(value => value.Key)], Skipped = [.. restart.Skipped.OrderBy(node => node.ToMachine())] }
             : null,
         Noted = [.. image.Noted.Order(StringComparer.Ordinal)],
-    };
-
-    private static RunImageWaitSpec SortedKeys(RunImageWaitSpec spec) => spec switch
-    {
-        RunImageWaitTrigger trigger => trigger with { Keys = [.. trigger.Keys.Order(StringComparer.Ordinal)] },
-        RunImageWaitRecheck recheck => recheck with { Keys = [.. recheck.Keys.Order(StringComparer.Ordinal)] },
-        _ => spec,
     };
 
     private static RunImageFrame NormalisedFrame(RunImageFrame frame) => frame is RunImageLoopFrame loop

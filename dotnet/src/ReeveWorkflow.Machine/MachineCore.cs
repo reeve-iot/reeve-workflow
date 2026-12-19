@@ -110,8 +110,7 @@ public static class MachineCore
     private static MachineAction Waiting(MachineProgram program, RunImage image, RunImageWaiting waiting, DateTimeOffset now)
     {
         var node = waiting.Node.ToMachine();
-        var block = (program.LeafOf(node) ?? throw new MachineStepException(
-            MachineRules.ImagePendingMismatch, $"The run image says it waits at '{node}', which is not a leaf of the program.")).BlockTypeId;
+        var block = program.LeafOf(node)!.BlockTypeId;
         var timeoutAt = RunImageWaitRules.TimeoutOf(waiting.Spec) is { } timeout ? waiting.Since + timeout : (DateTimeOffset?)null;
         if (timeoutAt is { } expired && now >= expired)
             return new ResumeLeaf(node, block, MachineDue.TimedOut);

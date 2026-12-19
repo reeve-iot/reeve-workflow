@@ -145,8 +145,18 @@ public sealed partial class MachineLeafRunner
             if (plugin is IWorkflowLeafWaits waits)
             {
                 var answer = await waits.ExecuteOrWaitAsync(inputs.Bound, context, linked.Token).ConfigureAwait(false);
-                outputs = answer is WorkflowLeafDone done ? done.Outputs : new Dictionary<string, object?>();
-                wait = (answer as WorkflowLeafWaits)?.Wait;
+                switch (answer)
+                {
+                    case WorkflowLeafDone done:
+                        outputs = done.Outputs ?? throw new InvalidOperationException($"Block '{node.Shape.BlockTypeId}' answered done without outputs.");
+                        break;
+                    case WorkflowLeafWaits { Wait: not null } parks:
+                        outputs = new Dictionary<string, object?>();
+                        wait = parks.Wait;
+                        break;
+                    default:
+                        throw new InvalidOperationException($"Block '{node.Shape.BlockTypeId}' answered ExecuteOrWaitAsync with {(answer is null ? "nothing" : "an answer that neither completes nor waits")}.");
+                }
             }
             else
             {

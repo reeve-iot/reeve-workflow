@@ -42,9 +42,7 @@ internal sealed partial class MachineTransition
     {
         if (Image.Pending is not RunImageWaiting waiting)
             throw NotExpected(woken);
-        if (TimeoutDue(waiting))
-            throw new MachineStepException(MachineRules.WaitAlreadyTimedOut,
-                $"The wait at '{leaf.Node}' ran out at {waiting.Since + RunImageWaitRules.TimeoutOf(waiting.Spec)!.Value:O}, so a wake at {now:O} is too late. Apply its timeout.");
+        RefuseLate(leaf, waiting);
         switch (woken.Cause, waiting.Spec)
         {
             case (MachineWakeCause.Trigger, RunImageWaitTrigger { Check: null }):
@@ -73,6 +71,13 @@ internal sealed partial class MachineTransition
         Woke(leaf, waiting, woken.Outputs, woken.Cause);
     }
 
+    private void RefuseLate(MachineLeaf leaf, RunImageWaiting waiting)
+    {
+        if (TimeoutDue(waiting))
+            throw new MachineStepException(MachineRules.WaitAlreadyTimedOut,
+                $"The wait at '{leaf.Node}' ran out at {waiting.Since + RunImageWaitRules.TimeoutOf(waiting.Spec)!.Value:O}, so an answer at {now:O} is too late. Apply its timeout.");
+    }
+
     private void WaitTimeOut(MachineLeaf leaf, WaitTimedOut timedOut)
     {
         if (Image.Pending is not RunImageWaiting waiting || RunImageWaitRules.TimeoutOf(waiting.Spec) is not { } timeout)
@@ -98,6 +103,8 @@ internal sealed partial class MachineTransition
         if (!RunImageWaitRules.IsParked(Image.Pending) || Image.Pending is not RunImageWaiting waiting)
             throw NotExpected(ranOut);
         EndWait(waiting, ranOut.StartedAt);
+        if (RestartsAtWake(waiting))
+            TakeRestartPoint();
         if (DeadlineReached)
         {
             TimedOut();
@@ -116,18 +123,10 @@ internal sealed partial class MachineTransition
 
     private void Woke(MachineLeaf leaf, RunImageWaiting waiting, RunImageCanonicalValues outputs, MachineWakeCause cause)
     {
-        var parked = RunImageWaitRules.IsParked(waiting);
+        var restartHere = RestartsAtWake(waiting);
         EndWait(waiting, now);
         events.Add(new NodeWoke(now, Attempt, Dyn(leaf.Node), cause));
-        Complete(leaf, outputs, ObservedOf(waiting));
-        if (parked && Image.Ending is null && Image.Run.MaxAttempts > 1)
-        {
-            Image = Image with
-            {
-                Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, Image.LiveValues, Image.Skipped),
-                Clock = Image.Clock with { SegmentFirstAttempt = Attempt },
-            };
-        }
+        Complete(leaf, outputs, ObservedOf(waiting), restartHere);
     }
 
     private void EndWait(RunImageWaiting waiting, DateTimeOffset instant)

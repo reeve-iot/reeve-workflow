@@ -133,15 +133,7 @@ public static class RunImageValues
         var result = new Dictionary<MachineValueKey, object?>();
         foreach (var byNode in image.LiveValues.GroupBy(value => value.Node.ToMachine()))
         {
-            var schema = program.SchemaOf(byNode.Key)
-                ?? throw new RunImageException(RunImageRules.LiveValueUnknown, byNode.Key, null,
-                    $"The run image holds a value of node '{byNode.Key}', which the program does not write. Discard the image and start the run again.");
-            if (byNode.FirstOrDefault(value => !schema.Admits(value.Output)) is { } unknown)
-                throw new RunImageException(RunImageRules.LiveValueUnknown, byNode.Key, unknown.Output,
-                    $"The run image holds output '{unknown.Output}' of node '{byNode.Key}', which the node does not write. Discard the image and start the run again.");
-            if (byNode.GroupBy(value => value.Output, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1) is { } repeated)
-                throw new RunImageException(RunImageRules.FormatUnknown,
-                    $"The run image holds output '{repeated.Key}' of node '{byNode.Key}' twice. Discard the image and start the run again.");
+            var schema = CheckKnown(program, byNode.Key, byNode);
             var read = ReadOutputs(schema, byNode.ToDictionary(value => value.Output, value => value.Value), byNode.Key);
             foreach (var (port, typed) in read)
                 result[new MachineValueKey(byNode.Key, port)] = typed;
@@ -269,6 +261,26 @@ public static class RunImageValues
             throw new RunImageException(RunImageRules.ValueUnreadable, at, ex.Port,
                 $"A value of the run image does not read as its port type: {ex.Message}. Discard the image and start the run again.", ex);
         }
+    }
+
+    internal static void CheckKnown(RunImage image, MachineProgram program)
+    {
+        foreach (var byNode in image.LiveValues.GroupBy(value => value.Node.ToMachine()))
+            CheckKnown(program, byNode.Key, byNode);
+    }
+
+    private static MachineValueSchema CheckKnown(MachineProgram program, MachineNodePath node, IEnumerable<RunImageLiveValue> values)
+    {
+        var schema = program.SchemaOf(node)
+            ?? throw new RunImageException(RunImageRules.LiveValueUnknown, node, null,
+                $"The run image holds a value of node '{node}', which the program does not write. Discard the image and start the run again.");
+        if (values.FirstOrDefault(value => !schema.Admits(value.Output)) is { } unknown)
+            throw new RunImageException(RunImageRules.LiveValueUnknown, node, unknown.Output,
+                $"The run image holds output '{unknown.Output}' of node '{node}', which the node does not write. Discard the image and start the run again.");
+        if (values.GroupBy(value => value.Output, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1) is { } repeated)
+            throw new RunImageException(RunImageRules.FormatUnknown,
+                $"The run image holds output '{repeated.Key}' of node '{node}' twice. Discard the image and start the run again.");
+        return schema;
     }
 
     internal static IReadOnlyDictionary<string, object?> ReadNode(RunImage image, MachineProgram program, MachineNodePath node)

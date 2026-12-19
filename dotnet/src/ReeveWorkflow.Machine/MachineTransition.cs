@@ -113,16 +113,12 @@ internal sealed partial class MachineTransition
             case LeafFailed failed:
                 if (Image.Pending is RunImageWaiting failedWait)
                 {
+                    if (failedWait.Spec is RunImageWaitSleep)
+                        throw NotExpected(failed);
+                    RefuseLate(leaf, failedWait);
                     EndWait(failedWait, now);
-                    if (RunImageWaitRules.IsParked(failedWait) && Image.Run.MaxAttempts > 1)
-                    {
-                        Image = Image with
-                        {
-                            Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, Image.LiveValues, Image.Skipped),
-                            Clock = Image.Clock with { SegmentFirstAttempt = Attempt },
-                        };
-                    }
-
+                    if (RestartsAtWake(failedWait))
+                        TakeRestartPoint();
                     Fail(leaf, failed.Error, failed.ObservedInputs ?? ObservedOf(failedWait));
                     break;
                 }
@@ -206,6 +202,7 @@ internal sealed partial class MachineTransition
             CheckFramesOnly(program, point);
             CheckHandlers(program, point);
             RunImageValues.Verify(point, program);
+            RunImageValues.CheckKnown(point, program);
         }
     }
 
@@ -356,7 +353,19 @@ internal sealed partial class MachineTransition
     private DateTimeOffset StartedAtOf(MachineLeaf leaf) =>
         StateOf(leaf.Node)?.StartedAt ?? (Image.Pending as RunImageStarted)?.At ?? now;
 
-    private void Complete(MachineLeaf leaf, RunImageCanonicalValues outputs, IReadOnlyDictionary<string, object?>? inputs)
+    private bool RestartsAtWake(RunImageWaiting waiting) =>
+        RunImageWaitRules.IsParked(waiting) && Image.Run.MaxAttempts > 1;
+
+    private void TakeRestartPoint()
+    {
+        Image = Image with
+        {
+            Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, Image.LiveValues, Image.Skipped),
+            Clock = Image.Clock with { SegmentFirstAttempt = Attempt },
+        };
+    }
+
+    private void Complete(MachineLeaf leaf, RunImageCanonicalValues outputs, IReadOnlyDictionary<string, object?>? inputs, bool restartHere = false)
     {
         if (leaf.Evaluates)
         {
@@ -374,7 +383,7 @@ internal sealed partial class MachineTransition
         var startedAt = StartedAtOf(leaf);
         events.Add(new NodeFinished(now, Attempt, Dyn(leaf.Node), leaf.BlockTypeId, WorkflowExecutionStepStatus.Succeeded, startedAt, now,
             Milliseconds(startedAt), inputs, outputs.Json, null));
-        Keep(leaf.Node, outputs.Json, leaf.ContinueAt);
+        Keep(leaf.Node, outputs.Json, leaf.ContinueAt, restartHere);
     }
 
     private long Milliseconds(DateTimeOffset startedAt) => (long)(now - startedAt).TotalMilliseconds;
@@ -391,7 +400,7 @@ internal sealed partial class MachineTransition
         };
     }
 
-    private void Keep(MachineNodePath path, IReadOnlyDictionary<string, JsonElement> outputs, int? continueAt)
+    private void Keep(MachineNodePath path, IReadOnlyDictionary<string, JsonElement> outputs, int? continueAt, bool restartHere = false)
     {
         Write(path, outputs);
         Image = Image with
@@ -400,6 +409,8 @@ internal sealed partial class MachineTransition
             Pending = new RunImageNotPending(),
             Ip = continueAt ?? Image.Ip + 1,
         };
+        if (restartHere)
+            TakeRestartPoint();
         Settle();
     }
 
