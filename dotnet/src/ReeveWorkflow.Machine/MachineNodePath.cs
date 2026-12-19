@@ -84,6 +84,8 @@ public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<M
 
     internal MachineNodePath InputsOf() => new([.. segments, new MachineNodeSegment(InputsId, null)]);
 
+    internal MachineNodePath ResultOf(MachineTryPart part) => new([.. segments, new MachineNodeSegment("$result." + part, null)]);
+
     internal MachineNodePath Child(string nodeId, string branch) => new([.. segments, new MachineNodeSegment(nodeId, branch)]);
 
     internal bool IsInBodyOf(MachineNodePath container)

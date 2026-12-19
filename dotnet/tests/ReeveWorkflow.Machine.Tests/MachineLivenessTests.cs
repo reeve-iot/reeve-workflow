@@ -142,22 +142,32 @@ public class MachineLivenessTests
         compute.Should().Throw<InvalidOperationException>().WithMessage("*outside the program*");
     }
 
-    public static TheoryData<string> RefusedKinds() => new() { "try-enter", "try-exit" };
+    public static TheoryData<string> Malformed() => new() { "exit without enter", "parts out of order", "stray exit" };
 
     [Theory]
-    [MemberData(nameof(RefusedKinds))]
-    public void Control_flow_liveness_does_not_model_yet_is_refused_by_name(string kind)
+    [MemberData(nameof(Malformed))]
+    public void A_try_layout_that_is_not_a_handler_is_refused_by_name(string kind)
     {
-        var node = MachineNodePath.Of("x");
-        MachineInstruction refused = kind switch
+        var program = Core.TryPrograms.Of("try: Try completes, Catch is skipped and Finally runs").World().Program;
+        var instructions = program.Instructions.ToList();
+        var enter = instructions.FindIndex(instruction => instruction is MachineTryEnter { Part: MachineTryPart.Try });
+        var catchEnter = instructions.FindIndex(instruction => instruction is MachineTryEnter { Part: MachineTryPart.Catch });
+        var finallyEnter = instructions.FindIndex(instruction => instruction is MachineTryEnter { Part: MachineTryPart.Finally });
+        switch (kind)
         {
-            "try-enter" => new MachineTryEnter(node, 1, 1),
-            _ => new MachineTryExit(node),
-        };
-        MachineInstruction[] instructions = [refused, new MachineEnd([], [])];
+            case "exit without enter":
+                instructions[enter] = new MachineJump(enter + 1);
+                break;
+            case "parts out of order":
+                (instructions[catchEnter], instructions[finallyEnter]) = (instructions[finallyEnter], instructions[catchEnter]);
+                break;
+            default:
+                instructions.Add(instructions.First(instruction => instruction is MachineTryExit { Part: MachineTryPart.Try }));
+                break;
+        }
 
         var compute = () => MachineLivenessAnalysis.Compute(instructions);
 
-        compute.Should().Throw<MachineLoweringException>().Which.Code.Should().Be(MachineLoweringRules.LivenessNotModelled);
+        compute.Should().Throw<MachineLoweringException>().Which.Code.Should().Be(MachineLoweringRules.TryLayoutMalformed);
     }
 }

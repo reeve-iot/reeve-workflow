@@ -289,15 +289,15 @@ public sealed class MachineCoreReviewTests
     }
 
     [Fact]
-    public void Start_refuses_a_program_that_holds_an_instruction_the_machine_does_not_execute()
+    public void A_program_that_holds_a_try_exit_with_no_enter_is_refused_by_name_when_it_is_built()
     {
         var world = Chain(["a"]);
-        var instructions = new MachineInstruction[] { world.Program.Instructions[0], new MachineTryExit(MachineNodePath.Of("a")), world.Program.Instructions[1] };
-        var program = new MachineProgram(world.Program.Versions, instructions, instructions.Select(_ => new MachineLiveness([], [])).ToList());
+        var stray = TryPrograms.Of("try: Try completes, Catch is skipped and Finally runs").World().Program.Instructions.OfType<MachineTryExit>().First();
+        var instructions = new MachineInstruction[] { world.Program.Instructions[0], stray, world.Program.Instructions[1] };
 
-        var start = () => MachineCore.Start(program, world.Policy, world.Begin(), Start);
+        var build = () => new MachineProgram(world.Program.Versions, instructions, instructions.Select(_ => new MachineLiveness([], [])).ToList());
 
-        start.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InstructionNotExecutable);
+        build.Should().Throw<MachineLoweringException>().Which.Code.Should().Be(MachineLoweringRules.TryLayoutMalformed);
     }
 
     [Fact]

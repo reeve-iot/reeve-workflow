@@ -51,6 +51,9 @@ public static class MachineRules
     /// <summary>The frames of the image are not the containers the instruction pointer is inside.</summary>
     public const string ImageFrameMismatch = "machine_image_frame_mismatch";
 
+    /// <summary>The run image's active handlers are not the TryCatch nodes around its instruction pointer, or a handler's phase or slots do not fit where the instruction pointer is.</summary>
+    public const string ImageHandlerMismatch = "machine_image_handler_mismatch";
+
     /// <summary>A region was reported past its deadline before it.</summary>
     public const string RegionDeadlineNotDue = "machine_region_deadline_not_due";
 

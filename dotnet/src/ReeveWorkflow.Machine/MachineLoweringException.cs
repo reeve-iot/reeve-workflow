@@ -6,7 +6,7 @@ namespace ReeveWorkflow.Machine;
 [Experimental("RWMACHINE001")]
 public static class MachineLoweringRules
 {
-    /// <summary>A node holds sub-canvases and is not IfElse, IfPresent, WhileLoop, ForLoop or IterateOver, so the machine does not lower it.</summary>
+    /// <summary>A node holds sub-canvases and is not IfElse, IfPresent, WhileLoop, ForLoop, IterateOver or TryCatch, so the machine does not lower it.</summary>
     public const string ContainerNotLowered = "machine-container-not-lowered";
 
     /// <summary>A node calls another workflow, which the machine will flatten into its caller but does not link yet.</summary>
@@ -24,8 +24,8 @@ public static class MachineLoweringRules
     /// <summary>A node id starts with the character the machine reserves for the inputs of a container.</summary>
     public const string NodeIdReserved = "machine-node-id-reserved";
 
-    /// <summary>The program holds an instruction whose control flow liveness does not model yet.</summary>
-    public const string LivenessNotModelled = "machine-liveness-not-modelled";
+    /// <summary>The program's try instructions do not form handlers: an exit with no enter, or the parts out of order.</summary>
+    public const string TryLayoutMalformed = "machine-try-layout-malformed";
 }
 
 /// <summary>A compiled workflow the machine refuses to lower. <see cref="Code"/> is one of <see cref="MachineLoweringRules"/>;

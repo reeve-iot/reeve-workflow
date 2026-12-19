@@ -43,6 +43,16 @@ public enum MachineContainerKind
     WhileLoop,
     ForLoop,
     IterateOver,
+    TryCatch,
+}
+
+/// <summary>The part of a TryCatch node an instruction belongs to.</summary>
+[Experimental("RWMACHINE001")]
+public enum MachineTryPart
+{
+    Try,
+    Catch,
+    Finally,
 }
 
 /// <summary>Where a leaf's node sits: the canvas it belongs to, and, for a node of a sub-canvas, the node that holds the canvas's parameters.</summary>
@@ -333,38 +343,77 @@ public sealed record MachineBranchExit : MachineInstruction
     internal override string Kind => "branch-exit";
 }
 
-/// <summary>Declared for Try: opens a handler whose catch and finally code start at the given indices. Lowering does not
-/// emit it yet.</summary>
+/// <summary>Enters one part of a TryCatch node. The Try part also opens the handler of the node: it clears the results of an earlier attempt, pushes the handler and records where
+/// Catch and Finally start and where the handler ends (the handler table). The Catch part enters the Catch body with the six fields of the caught error, and the Finally part enters the Finally body.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record MachineTryEnter : MachineInstruction
 {
-    internal MachineTryEnter(MachineNodePath node, int catchTarget, int finallyTarget)
+    internal MachineTryEnter(MachineNodePath node, MachineTryPart part, MachineBody body, int catchTarget, int finallyTarget, int exitIndex)
     {
         Node = node;
+        Part = part;
+        Body = body;
         CatchTarget = catchTarget;
         FinallyTarget = finallyTarget;
+        ExitIndex = exitIndex;
+        Writes = part == MachineTryPart.Try
+            ? [.. body.InputNodes, node.ResultOf(MachineTryPart.Try), node.ResultOf(MachineTryPart.Catch)]
+            : [.. body.InputNodes];
     }
 
     public override MachineNodePath Node { get; }
+
+    public MachineTryPart Part { get; }
+
+    public MachineBody Body { get; }
 
     public int CatchTarget { get; }
 
     public int FinallyTarget { get; }
 
-    public override IReadOnlyList<int> Targets => [CatchTarget, FinallyTarget];
+    public int ExitIndex { get; }
+
+    public override IReadOnlyList<MachineValueKey> Reads => [new MachineValueKey(Node.InputsOf(), null)];
+
+    public override IReadOnlyList<MachineNodePath> Writes { get; }
+
+    public override IReadOnlyList<int> Targets => Part == MachineTryPart.Try ? [CatchTarget, FinallyTarget] : [];
 
     internal override string Kind => "try-enter";
+
+    internal override IEnumerable<(MachineNodePath Path, MachineValueSchema Schema)> Schemas => Body.InputSchemas;
 }
 
-/// <summary>Declared for Try: closes the handler of the node. Lowering does not emit it yet.</summary>
+/// <summary>Ends one part of a TryCatch node. The Try and Catch parts keep the body's result for the end of the handler. The Finally part computes Finally's result, concludes the handler
+/// (the verdict over the Try error, the Catch outcome and Finally's own outcome), pops it and writes the node's merged outputs.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record MachineTryExit : MachineInstruction
 {
-    internal MachineTryExit(MachineNodePath node) => Node = node;
+    internal MachineTryExit(MachineNodePath node, MachineTryPart part, MachineBody body)
+    {
+        Node = node;
+        Part = part;
+        Body = body;
+        Writes = part == MachineTryPart.Finally ? [node] : [node.ResultOf(part)];
+        Reads = part == MachineTryPart.Finally
+            ? [.. body.ResultReads, new MachineValueKey(node.ResultOf(MachineTryPart.Try), null), new MachineValueKey(node.ResultOf(MachineTryPart.Catch), null), new MachineValueKey(node.InputsOf(), null)]
+            : body.ResultReads;
+    }
 
     public override MachineNodePath Node { get; }
 
+    public MachineTryPart Part { get; }
+
+    public MachineBody Body { get; }
+
+    public override IReadOnlyList<MachineValueKey> Reads { get; }
+
+    public override IReadOnlyList<MachineNodePath> Writes { get; }
+
     internal override string Kind => "try-exit";
+
+    internal override IEnumerable<(MachineNodePath Path, MachineValueSchema Schema)> Schemas =>
+        Part == MachineTryPart.Finally ? [] : [(Node.ResultOf(Part), MachineValueSchema.OfCall(Body))];
 }
 
 /// <summary>Opens the region of a container node: its frame, its deadline and its retry. A retried region restarts here. <see cref="ExitIndex"/> is the region's <see cref="MachineRegionExit"/>

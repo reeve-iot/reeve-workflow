@@ -15,7 +15,7 @@ internal static class M4Programs
 
     public const string CancelledBackoff = "the deadline during a retry backoff";
 
-    public static IEnumerable<string> Comparable => Table.Keys.Where(name => name != CancelledBackoff && !ContainerPrograms.NotComparable.Contains(name));
+    public static IEnumerable<string> Comparable => Table.Keys.Where(name => name != CancelledBackoff && !ContainerPrograms.NotComparable.Contains(name) && !TryPrograms.NotComparable.Contains(name));
 
 
     internal const string CancelName = "block-cancellation-follows-the-error-policy";
@@ -59,7 +59,7 @@ internal static class M4Programs
             new(SuspendName, MachineDifferenceFacet.Log, SuspendReason, [],
                 ["attempt 1: b|Info|Block 'Script' requested suspension."], "b"),
         ],
-        _ => LibraryPrograms.Intended(name),
+        _ => TryPrograms.Intended(name),
     };
 
     public static MachineScenario Of(string name)
@@ -237,6 +237,7 @@ internal static class M4Programs
         });
         LibraryPrograms.AddTo(table);
         ContainerPrograms.AddTo(table);
+        TryPrograms.AddTo(table);
         return table;
     }
 }

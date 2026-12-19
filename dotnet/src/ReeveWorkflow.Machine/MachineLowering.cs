@@ -6,7 +6,7 @@ using ReeveWorkflow.Core.Model;
 namespace ReeveWorkflow.Machine;
 
 /// <summary>Lowers a compiled workflow to a <see cref="MachineProgram"/>. A canvas becomes one leaf per node the 1.x walk runs, in its order, followed by an end that builds the run's outputs.
-/// An IfElse, IfPresent, WhileLoop, ForLoop or IterateOver node becomes the span of an evaluation leaf, a region, the control of its kind and its bodies, lowered in place at any depth.</summary>
+/// An IfElse, IfPresent, WhileLoop, ForLoop, IterateOver or TryCatch node becomes the span of an evaluation leaf, a region, the control of its kind and its bodies, lowered in place at any depth.</summary>
 [Experimental("RWMACHINE001")]
 public static class MachineLowering
 {
@@ -17,6 +17,7 @@ public static class MachineLowering
         ["WhileLoop"] = (MachineContainerKind.WhileLoop, ["Body"]),
         ["ForLoop"] = (MachineContainerKind.ForLoop, ["Body"]),
         ["IterateOver"] = (MachineContainerKind.IterateOver, ["Body"]),
+        ["TryCatch"] = (MachineContainerKind.TryCatch, ["Try", "Catch", "Finally"]),
     };
 
     /// <summary>Lowers <paramref name="program"/>, which compiled <paramref name="verdict"/>'s version of the workflow.</summary>
@@ -140,7 +141,7 @@ public static class MachineLowering
             if (!Containers.TryGetValue(node.Shape.BlockTypeId, out var known))
             {
                 throw new MachineLoweringException(MachineLoweringRules.ContainerNotLowered, path,
-                    $"Node '{node.NodeId}' (block '{node.Shape.BlockTypeId}') holds sub-canvases, and the machine core lowers IfElse, IfPresent, WhileLoop, ForLoop and IterateOver only. "
+                    $"Node '{node.NodeId}' (block '{node.Shape.BlockTypeId}') holds sub-canvases, and the machine core lowers IfElse, IfPresent, WhileLoop, ForLoop, IterateOver and TryCatch only. "
                     + "Run this workflow with the 1.x executor.");
             }
 
@@ -176,6 +177,36 @@ public static class MachineLowering
                         path, new MachineValueKey(path.InputsOf(), isIf ? "Condition" : "Value"),
                         isIf ? MachineJumpTest.IsTrue : MachineJumpTest.IsPresent, second);
                     Instructions[jump] = new MachineJump(exit);
+                    Close(node, path, reads, downstream, context, evaluate, enter, exit);
+                    break;
+                }
+
+                case MachineContainerKind.TryCatch:
+                {
+                    var tryBody = BodyOf(walk, node, path, "Try", context, ancestors);
+                    var catchBody = BodyOf(walk, node, path, "Catch", context, ancestors);
+                    var finallyBody = BodyOf(walk, node, path, "Finally", context, ancestors);
+                    written.Add(path.ResultOf(MachineTryPart.Try));
+                    written.Add(path.ResultOf(MachineTryPart.Catch));
+                    var tryEnter = Instructions.Count;
+                    Instructions.Add(null!);
+                    Canvas(walk.Child(node.NodeId, "Try")!, tryBody.Context, inner);
+                    Instructions.Add(new MachineTryExit(path, MachineTryPart.Try, tryBody));
+                    var jump = Instructions.Count;
+                    Instructions.Add(null!);
+                    var catchEnter = Instructions.Count;
+                    Instructions.Add(new MachineTryEnter(path, MachineTryPart.Catch, catchBody, -1, -1, -1));
+                    Canvas(walk.Child(node.NodeId, "Catch")!, catchBody.Context, inner);
+                    Instructions.Add(new MachineTryExit(path, MachineTryPart.Catch, catchBody));
+                    var finallyEnter = Instructions.Count;
+                    Instructions.Add(new MachineTryEnter(path, MachineTryPart.Finally, finallyBody, -1, -1, -1));
+                    Canvas(walk.Child(node.NodeId, "Finally")!, finallyBody.Context, inner);
+                    var tryExit = Instructions.Count;
+                    Instructions.Add(new MachineTryExit(path, MachineTryPart.Finally, finallyBody));
+                    var exit = Instructions.Count;
+                    Instructions.Add(new MachineRegionExit(path));
+                    Instructions[tryEnter] = new MachineTryEnter(path, MachineTryPart.Try, tryBody, catchEnter, finallyEnter, tryExit);
+                    Instructions[jump] = new MachineJump(finallyEnter);
                     Close(node, path, reads, downstream, context, evaluate, enter, exit);
                     break;
                 }

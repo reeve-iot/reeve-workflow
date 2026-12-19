@@ -1,5 +1,6 @@
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Execution;
 
 namespace ReeveWorkflow.Machine;
 
@@ -24,6 +25,9 @@ internal sealed class MachineValueSchema
 
     public static MachineValueSchema OpenInputsOf(CompiledNode node) =>
         new(true, node.InputTypes.ToDictionary(entry => entry.Key, entry => (ClosedPortType?)entry.Value, StringComparer.Ordinal));
+
+    public static MachineValueSchema OfCall(MachineBody body) =>
+        new(false, PersistedValueCodec.CallTypes(body.ContainerNode, body.Branch, body.Canvas));
 
     public static MachineValueSchema OfCanvasInputs(CompiledCanvas canvas) =>
         new(false, new Dictionary<string, ClosedPortType?>(canvas.InputTypes, StringComparer.Ordinal));

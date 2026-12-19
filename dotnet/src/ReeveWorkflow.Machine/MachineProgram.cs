@@ -23,6 +23,8 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
     private readonly Dictionary<MachineNodePath, int> regionEnters = [];
     private readonly Dictionary<MachineNodePath, int> loopEnters = [];
     private readonly IReadOnlyList<(MachineNodePath Path, bool Loop)>[] frames;
+    private readonly IReadOnlyList<MachineTrySpan> trySpans;
+    private readonly Dictionary<MachineNodePath, MachineTrySpan> tryByNode;
 
     internal MachineProgram(
         IReadOnlyList<MachineProgramVersion> versions, IReadOnlyList<MachineInstruction> instructions,
@@ -64,6 +66,9 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
             frames[index] = chain;
         }
 
+        trySpans = MachineTryLayout.Of(instructions);
+        tryByNode = trySpans.ToDictionary(span => span.Node);
+
         Versions = versions;
         Instructions = instructions;
         Liveness = liveness;
@@ -101,6 +106,11 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
     internal MachineRegionEnter RegionOf(MachineNodePath container) => (MachineRegionEnter)Instructions[RegionEnterOf(container)];
 
     internal MachineLeaf EvaluationOf(MachineNodePath container) => (MachineLeaf)Instructions[RegionEnterOf(container) - 1];
+
+    internal MachineTrySpan TryOf(MachineNodePath node) =>
+        tryByNode.TryGetValue(node, out var span) ? span : throw new RunImageException(MachineRules.ImageHandlerMismatch, $"The program has no try of '{node}'. Apply inputs only to images the machine wrote.");
+
+    internal IReadOnlyList<MachineTrySpan> HandlersAt(int ip) => [.. trySpans.Where(span => span.Contains(ip)).OrderBy(span => span.Enter)];
 
     internal IReadOnlyList<(MachineNodePath Path, bool Loop)> FramesAt(int ip) => frames[ip];
 

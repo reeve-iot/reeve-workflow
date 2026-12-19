@@ -74,15 +74,15 @@ internal static class ContainerPrograms
 
     private static readonly PortValueType NumberList = PortValueType.OfDeclaration("Collection<Number?>");
 
-    private static WorkflowNodeDefinition Output(string id = "out") => Node(id, WorkflowGraphHelpers.WorkflowOutputBlockTypeId);
+    internal static WorkflowNodeDefinition Output(string id = "out") => Node(id, WorkflowGraphHelpers.WorkflowOutputBlockTypeId);
 
-    private static WorkflowDefinition Canvas(IEnumerable<WorkflowNodeDefinition> nodes, params WorkflowConnectionDefinition[] edges) =>
+    internal static WorkflowDefinition Canvas(IEnumerable<WorkflowNodeDefinition> nodes, params WorkflowConnectionDefinition[] edges) =>
         Graph([Node("bin", WorkflowGraphHelpers.WorkflowInputBlockTypeId), .. nodes, Node("bout", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)], edges);
 
-    private static WorkflowNodeDefinition Lib(string id, string block, params (string Key, object Value)[] config) =>
+    internal static WorkflowNodeDefinition Lib(string id, string block, params (string Key, object Value)[] config) =>
         Node(id, block, config.ToDictionary(entry => entry.Key, entry => (object?)entry.Value));
 
-    private static WorkflowNodeDefinition Box(
+    internal static WorkflowNodeDefinition Box(
         string id, string block, (string Key, object Value)[] config, Dictionary<string, WorkflowDefinition> bodies,
         NodeErrorConfig? policy = null, string? declared = null, PortValueType? declaredType = null)
     {
@@ -95,18 +95,18 @@ internal static class ContainerPrograms
         return node;
     }
 
-    private static Dictionary<string, WorkflowDefinition> Body(WorkflowDefinition body) => new(StringComparer.Ordinal) { ["Body"] = body };
+    internal static Dictionary<string, WorkflowDefinition> Body(WorkflowDefinition body) => new(StringComparer.Ordinal) { ["Body"] = body };
 
-    private static CanvasSignature Out(params (string Name, PortValueType Type)[] outputs) =>
+    internal static CanvasSignature Out(params (string Name, PortValueType Type)[] outputs) =>
         Signature(inputs: [("Name", PortValueType.String, false)], outputs: [.. outputs.Select(output => (output.Name, output.Type, false))]);
 
-    private static WorkflowDefinition Quiet(string node = "c", params (string Key, object Value)[] config) =>
+    internal static WorkflowDefinition Quiet(string node = "c", params (string Key, object Value)[] config) =>
         Canvas([Lib(node, CountBlock.Id, config)], Edge("e0", "bin", node));
 
-    private static WorkflowDefinition Emit(string node = "c", params (string Key, object Value)[] config) =>
+    internal static WorkflowDefinition Emit(string node = "c", params (string Key, object Value)[] config) =>
         Canvas([Lib(node, CountBlock.Id, config), ], Edge("o", node, "bout", ("Continue", "Continue")), Edge("e0", "bin", node));
 
-    private static CoreWorld Of(
+    internal static CoreWorld Of(
         WorkflowNodeDefinition[] nodes, WorkflowConnectionDefinition[] edges, CanvasSignature signature, bool idempotent = true,
         Action<CoreWorld>? script = null, FakeTimeProvider? clock = null)
     {
@@ -117,15 +117,15 @@ internal static class ContainerPrograms
         return world;
     }
 
-    private static MachineCoreDrivenTests.Scenario Run(Func<CoreWorld> world, Func<CoreWorld, MachineRunStart>? begin = null) =>
+    internal static MachineCoreDrivenTests.Scenario Run(Func<CoreWorld> world, Func<CoreWorld, MachineRunStart>? begin = null) =>
         new(world, begin ?? (built => built.Begin()));
 
-    private static void Throwing(CoreWorld world, string node, Func<int, Exception?> failure) =>
+    internal static void Throwing(CoreWorld world, string node, Func<int, Exception?> failure) =>
         world.State.Behaviours[node] = call => failure(call.Number) is { } thrown
             ? throw thrown
             : Task.FromResult(CountBlock.Default(call, call.Inputs));
 
-    private static void HangOn(CoreWorld world, string node, params int[] calls) =>
+    internal static void HangOn(CoreWorld world, string node, params int[] calls) =>
         world.State.Behaviours[node] = async call =>
         {
             if (!calls.Contains(call.Number))
@@ -136,11 +136,11 @@ internal static class ContainerPrograms
             throw new TaskCanceledException(null, null, call.Token);
         };
 
-    private static (string Key, object Value)[] Config(params (string Key, object Value)[] config) => config;
+    internal static (string Key, object Value)[] Config(params (string Key, object Value)[] config) => config;
 
-    private static NodeErrorConfig Policy(NodeErrorPolicy policy, string? defaults = null) => new(policy, defaults);
+    internal static NodeErrorConfig Policy(NodeErrorPolicy policy, string? defaults = null) => new(policy, defaults);
 
-    private static CoreWorld ForLoop(
+    internal static CoreWorld ForLoop(
         WorkflowDefinition body, (string, object)[] config, NodeErrorConfig? policy = null, bool idempotent = true, Action<CoreWorld>? script = null,
         string? declared = "Squares", PortValueType? declaredType = null, PortValueType? listType = null)
     {
@@ -156,16 +156,16 @@ internal static class ContainerPrograms
         return Of([loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", [.. mappings])], Out([.. outputs]), idempotent, script);
     }
 
-    private static WorkflowDefinition CountingBody() =>
+    internal static WorkflowDefinition CountingBody() =>
         Canvas([Lib("c", CountBlock.Id)], Edge("e0", "bin", "c"), Edge("o", "c", "bout", ("N", "Squares")));
 
-    private static Dictionary<string, WorkflowDefinition> Branches(WorkflowDefinition then, WorkflowDefinition other, bool presence = false) => new(StringComparer.Ordinal)
+    internal static Dictionary<string, WorkflowDefinition> Branches(WorkflowDefinition then, WorkflowDefinition other, bool presence = false) => new(StringComparer.Ordinal)
     {
         [presence ? "Present" : "Then"] = then,
         [presence ? "Absent" : "Else"] = other,
     };
 
-    private static WorkflowDefinition Leafy(string node, string block = CountBlock.Id) =>
+    internal static WorkflowDefinition Leafy(string node, string block = CountBlock.Id) =>
         Canvas([Lib(node, block)], Edge("e0", "bin", node), Edge("o", node, "bout", ("Out", "v")));
 
     public static readonly IReadOnlyDictionary<string, string> NotComparableReasons = new Dictionary<string, string>(StringComparer.Ordinal)

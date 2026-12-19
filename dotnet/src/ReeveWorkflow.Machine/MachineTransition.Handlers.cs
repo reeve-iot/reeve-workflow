@@ -1,0 +1,220 @@
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Execution;
+
+namespace ReeveWorkflow.Machine;
+
+internal sealed partial class MachineTransition
+{
+    private RunImageHandler? NearestHandler()
+    {
+        if (Image.Handlers.Count == 0)
+            return null;
+        var handler = Image.Handlers[^1];
+        var region = Image.Frames.OfType<RunImageRegionFrame>().LastOrDefault();
+        return region is null || program.TryOf(handler.Node.ToMachine()).Enter > program.RegionEnterOf(region.Node.ToMachine()) ? handler : null;
+    }
+
+    private static bool IsRethrow(MachineLeafError error) => error.EscapesPolicy && error.ExceptionType == nameof(SubCanvasRethrowException);
+
+    private static RunImageCaughtError CaughtOf(MachineLeafError error) =>
+        new(error.Code, error.Category, error.Message, error.ExceptionType, null, null);
+
+    private static SubCanvasError SubCanvasErrorOf(RunImageCaughtError error) =>
+        new(error.Message, error.ExceptionType, error.FailedNodeId, error.FailedBlockTypeId, error.Code, error.Category);
+
+    private void Escape(string? nodeId, string? blockTypeId, MachineLeafError error)
+    {
+        if (IsRethrow(error) && Image.Handlers.Count > 0)
+        {
+            Capture(Image.Handlers[^1], CaughtOf(error), new RunImageCatchRethrew(error.Message, nodeId, blockTypeId));
+            return;
+        }
+
+        FailRun(new MachineFailure(error.Code, error.Category, error.Message, nodeId, blockTypeId, error.ExceptionType), error.RunRetryable);
+    }
+
+    private void SetHandler(RunImageHandler old, RunImageHandler replacement) =>
+        Image = Image with { Handlers = [.. Image.Handlers.Select(handler => ReferenceEquals(handler, old) ? replacement : handler)] };
+
+    private RunImageHandler ReplaceLast(Func<RunImageHandler, RunImageHandler> change)
+    {
+        var last = Image.Handlers[^1];
+        var changed = change(last);
+        SetHandler(last, changed);
+        return changed;
+    }
+
+    private void PopHandlersInside(RunImageRegionFrame frame)
+    {
+        var enter = program.RegionEnterOf(frame.Node.ToMachine());
+        Image = Image with { Handlers = [.. Image.Handlers.Where(handler => program.TryOf(handler.Node.ToMachine()).Enter < enter)] };
+    }
+
+    private void Capture(RunImageHandler handler, RunImageCaughtError caught, RunImageCatchRethrew? rethrew)
+    {
+        var node = handler.Node.ToMachine();
+        var span = program.TryOf(node);
+        var index = Image.Handlers.ToList().IndexOf(handler);
+        Image = Image with
+        {
+            Frames = [.. Image.Frames.Where(frame => program.RegionEnterOf(frame.Node.ToMachine()) < span.Enter)],
+            Handlers = [.. Image.Handlers.Take(index + 1)],
+            Pending = new RunImageNotPending(),
+        };
+        ClearBodyScope(node);
+        switch (handler.Phase)
+        {
+            case RunImageHandlerPhase.Body:
+                SetHandler(handler, handler with { Caught = caught });
+                Image = Image with { Ip = span.Catch };
+                Settle();
+                break;
+            case RunImageHandlerPhase.Catch:
+                SetHandler(handler, handler with { CatchResult = rethrew is not null ? rethrew : new RunImageCatchFailed(caught) });
+                Image = Image with { Ip = span.Finally };
+                Settle();
+                break;
+            default:
+                Conclude(handler, rethrew is not null ? rethrew : new RunImageCatchFailed(caught), null, null);
+                break;
+        }
+    }
+
+    private void Conclude(RunImageHandler handler, RunImageCatchResult? finallyOutcome, MachineBody? body, IReadOnlyDictionary<string, object?>? finallyResult)
+    {
+        var node = handler.Node.ToMachine();
+        var catchRethrow = handler.CatchResult as RunImageCatchRethrew;
+        var finallyRethrow = finallyOutcome as RunImageCatchRethrew;
+        var facts = new TryCatchFacts(
+            handler.Caught is { } tried ? SubCanvasErrorOf(tried) : null,
+            handler.CatchResult is RunImageCatchFailed catchFailed ? SubCanvasErrorOf(catchFailed.Error) : null,
+            catchRethrow is null ? null : new SubCanvasRethrowException(catchRethrow.Message),
+            finallyOutcome is RunImageCatchFailed finallyFailed ? SubCanvasErrorOf(finallyFailed.Error) : null,
+            finallyRethrow is null ? null : new SubCanvasRethrowException(finallyRethrow.Message));
+        var verdict = TryCatchRules.Decide(facts);
+        Image = Image with { Handlers = [.. Image.Handlers.Take(Image.Handlers.Count - 1)] };
+        switch (verdict)
+        {
+            case TryCatchVerdict.Completed completed:
+            {
+                var merged = new Dictionary<string, object?>(StringComparer.Ordinal);
+                foreach (var (key, value) in RunImageValues.ReadNode(Image, program, node.ResultOf(MachineTryPart.Try)))
+                    merged[key] = value;
+                if (handler.CatchResult is RunImageCatchCompleted)
+                {
+                    foreach (var (key, value) in RunImageValues.ReadNode(Image, program, node.ResultOf(MachineTryPart.Catch)))
+                        merged[key] = value;
+                }
+
+                foreach (var (key, value) in finallyResult!)
+                    merged[key] = value;
+                merged["CaughtError"] = completed.CaughtError;
+                merged["ErrorMessage"] = completed.ErrorMessage;
+                WriteContainerOutputs(node, body!.ContainerNode, merged);
+                Image = Image with { Ip = Image.Ip + 1 };
+                break;
+            }
+
+            case TryCatchVerdict.Rethrow rethrow:
+            {
+                var origin = ReferenceEquals(rethrow.Exception, facts.CatchRethrow) ? catchRethrow! : finallyRethrow!;
+                ClearBodyScope(node);
+                Escape(origin.NodeId, origin.BlockTypeId, MachineErrors.Of(rethrow.Exception, false));
+                break;
+            }
+
+            default:
+            {
+                var aggregate = TryCatchRules.Aggregate(((TryCatchVerdict.Unhandled)verdict).Parts);
+                FailRegion(RegionFrameOf(node), MachineErrors.Of(aggregate, false));
+                break;
+            }
+        }
+    }
+
+    private void EnterTry(MachineTryEnter enter)
+    {
+        switch (enter.Part)
+        {
+            case MachineTryPart.Try:
+            {
+                var results = new[] { enter.Node.ResultOf(MachineTryPart.Try), enter.Node.ResultOf(MachineTryPart.Catch) };
+                Image = Image with
+                {
+                    LiveValues = [.. Image.LiveValues.Where(value => !results.Contains(value.Node.ToMachine()))],
+                    Handlers = [.. Image.Handlers, new RunImageHandler(RunImageNodePath.Of(enter.Node), RunImageHandlerPhase.Body, null, null)],
+                };
+                EnterBody(enter.Body, new Dictionary<string, object?>());
+                break;
+            }
+
+            case MachineTryPart.Catch:
+            {
+                var handler = ReplaceLast(last => last with { Phase = RunImageHandlerPhase.Catch });
+                EnterBody(enter.Body, TryCatchRules.CatchInputs(new Dictionary<string, object?>(), SubCanvasErrorOf(handler.Caught!)));
+                break;
+            }
+
+            default:
+                ReplaceLast(last => last with { Phase = RunImageHandlerPhase.Finally });
+                EnterBody(enter.Body, new Dictionary<string, object?>());
+                break;
+        }
+
+        Image = Image with { Ip = Image.Ip + 1 };
+    }
+
+    private void ExitTry(MachineTryExit exit)
+    {
+        if (exit.Part == MachineTryPart.Finally)
+        {
+            var handler = Image.Handlers[^1];
+            IReadOnlyDictionary<string, object?> result;
+            try
+            {
+                result = ResultOf(exit.Body);
+            }
+            catch (MachineRuleFailure failure)
+            {
+                Conclude(handler, new RunImageCatchFailed(CaughtOf(MachineErrors.Of(failure.InnerException!, false))), null, null);
+                return;
+            }
+
+            Conclude(handler, null, exit.Body, result);
+            return;
+        }
+
+        var path = exit.Node.ResultOf(exit.Part);
+        Write(path, Rule(() => RunImageValues.Canonicalize(program, path, ResultOf(exit.Body))).Json);
+        if (exit.Part == MachineTryPart.Catch)
+            ReplaceLast(last => last with { CatchResult = new RunImageCatchCompleted() });
+        Image = Image with { Ip = Image.Ip + 1 };
+    }
+
+    private RunImageHandler? OwnHandler(RunImageRegionFrame frame) =>
+        Image.Handlers.FirstOrDefault(handler => handler.Phase == RunImageHandlerPhase.Body && handler.Node.ToMachine() == frame.Node.ToMachine());
+
+    internal static void CheckHandlers(MachineProgram program, RunImage image)
+    {
+        var expected = program.HandlersAt(image.Ip);
+        var actual = image.Handlers;
+        if (expected.Count != actual.Count || expected.Where((span, index) => actual[index].Node.ToMachine() != span.Node).Any())
+            throw HandlersRefused($"The handlers of the run image are not the TryCatch nodes around instruction {image.Ip}.");
+        for (var index = 0; index < actual.Count; index++)
+        {
+            var handler = actual[index];
+            var part = expected[index].PartAt(image.Ip);
+            var fits = part switch
+            {
+                MachineTryPart.Try => handler is { Phase: RunImageHandlerPhase.Body, Caught: null, CatchResult: null },
+                MachineTryPart.Catch => handler is { Phase: RunImageHandlerPhase.Catch, Caught: not null, CatchResult: null },
+                _ => handler.Phase == RunImageHandlerPhase.Finally && (handler.Caught is null) == (handler.CatchResult is null),
+            };
+            if (!fits)
+                throw HandlersRefused($"The handler of '{handler.Node.ToMachine()}' is in phase {handler.Phase} with slots that do not fit instruction {image.Ip}.");
+        }
+    }
+
+    private static RunImageException HandlersRefused(string why) =>
+        new(MachineRules.ImageHandlerMismatch, $"{why} Apply inputs only to images the machine wrote.");
+}

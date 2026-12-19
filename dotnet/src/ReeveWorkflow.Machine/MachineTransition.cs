@@ -8,9 +8,6 @@ namespace ReeveWorkflow.Machine;
 
 internal sealed partial class MachineTransition
 {
-    private const int ErrorMessageLimit = 2000;
-    private const int StackTraceLimit = 8000;
-
     private readonly MachineProgram program;
     private readonly MachineBlockPolicy policy;
     private readonly DateTimeOffset now;
@@ -34,13 +31,6 @@ internal sealed partial class MachineTransition
 
     public static MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
     {
-        for (var index = 0; index < program.Instructions.Count; index++)
-        {
-            if (program.Instructions[index] is MachineTryEnter or MachineTryExit)
-                throw new MachineStepException(MachineRules.InstructionNotExecutable,
-                    $"The machine does not execute instruction {index}, a {program.Instructions[index].GetType().Name}, yet. Run this workflow with the 1.x executor.");
-        }
-
         foreach (var leaf in program.Instructions.OfType<MachineLeaf>())
             MachineResilience.Refuse(leaf, policy, now);
 
@@ -182,6 +172,12 @@ internal sealed partial class MachineTransition
 
     internal static void CheckFrames(MachineProgram program, RunImage image)
     {
+        CheckFramesOnly(program, image);
+        CheckHandlers(program, image);
+    }
+
+    private static void CheckFramesOnly(MachineProgram program, RunImage image)
+    {
         if (image.Ip < 0 || image.Ip >= program.Instructions.Count)
             throw new RunImageException(RunImageRules.IpOutsideProgram, $"The run image is at instruction {image.Ip}, and the program has {program.Instructions.Count}. Discard the image and start the run again.");
         var expected = program.FramesAt(image.Ip);
@@ -262,8 +258,8 @@ internal sealed partial class MachineTransition
                     throw new MachineStepException(MachineRules.LeafNotDue, $"The leaf '{leaf.Node}' may not start before its attempt or its retry backoff is over. Ask Decide when.");
                 if (resilience.RetryCountIgnored is { } ignored)
                 {
-                    var unused = $"Retry count {ignored} is not used: block '{leaf.BlockTypeId}' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.";
-                    var key = $"{leaf.Node.NodeId}\0{unused}";
+                    var unused = WorkflowWalkTexts.RetryCountIgnored(leaf.BlockTypeId, ignored);
+                    var key = WorkflowWalkTexts.NotedKey(leaf.Node.NodeId, unused);
                     if (!Image.Noted.Contains(key))
                     {
                         Log(leaf, LogEntryLevel.Warning, unused);
@@ -391,8 +387,8 @@ internal sealed partial class MachineTransition
         if (error.EscapesPolicy)
         {
             if (error.ExceptionType == nameof(InvalidBlockTypeException))
-                Log(leaf, LogEntryLevel.Error, $"Block type '{leaf.BlockTypeId}' not found.");
-            FailRun(FailureOf(leaf.Node, leaf.BlockTypeId, error), error.RunRetryable);
+                Log(leaf, LogEntryLevel.Error, WorkflowWalkTexts.BlockNotFound(leaf.BlockTypeId));
+            Escape(leaf.Node.NodeId, leaf.BlockTypeId, error);
             return;
         }
 
@@ -410,11 +406,10 @@ internal sealed partial class MachineTransition
     private void ApplyPolicy(Subject subject, MachineLeafError error, IReadOnlyDictionary<string, object?>? inputs, DateTimeOffset startedAt)
     {
         var config = subject.Compiled.ErrorPolicy;
-        var message = Cut(error.Message, ErrorMessageLimit);
-        var stack = error.StackTrace is { Length: > StackTraceLimit } ? error.StackTrace[..StackTraceLimit] : error.StackTrace;
+        var message = WorkflowNodeFailureRules.CutMessage(error.Message);
+        var stack = WorkflowNodeFailureRules.CutStackTrace(error.StackTrace);
         var errorJson = JsonSerializer.Serialize(
-            new WorkflowNodeErrorNote(error.ExceptionType, message, subject.BlockTypeId, subject.Path.NodeId,
-                config.Policy != NodeErrorPolicy.FailWorkflow ? "errorPolicy" : null, config.Policy.ToString(), now),
+            WorkflowNodeFailureRules.ErrorNote(error.ExceptionType, message, subject.BlockTypeId, subject.Path.NodeId, config.Policy, Image.Handlers.Count > 0, now),
             CoreJson.Info<WorkflowNodeErrorNote>());
         var display = subject.DisplayName;
         switch (config.Policy)
@@ -427,7 +422,7 @@ internal sealed partial class MachineTransition
                 break;
             case NodeErrorPolicy.Skip:
                 Leave(subject);
-                Log(subject, LogEntryLevel.Warning, $"Block '{display}' failed with error (Skip policy): {message}. Skipping node and downstream nodes.");
+                Log(subject, LogEntryLevel.Warning, WorkflowNodeFailureRules.SkipLog(display, message));
                 Image = Image with
                 {
                     Skipped = [.. Image.Skipped.Select(skipped => skipped.ToMachine()).Union(subject.Downstream).Order().Select(RunImageNodePath.Of)],
@@ -437,7 +432,7 @@ internal sealed partial class MachineTransition
                 break;
             default:
                 Leave(subject);
-                Log(subject, LogEntryLevel.Error, $"Block '{display}' failed with error (FailWorkflow policy): {message}");
+                Log(subject, LogEntryLevel.Error, WorkflowNodeFailureRules.FailWorkflowLog(display, message));
                 events.Add(Finished(subject, WorkflowExecutionStepStatus.Failed, startedAt, inputs, null, new MachineNodeError(message, stack, errorJson)));
                 FailEnclosing(subject, error);
                 break;
@@ -455,6 +450,12 @@ internal sealed partial class MachineTransition
 
     private void FailEnclosing(Subject subject, MachineLeafError error)
     {
+        if (NearestHandler() is { } handler)
+        {
+            Capture(handler, new RunImageCaughtError(error.Code, error.Category, error.Message, error.ExceptionType, subject.Path.NodeId, subject.BlockTypeId), null);
+            return;
+        }
+
         if (Image.Frames.OfType<RunImageRegionFrame>().LastOrDefault() is { } outer)
         {
             FailRegion(outer, MachineErrors.Wrapper(error.Message));
@@ -478,8 +479,7 @@ internal sealed partial class MachineTransition
     private void Retry(MachineLeaf leaf, MachineLeafError error, MachineResilience resilience, int retried)
     {
         var notBefore = resilience.RetryNotBefore(now, retried);
-        Log(leaf, LogEntryLevel.Warning,
-            $"Retrying block '{DisplayName(leaf)}' (attempt {retried + 1}/{resilience.RetryCount}) due to: {error.Message}");
+        Log(leaf, LogEntryLevel.Warning, WorkflowWalkTexts.Retrying(DisplayName(leaf), retried + 1, resilience.RetryCount, error.Message));
         SetState((StateOf(leaf.Node) ?? new RunImageLeafState(RunImageNodePath.Of(leaf.Node), 0, null, null, now)) with { RetryAttempt = retried + 1, NotBefore = notBefore, Deadline = null });
         Image = Image with { Pending = new RunImageNotPending() };
     }
@@ -489,7 +489,7 @@ internal sealed partial class MachineTransition
         IReadOnlyDictionary<string, object?>? inputs, DateTimeOffset startedAt)
     {
         Leave(subject);
-        Log(subject, LogEntryLevel.Warning, $"Block '{display}' failed with error (ContinueWithDefault policy): {message}. Using default output.");
+        Log(subject, LogEntryLevel.Warning, WorkflowNodeFailureRules.ContinueWithDefaultLog(display, message));
         RunImageCanonicalValues canonical;
         try
         {
@@ -497,7 +497,7 @@ internal sealed partial class MachineTransition
             var defaults = subject.Compiled.BindDefaultOutputs() ?? WorkflowGraphExecutor.ReadDefaultOutputs(config.DefaultOutputJson, out unparsed);
             defaults = ValueGate.Outputs(subject.Compiled, defaults);
             if (unparsed is not null)
-                Log(subject, LogEntryLevel.Warning, $"Failed to parse DefaultOutputJson: {unparsed}. Using empty outputs.");
+                Log(subject, LogEntryLevel.Warning, WorkflowNodeFailureRules.DefaultOutputUnparsedLog(unparsed));
             canonical = RunImageValues.Canonicalize(program, subject.Path, defaults);
         }
         catch (Exception ex) when (ex is WorkflowOutputTypeMismatchException or RunImageException)
@@ -524,24 +524,12 @@ internal sealed partial class MachineTransition
         IReadOnlyDictionary<string, object?>? inputs, DateTimeOffset startedAt)
     {
         Leave(subject);
-        Log(subject, LogEntryLevel.Warning, $"Block '{display}' failed with error (EmitError policy): {message}. Emitting error output.");
-        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
+        Log(subject, LogEntryLevel.Warning, WorkflowNodeFailureRules.EmitErrorLog(display, message));
+        var canonical = RunImageValues.Canonicalize(program, subject.Path, new Dictionary<string, object?>
         {
-            writer.WriteStartObject();
-            writer.WriteString("message", message);
-            writer.WriteString("blockTypeId", subject.BlockTypeId);
-            writer.WriteString("exceptionType", error.ExceptionType);
-            writer.WriteString("nodeId", subject.Path.NodeId);
-            writer.WriteString("timestampUtc", now);
-            writer.WriteString("code", error.Code);
-            if (error.Category is { } category)
-                writer.WriteString("category", category);
-            writer.WriteEndObject();
-        }
-
-        using var document = JsonDocument.Parse(buffer.WrittenMemory);
-        var canonical = RunImageValues.Canonicalize(program, subject.Path, new Dictionary<string, object?> { ["_error"] = document.RootElement.Clone() });
+            ["_error"] = WorkflowNodeFailureRules.ErrorObject(
+                message, subject.BlockTypeId, error.ExceptionType, subject.Path.NodeId, now, error.Code, error.Category),
+        });
         events.Add(Finished(subject, WorkflowExecutionStepStatus.Succeeded, startedAt, inputs, canonical.Json, new MachineNodeError(null, null, errorJson)));
         Keep(subject.Path, canonical.Json, subject.ContinueAt);
     }
@@ -587,7 +575,7 @@ internal sealed partial class MachineTransition
             return;
         }
 
-        events.Add(new RunFinished(now, Attempt, WorkflowExecutionStatus.Failed, Cut(failure.Message, ErrorMessageLimit), failure, null, false, null));
+        events.Add(new RunFinished(now, Attempt, WorkflowExecutionStatus.Failed, WorkflowNodeFailureRules.CutMessage(failure.Message), failure, null, false, null));
         Terminal(RunImageEndingKind.Failed, new RunImageFailure(failure.Code, failure.Category, failure.Message, failure.NodeId, failure.BlockTypeId, failure.ExceptionType));
     }
 
@@ -601,11 +589,12 @@ internal sealed partial class MachineTransition
         };
         var notBefore = now.AddMilliseconds(WorkflowRunAttempt.BackoffDelayMs(policyOfRun, Attempt + 1));
         var deadline = Image.Run.TimeoutSeconds is > 0 and var seconds ? notBefore + TimeSpan.FromSeconds(seconds) : (DateTimeOffset?)null;
-        events.Add(new RunFinished(now, Attempt, WorkflowExecutionStatus.Failed, Cut(failure.Message, ErrorMessageLimit), failure, null, true, notBefore));
+        events.Add(new RunFinished(now, Attempt, WorkflowExecutionStatus.Failed, WorkflowNodeFailureRules.CutMessage(failure.Message), failure, null, true, notBefore));
         Image = Image with
         {
             Ip = 0,
             Frames = [],
+            Handlers = [],
             LiveValues = [],
             Skipped = [],
             LeafStates = [],
@@ -641,6 +630,4 @@ internal sealed partial class MachineTransition
             Ending = new RunImageEnding(kind, failure),
         };
     }
-
-    private static string Cut(string value, int max) => value.Length > max ? value[..max] : value;
 }
