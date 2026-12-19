@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Time.Testing;
+using ReeveWorkflow.Machine.Testing;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
@@ -64,12 +65,18 @@ internal sealed class ParkingClock(FakeTimeProvider inner) : TimeProvider
         }
     }
 
+    public const string ClockNotBehindTheTimer = "real_engine_clock_not_behind_the_timer";
+
     public void AdvanceTo(DateTimeOffset due)
     {
+        var distance = due - inner.GetUtcNow();
+        if (distance <= TimeSpan.Zero)
+            throw new MachineDriverException(
+                ClockNotBehindTheTimer,
+                $"The driver was asked to move the clock to {due:O}, which is not ahead of {inner.GetUtcNow():O}: a timer recorded as due then has not fired, most likely because it was created or changed on another thread while the clock moved. Moving by nothing would spin, so the run is refused.");
         lock (gate)
             advances.Add(due - start);
-        var distance = due - inner.GetUtcNow();
-        inner.Advance(distance > TimeSpan.Zero ? distance : TimeSpan.Zero);
+        inner.Advance(distance);
     }
 
     private DateTimeOffset? DueFrom(TimeSpan dueTime) => dueTime == Timeout.InfiniteTimeSpan ? null : inner.GetUtcNow() + dueTime;

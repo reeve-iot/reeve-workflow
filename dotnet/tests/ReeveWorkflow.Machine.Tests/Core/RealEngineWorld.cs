@@ -86,6 +86,8 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
         }
     }
 
+    public const string MoreThanOneHang = "real_engine_more_than_one_hang";
+
     private sealed class Driver(ParkingClock clock, RecordingLedger ledger)
     {
         private static readonly TimeSpan ParkedGuard = TimeSpan.FromMinutes(2);
@@ -99,6 +101,10 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
                 var timersChanged = clock.Changed;
                 var hangingChanged = ledger.HangingChanged;
                 var hanging = ledger.Hanging;
+                if (hanging > 1)
+                    throw new MachineDriverException(
+                        MoreThanOneHang,
+                        $"{hanging} blocks hang at once. The driver reads a hanging block as the engine parked on it, which holds only while one block hangs: with more, one may hang while the engine still runs another step. Hang one block per program.");
                 var pending = clock.Pending();
                 if ((hanging > 0 || pending.WaitPending) && pending.Earliest is { } due)
                 {
