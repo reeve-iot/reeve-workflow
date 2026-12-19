@@ -66,7 +66,7 @@ version number. Removing or renaming a public member is a major change.
   the standard one, a timeout or retry delay that cannot be applied), then asks `ILinkGate` once per distinct callee, last. The refusal
   `subworkflow-callee-run-policy` (a callee that sets its own execution timeout or run retry) and the gate apply at start only, and a
   resumed run asks neither. A callee whose declared outputs differ from the ports its call node was compiled against is refused
-  (`machine-link-callee-unavailable`). Differences from 1.x, each pinned in the tests (the lines of both sides, or for the link-time state the 1.x
+  (`machine-link-callee-unavailable`); the error port and a passthrough input the callee does not return are the call node's own and are not checked. Differences from 1.x, each pinned in the tests (the lines of both sides, or for the link-time state the 1.x
   line and the linker's own test): a callee's state is read at link time (`call-link-time-callee-state`: safe mode, a deleted or
   unpublished callee and import warnings no longer stop a later call; the callee's mode and slot are not pinned by any test),
   the host argument validator is not bounded by the call's timeout and runs once per call execution, not once per retry attempt
