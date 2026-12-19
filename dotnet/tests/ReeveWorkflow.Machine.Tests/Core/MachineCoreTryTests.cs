@@ -244,6 +244,7 @@ public sealed class MachineCoreTryTests
 
         program.Liveness[1].LiveIn.Select(key => key.Node).Should().NotContain(node.ResultOf(MachineTryPart.Try)).And.NotContain(node.ResultOf(MachineTryPart.Catch));
         program.Liveness[11].LiveIn.Select(key => key.Node).Should().Contain(node.ResultOf(MachineTryPart.Try)).And.Contain(node.ResultOf(MachineTryPart.Catch)).And.Contain(node.InputsOf());
+        program.Liveness[3].LiveIn.Select(key => key.Node).Should().Contain(node.ResultOf(MachineTryPart.Try), "a failure in Try reaches Catch, which leads to the end of Finally");
         program.Liveness[6].LiveIn.Select(key => key.Node).Should().Contain(node.InputsOf());
         program.Liveness[7].LiveIn.Select(key => key.Node).Should().Contain(node.ResultOf(MachineTryPart.Try), "the Try result is read at the end of Finally, through Catch");
     }
@@ -257,5 +258,34 @@ public sealed class MachineCoreTryTests
         World(Fields).Boot().Program.Fingerprint.Should().NotBe(baseline);
         World("try: Finally fails after Try completed").Boot().Program.Fingerprint.Should().Be(baseline, "only a script differs");
         World("try: Finally's result mapping fails after Try completed").Boot().Program.Fingerprint.Should().NotBe(baseline);
+    }
+
+    [Fact]
+    public async Task The_timeout_of_the_node_during_a_nested_Try_drops_the_nested_handler_and_enters_the_Catch_of_the_node()
+    {
+        var (run, world) = await Drive(TryPrograms.OwnTimeoutNested);
+
+        var inCatch = InPhase(run, RunImageHandlerPhase.Catch).First();
+        inCatch.Image.Handlers.Should().ContainSingle().Which.Node.ToMachine().Should().Be(MachineNodePath.Of("outer"));
+        world.Ledger!.CallsOf("k").Should().Be(1);
+        run.Outcome.Should().BeOfType<Completed>();
+    }
+
+    [Fact]
+    public async Task A_run_that_starts_another_attempt_after_an_escape_inside_a_Try_starts_it_with_no_handler()
+    {
+        var (run, world) = await Drive(Fields);
+        var process = world.Boot();
+        var cut = InPhase(run, RunImageHandlerPhase.Body).First(step => step.Image.Pending is RunImageStarted);
+        var running = new MachineStep(cut.Image with { Run = new RunImageRunPolicy(null, 2, 0, false) }, []);
+        running.Image.Handlers.Should().ContainSingle();
+
+        var escaped = MachineCore.Apply(
+            process.Program, process.Policy, running.Image,
+            new LeafFailed(new MachineLeafError("block-failed", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, true)), cut.At);
+
+        escaped.Image.Clock.Attempt.Should().Be(2);
+        escaped.Image.Handlers.Should().BeEmpty();
+        escaped.Image.Frames.Should().BeEmpty();
     }
 }

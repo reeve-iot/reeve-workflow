@@ -15,6 +15,7 @@ internal static class TryPrograms
     public static readonly IReadOnlyDictionary<string, string> NotComparableReasons = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [StaleResult] = "A timeout of the TryCatch node during Finally is a failure of the node's region in the machine, which retries it; 1.x turns it into an AggregateException that retry does not handle, so the node is never retried.",
+        [OwnTimeoutNested] = "The timeout of a TryCatch node that fires inside a TryCatch nested in its Try is the node's Try error in the machine, which drops the nested handler; 1.x lets the nested Try call catch the cancellation first.",
         [HandlerInRetriedRegion] = "A timeout of a container around a Try is a failure of that container's region in the machine, which retries it and drops the handler; 1.x turns it into the failure of the TryCatch node, so the container is never retried.",
     };
 
@@ -168,6 +169,8 @@ internal static class TryPrograms
             Out(("V", PortValueType.String), ("Caught", PortValueType.Boolean), ("Msg", PortValueType.String)), idempotent, script);
 
     public const string StaleResult = "try: a retried TryCatch node does not merge the Catch result of its first attempt";
+
+    public const string OwnTimeoutNested = "try: the TryCatch node's own timeout during a Try nested in its Try";
 
     public const string HandlerInRetriedRegion = "try: a Try inside a retried container is dropped with the attempt";
 
@@ -343,6 +346,13 @@ internal static class TryPrograms
         table["try: the run deadline during Try with a leaf in Catch"] = new(
             () => Simple(Part("t"), Fields(), Part("f"), script: world => world.State.Hang("t")),
             world => world.Begin(timeoutSeconds: 5));
+
+        table[OwnTimeoutNested] = Run(() =>
+        {
+            var inner = Try("inner", Part("t"), Canvas([]), Canvas([]));
+            var outer = Try("outer", Canvas([inner], Edge("e0", "bin", "inner"), Edge("o", "inner", "bout", ("v", "v"))), Part("k"), Part("f"), null, ("timeoutSeconds", 5));
+            return Root(outer, script: world => world.State.Hang("t"));
+        });
 
         table["try: an unused retry count on the TryCatch node is noted once"] = Run(() => Simple(Part("t"), Part("k"), Part("f"), config: [("retryCount", 2)]));
 
