@@ -51,7 +51,7 @@ public sealed class MachineFaultedWakeTests
     private static RunImage AtTheNextAttemptOfB(WaitWorld world, RunImage image, DateTimeOffset at)
     {
         var (reached, _) = AttemptSteps.Through(world.Program, world.Policy, image, at);
-        MachineCore.Decide(world.Program, world.Policy, reached, reached.Clock.AttemptNotBefore ?? at).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(B);
+        MachineCore.Decide(world.Program, world.Policy, reached, (reached.Pending is RunImageRestarting restarting ? restarting.NotBefore : at)).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(B);
         return reached;
     }
 
@@ -126,7 +126,7 @@ public sealed class MachineFaultedWakeTests
         var begins = Woke.AddMinutes(1);
 
         failed.Image.Pending.Should().BeOfType<RunImageRestarting>();
-        failed.Image.Clock.AttemptNotBefore.Should().Be(begins);
+        AttemptSteps.NotBeforeOf(failed.Image).Should().Be(begins);
         failed.Events.Should().NotContain(machineEvent => machineEvent.Attempt == 2, "the next attempt starts when its backoff is over");
         failed.Image.Clock.Deadline.Should().BeNull("the next attempt has no deadline before it starts");
         MachineCore.Decide(world.Program, world.Policy, failed.Image, Woke.AddSeconds(30)).Should().Be(new Wait(new RunImageWaitUntil(begins, 0), MachineWaitKind.Attempt, begins));
@@ -140,14 +140,13 @@ public sealed class MachineFaultedWakeTests
     }
 
     [Fact]
-    public void An_image_waiting_for_its_next_attempt_without_a_time_it_begins_at_that_has_moved_on_or_holds_leaf_state_is_refused()
+    public void An_image_waiting_for_its_next_attempt_that_has_moved_on_or_holds_leaf_state_is_refused()
     {
         var world = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow);
         var restarting = Step(world, WaitingAt(world, Retry), new LeafFailed(Fault()), Woke).Image;
-        var begins = restarting.Clock.AttemptNotBefore!.Value;
+        var begins = AttemptSteps.NotBeforeOf(restarting);
         RunImage[] flawed =
         [
-            restarting with { Clock = restarting.Clock with { AttemptNotBefore = null } },
             restarting with { Ip = restarting.Ip + 1 },
             restarting with { LeafStates = [new RunImageLeafState(RunImageNodePath.Of(W), 1, null, null, Woke)] },
         ];
@@ -181,7 +180,7 @@ public sealed class MachineFaultedWakeTests
         first = Apply(world, first, new LeafStarted(B), Woke);
         var failedAt = Woke.AddSeconds(1);
         var restarting = Apply(world, first, new LeafFailed(Later()), failedAt);
-        var begins = restarting.Clock.AttemptNotBefore!.Value;
+        var begins = AttemptSteps.NotBeforeOf(restarting);
         var replayed = AtTheNextAttemptOfB(world, restarting, failedAt);
         replayed = Apply(world, replayed, new LeafStarted(B), begins);
 
@@ -244,7 +243,7 @@ public sealed class MachineFaultedWakeTests
 
         firstWindow.StartedAt.Should().Be(Woke);
         firstWindow.Deadline.Should().Be(Woke.AddSeconds(60));
-        restarting.Clock.AttemptNotBefore.Should().Be(failedAt.AddSeconds(5));
+        AttemptSteps.NotBeforeOf(restarting).Should().Be(failedAt.AddSeconds(5));
         secondWindow.StartedAt.Should().Be(failedAt.AddSeconds(5));
         secondWindow.Deadline.Should().Be(failedAt.AddSeconds(65));
     }

@@ -48,7 +48,7 @@ public sealed class MachineWaitReviewTests
         var waiting = WaitingAt(world, new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 });
 
         var step = MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(Doc(world), MachineWakeCause.Trigger), T.AddMinutes(1));
-        var begins = step.Image.Clock.AttemptNotBefore!.Value;
+        var begins = AttemptSteps.NotBeforeOf(step.Image);
         var attempt = AttemptSteps.Begin(world.Program, world.Policy, step.Image);
 
         step.Events.OfType<RunFinished>().Select(finished => finished.WillRetry).Should().Equal(true);
@@ -75,48 +75,6 @@ public sealed class MachineWaitReviewTests
         events.OfType<RunFinished>().Should().HaveCount(3);
         events.OfType<RunStarted>().Should().HaveCount(2);
         image.Clock.Attempt.Should().Be(3);
-    }
-
-    [Fact]
-    public async Task A_wake_that_runs_out_again_and_again_is_retried_from_the_previous_point_with_the_shared_budget_and_then_fails_the_run()
-    {
-        var world = WaitPrograms.ForLoop(1, (plan, _) => plan.Trigger("w", ["k"]), ("timeoutSeconds", 10));
-        var start = world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 });
-        var run = MachineReferenceDriver.Begin(world.World.World.WithStart(start), new MachineDriverOptions(), MachineCoreAdapter.Factory, null, 0);
-        run.Start(start);
-        await run.ContinueAsync(4, CancellationToken.None);
-        var leaf = run.Image.Pending.Should().BeOfType<RunImageWaiting>().Subject.Node.ToMachine();
-        var began = T.AddHours(1);
-
-        var first = MachineCore.Apply(world.Program, world.Policy, run.Image, new WakeRanOut(began), began.AddSeconds(10));
-        var again = began.AddHours(1);
-        var image = first.Image;
-        while (image.Pending is not RunImageWaiting)
-        {
-            switch (MachineCore.Decide(world.Program, world.Policy, image, again))
-            {
-                case Advance advance:
-                    image = Apply(world, image, advance.Input, again);
-                    break;
-                case InvokeLeaf invoke when invoke.Node == leaf:
-                    image = Apply(world, image, new LeafStarted(leaf), again);
-                    image = Apply(world, image, new LeafWaits(Keys), again);
-                    break;
-                case InvokeLeaf invoke:
-                    image = Apply(world, image, new LeafStarted(invoke.Node), again);
-                    image = Apply(world, image, await MachineReferenceDriver.RunLeafAsync(world.World.World, world.World.Process, image, invoke), again);
-                    break;
-                default:
-                    throw new InvalidOperationException("the retried run is not at a leaf");
-            }
-        }
-
-        var second = MachineCore.Apply(world.Program, world.Policy, image, new WakeRanOut(again.AddHours(1)), again.AddHours(1).AddSeconds(10));
-
-        first.Image.Pending.Should().BeOfType<RunImageRestarting>();
-        first.Image.Restart.Should().BeNull("a wake that ran out is not a wake the run restarts from");
-        second.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
-        second.Image.Clock.Attempt.Should().Be(2);
     }
 
     [Fact]

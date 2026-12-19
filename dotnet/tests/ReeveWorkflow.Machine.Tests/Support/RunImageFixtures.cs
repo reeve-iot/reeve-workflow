@@ -46,7 +46,7 @@ internal static class RunImageFixtures
         PinnedVersions = [new RunImagePinnedVersion(WorkflowId, VersionId)],
         ProgramFingerprint = program.Fingerprint,
         Parameters = new Dictionary<string, JsonElement>(),
-        Clock = new RunImageClock(StartedAt, null, 1, null),
+        Clock = new RunImageClock(StartedAt, null, 1),
         Ip = ip ?? program.Instructions.Count - 1,
         Frames = [],
         Handlers = [],

@@ -149,7 +149,7 @@ public static class RunImageSerializer
             .Concat(image.LeafStates.Select(state => state.Node));
         if (image.Pending is RunImageStarted started)
             nodes = nodes.Append(started.Node);
-        if (image.Pending is RunImageRestarting restarting && (image.Clock.AttemptNotBefore is null || restarting.Failure?.Code is null || restarting.Failure.Message is null))
+        if (image.Pending is RunImageRestarting restarting && (restarting.NotBefore == default || restarting.Failure?.Code is null || restarting.Failure.Message is null))
             Malformed("the run waits for its next attempt and holds no time it begins at or no failure of the attempt before it");
         if (image.Pending is RunImageWaiting waiting)
         {

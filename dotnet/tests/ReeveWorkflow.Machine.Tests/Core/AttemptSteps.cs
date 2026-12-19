@@ -1,9 +1,13 @@
+using AwesomeAssertions;
+
 namespace ReeveWorkflow.Machine.Tests.Core;
 
 internal static class AttemptSteps
 {
     public static MachineStep Begin(MachineProgram program, MachineBlockPolicy policy, RunImage image) =>
-        MachineCore.Apply(program, policy, image, new RunRestarted(), image.Clock.AttemptNotBefore!.Value);
+        MachineCore.Apply(program, policy, image, new RunRestarted(), NotBeforeOf(image));
+
+    public static DateTimeOffset NotBeforeOf(RunImage image) => image.Pending.Should().BeOfType<RunImageRestarting>().Subject.NotBefore;
 
     public static (RunImage Image, IReadOnlyList<MachineEvent> Events) Through(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset at)
     {

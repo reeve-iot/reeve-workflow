@@ -135,9 +135,9 @@ internal sealed class ParkEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
         return string.Join("\n", lines);
     }
 
-    public async Task<int> WakeAsync(WorkflowSuspensionWake wake)
+    public async Task<int> WakeAsync(WorkflowSuspensionWake wake, CancellationToken cancellationToken = default)
     {
-        var taken = await Waker.WakeNowAsync(wake, CancellationToken.None).ConfigureAwait(false) ? 1 : 0;
+        var taken = await Waker.WakeNowAsync(wake, cancellationToken).ConfigureAwait(false) ? 1 : 0;
         await Waker.WaitForResumesAsync().WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
         return taken;
     }

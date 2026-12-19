@@ -166,20 +166,6 @@ public sealed class MachineWaitTransitionTests
     }
 
     [Fact]
-    public async Task A_wake_that_runs_out_applies_the_deadline_that_stood_when_the_call_began()
-    {
-        var world = WaitPrograms.ForLoop(1, (plan, _) => plan.Trigger("w", ["k"]), ("timeoutSeconds", 10));
-        var image = await WaitingInLoopAsync(world);
-        var began = Start.AddHours(1);
-
-        var early = () => MachineCore.Apply(world.Program, world.Policy, image, new WakeRanOut(began), began.AddSeconds(5));
-        var step = MachineCore.Apply(world.Program, world.Policy, image, new WakeRanOut(began), began.AddSeconds(10));
-
-        early.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.TimeoutNotDue);
-        step.Events.OfType<NodeFinished>().Should().Contain(finished => finished.Node.NodeId == "f" && finished.Status == WorkflowExecutionStepStatus.Failed);
-    }
-
-    [Fact]
     public void A_run_retry_after_a_wake_restarts_from_the_wake_with_a_fresh_budget_and_does_not_run_the_woken_node_again()
     {
         var world = WaitWorlds.Chain(["a", "w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
@@ -341,7 +327,7 @@ public sealed class MachineWaitTransitionTests
 
         var restarted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes), wakes.AddSeconds(5)).Image;
 
-        var begins = restarted.Clock.AttemptNotBefore!.Value;
+        var begins = AttemptSteps.NotBeforeOf(restarted);
         var begun = AttemptSteps.Begin(world.Program, world.Policy, restarted).Image;
 
         restarted.Handlers.Should().HaveCount(1);

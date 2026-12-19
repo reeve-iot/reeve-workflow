@@ -248,6 +248,8 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                             result = new Cancel();
                         }
 
+                        if (token.IsCancellationRequested && result is LeafFailed or LeafTimedOut)
+                            result = new Cancel();
                         Persist(result, core.Apply(process.Program, process.Policy, Image, result, world.Clock.GetUtcNow()));
                         break;
                     case var unknown:

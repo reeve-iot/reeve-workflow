@@ -26,13 +26,6 @@ public sealed class MachineWaitGapTests
 
         public static Task<IReadOnlyDictionary<HelperPath, object?>> Value(string value) =>
             Task.FromResult<IReadOnlyDictionary<HelperPath, object?>>(new Dictionary<HelperPath, object?> { [new HelperPath(["k"])] = value });
-
-        public static async Task<IReadOnlyDictionary<HelperPath, object?>> Hang(CancellationToken token)
-        {
-            var done = new TaskCompletionSource<IReadOnlyDictionary<HelperPath, object?>>();
-            using var registration = token.Register(() => done.TrySetCanceled(token));
-            return await done.Task.ConfigureAwait(false);
-        }
     }
 
     private sealed class NoPaths : IExpressionNamespaceStaticCheck
@@ -61,25 +54,6 @@ public sealed class MachineWaitGapTests
         await run.ContinueAsync(steps, CancellationToken.None);
         run.Image.Pending.Should().BeOfType<RunImageWaiting>();
         return run.Image;
-    }
-
-    [Fact]
-    public async Task A_recheck_whose_helper_read_hangs_past_the_window_answers_that_it_ran_out_and_the_core_applies_the_deadline()
-    {
-        var helpers = new Helpers { Read = _ => Helpers.Value("hv") };
-        var world = Rechecking(helpers);
-        var start = world.World.Begin(timeoutSeconds: 60);
-        var image = await WaitingAsync(world, start);
-        helpers.Read = Helpers.Hang;
-
-        var answer = await MachineReferenceDriver.RunRunnerAsync(
-            world.World.World, "the recheck", () => world.World.Runner.ResumeAsync(world.Program, image, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None));
-
-        var ranOut = answer.Should().BeOfType<WakeRanOut>().Subject;
-        ranOut.StartedAt.Should().Be(T);
-        world.Clock.GetUtcNow().Should().Be(T.AddSeconds(60));
-        var applied = MachineCore.Apply(world.Program, world.Policy, image, ranOut, world.Clock.GetUtcNow());
-        MachineCore.Decide(world.Program, world.Policy, applied.Image, world.Clock.GetUtcNow()).Should().Be(new Finished(new TimedOut(60)));
     }
 
     [Fact]

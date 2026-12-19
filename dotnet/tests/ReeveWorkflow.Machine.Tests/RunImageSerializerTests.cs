@@ -19,7 +19,7 @@ public class RunImageSerializerTests
             Trigger = new RunImageTrigger(
                 Json("""{"triggerId":"44444444-4444-4444-4444-444444444444","firedAt":"2026-12-17T09:15:00+00:00","payload":{"Topic":"door"}}"""),
                 new Dictionary<string, string> { ["Topic"] = "String" }),
-            Clock = new RunImageClock(StartedAt, StartedAt.AddHours(1), 2, StartedAt.AddMinutes(5)),
+            Clock = new RunImageClock(StartedAt, StartedAt.AddHours(1), 2),
             Frames =
             [
                 new RunImageLoopFrame(path, 3, Json("0.30000000000000004"),
@@ -80,6 +80,7 @@ public class RunImageSerializerTests
         Waiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], null), StartedAt),
         Waiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), ["a", "b"], TimeSpan.FromHours(1)), StartedAt, """{"In":"x"}"""),
         Waiting(new RunImageWaitSleep(StartedAt.AddSeconds(5), 5000, """{"Completed":true,"DurationMs":5000}""")),
+        new RunImageRestarting(new RunImageFailure("block-failed", null, "boom", "b", "script", "InvalidOperationException"), StartedAt.AddSeconds(5)),
     };
 
     private static RunImageWaiting Waiting(RunImageWaitSpec spec, DateTimeOffset? nextCheck = null, string observed = "{}") =>
@@ -399,7 +400,7 @@ public class RunImageSerializerTests
 
     public static TheoryData<string> MalformedWaits() => new()
     {
-        "blank key", "repeated key", "interval", "timeout", "host", "next check missing", "next check on a trigger", "observed", "sleep outputs", "restart without a retry",
+        "blank key", "repeated key", "interval", "timeout", "host", "next check missing", "next check on a trigger", "observed", "sleep outputs", "restart without a retry", "restarting at no time", "restarting with no failure",
     };
 
     [Theory]
@@ -420,6 +421,8 @@ public class RunImageSerializerTests
             "next check on a trigger" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), StartedAt) },
             "observed" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), null, "[1]") },
             "sleep outputs" => image with { Pending = Of(new RunImageWaitSleep(StartedAt, 0, """{"b": 1}""")) },
+            "restarting at no time" => image with { Pending = new RunImageRestarting(new RunImageFailure("block-failed", null, "boom", null, null, null), default) },
+            "restarting with no failure" => image with { Pending = new RunImageRestarting(null!, StartedAt) },
             _ => image with { Restart = new RunImageRestartPoint(0, [], [], [], []), Run = RunImageRunPolicy.Once },
         };
 

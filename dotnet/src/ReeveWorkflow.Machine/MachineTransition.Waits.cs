@@ -105,7 +105,7 @@ internal sealed partial class MachineTransition
             RequireTimeoutDue(waiting, failed);
         else
             RefuseLate(leaf, waiting);
-        EndWait(waiting, now);
+        EndWait(waiting);
         var observed = failed.ObservedInputs ?? ObservedOf(waiting.ObservedJson);
         if (RestartsAtWake(waiting) && RunImageWaitRules.IsReplayedFault(failed.Error))
             TakeRestartPoint(new RunImageRestartFault(failed.Error, ObservedJsonOf(observed)));
@@ -124,39 +124,18 @@ internal sealed partial class MachineTransition
         Image = Image with { Pending = waiting with { NextCheck = now + recheck.Interval } };
     }
 
-    private void WakeRunOut(WakeRanOut ranOut)
-    {
-        if (!RunImageWaitRules.IsParked(Image.Pending) || Image.Pending is not RunImageWaiting waiting)
-            throw NotExpected(ranOut);
-        EndWait(waiting, ranOut.StartedAt);
-        if (DeadlineReached)
-        {
-            TimedOut();
-            return;
-        }
-
-        if (OutermostDueRegion() is { } due)
-        {
-            FailRegion(due, null);
-            return;
-        }
-
-        throw new MachineStepException(MachineRules.TimeoutNotDue,
-            $"The call that built the wake began at {ranOut.StartedAt:O}, and no deadline of the run has come at {now:O}.");
-    }
-
     private void Woke(MachineLeaf leaf, RunImageWaiting waiting, RunImageCanonicalValues outputs, MachineWakeCause cause)
     {
         var restartHere = RestartsAtWake(waiting);
-        EndWait(waiting, now);
+        EndWait(waiting);
         events.Add(new NodeWoke(now, Attempt, Dyn(leaf.Node), cause));
         Complete(leaf, outputs, ObservedOf(waiting.ObservedJson), restartHere);
     }
 
-    private void EndWait(RunImageWaiting waiting, DateTimeOffset instant)
+    private void EndWait(RunImageWaiting waiting)
     {
         if (RunImageWaitRules.IsParked(waiting))
-            Image = MachineWaitDeadlines.Rebase(program, policy, Image, instant) with { Noted = [] };
+            Image = MachineWaitDeadlines.Rebase(program, policy, Image, now) with { Noted = [] };
     }
 
     private bool TimeoutDue(RunImageWaiting waiting) =>

@@ -101,7 +101,6 @@ public sealed partial class MachineLeafRunner
             throw new MachineStepException(MachineRules.InputNotExpected, "The run image does not wait at a leaf that a runner answers for. Ask Decide what to do.");
         var nodePath = waiting.Node.ToMachine();
         var leaf = program.LeafOf(nodePath) ?? throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The run image says it waits at '{nodePath}', which is not a leaf of the program.");
-        var policy = PolicyFor(program);
         var started = host.Clock.GetUtcNow();
         if (due == MachineDue.TimedOut)
         {
@@ -143,26 +142,8 @@ public sealed partial class MachineLeafRunner
             throw new MachineStepException(MachineRules.WaitBlockChanged,
                 $"The run waits at '{nodePath}' on a predicate, and block '{leaf.BlockTypeId}' no longer implements IWorkflowResumedOutputs.");
 
-        TimeSpan? limit = null;
-        if (MachineWaitDeadlines.Earliest(program, policy, image, started) is { } earliest)
-            limit = earliest - started;
-        using var timeout = limit is { } remaining ? new CancellationTokenSource(remaining < TimeSpan.Zero ? TimeSpan.Zero : remaining, host.Clock) : null;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout?.Token ?? CancellationToken.None);
-        try
-        {
-            if (limit is { } left && left <= TimeSpan.Zero)
-                return new WakeRanOut(started);
-            var answer = await WakeAsync(program, image, waiting, scope, plugin, due, delivery, linked.Token).ConfigureAwait(false);
-            return due == MachineDue.TimedOut && answer is LeafFailed failed ? failed with { AnswersTimeout = true } : answer;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true)
-        {
-            return new WakeRanOut(started);
-        }
+        var answer = await WakeAsync(program, image, waiting, scope, plugin, due, delivery, cancellationToken).ConfigureAwait(false);
+        return due == MachineDue.TimedOut && answer is LeafFailed failed ? failed with { AnswersTimeout = true } : answer;
     }
 
     private static MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, MachineDue? due, MachineNodePath node, Exception ex)

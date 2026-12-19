@@ -257,7 +257,7 @@ public static class MachineHarness
             return final;
         var clock = final.Clock.Attempt == atCut.Clock.Attempt
             ? final.Clock
-            : final.Clock with { Deadline = final.Clock.Deadline + by, AttemptNotBefore = final.Clock.AttemptNotBefore + by };
+            : final.Clock with { Deadline = final.Clock.Deadline + by };
         var values = final.LiveValues.Select(value => value.Output == "_error" && failedAt.TryGetValue(value.Node.ToMachine().NodeId, out var at)
             ? value with { Value = Element(MovedClock(value.Value.GetRawText(), at, by)) }
             : value).ToList();

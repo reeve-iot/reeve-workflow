@@ -41,9 +41,8 @@ public static class MachineCore
         if (image.Ending is { } ending)
             return new Finished(OutcomeOf(program, image, ending));
         MachineTransition.CheckFrames(program, policy, image);
-        if (image.Pending is RunImageRestarting)
+        if (image.Pending is RunImageRestarting { NotBefore: var begins })
         {
-            var begins = image.Clock.AttemptNotBefore!.Value;
             return now < begins ? new Wait(new RunImageWaitUntil(begins, 0), MachineWaitKind.Attempt, begins) : new Advance(new RunRestarted());
         }
 

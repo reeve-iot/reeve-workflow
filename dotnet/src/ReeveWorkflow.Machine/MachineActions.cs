@@ -108,10 +108,6 @@ public sealed record WaitTimedOut(RunImageCanonicalValues Outputs) : MachineInpu
 [Experimental("RWMACHINE001")]
 public sealed record WaitRechecked : MachineInput;
 
-/// <summary>The call that builds a wake's outputs began at <paramref name="StartedAt"/> and ran past the deadlines that stood then.</summary>
-[Experimental("RWMACHINE001")]
-public sealed record WakeRanOut(DateTimeOffset StartedAt) : MachineInput;
-
 /// <summary>The deadline of the region of the container at <paramref name="Node"/> has come.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RegionDeadlineReached(MachineNodePath Node) : MachineInput;
