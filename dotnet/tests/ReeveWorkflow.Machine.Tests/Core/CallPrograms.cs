@@ -70,6 +70,21 @@ internal static class CallPrograms
         return CoreWorld.Custom(root, Sig, ledger, [new SourceBlock(), new CountBlock(ledger)], callees: callees);
     }
 
+    private static CoreWorld CountingWorld(WorkflowDefinition root, CanvasSignature signature, bool idempotent, params MachineCompiledWorkflow[] callees)
+    {
+        var ledger = new RecordingLedger();
+        return CoreWorld.Custom(root, signature, ledger, [new SourceBlock(), new CountBlock(ledger, idempotent)], callees: callees);
+    }
+
+    private static readonly CanvasSignature CountSig = Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Count", PortValueType.Int, false)]);
+
+    private static WorkflowDefinition LoopCallee(string kind) => Graph(
+        [StartNode(), Box("lp", kind, kind == "ForLoop" ? Config(("To", 3)) : [], Body(kind == "ForLoop" ? Canvas([Lib("k", CountBlock.Id)], Edge("e0", "bin", "k")) : Emit("k", ("Limit", 3))), null, null), Output()],
+        [Edge("e0", "start", "lp"), Edge("o", "lp", "out", ("Iterations", "Count"))]);
+
+    private static WorkflowDefinition CountingRoot(WorkflowNodeDefinition call) =>
+        Graph([StartNode(), call, Output()], [Edge("e0", "start", call.Id, ("Name", "Name")), Edge("o", call.Id, "out", ("Count", "Count"))]);
+
     public static MachineScenario Of(string name)
     {
         var scenario = Table[name];
@@ -262,6 +277,65 @@ internal static class CallPrograms
                     [Edge("e0", "start", "tc"), Edge("o1", "tc", "out", ("v", "V"), ("CaughtError", "Caught"), ("ErrorMessage", "Msg"))]),
                 Out(("V", PortValueType.String), ("Caught", PortValueType.Boolean), ("Msg", PortValueType.String)), ledger, [new SourceBlock(), new CountBlock(ledger)],
                 callees: [CalleeOf(A, Graph([StartNode(), Lib("r", "Rethrow", ("Message", "from the callee")), Output()], [Edge("e0", "start", "r"), Edge("o", "r", "out")]))]);
+        });
+
+        table["call: a ForLoop inside a callee"] = Run(() => CountingWorld(CountingRoot(Call("call", A)), CountSig, true, CalleeOf(A, LoopCallee("ForLoop"), signature: CountSig)));
+        table["call: a leaf of a loop inside a callee fails in its second iteration under ContinueWithDefault"] = Run(() =>
+        {
+            var leaf = Lib("k", CountBlock.Id);
+            leaf.ErrorPolicy = Policy(NodeErrorPolicy.ContinueWithDefault, "{}");
+            var callee = Graph(
+                [StartNode(), Box("lp", "ForLoop", Config(("To", 3)), Body(Canvas([leaf], Edge("e0", "bin", "k"))), null, null), Output()],
+                [Edge("e0", "start", "lp"), Edge("o", "lp", "out", ("Iterations", "Count"))]);
+            var world = CountingWorld(CountingRoot(Call("call", A)), CountSig, true, CalleeOf(A, callee, signature: CountSig));
+            Throwing(world, "k", number => number == 2 ? new InvalidOperationException("second") : null);
+            return world;
+        });
+        table["call: a WhileLoop inside a callee"] = Run(() => CountingWorld(CountingRoot(Call("call", A)), CountSig, false, CalleeOf(A, LoopCallee("WhileLoop"), signature: CountSig)));
+        table["call: a ForLoop inside a callee when the call region times out inside the loop"] = Run(() =>
+        {
+            var world = CountingWorld(CountingRoot(Call("call", A, null, ("timeoutSeconds", 4), ("retryCount", 1), ("retryEnabled", true), ("retryBackoffSeconds", 1))), CountSig, true,
+                CalleeOf(A, LoopCallee("ForLoop"), signature: CountSig));
+            HangFirst(world, "k");
+            return world;
+        });
+        table["call: a container of the caller times out while the run is inside the callee"] = Run(() =>
+        {
+            var loop = Box("f", "ForLoop", Config(("To", 2), ("timeoutSeconds", 4), ("retryCount", 1), ("retryEnabled", true), ("retryBackoffSeconds", 1)), Body(Canvas([Call("k", A)], Edge("e0", "bin", "k"))), null, null);
+            var world = CountingWorld(
+                Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]), Out(("Count", PortValueType.Int)), true, CalleeOf(A, Callee()));
+            HangFirst(world, "c");
+            return world;
+        });
+        table["call: the unused-retry warning repeats for each call of a callee"] = Run(() => CountingWorld(
+            Graph([StartNode(), Call("one", A), Call("two", A), Output()],
+                [Edge("e0", "start", "one", ("Name", "Name")), Edge("e1", "start", "two", ("Name", "Name")), Edge("e2", "one", "two"), Edge("o", "two", "out", ("Result", "Result"))]),
+            Sig, false, CalleeOf(A, Graph([StartNode(), Lib("c", CountBlock.Id, ("retryCount", 2)), Output()], [Edge("e0", "start", "c", ("Name", "In")), Edge("o", "c", "out", ("Out", "Result"))]))));
+        table["call: the unused-retry warning repeats for each iteration of a loop that calls a callee"] = Run(() =>
+        {
+            var loop = Box("f", "ForLoop", Config(("To", 3)), Body(Canvas([Call("k", A)], Edge("e0", "bin", "k"))), null, null);
+            return CountingWorld(
+                Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]), Out(("Count", PortValueType.Int)), false,
+                CalleeOf(A, Graph([StartNode(), Lib("c", CountBlock.Id, ("retryCount", 2)), Output()], [Edge("e0", "start", "c", ("Name", "In")), Edge("o", "c", "out", ("Out", "Result"))])));
+        });
+        table["call: an IterateOver collects the outputs of a call"] = Run(() =>
+        {
+            var ledger = new RecordingLedger();
+            var it = Box("it", "IterateOver", [], Body(Canvas([Call("k", A)], Edge("e0", "bin", "k"), Edge("o", "k", "bout", ("Result", "Result")))), null, null);
+            return CoreWorld.Custom(
+                Graph([StartNode(), Lib("src", SourceBlock.Id), it, Output()],
+                    [Edge("e0", "start", "src"), Edge("e1", "src", "it", ("Items", "Collection")), Edge("o1", "it", "out", ("Results", "R"))]),
+                Out(("R", PortValueType.OfDeclaration("Collection<String>"))), ledger, [new SourceBlock(), new CountBlock(ledger)], callees: [CalleeOf(A, Callee())]);
+        });
+        table["call: passthrough on the call node"] = Run(() =>
+        {
+            var call = Call("call", A);
+            call.Passthrough = ["Name"];
+            var callee = CalleeOf(A, Callee(), signature: Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Result", PortValueType.String, false), ("Name", PortValueType.String, false)]));
+            var ledger = new RecordingLedger();
+            return CoreWorld.Custom(
+                Graph([StartNode(), call, Output()], [Edge("e0", "start", "call", ("Name", "Name")), Edge("o", "call", "out", ("Name", "Result"))]),
+                Sig, ledger, [new SourceBlock(), new CountBlock(ledger)], callees: [callee]);
         });
 
         table["call: values the caller reads after the call stay alive inside the callee"] = Run(() => World(

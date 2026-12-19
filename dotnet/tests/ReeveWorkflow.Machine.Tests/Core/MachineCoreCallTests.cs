@@ -143,6 +143,36 @@ public sealed class MachineCoreCallTests
         oneX.Failure.Should().NotBeNull("1.x ends the run: a Rethrow reaching a Try call is not caught (D1, accepted)");
     }
 
+    [Theory]
+    [InlineData("call: the unused-retry warning repeats for each call of a callee", 2)]
+    [InlineData("call: the unused-retry warning repeats for each iteration of a loop that calls a callee", 3)]
+    public async Task The_unused_retry_warning_of_a_callee_leaf_repeats_for_each_call(string name, int calls)
+    {
+        var (_, driven) = await Drive(name);
+
+        driven.Events.OfType<NodeLogged>().Where(log => log.Level == LogEntryLevel.Warning && log.Node.ToString().EndsWith("c@callee", StringComparison.Ordinal))
+            .Should().HaveCount(calls);
+    }
+
+    [Fact]
+    public async Task A_log_of_a_callee_leaf_carries_the_index_of_the_loop_of_the_callee()
+    {
+        var (_, driven) = await Drive("call: a leaf of a loop inside a callee fails in its second iteration under ContinueWithDefault");
+
+        driven.Events.OfType<NodeLogged>().Single(log => log.Level == LogEntryLevel.Warning).IterationIndex.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_call_region_that_times_out_inside_a_loop_of_the_callee_unwinds_the_loop_frame_with_the_call_frame()
+    {
+        var (_, driven) = await Drive("call: a ForLoop inside a callee when the call region times out inside the loop");
+
+        driven.Steps.Should().Contain(step => step.Image.Frames.OfType<RunImageCallFrame>().Any() && step.Image.Frames.OfType<RunImageLoopFrame>().Any());
+        var retried = driven.Steps.First(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any(frame => frame.RetryAttempt == 1));
+        retried.Image.Frames.Should().AllBeOfType<RunImageRegionFrame>().And.HaveCount(1);
+        driven.Outcome.Should().BeOfType<Completed>();
+    }
+
     [Fact]
     public async Task A_callee_leaf_sees_the_workflow_owner_of_the_callee_and_the_run_it_belongs_to()
     {
