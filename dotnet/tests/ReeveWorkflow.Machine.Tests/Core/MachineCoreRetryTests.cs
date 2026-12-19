@@ -140,7 +140,7 @@ public sealed class MachineCoreRetryTests
             image = MachineCore.Apply(world.Program, world.Policy, image, failure, now).Image;
             var wait = MachineCore.Decide(world.Program, world.Policy, image, now).Should().BeOfType<Wait>().Subject;
             wait.Kind.Should().Be(MachineWaitKind.Backoff);
-            wait.Spec.Should().Be(new RunImageWaitUntil(now.AddSeconds(expectedDelay)));
+            wait.Spec.Should().Be(new RunImageWaitUntil(now.AddSeconds(expectedDelay), 0));
             wait.WakeAt.Should().Be(now.AddSeconds(expectedDelay));
             var early = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(path), now.AddSeconds(expectedDelay - 1));
             early.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.LeafNotDue);

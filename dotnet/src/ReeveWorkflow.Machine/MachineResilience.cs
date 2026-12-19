@@ -43,10 +43,6 @@ internal readonly record struct MachineResilience(
             throw new MachineStepException(MachineRules.BlockNotRegistered,
                 $"No block is registered under '{leaf.BlockTypeId}', which node '{leaf.Node}' runs. Register the block, or run the workflow where it is.");
 
-        if (policy.Blocks[leaf.BlockTypeId].IsDurableSleep)
-            throw new MachineStepException(MachineRules.DurableSleepNotLowered,
-                $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, is a durable sleep. The machine runs it as a wait once the lowering of durable sleeps (M9) is built, and does not run it before. Run this workflow with the 1.x executor.");
-
         if (leaf.IsCall && !policy.Blocks[leaf.BlockTypeId].IsStandardCall)
             throw new MachineStepException(MachineRules.CallFactoryNotStandard,
                 $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, calls another workflow and is not the SubWorkflow block of the standard blocks or one derived from it, which the machine core links. Run this workflow with the 1.x executor.");

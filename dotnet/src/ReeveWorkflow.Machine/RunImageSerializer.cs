@@ -127,6 +127,28 @@ public static class RunImageSerializer
             .Concat(image.LeafStates.Select(state => state.Node));
         if (image.Pending is RunImageStarted started)
             nodes = nodes.Append(started.Node);
+        if (image.Pending is RunImageWaiting waiting)
+        {
+            if (waiting.Node is null || waiting.Spec is null || waiting.ObservedJson is null)
+                Malformed("a wait holds no node, no spec or no observed inputs");
+            if (RunImageWaitRules.CheckWaiting(waiting) is { } problem)
+                Malformed(problem);
+            nodes = nodes.Append(waiting.Node);
+        }
+
+        if (image.Restart is { } restart)
+        {
+            if (image.Run is null || image.Run.MaxAttempts <= 1)
+                Malformed("a restart point exists in a run that has no run retry");
+            if (image.Clock.SegmentFirstAttempt < 1 || image.Clock.SegmentFirstAttempt > image.Clock.Attempt)
+                Malformed("the segment's first attempt is outside the run's attempts");
+            Entries(restart.Frames, "restart frame");
+            Entries(restart.Handlers, "restart handler");
+            Entries(restart.LiveValues, "restart live value");
+            Entries(restart.Skipped, "restart skipped node");
+            nodes = nodes.Concat(restart.Frames.Select(frame => frame.Node)).Concat(restart.Handlers.Select(handler => handler.Node))
+                .Concat(restart.LiveValues.Select(value => value.Node)).Concat(restart.Skipped);
+        }
         foreach (var node in nodes)
         {
             if (node is null || node.Segments is null || node.Segments.Any(segment => segment is null))
@@ -172,7 +194,18 @@ public static class RunImageSerializer
         Skipped = [.. image.Skipped.OrderBy(node => node.ToMachine())],
         LeafStates = [.. image.LeafStates.OrderBy(state => state.Node.ToMachine())],
         Frames = [.. image.Frames.Select(NormalisedFrame)],
+        Pending = image.Pending is RunImageWaiting waiting ? waiting with { Spec = SortedKeys(waiting.Spec) } : image.Pending,
+        Restart = image.Restart is { } restart
+            ? restart with { Frames = [.. restart.Frames.Select(NormalisedFrame)], LiveValues = [.. restart.LiveValues.OrderBy(value => value.Key)], Skipped = [.. restart.Skipped.OrderBy(node => node.ToMachine())] }
+            : null,
         Noted = [.. image.Noted.Order(StringComparer.Ordinal)],
+    };
+
+    private static RunImageWaitSpec SortedKeys(RunImageWaitSpec spec) => spec switch
+    {
+        RunImageWaitTrigger trigger => trigger with { Keys = [.. trigger.Keys.Order(StringComparer.Ordinal)] },
+        RunImageWaitRecheck recheck => recheck with { Keys = [.. recheck.Keys.Order(StringComparer.Ordinal)] },
+        _ => spec,
     };
 
     private static RunImageFrame NormalisedFrame(RunImageFrame frame) => frame is RunImageLoopFrame loop

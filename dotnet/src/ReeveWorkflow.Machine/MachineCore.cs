@@ -42,20 +42,21 @@ public static class MachineCore
         if (image.Ending is { } ending)
             return new Finished(OutcomeOf(program, image, ending));
         MachineTransition.CheckFrames(program, image);
-        if (image.Clock.Deadline is { } deadline && now >= deadline)
+        var parked = RunImageWaitRules.IsParked(image.Pending);
+        if (!parked && image.Clock.Deadline is { } deadline && now >= deadline)
             return new Advance(new RunDeadlineReached());
-        if (image.Frames.OfType<RunImageRegionFrame>().FirstOrDefault(frame => frame.Deadline is { } due && now >= due) is { } region)
+        if (!parked && image.Frames.OfType<RunImageRegionFrame>().FirstOrDefault(frame => frame.Deadline is { } due && now >= due) is { } region)
             return new Advance(new RegionDeadlineReached(region.Node.ToMachine()));
 
         if (image.Pending is RunImageWaiting waiting)
-            return Waiting(image, waiting, now);
+            return Waiting(program, image, waiting, now);
 
         if (program.Instructions[image.Ip] is MachineRegionEnter enter && image.Pending is RunImageNotPending)
         {
             if (image.Frames.Count > 0 && image.Frames[^1] is RunImageRegionFrame { NotBefore: { } backoff } top && top.Node.ToMachine() == enter.Node)
             {
                 return now < backoff
-                    ? new Wait(new RunImageWaitUntil(backoff), MachineWaitKind.Backoff, Earliest(backoff, Deadlines(image)))
+                    ? new Wait(new RunImageWaitUntil(backoff, 0), MachineWaitKind.Backoff, Earliest(backoff, Deadlines(image)))
                     : new Advance(new RegionRestarted(enter.Node));
             }
 
@@ -85,9 +86,9 @@ public static class MachineCore
         }
 
         if (image.Clock.AttemptNotBefore is { } attemptNotBefore && now < attemptNotBefore)
-            return new Wait(new RunImageWaitUntil(attemptNotBefore), MachineWaitKind.Attempt, Earliest(attemptNotBefore, Deadlines(image)));
+            return new Wait(new RunImageWaitUntil(attemptNotBefore, 0), MachineWaitKind.Attempt, Earliest(attemptNotBefore, Deadlines(image)));
         if (state?.NotBefore is { } notBefore && now < notBefore)
-            return new Wait(new RunImageWaitUntil(notBefore), MachineWaitKind.Backoff, Earliest(notBefore, Deadlines(image)));
+            return new Wait(new RunImageWaitUntil(notBefore, 0), MachineWaitKind.Backoff, Earliest(notBefore, Deadlines(image)));
         return Invoke(image, leaf, resilience, state, now, recovery: false);
     }
 
@@ -106,13 +107,34 @@ public static class MachineCore
         return transition.Result;
     }
 
-    private static MachineAction Waiting(RunImage image, RunImageWaiting waiting, DateTimeOffset now)
+    private static MachineAction Waiting(MachineProgram program, RunImage image, RunImageWaiting waiting, DateTimeOffset now)
     {
-        var due = waiting.Spec.Timeout is { } timeout ? waiting.Since + timeout : (DateTimeOffset?)null;
-        if (due is { } at && now >= at)
-            return new Advance(new WaitTimedOut());
-        var until = waiting.Spec is RunImageWaitUntil wake ? wake.Time : (DateTimeOffset?)null;
-        return new Wait(waiting.Spec, MachineWaitKind.Leaf, Earliest(Earliest(until, due), Deadlines(image)));
+        var node = waiting.Node.ToMachine();
+        var block = (program.LeafOf(node) ?? throw new MachineStepException(
+            MachineRules.ImagePendingMismatch, $"The run image says it waits at '{node}', which is not a leaf of the program.")).BlockTypeId;
+        var timeoutAt = RunImageWaitRules.TimeoutOf(waiting.Spec) is { } timeout ? waiting.Since + timeout : (DateTimeOffset?)null;
+        if (timeoutAt is { } expired && now >= expired)
+            return new ResumeLeaf(node, block, MachineDue.TimedOut);
+        switch (waiting.Spec)
+        {
+            case RunImageWaitSleep sleep when now >= sleep.Time:
+                return new Advance(new Woken(RunImageWaitRules.SleepOutputs(sleep), MachineWakeCause.Until));
+            case RunImageWaitUntil until when now >= until.Time:
+                return new ResumeLeaf(node, block, MachineDue.UntilReached);
+            case RunImageWaitRecheck when waiting.NextCheck is { } check && now >= check:
+                return new ResumeLeaf(node, block, MachineDue.RecheckDue);
+        }
+
+        var due = waiting.Spec switch
+        {
+            RunImageWaitUntil wake => wake.Time,
+            RunImageWaitSleep wake => wake.Time,
+            _ => (DateTimeOffset?)null,
+        };
+        var earliest = Earliest(Earliest(due, timeoutAt), waiting.NextCheck);
+        if (waiting.Spec is RunImageWaitSleep)
+            earliest = Earliest(earliest, Deadlines(image));
+        return new Wait(waiting.Spec, MachineWaitKind.Leaf, earliest);
     }
 
     private static DateTimeOffset? Earliest(DateTimeOffset? first, DateTimeOffset? second) =>

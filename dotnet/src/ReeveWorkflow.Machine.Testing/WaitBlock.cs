@@ -1,0 +1,130 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Model;
+
+namespace ReeveWorkflow.Machine.Testing;
+
+/// <summary>What each node of a <see cref="WaitBlock"/> asks for when it runs: a wait, or null to finish at once.</summary>
+[Experimental("RWMACHINE001")]
+public sealed class WaitPlan
+{
+    public Dictionary<string, Func<RecordingCall, WorkflowWait?>> Nodes { get; } = [];
+
+    public WaitPlan Trigger(string node, IReadOnlyCollection<string> keys, TimeSpan? timeout = null, WorkflowWaitCheck? check = null, string? hostJson = null)
+    {
+        Nodes[node] = _ => new WorkflowWaitTrigger(keys, check, timeout, hostJson);
+        return this;
+    }
+
+    public WaitPlan Recheck(string node, TimeSpan interval, IReadOnlyCollection<string>? keys = null, TimeSpan? timeout = null)
+    {
+        Nodes[node] = _ => new WorkflowWaitRecheck(interval, new WorkflowWaitCheck(WaitBlock.ConditionPort.Name), keys, timeout);
+        return this;
+    }
+
+    public WaitPlan Until(string node, TimeProvider clock, TimeSpan duration)
+    {
+        Nodes[node] = _ => new WorkflowWaitUntil(clock.GetUtcNow() + duration, (long)duration.TotalMilliseconds);
+        return this;
+    }
+}
+
+/// <summary>A block for scenarios that wait. It implements the leaf wait contract, answers what its <see cref="WaitPlan"/> says for its node, and throws the 1.x suspend exception from
+/// <c>ExecuteAsync</c> for the same wait, so the machine and the 1.x executor run it from one description. It follows the harness's thread contract: it never awaits.</summary>
+[Experimental("RWMACHINE001")]
+public sealed class WaitBlock(
+    RecordingLedger ledger, WaitPlan plan, TimeProvider clock, string blockTypeId = WaitBlock.DefaultTypeId, bool idempotent = true)
+    : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
+{
+    public const string DefaultTypeId = "wait";
+
+    public static readonly BlockPortDefinition ConditionPort = new("Condition", "Condition", PortValueType.OfDeclaration("Expression<Boolean>"), false)
+    {
+        ScopeVariables = [new ExpressionScopeVariable("value", "Int")],
+    };
+
+    public string BlockTypeId => blockTypeId;
+    public string DisplayName => "Wait";
+    public string Description => "";
+    public string Category => "test";
+    public bool IsIdempotent => idempotent;
+    public bool CanSuspend => true;
+
+    public IReadOnlyCollection<BlockPortDefinition> Inputs =>
+    [
+        new("In", "In", PortValueType.String, false),
+        ConditionPort,
+    ];
+
+    public IReadOnlyCollection<BlockPortDefinition> Outputs =>
+    [
+        new("Out", "Out", PortValueType.String, false),
+        new("Outcome", "Outcome", PortValueType.String, false),
+        new("Data", "Data", PortValueType.String, false),
+    ];
+
+    public IWorkflowBlockPlugin Create() => this;
+
+    private (RecordingCall Call, WorkflowWait? Wait) Planned(IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        var node = context.NodeId!;
+        var call = ledger.Record(node, context.ExecutionId, inputs, cancellationToken);
+        ledger.Entered(node).Release();
+        return (call, plan.Nodes.TryGetValue(node, out var wait) ? wait(call) : null);
+    }
+
+    public Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        var (call, wait) = Planned(inputs, context, cancellationToken);
+        WorkflowLeafAnswer answer = wait is null ? new WorkflowLeafDone(RecordingBlock.Default(call)) : new WorkflowLeafWaits(wait);
+        return Task.FromResult(answer);
+    }
+
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        var (call, wait) = Planned(inputs, context, cancellationToken);
+        return wait is null ? Task.FromResult(RecordingBlock.Default(call)) : throw Suspension(wait);
+    }
+
+    private WorkflowSuspendException Suspension(WorkflowWait wait)
+    {
+        switch (wait)
+        {
+            case WorkflowWaitTrigger { Check: null } trigger:
+                return new WorkflowSuspendException(new SuspendResult(
+                    WorkflowSuspensionKind.WaitForTrigger, JsonSerializer.Serialize(new WorkflowWaitForTriggerConfig(trigger.Keys), CoreJson.Info<WorkflowWaitForTriggerConfig>()), At(trigger.Timeout)));
+            case WorkflowWaitTrigger { Check: { } check } trigger:
+                return new WorkflowSuspendException(new SuspendResult(
+                    WorkflowSuspensionKind.Predicate,
+                    JsonSerializer.Serialize(new WorkflowPredicateWaitConfig(check.Input, trigger.Keys, trigger.HostJson is { } host ? JsonDocument.Parse(host).RootElement.Clone() : null), CoreJson.Info<WorkflowPredicateWaitConfig>()),
+                    At(trigger.Timeout)));
+            case WorkflowWaitRecheck recheck:
+                return new WorkflowSuspendException(new SuspendResult(
+                    WorkflowSuspensionKind.WaitTemplate,
+                    JsonSerializer.Serialize(new WorkflowWaitTemplateConfig { Input = recheck.Check.Input }), At(recheck.Timeout)));
+            case WorkflowWaitUntil until:
+                return new WorkflowSuspendException(new SuspendResult(
+                    WorkflowSuspensionKind.Sleep, JsonSerializer.Serialize(new WorkflowSleepConfig(until.DurationMs, until.Time), CoreJson.Info<WorkflowSleepConfig>()), until.Time));
+            default:
+                throw new InvalidOperationException("The wait plan holds a wait the test block does not know.");
+        }
+    }
+
+    private DateTimeOffset At(TimeSpan? timeout) => clock.GetUtcNow() + (timeout ?? TimeSpan.FromDays(365));
+
+    public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context)
+    {
+        var name = outcome.TryGetProperty("outcome", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : "none";
+        var data = outcome.TryGetProperty("data", out var carried) ? carried.GetRawText() : null;
+        return new Dictionary<string, object?>
+        {
+            ["Out"] = $"{context.NodeId}({name})",
+            ["Outcome"] = name,
+            ["Data"] = data,
+        };
+    }
+}

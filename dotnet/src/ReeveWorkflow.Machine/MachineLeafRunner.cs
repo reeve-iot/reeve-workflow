@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Polly.Timeout;
 using ReeveWorkflow.Abstractions;
@@ -13,7 +14,7 @@ namespace ReeveWorkflow.Machine;
 /// <summary>Runs one leaf for a driver: resolves its inputs from the run image, runs the block, canonicalizes its outputs and answers
 /// the input to apply. It is impure and async; the pure core never calls it.</summary>
 [Experimental("RWMACHINE001")]
-public sealed class MachineLeafRunner
+public sealed partial class MachineLeafRunner
 {
     private const string BlockLoggerCategory = "Workflow.Block";
 
@@ -109,6 +110,9 @@ public sealed class MachineLeafRunner
             }
         }
 
+        if (host.Options.DurableSleepBlockTypeIds.Contains(invoke.BlockTypeId))
+            return SleepAnswer(program, node, invoke, inputs.Bound, observed);
+
         var now = host.Clock.GetUtcNow();
         TimeSpan? limit = invoke.Timeout == Timeout.InfiniteTimeSpan ? null : invoke.Timeout;
         foreach (var deadline in image.Frames.OfType<RunImageRegionFrame>().Select(frame => frame.Deadline).Append(image.Clock.Deadline))
@@ -123,10 +127,22 @@ public sealed class MachineLeafRunner
         using var timeout = limit is { } remaining ? new CancellationTokenSource(remaining, host.Clock) : null;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout?.Token ?? CancellationToken.None);
         IReadOnlyDictionary<string, object?> outputs;
+        WorkflowWait? wait = null;
+        IWorkflowBlockPlugin plugin;
         try
         {
             var context = MachineLeafContext.Build(scope, inputs.HelperValues, inputs.Bound, inputs.Wired ?? NoWiredInputs);
-            outputs = await scope.Factory.Create().ExecuteAsync(inputs.Bound, context, linked.Token).ConfigureAwait(false);
+            plugin = scope.Factory.Create();
+            if (plugin is IWorkflowLeafWaits waits)
+            {
+                var answer = await waits.ExecuteOrWaitAsync(inputs.Bound, context, linked.Token).ConfigureAwait(false);
+                outputs = answer is WorkflowLeafDone done ? done.Outputs : new Dictionary<string, object?>();
+                wait = (answer as WorkflowLeafWaits)?.Wait;
+            }
+            else
+            {
+                outputs = await plugin.ExecuteAsync(inputs.Bound, context, linked.Token).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -139,6 +155,18 @@ public sealed class MachineLeafRunner
         catch (Exception ex)
         {
             return new LeafFailed(ErrorOf(ex, retryable: ex is TimeoutRejectedException or HttpRequestException or OperationCanceledException), observed);
+        }
+
+        if (wait is not null)
+        {
+            try
+            {
+                return new LeafWaits(SpecOf(node, plugin, wait), observed);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new LeafFailed(ErrorOf(ex, retryable: false), observed);
+            }
         }
 
         try

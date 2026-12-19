@@ -39,10 +39,7 @@ public static class MachineRules
     /// <summary>A block type the program runs is not registered.</summary>
     public const string BlockNotRegistered = "machine_block_not_registered";
 
-    /// <summary>A leaf runs a block the host lists as a durable sleep, which the machine does not lower to a wait yet.</summary>
-    public const string DurableSleepNotLowered = "machine_durable_sleep_not_lowered";
-
-    /// <summary>A block asked to suspend, which the machine cannot hold yet.</summary>
+    /// <summary>A block asked to suspend the run with the 1.x suspend exception and does not implement the leaf wait contract, which the machine holds.</summary>
     public const string BlockSuspends = "machine_block_suspends";
 
     /// <summary>A leaf runs a container block whose factory is not the one of the standard blocks, which the machine lowers by block type id.</summary>
@@ -66,11 +63,23 @@ public static class MachineRules
     /// <summary>A region was restarted before its retry backoff was over, or when it is not in backoff.</summary>
     public const string RegionNotDue = "machine_region_not_due";
 
-    /// <summary>A leaf inside a container asked to wait, which the machine cannot hold yet.</summary>
-    public const string WaitInRegion = "machine_wait_in_region";
+    /// <summary>The wait has already timed out, so a wake that arrives after it is refused; the timeout is applied instead.</summary>
+    public const string WaitAlreadyTimedOut = "machine_wait_already_timed_out";
 
-    /// <summary>The failure code of a wait that ran past its timeout.</summary>
-    public const string WaitTimedOut = "wait_timed_out";
+    /// <summary>A wait the leaf asked for is not canonical: a blank or repeated key, a timeout or interval that is not positive, host data that is not canonical JSON.</summary>
+    public const string WaitSpecInvalid = "machine_wait_spec_invalid";
+
+    /// <summary>A leaf asked to wait and its block is neither a durable sleep nor a block that implements the leaf wait contract.</summary>
+    public const string BlockCannotWait = "machine_block_cannot_wait";
+
+    /// <summary>The block a run waits at is not what the wait says: it lost the leaf wait contract or its place in the host's list of durable sleeps while the run waited.</summary>
+    public const string WaitBlockChanged = "machine_wait_block_changed";
+
+    /// <summary>A delivery names a key the wait does not wait for.</summary>
+    public const string WakeKeyUnknown = "machine_wake_key_unknown";
+
+    /// <summary>A host lookup failed while the outputs of a wake that is already answered were prepared; the driver decides what to do.</summary>
+    public const string WakeLookupFailed = "machine_wake_lookup_failed";
 }
 
 /// <summary>A transition the machine refuses. <see cref="Code"/> is one of <see cref="MachineRules"/>; the message says what the operator can do.</summary>

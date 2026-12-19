@@ -1,0 +1,154 @@
+using System.Text.Json;
+using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Model;
+
+namespace ReeveWorkflow.Machine;
+
+internal sealed partial class MachineTransition
+{
+    private void EnterWait(MachineLeaf leaf, LeafWaits waits)
+    {
+        if (DeadlineReached)
+        {
+            TimedOut();
+            return;
+        }
+
+        if (OutermostDueRegion() is { } due)
+        {
+            FailRegion(due, null);
+            return;
+        }
+
+        var facts = policy.Blocks.GetValueOrDefault(leaf.BlockTypeId);
+        var canWait = waits.Spec is RunImageWaitSleep ? facts is { IsDurableSleep: true } : facts is { WaitsByContract: true };
+        if (!canWait)
+            throw new MachineStepException(MachineRules.BlockCannotWait,
+                $"The leaf '{leaf.Node}' asked to wait, and block '{leaf.BlockTypeId}' is neither a durable sleep of the host nor a block that implements IWorkflowLeafWaits.");
+        if (RunImageWaitRules.Check(waits.Spec) is { } problem)
+            throw new MachineStepException(MachineRules.WaitSpecInvalid, $"The wait the leaf '{leaf.Node}' asked for is not canonical: {problem}.");
+
+        var path = RunImageNodePath.Of(leaf.Node);
+        if (StateOf(leaf.Node) is { } state)
+            SetState(state with { Deadline = null });
+        var nextCheck = waits.Spec is RunImageWaitRecheck ? now : (DateTimeOffset?)null;
+        Image = Image with { Pending = new RunImageWaiting(path, waits.Spec, now, nextCheck, ObservedJsonOf(waits.ObservedInputs)) };
+        if (waits.Spec is not RunImageWaitSleep)
+            Log(leaf, LogEntryLevel.Info, $"Block '{DisplayName(leaf)}' requested suspension.");
+        events.Add(new NodeWaiting(now, Attempt, Dyn(leaf.Node), waits.Spec));
+    }
+
+    private void Wake(MachineLeaf leaf, Woken woken)
+    {
+        if (Image.Pending is not RunImageWaiting waiting)
+            throw NotExpected(woken);
+        if (TimeoutDue(waiting))
+            throw new MachineStepException(MachineRules.WaitAlreadyTimedOut,
+                $"The wait at '{leaf.Node}' ran out at {waiting.Since + RunImageWaitRules.TimeoutOf(waiting.Spec)!.Value:O}, so a wake at {now:O} is too late. Apply its timeout.");
+        switch (woken.Cause, waiting.Spec)
+        {
+            case (MachineWakeCause.Trigger, RunImageWaitTrigger { Check: null }):
+            case (MachineWakeCause.Poll, RunImageWaitTrigger { Check: not null }):
+            case (MachineWakeCause.HelperChange, RunImageWaitRecheck):
+                break;
+            case (MachineWakeCause.Poll, RunImageWaitRecheck):
+                if (waiting.NextCheck is not { } check || now < check)
+                    throw NotDue(waiting);
+                break;
+            case (MachineWakeCause.Until, RunImageWaitUntil until):
+                if (now < until.Time)
+                    throw NotDue(waiting);
+                break;
+            case (MachineWakeCause.Until, RunImageWaitSleep sleep):
+                if (policy.Blocks.GetValueOrDefault(leaf.BlockTypeId) is not { IsDurableSleep: true })
+                    throw new MachineStepException(MachineRules.WaitBlockChanged,
+                        $"The run waits at '{leaf.Node}' on a durable sleep, and block '{leaf.BlockTypeId}' is no longer one of the host's durable sleeps.");
+                if (now < sleep.Time)
+                    throw NotDue(waiting);
+                break;
+            default:
+                throw NotExpected(woken);
+        }
+
+        Woke(leaf, waiting, woken.Outputs, woken.Cause);
+    }
+
+    private void WaitTimeOut(MachineLeaf leaf, WaitTimedOut timedOut)
+    {
+        if (Image.Pending is not RunImageWaiting waiting || RunImageWaitRules.TimeoutOf(waiting.Spec) is not { } timeout)
+            throw NotExpected(timedOut);
+        if (now < waiting.Since + timeout)
+            throw new MachineStepException(MachineRules.WaitNotDue, $"The wait has until {waiting.Since + timeout:O}. Apply its timeout then.");
+        Woke(leaf, waiting, timedOut.Outputs, MachineWakeCause.Timeout);
+    }
+
+    private void WaitRecheck()
+    {
+        if (Image.Pending is not RunImageWaiting { Spec: RunImageWaitRecheck recheck } waiting)
+            throw NotExpected(new WaitRechecked());
+        if (TimeoutDue(waiting))
+            throw new MachineStepException(MachineRules.WaitAlreadyTimedOut, $"The wait ran out, so it is not asked again at {now:O}. Apply its timeout.");
+        if (waiting.NextCheck is not { } next || now < next)
+            throw NotDue(waiting);
+        Image = Image with { Pending = waiting with { NextCheck = now + recheck.Interval } };
+    }
+
+    private void WakeRunOut(WakeRanOut ranOut)
+    {
+        if (!RunImageWaitRules.IsParked(Image.Pending) || Image.Pending is not RunImageWaiting waiting)
+            throw NotExpected(ranOut);
+        EndWait(waiting, ranOut.StartedAt);
+        if (DeadlineReached)
+        {
+            TimedOut();
+            return;
+        }
+
+        if (OutermostDueRegion() is { } due)
+        {
+            FailRegion(due, null);
+            return;
+        }
+
+        throw new MachineStepException(MachineRules.TimeoutNotDue,
+            $"The call that built the wake began at {ranOut.StartedAt:O}, and no deadline of the run has come at {now:O}.");
+    }
+
+    private void Woke(MachineLeaf leaf, RunImageWaiting waiting, RunImageCanonicalValues outputs, MachineWakeCause cause)
+    {
+        var parked = RunImageWaitRules.IsParked(waiting);
+        EndWait(waiting, now);
+        events.Add(new NodeWoke(now, Attempt, Dyn(leaf.Node), cause));
+        Complete(leaf, outputs, ObservedOf(waiting));
+        if (parked && Image.Ending is null && Image.Run.MaxAttempts > 1)
+        {
+            Image = Image with
+            {
+                Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, Image.LiveValues, Image.Skipped),
+                Clock = Image.Clock with { SegmentFirstAttempt = Attempt },
+            };
+        }
+    }
+
+    private void EndWait(RunImageWaiting waiting, DateTimeOffset instant)
+    {
+        if (RunImageWaitRules.IsParked(waiting))
+            Image = MachineWaitDeadlines.Rebase(program, policy, Image, instant);
+    }
+
+    private bool TimeoutDue(RunImageWaiting waiting) =>
+        RunImageWaitRules.TimeoutOf(waiting.Spec) is { } timeout && now >= waiting.Since + timeout;
+
+    private static MachineStepException NotDue(RunImageWaiting waiting) => new(MachineRules.WaitNotDue,
+        $"The wait that began at {waiting.Since:O} is not due yet.");
+
+    private string ObservedJsonOf(IReadOnlyDictionary<string, object?>? observed) =>
+        observed is { Count: > 0 } && PayloadSanitizer.SerializeAndSanitize(observed, (int)Math.Min(policy.MaxNodeOutputBytes, int.MaxValue)) is { } json
+            ? RunImageWaitRules.Canonical(json)
+            : "{}";
+
+    private static IReadOnlyDictionary<string, object?>? ObservedOf(RunImageWaiting waiting) =>
+        waiting.ObservedJson == "{}"
+            ? null
+            : RunImageWaitRules.ObjectOf(waiting.ObservedJson).ToDictionary(entry => entry.Key, entry => (object?)entry.Value);
+}

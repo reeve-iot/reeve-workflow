@@ -72,13 +72,18 @@ public class RunImageSerializerTests
     {
         new RunImageNotPending(),
         new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("b")), StartedAt),
-        new RunImageWaiting(new RunImageWaitTrigger("door"), StartedAt),
-        new RunImageWaiting(new RunImageWaitTrigger("door", TimeSpan.FromMinutes(5)), StartedAt),
-        new RunImageWaiting(new RunImageWaitUntil(StartedAt.AddHours(2)), StartedAt),
-        new RunImageWaiting(new RunImageWaitUntil(StartedAt.AddHours(2), TimeSpan.FromSeconds(90)), StartedAt),
-        new RunImageWaiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10)), StartedAt),
-        new RunImageWaiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), TimeSpan.FromHours(1)), StartedAt),
+        Waiting(new RunImageWaitTrigger(["door"], null, null)),
+        Waiting(new RunImageWaitTrigger(["door", "gate"], null, TimeSpan.FromMinutes(5), """{"a":1}""")),
+        Waiting(new RunImageWaitTrigger(["level"], new RunImageWaitCheck("Condition"), TimeSpan.FromMinutes(5))),
+        Waiting(new RunImageWaitUntil(StartedAt.AddHours(2), 7_200_000)),
+        Waiting(new RunImageWaitUntil(StartedAt.AddHours(2), 7_200_000, """{"host":true}""")),
+        Waiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], null), StartedAt),
+        Waiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), ["a", "b"], TimeSpan.FromHours(1)), StartedAt, """{"In":"x"}"""),
+        Waiting(new RunImageWaitSleep(StartedAt.AddSeconds(5), 5000, """{"Completed":true,"DurationMs":5000}""")),
     };
+
+    private static RunImageWaiting Waiting(RunImageWaitSpec spec, DateTimeOffset? nextCheck = null, string observed = "{}") =>
+        new(RunImageNodePath.Of(MachineNodePath.Of("b")), spec, StartedAt, spec is RunImageWaitRecheck ? nextCheck ?? StartedAt : null, observed);
 
     [Theory]
     [MemberData(nameof(PendingKinds))]
@@ -88,7 +93,8 @@ public class RunImageSerializerTests
 
         var read = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
 
-        read.Pending.Should().Be(pending);
+        Encoding.UTF8.GetString(RunImageSerializer.Serialize(read).Utf8Json).Should().Be(Encoding.UTF8.GetString(RunImageSerializer.Serialize(image).Utf8Json));
+        read.Pending.GetType().Should().Be(pending.GetType());
     }
 
     [Fact]
@@ -258,7 +264,7 @@ public class RunImageSerializerTests
     [Fact]
     public void A_misspelled_wait_timeout_is_refused_instead_of_a_wait_that_never_times_out()
     {
-        var image = ImageOf(FixedProgram()) with { Pending = new RunImageWaiting(new RunImageWaitTrigger("door", TimeSpan.FromMinutes(5)), StartedAt) };
+        var image = ImageOf(FixedProgram()) with { Pending = Waiting(new RunImageWaitTrigger(["door"], null, TimeSpan.FromMinutes(5))) };
         var json = Encoding.UTF8.GetString(RunImageSerializer.Serialize(image).Utf8Json).Replace("\"timeout\"", "\"timout\"");
 
         var refused = () => RunImageSerializer.Deserialize(json);

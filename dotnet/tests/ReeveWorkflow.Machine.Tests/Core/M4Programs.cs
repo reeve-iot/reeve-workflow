@@ -20,11 +20,7 @@ internal static class M4Programs
 
     internal const string CancelName = "block-cancellation-follows-the-error-policy";
 
-    private const string SuspendName = "a-block-that-suspends-is-refused-until-waits-are-held";
-
     internal const string CancelReason = "A block's own cancellation (an OperationCanceledException or TaskCanceledException raised in a leaf's run while the caller has not cancelled: the block body, the helper read, a host lookup) is a retryable failure under the node's error policy in the machine; the 1.x walk lets it escape the policy and ends the run cancelled, and retries only a TaskCanceledException the block throws. Inside a container the 1.x walk lets the body leaf's TaskCanceledException escape the leaf's policy too, so a container with retryEnabled restarts its whole body at iteration one and repeats the effects of the iterations before it, and a container without retry lets it end the run cancelled; the machine applies the leaf's own policy to it.";
-
-    private const string SuspendReason = "The machine refuses a block that asks to suspend the run with a named failure until leaf waits exist; 1.x parks the run as suspended and does not attempt it again.";
 
     public static IReadOnlyList<MachineIntendedDifference> IntendedDifferences(string name) => name switch
     {
@@ -47,18 +43,6 @@ internal static class M4Programs
         ],
         ContainerPrograms.CancelsItself => ContainerPrograms.CancelDifferences(),
         ContainerPrograms.CancelsItselfWithoutRetry => ContainerPrograms.CancelWithoutRetryDifferences(),
-        "a suspend failure is not attempted again" =>
-        [
-            new(SuspendName, MachineDifferenceFacet.Outcome, SuspendReason,
-                ["failed:machine_block_suspends|b|The block asked to suspend the run, which the machine cannot hold yet. Run this workflow with the 1.x executor. in 1 attempt(s)"],
-                ["suspended:Sleep in 1 attempt(s)"]),
-            new(SuspendName, MachineDifferenceFacet.Steps, SuspendReason, [],
-                ["""attempt 1: b|script|Succeeded||-|{"In":"a(n)"}|{"outcome":"suspended"}"""], "b"),
-            new(SuspendName, MachineDifferenceFacet.Message, SuspendReason,
-                ["attempt 1: The block asked to suspend the run, which the machine cannot hold yet. Run this workflow with the 1.x executor."], ["attempt 1: <none>"]),
-            new(SuspendName, MachineDifferenceFacet.Log, SuspendReason, [],
-                ["attempt 1: b|Info|Block 'Script' requested suspension."], "b"),
-        ],
         _ => TryPrograms.Intended(name),
     };
 
@@ -216,19 +200,12 @@ internal static class M4Programs
             world.State.Throw("b", _ => new InvalidOperationException("boom"));
             return world;
         }, world => world.Begin(timeoutSeconds: 60, retry: new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 1000, BackoffStrategy = "exponential" }));
-        foreach (var kind in new[] { "definition", "suspend" })
+        table["a definition failure is not attempted again"] = Plain(() =>
         {
-            var captured = kind;
-            table[$"a {captured} failure is not attempted again"] = Plain(() =>
-            {
-                var world = Chain(["a", "b"]);
-                world.State.Throw("b", _ => captured == "definition"
-                    ? new InvalidWorkflowDefinitionException("the block cannot run this")
-                    : new WorkflowSuspendException(
-                        new SuspendResult(WorkflowSuspensionKind.Sleep, "{}", Start)));
-                return world;
-            }, world => world.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 }));
-        }
+            var world = Chain(["a", "b"]);
+            world.State.Throw("b", _ => new InvalidWorkflowDefinitionException("the block cannot run this"));
+            return world;
+        }, world => world.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 }));
 
         table["a helper value read before the leaf"] = Plain(() =>
         {

@@ -10,6 +10,11 @@ namespace ReeveWorkflow.Machine.Testing;
 internal sealed record MachineProcess(MachineProgram Program, MachineBlockPolicy Policy, MachineLeafRunner Runner, IServiceProvider Services);
 
 /// <summary>How the reference driver and the 1.x walk run the blocks of a world.</summary>
+/// <summary>An event from outside the run, at the instant <paramref name="At"/> of the world's clock: a trigger or a changed dependency naming <paramref name="Key"/>, with the data it carries and, for a predicate wait, the scope variables.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineDelivery(
+    DateTimeOffset At, string Key, IReadOnlyDictionary<string, object?>? Data = null, IReadOnlyDictionary<string, object?>? Variables = null);
+
 [Experimental("RWMACHINE001")]
 public enum MachineLeafMode
 {
@@ -85,6 +90,7 @@ public sealed class MachineWorld
         Ledger = source.Ledger;
         Sandbox = source.Sandbox;
         Cancellation = source.Cancellation;
+        Deliveries = source.Deliveries;
         Start = start;
     }
 
@@ -118,6 +124,14 @@ public sealed class MachineWorld
     internal TrackingTimeProvider Tracking { get; }
 
     /// <summary>The same world with another start.</summary>
+    public IReadOnlyList<MachineDelivery> Deliveries { get; private init; } = [];
+
+    public MachineWorld WithDeliveries(IReadOnlyList<MachineDelivery> deliveries)
+    {
+        ArgumentNullException.ThrowIfNull(deliveries);
+        return new MachineWorld(this, Start, LeafMode) { Deliveries = deliveries };
+    }
+
     public MachineWorld WithStart(MachineRunStart start)
     {
         ArgumentNullException.ThrowIfNull(start);
@@ -145,7 +159,7 @@ public sealed class MachineWorld
         var program = Compiled.Lower();
         var blocks = NewBlocks();
         if (LeafMode == MachineLeafMode.Awaited)
-            MachineAwaited.RefuseSuspendingBlocks(blocks, program);
+            MachineAwaited.RefuseSuspendingBlocks(blocks, program, contractWaitsAllowed: true);
         var runner = new MachineLeafRunner(blocks, NullLoggerFactory.Instance, NewHelpers(), RunnerOptions(), Sandbox, Compiled.Compilation);
         return new MachineProcess(program, runner.PolicyFor(program), runner, NewServices());
     }

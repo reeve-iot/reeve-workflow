@@ -39,7 +39,7 @@ public sealed record CallEntered(
 public sealed record NodeWaiting(DateTimeOffset At, int Attempt, MachineNodePath Node, RunImageWaitSpec Spec) : MachineEvent(At, Attempt);
 
 [Experimental("RWMACHINE001")]
-public sealed record NodeWoke(DateTimeOffset At, int Attempt, MachineNodePath Node) : MachineEvent(At, Attempt);
+public sealed record NodeWoke(DateTimeOffset At, int Attempt, MachineNodePath Node, MachineWakeCause Cause) : MachineEvent(At, Attempt);
 
 /// <summary>What a failed node's step records: the message and stack cut as 1.x cuts them, and the error note as JSON.</summary>
 [Experimental("RWMACHINE001")]
