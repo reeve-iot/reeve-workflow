@@ -83,7 +83,7 @@ public sealed class MachineWaitGapTests
     }
 
     [Fact]
-    public async Task A_recheck_whose_helper_read_gives_up_on_its_own_fails_the_leaf_like_any_other_failed_read()
+    public async Task A_recheck_whose_helper_read_gives_up_on_its_own_is_asked_again_and_a_delivery_leaves_the_wait_as_it_is()
     {
         var helpers = new Helpers { Read = _ => Helpers.Value("hv") };
         var world = Rechecking(helpers, keys: ["dep"]);
@@ -93,8 +93,8 @@ public sealed class MachineWaitGapTests
         var due = await world.World.Runner.ResumeAsync(world.Program, image, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
         var delivered = await world.World.Runner.DeliverAsync(world.Program, image, new MachineWakeDelivery("dep"), world.World.Process.Services, CancellationToken.None);
 
-        due.Should().BeOfType<LeafFailed>();
-        delivered.Should().BeOfType<LeafFailed>();
+        due.Should().BeOfType<WaitRechecked>();
+        delivered.Should().BeNull();
     }
 
     [Fact]

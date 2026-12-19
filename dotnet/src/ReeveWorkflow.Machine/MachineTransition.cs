@@ -115,7 +115,8 @@ internal sealed partial class MachineTransition
                 {
                     if (failedWait.Spec is RunImageWaitSleep)
                         throw NotExpected(failed);
-                    RefuseLate(leaf, failedWait);
+                    if (failed.FromCheck)
+                        RefuseLate(leaf, failedWait);
                     EndWait(failedWait, now);
                     if (RestartsAtWake(failedWait))
                         TakeRestartPoint();
@@ -360,7 +361,7 @@ internal sealed partial class MachineTransition
     {
         Image = Image with
         {
-            Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, Image.LiveValues, Image.Skipped),
+            Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, RunImageValues.Trim(Image, program).LiveValues, Image.Skipped),
             Clock = Image.Clock with { SegmentFirstAttempt = Attempt },
         };
     }

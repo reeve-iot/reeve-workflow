@@ -103,8 +103,6 @@ internal sealed partial class MachineTransition
         if (!RunImageWaitRules.IsParked(Image.Pending) || Image.Pending is not RunImageWaiting waiting)
             throw NotExpected(ranOut);
         EndWait(waiting, ranOut.StartedAt);
-        if (RestartsAtWake(waiting))
-            TakeRestartPoint();
         if (DeadlineReached)
         {
             TimedOut();

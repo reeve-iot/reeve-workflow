@@ -6,6 +6,16 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine.Testing;
 
+/// <summary>How a <see cref="WaitBlock"/> fails to build the outputs of a wait that ran out.</summary>
+[Experimental("RWMACHINE001")]
+public enum TimeoutFault
+{
+    Throws,
+    ReturnsNull,
+    ReturnsWhatTheGateRefuses,
+    CannotReadItsValue,
+}
+
 /// <summary>What each node of a <see cref="WaitBlock"/> asks for when it runs: a wait, or null to finish at once.</summary>
 [Experimental("RWMACHINE001")]
 public sealed class WaitPlan
@@ -13,6 +23,8 @@ public sealed class WaitPlan
     public Dictionary<string, Func<RecordingCall, WorkflowWait?>> Nodes { get; } = [];
 
     public HashSet<string> Silent { get; } = [];
+
+    public Dictionary<string, TimeoutFault> TimeoutFaults { get; } = [];
 
     public WaitPlan Trigger(string node, IReadOnlyCollection<string> keys, TimeSpan? timeout = null, WorkflowWaitCheck? check = null, string? hostJson = null)
     {
@@ -128,6 +140,17 @@ public sealed class WaitBlock(
     {
         var name = outcome.TryGetProperty("outcome", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : "none";
         var data = outcome.TryGetProperty("data", out var carried) ? carried.GetRawText() : null;
+        if (name == "timed_out" && plan.TimeoutFaults.TryGetValue(context.NodeId!, out var fault))
+        {
+            return fault switch
+            {
+                TimeoutFault.Throws => throw new InvalidOperationException("the test block cannot build the outputs of a timeout"),
+                TimeoutFault.ReturnsNull => null!,
+                TimeoutFault.ReturnsWhatTheGateRefuses => new Dictionary<string, object?> { ["Out"] = new object() },
+                _ => throw new PersistedValueReadException(PortTerm.Atom("String"), "the test block cannot read its value"),
+            };
+        }
+
         if (data == "\"fault\"")
             throw new InvalidOperationException("the test block cannot build its outputs");
         if (data == "\"cancel\"")

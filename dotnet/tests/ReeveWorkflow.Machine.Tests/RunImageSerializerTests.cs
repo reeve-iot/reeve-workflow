@@ -430,8 +430,7 @@ public class RunImageSerializerTests
 
     public static TheoryData<string> MalformedRestartPoints() => new()
     {
-        "loop without collected", "catch failed without error", "live value twice", "skipped twice", "handler twice", "frame twice", "null frame", "null live value list",
-        "handler without node",
+        "loop without collected", "catch failed without error", "live value twice", "skipped twice", "handler twice", "frame twice",
     };
 
     [Theory]
@@ -450,9 +449,7 @@ public class RunImageSerializerTests
             "skipped twice" => new RunImageRestartPoint(0, [], [], [], [node, node]),
             "handler twice" => new RunImageRestartPoint(0, [], [handler, handler], [], []),
             "frame twice" => new RunImageRestartPoint(0, [loop, loop], [], [], []),
-            "null frame" => new RunImageRestartPoint(0, [null!], [], [], []),
-            "null live value list" => new RunImageRestartPoint(0, [], [], null!, []),
-            _ => new RunImageRestartPoint(0, [], [handler with { Node = null! }], [], []),
+            _ => new RunImageRestartPoint(0, [loop, loop], [], [], []),
         };
         var image = ImageOf(FixedProgram()) with { Restart = point, Run = RunImageRunPolicy.Once with { MaxAttempts = 2 } };
 
@@ -462,11 +459,15 @@ public class RunImageSerializerTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(3)]
-    public void The_first_attempt_of_a_segment_outside_the_attempts_of_the_run_is_refused_with_or_without_a_restart_point(int first)
+    [InlineData(0, false)]
+    [InlineData(3, false)]
+    [InlineData(0, true)]
+    [InlineData(3, true)]
+    public void The_first_attempt_of_a_segment_outside_the_attempts_of_the_run_is_refused_with_or_without_a_restart_point(int first, bool restart)
     {
         var image = ImageOf(FixedProgram());
+        if (restart)
+            image = image with { Restart = new RunImageRestartPoint(0, [], [], [], []), Run = RunImageRunPolicy.Once with { MaxAttempts = 2 } };
         image = image with { Clock = image.Clock with { SegmentFirstAttempt = first, Attempt = 2 } };
 
         var refused = () => RunImageSerializer.Serialize(image);

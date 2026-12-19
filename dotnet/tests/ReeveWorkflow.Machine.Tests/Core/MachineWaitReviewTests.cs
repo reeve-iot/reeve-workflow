@@ -53,7 +53,7 @@ public sealed class MachineWaitReviewTests
         step.Events.OfType<RunStarted>().Should().ContainSingle();
         step.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
         step.Image.Clock.Attempt.Should().Be(2);
-        step.Events.OfType<NodeStarted>().Should().BeEmpty("the node before the wait is not run again");
+        step.Events.OfType<NodeWoke>().Should().ContainSingle("the woken node is not woken again by the retry");
     }
 
     [Fact]
@@ -71,21 +71,64 @@ public sealed class MachineWaitReviewTests
     }
 
     [Fact]
-    public async Task A_wake_that_runs_out_in_a_region_takes_the_restart_point_at_the_wait_before_the_run_retries()
+    public async Task A_wake_that_runs_out_again_and_again_is_retried_from_the_previous_point_with_the_shared_budget_and_then_fails_the_run()
     {
         var world = WaitPrograms.ForLoop(1, (plan, _) => plan.Trigger("w", ["k"]), ("timeoutSeconds", 10));
         var start = world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 });
         var run = MachineReferenceDriver.Begin(world.World.World.WithStart(start), new MachineDriverOptions(), MachineCoreAdapter.Factory, null, 0);
         run.Start(start);
         await run.ContinueAsync(4, CancellationToken.None);
-        var waiting = run.Image;
+        var leaf = run.Image.Pending.Should().BeOfType<RunImageWaiting>().Subject.Node.ToMachine();
         var began = T.AddHours(1);
 
-        var step = MachineCore.Apply(world.Program, world.Policy, waiting, new WakeRanOut(began), began.AddSeconds(10));
+        var first = MachineCore.Apply(world.Program, world.Policy, run.Image, new WakeRanOut(began), began.AddSeconds(10));
+        var again = began.AddHours(1);
+        var image = first.Image;
+        while (image.Pending is not RunImageWaiting)
+        {
+            switch (MachineCore.Decide(world.Program, world.Policy, image, again))
+            {
+                case Advance advance:
+                    image = Apply(world, image, advance.Input, again);
+                    break;
+                case InvokeLeaf invoke when invoke.Node == leaf:
+                    image = Apply(world, image, new LeafStarted(leaf), again);
+                    image = Apply(world, image, new LeafWaits(Keys), again);
+                    break;
+                case InvokeLeaf invoke:
+                    image = Apply(world, image, new LeafStarted(invoke.Node), again);
+                    image = Apply(world, image, await MachineReferenceDriver.RunLeafAsync(world.World.World, world.World.Process, image, invoke), again);
+                    break;
+                default:
+                    throw new InvalidOperationException("the retried run is not at a leaf");
+            }
+        }
 
-        step.Image.Clock.Attempt.Should().Be(2);
-        step.Image.Ip.Should().Be(waiting.Ip, "the retried segment starts at the wait that was woken");
-        step.Image.Restart!.Ip.Should().Be(waiting.Ip);
+        var second = MachineCore.Apply(world.Program, world.Policy, image, new WakeRanOut(again.AddHours(1)), again.AddHours(1).AddSeconds(10));
+
+        first.Image.Clock.Attempt.Should().Be(2);
+        first.Image.Restart.Should().BeNull("a wake that ran out is not a wake the run restarts from");
+        second.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
+        second.Image.Clock.Attempt.Should().Be(2);
+    }
+
+    [Fact(Skip = "pending owner decision on the faulted wake")]
+    public void A_wake_that_faults_every_time_is_retried_only_as_often_as_the_run_retry_allows()
+    {
+        var world = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"]));
+        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 }), T).Image;
+        var at = T;
+        for (var round = 0; round < 6 && image.Ending is null; round++)
+        {
+            image = Apply(world, image, new LeafStarted(W), at);
+            image = Apply(world, image, new LeafWaits(Keys), at);
+            at = at.AddHours(1);
+            image = Apply(world, image, new LeafFailed(Error("the wake faults")), at);
+            at = at.AddHours(1);
+        }
+
+        image.Ending.Should().NotBeNull("two attempts are all the run retry allows");
+        image.Clock.Attempt.Should().BeLessThanOrEqualTo(2);
     }
 
     [Fact]
@@ -105,18 +148,20 @@ public sealed class MachineWaitReviewTests
     }
 
     [Fact]
-    public void A_failure_answered_after_the_wait_ran_out_is_refused_like_a_wake_is()
+    public void A_check_failure_answered_after_the_wait_ran_out_is_refused_like_a_wake_is_and_an_outputs_failure_is_not()
     {
         var world = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(30)));
         var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(30))), T);
 
-        var late = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x")), T.AddSeconds(31));
-        var inTime = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x")), T.AddSeconds(29));
+        var late = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x"), null, true), T.AddSeconds(31));
+        var inTime = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x"), null, true), T.AddSeconds(29));
+        var outputsLate = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x")), T.AddSeconds(31));
 
         late.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitAlreadyTimedOut);
         inTime.Events.OfType<NodeFinished>().Should().ContainSingle();
+        outputsLate.Events.OfType<NodeFinished>().Should().ContainSingle();
     }
 
     [Fact]
@@ -253,5 +298,64 @@ public sealed class MachineWaitReviewTests
 
         refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.LiveValueUnknown);
         MachineCore.Decide(world.Program, world.Policy, image, T.AddMinutes(1)).Should().BeOfType<InvokeLeaf>();
+    }
+
+    [Fact]
+    public void The_restart_point_holds_only_the_values_live_at_its_own_instruction()
+    {
+        var world = WaitWorlds.Chain(["a", "w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
+        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 }), T).Image;
+        image = Apply(world, image, new LeafStarted(A), T);
+        image = Apply(world, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "a" })), T);
+        image = Apply(world, image, new LeafStarted(W), T);
+        image = Apply(world, image, new LeafWaits(Keys), T);
+
+        var woken = Apply(world, image, new Woken(RunImageValues.Canonicalize(world.Program, W, new Dictionary<string, object?> { ["Out"] = "w" }), MachineWakeCause.Trigger), T.AddMinutes(1));
+
+        woken.Restart!.LiveValues.Select(value => value.Node.ToMachine().NodeId).Should().OnlyContain(node => node == "w");
+        woken.Restart.LiveValues.Should().NotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(TimeoutFault.Throws)]
+    [InlineData(TimeoutFault.ReturnsNull)]
+    [InlineData(TimeoutFault.ReturnsWhatTheGateRefuses)]
+    [InlineData(TimeoutFault.CannotReadItsValue)]
+    public async Task A_timed_out_wake_whose_resumed_outputs_fail_fails_the_node_under_its_policy_instead_of_being_refused_as_late(TimeoutFault fault)
+    {
+        var world = WaitWorlds.Chain(["w"], _ => true, (plan, _) =>
+        {
+            plan.Trigger("w", ["k"], TimeSpan.FromSeconds(30));
+            plan.TimeoutFaults["w"] = fault;
+        });
+        var image = WaitingAtW(world, new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(30)));
+        var due = T.AddSeconds(30);
+        MachineCore.Decide(world.Program, world.Policy, image, due).Should().Be(new ResumeLeaf(W, WaitBlock.DefaultTypeId, MachineDue.TimedOut));
+
+        var answer = await world.World.Runner.ResumeAsync(world.Program, image, MachineDue.TimedOut, world.World.Process.Services, CancellationToken.None);
+        var failed = answer.Should().BeOfType<LeafFailed>().Subject;
+        var step = MachineCore.Apply(world.Program, world.Policy, image, failed, due);
+
+        failed.FromCheck.Should().BeFalse();
+        step.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
+        if (fault != TimeoutFault.CannotReadItsValue)
+            step.Events.OfType<NodeFinished>().Single().Status.Should().Be(WorkflowExecutionStepStatus.Failed);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task A_failure_of_the_check_says_so_and_a_failure_of_the_outputs_does_not(int failingRead, bool fromCheck)
+    {
+        var helpers = new Helpers();
+        var world = Rechecking(helpers);
+        var image = WaitingAtW(world, RecheckSpec);
+        helpers.Read = reads => reads == failingRead
+            ? throw new InvalidOperationException("the read failed")
+            : Task.FromResult<IReadOnlyDictionary<HelperPath, object?>>(new Dictionary<HelperPath, object?> { [new HelperPath(["k"])] = "hv" });
+
+        var answer = await world.World.Runner.ResumeAsync(world.Program, image, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
+
+        answer.Should().BeOfType<LeafFailed>().Which.FromCheck.Should().Be(fromCheck);
     }
 }
