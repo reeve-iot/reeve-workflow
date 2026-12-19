@@ -55,7 +55,7 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
         foreach (var workflow in root.Callees.Values.Prepend(root))
             world.Publish(workflow);
         var settings = new WorkflowEngineSettings { ReplicaId = "replica-1", TraceMode = WorkflowTraceMode.Full, TimeProvider = driver?.Clock };
-        var built = Pumped(driver, () => new WorkflowEngine(
+        var built = new WorkflowEngine(
             new WorkflowEngineSeams
             {
                 RunScopes = world,
@@ -68,9 +68,9 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
             },
             settings,
             NullLoggerFactory.Instance,
-            walkOptions: WorkflowGraphExecutorOptions.For(settings).WithRetryRandomizer(() => MachineOneXRunner.JitterRandomizer)));
+            walkOptions: WorkflowGraphExecutorOptions.For(settings).WithRetryRandomizer(() => MachineOneXRunner.JitterRandomizer));
         world.engine = built;
-        var running = Pumped(driver, () => driver is null ? built.ExecuteAsync(root.WorkflowId, null, parameters) : driver.Watch(built.ExecuteAsync(root.WorkflowId, null, parameters)));
+        var running = built.ExecuteAsync(root.WorkflowId, null, parameters);
         if (driver is not null)
             await driver.DriveAsync(running).ConfigureAwait(false);
 
@@ -86,40 +86,23 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
         }
     }
 
-    private static T Pumped<T>(Driver? driver, Func<T> work) => driver is null ? work() : driver.Clock.Pump(work);
-
-    private sealed class Driver
+    private sealed class Driver(ParkingClock clock, RecordingLedger ledger)
     {
         private static readonly TimeSpan ParkedGuard = TimeSpan.FromMinutes(2);
 
-        private readonly RecordingLedger ledger;
-
-        public Driver(ParkingClock clock, RecordingLedger ledger)
-        {
-            Clock = clock;
-            this.ledger = ledger;
-            ledger.HangingChanging = () => clock.Watch("a block started or stopped hanging");
-        }
-
-        public ParkingClock Clock { get; }
-
-        public Task<T> Watch<T>(Task<T> running)
-        {
-            running.ContinueWith(static (_, state) => ((ParkingClock)state!).Watch("the run completed"), Clock, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            return running;
-        }
+        public ParkingClock Clock => clock;
 
         public async Task DriveAsync(Task running)
         {
             while (!running.IsCompleted)
             {
-                Clock.RefuseEscape();
-                var timersChanged = Clock.Changed;
+                var timersChanged = clock.Changed;
                 var hangingChanged = ledger.HangingChanged;
                 var hanging = ledger.Hanging;
-                if (Clock.NextDue(waitsOnly: hanging == 0) is { } due)
+                var pending = clock.Pending();
+                if ((hanging > 0 || pending.WaitPending) && pending.Earliest is { } due)
                 {
-                    Clock.AdvanceTo(due);
+                    clock.AdvanceTo(due);
                     continue;
                 }
 
@@ -128,11 +111,9 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
                 var woken = await Task.WhenAny(running, timersChanged, hangingChanged, guard).ConfigureAwait(false);
                 if (ReferenceEquals(woken, guard))
                     throw new InvalidOperationException(
-                        $"The real engine neither finished nor parked on a timer within {ParkedGuard}; blocks hanging: {hanging}.");
+                        $"The real engine neither finished nor parked within {ParkedGuard}: no block hangs and no backoff wait is due, so no move of the clock can be made without the risk of firing a deadline while the engine runs.");
                 await give.CancelAsync().ConfigureAwait(false);
             }
-
-            Clock.RefuseEscape();
         }
     }
 

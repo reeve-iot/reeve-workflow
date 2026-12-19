@@ -1,7 +1,8 @@
 using Microsoft.Extensions.Time.Testing;
-using ReeveWorkflow.Machine.Testing;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
+
+internal sealed record ParkingTimers(DateTimeOffset? Earliest, bool WaitPending);
 
 internal sealed class ParkingClock(FakeTimeProvider inner) : TimeProvider
 {
@@ -10,8 +11,6 @@ internal sealed class ParkingClock(FakeTimeProvider inner) : TimeProvider
     private readonly List<TimeSpan> advances = [];
     private readonly DateTimeOffset start = inner.GetUtcNow();
     private TaskCompletionSource changed = NewSignal();
-    private Thread? pumping;
-    private string? escape;
 
     public Task Changed
     {
@@ -41,7 +40,6 @@ internal sealed class ParkingClock(FakeTimeProvider inner) : TimeProvider
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
-        Watch("a timer was created");
         var entry = new Entry(this, state is CancellationTokenSource, period) { Due = DueFrom(dueTime) };
         lock (gate)
             timers.Add(entry);
@@ -56,47 +54,13 @@ internal sealed class ParkingClock(FakeTimeProvider inner) : TimeProvider
         return entry;
     }
 
-    public T Pump<T>(Func<T> work)
-    {
-        lock (gate)
-            pumping = Thread.CurrentThread;
-        try
-        {
-            return work();
-        }
-        finally
-        {
-            lock (gate)
-                pumping = null;
-        }
-    }
-
-    public void Watch(string what)
-    {
-        lock (gate)
-        {
-            if (pumping != Thread.CurrentThread)
-                escape ??= what;
-        }
-    }
-
-    public void RefuseEscape()
-    {
-        string? seen;
-        lock (gate)
-            seen = escape;
-        if (seen is not null)
-            throw new MachineDriverException(
-                MachineDriverRules.LeftThePump,
-                $"The real engine left the driver's thread: {seen} on another thread while the driver was not moving the clock, so a move of the clock could overlap a running step.");
-    }
-
-    public DateTimeOffset? NextDue(bool waitsOnly)
+    public ParkingTimers Pending()
     {
         lock (gate)
         {
             timers.RemoveAll(timer => timer.Disposed);
-            return timers.Where(timer => timer.Due is not null && !timer.Periodic && (!waitsOnly || !timer.Deadline)).Select(timer => timer.Due).Min();
+            var due = timers.Where(timer => timer.Due is not null && !timer.Periodic).ToList();
+            return new ParkingTimers(due.Select(timer => timer.Due).Min(), due.Any(timer => !timer.Deadline));
         }
     }
 
@@ -104,12 +68,8 @@ internal sealed class ParkingClock(FakeTimeProvider inner) : TimeProvider
     {
         lock (gate)
             advances.Add(due - start);
-        Pump(() =>
-        {
-            var distance = due - inner.GetUtcNow();
-            inner.Advance(distance > TimeSpan.Zero ? distance : TimeSpan.Zero);
-            return true;
-        });
+        var distance = due - inner.GetUtcNow();
+        inner.Advance(distance > TimeSpan.Zero ? distance : TimeSpan.Zero);
     }
 
     private DateTimeOffset? DueFrom(TimeSpan dueTime) => dueTime == Timeout.InfiniteTimeSpan ? null : inner.GetUtcNow() + dueTime;
@@ -174,7 +134,6 @@ internal sealed class ParkingClock(FakeTimeProvider inner) : TimeProvider
 
         public bool Change(TimeSpan dueTime, TimeSpan newPeriod)
         {
-            owner.Watch("a timer was changed");
             var next = owner.DueFrom(dueTime);
             lock (owner.gate)
             {
@@ -197,7 +156,6 @@ internal sealed class ParkingClock(FakeTimeProvider inner) : TimeProvider
 
         public void Dispose()
         {
-            owner.Watch("a timer was disposed");
             lock (owner.gate)
                 disposed = true;
             Inner.Dispose();

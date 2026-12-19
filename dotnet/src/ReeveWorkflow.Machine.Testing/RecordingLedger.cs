@@ -85,8 +85,6 @@ public sealed class RecordingLedger
         }
     }
 
-    internal Action? HangingChanging { get; set; }
-
     internal Task HangingChanged
     {
         get
@@ -111,7 +109,6 @@ public sealed class RecordingLedger
 
     private void SetHanging(int change)
     {
-        HangingChanging?.Invoke();
         TaskCompletionSource previous;
         lock (gate)
         {

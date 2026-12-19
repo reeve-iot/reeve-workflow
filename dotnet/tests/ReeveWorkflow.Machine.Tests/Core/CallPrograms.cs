@@ -101,6 +101,8 @@ internal static class CallPrograms
 
     public const string PassthroughTheCalleeDoesNotReturn = "call: passthrough of an input the callee does not return";
 
+    public const string DeadlineInsideABackoff = "call: a container of the caller times out while a call inside it waits out its backoff, inside a container with a later deadline";
+
     public const string ExecutionId = "call-execution-id";
 
     public const string ExecutionIdReason = "A callee leaf sees the run's execution id, not the id of a child run, so a block that counts by (execution id, node id) keeps one count across the calls of a callee, and across the root and a call of the root, where 1.x counts from one in every child run.";
@@ -119,6 +121,7 @@ internal static class CallPrograms
         "call: the call node times out while the run is inside a Try of the callee" => [Seconds(4)],
         "call: a ForLoop inside a callee when the call region times out inside the loop" => [Seconds(4), Seconds(4) + FirstBackoffOfOneSecond],
         "call: a container of the caller times out while the run is inside the callee" => [Seconds(4), Seconds(4) + FirstBackoffOfOneSecond],
+        DeadlineInsideABackoff => [Seconds(4), Seconds(6)],
         _ => [],
     };
 
@@ -317,6 +320,16 @@ internal static class CallPrograms
             var loop = Box("f", "ForLoop", Config(("To", 2), ("timeoutSeconds", 4), ("retryCount", 1), ("retryEnabled", true), ("retryBackoffSeconds", 1)), Body(Canvas([Call("k", A)], Edge("e0", "bin", "k"))), null, null);
             var world = CountingWorld(
                 Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]), Out(("Count", PortValueType.Int)), true, CalleeOf(A, Callee()));
+            HangFirst(world, "c");
+            return world;
+        });
+        table[DeadlineInsideABackoff] = Run(() =>
+        {
+            var retried = Call("k", A, null, ("timeoutSeconds", 4), ("retryCount", 1), ("retryEnabled", true), ("retryBackoffSeconds", 4));
+            var inner = Box("f", "ForLoop", Config(("To", 1), ("timeoutSeconds", 6)), Body(Canvas([retried], Edge("e0", "bin", "k"))), null, null);
+            var outer = Box("g", "ForLoop", Config(("To", 1), ("timeoutSeconds", 20)), Body(Canvas([inner], Edge("e0", "bin", "f"))), null, null);
+            var world = CountingWorld(
+                Graph([StartNode(), outer, Output()], [Edge("e0", "start", "g"), Edge("o1", "g", "out", ("Iterations", "Count"))]), Out(("Count", PortValueType.Int)), true, CalleeOf(A, Callee()));
             HangFirst(world, "c");
             return world;
         });
