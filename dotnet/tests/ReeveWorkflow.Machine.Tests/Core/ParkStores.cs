@@ -101,6 +101,8 @@ internal sealed class ParkJournal : IWorkflowRunJournal
             return Task.FromResult(opened.FirstOrDefault(log => log.Id == executionLogId));
     }
 
+    public Action<int>? AfterSavingDetails { get; set; }
+
     public Task SaveRunAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task SaveRunDetailsAsync(
@@ -109,12 +111,16 @@ internal sealed class ParkJournal : IWorkflowRunJournal
     {
         if (executionId is { } id)
         {
+            int saved;
             lock (gate)
             {
                 if (!details.TryGetValue(id, out var list))
                     details[id] = list = [];
                 list.Add(([.. logEntries], [.. executionSteps]));
+                saved = list.Count;
             }
+
+            AfterSavingDetails?.Invoke(saved);
         }
 
         return Task.CompletedTask;

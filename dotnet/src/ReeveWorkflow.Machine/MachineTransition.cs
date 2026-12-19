@@ -82,6 +82,9 @@ internal sealed partial class MachineTransition
         CheckFrames();
         switch (input)
         {
+            case Cancel when Image.Pending is RunImageRestarting restarting:
+                CancelBeforeTheNextAttempt(restarting);
+                return;
             case Cancel:
                 End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null);
                 return;
@@ -197,13 +200,13 @@ internal sealed partial class MachineTransition
             && (program.Instructions[image.Ip] is not MachineLeaf { Evaluates: false } leaf || leaf.Node != waiting.Node.ToMachine()))
             throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The run image says it waits at '{waiting.Node.ToMachine()}', and the instruction pointer is not at that leaf.");
         if (image.Pending is RunImageRestarting
-            && (image.Clock.AttemptNotBefore is null || image.Clock.Attempt < 2 || image.Ip != (image.Restart?.Ip ?? 0) || image.LeafStates.Count > 0))
+            && (image.Clock.AttemptNotBefore is null || image.Ip != (image.Restart?.Ip ?? 0) || image.LeafStates.Count > 0))
             throw new MachineStepException(MachineRules.ImagePendingMismatch,
-                "The run image waits for its next attempt, and it names no attempt after the first, no time the attempt begins at, or a position or leaf state the attempt does not begin with.");
+                "The run image waits for its next attempt, and it names no time the attempt begins at, or a position or leaf state the attempt does not begin with.");
         if (image.Restart is { } restart)
         {
-            var point = image with { Ip = restart.Ip, Frames = restart.Frames, Handlers = restart.Handlers, LiveValues = restart.LiveValues, Skipped = restart.Skipped, Pending = new RunImageRestarting(), Restart = null };
-            CheckFramesOnly(program, point);
+            var point = image with { Ip = restart.Ip, Frames = restart.Frames, Handlers = restart.Handlers, LiveValues = restart.LiveValues, Skipped = restart.Skipped, Pending = new RunImageNotPending(), Restart = null };
+            CheckFramesOnly(program, point, attemptBeginsHere: true);
             CheckHandlers(program, point);
             RunImageValues.Verify(point, program);
             RunImageValues.CheckKnown(point, program);
@@ -219,7 +222,7 @@ internal sealed partial class MachineTransition
         }
     }
 
-    private static void CheckFramesOnly(MachineProgram program, RunImage image)
+    private static void CheckFramesOnly(MachineProgram program, RunImage image, bool attemptBeginsHere = false)
     {
         if (image.Ip < 0 || image.Ip >= program.Instructions.Count)
             throw new RunImageException(RunImageRules.IpOutsideProgram, $"The run image is at instruction {image.Ip}, and the program has {program.Instructions.Count}. Discard the image and start the run again.");
@@ -267,7 +270,7 @@ internal sealed partial class MachineTransition
             {
                 case RunImageRegionFrame { NotBefore: not null } when index != actual.Count - 1 || program.Instructions[image.Ip] is not MachineRegionEnter:
                     throw FramesRefused("A region frame waits out a retry backoff away from its entry.");
-                case RunImageRegionFrame { NotBefore: null } when index == actual.Count - 1 && program.Instructions[image.Ip] is MachineRegionEnter && image.Pending is RunImageNotPending:
+                case RunImageRegionFrame { NotBefore: null } when index == actual.Count - 1 && program.Instructions[image.Ip] is MachineRegionEnter && image.Pending is RunImageNotPending && !attemptBeginsHere:
                     throw FramesRefused("The region frame at its entry is not in a retry backoff.");
                 case RunImageLoopFrame loop:
                     CheckLoopFrame(program, loop);
@@ -330,8 +333,8 @@ internal sealed partial class MachineTransition
         switch (Image.Pending)
         {
             case RunImageNotPending:
-                if (Image.Clock.AttemptNotBefore is { } attemptNotBefore && now < attemptNotBefore || state?.NotBefore is { } notBefore && now < notBefore)
-                    throw new MachineStepException(MachineRules.LeafNotDue, $"The leaf '{leaf.Node}' may not start before its attempt or its retry backoff is over. Ask Decide when.");
+                if (state?.NotBefore is { } notBefore && now < notBefore)
+                    throw new MachineStepException(MachineRules.LeafNotDue, $"The leaf '{leaf.Node}' may not start before its retry backoff is over. Ask Decide when.");
                 NoteRetryCountIgnored(leaf);
                 state = (state ?? new RunImageLeafState(path, 0, null, null, now)) with { NotBefore = null };
                 break;
@@ -659,7 +662,7 @@ internal sealed partial class MachineTransition
         }
 
         events.Add(new RunFinished(now, Attempt, WorkflowExecutionStatus.Failed, WorkflowNodeFailureRules.CutMessage(failure.Message), failure, null, false, null));
-        Terminal(RunImageEndingKind.Failed, new RunImageFailure(failure.Code, failure.Category, failure.Message, failure.NodeId, failure.BlockTypeId, failure.ExceptionType));
+        Terminal(RunImageEndingKind.Failed, FailureOf(failure));
     }
 
     private void Restart(MachineFailure failure)
@@ -671,22 +674,48 @@ internal sealed partial class MachineTransition
             BackoffStrategy = Image.Run.Exponential ? "exponential" : "fixed",
         };
         var notBefore = now.AddMilliseconds(WorkflowRunAttempt.BackoffDelayMs(policyOfRun, Attempt - Image.Clock.SegmentFirstAttempt + 2));
-        var deadline = Image.Run.TimeoutSeconds is > 0 and var seconds ? notBefore + TimeSpan.FromSeconds(seconds) : (DateTimeOffset?)null;
         events.Add(new RunFinished(now, Attempt, WorkflowExecutionStatus.Failed, WorkflowNodeFailureRules.CutMessage(failure.Message), failure, null, true, notBefore));
         var from = Image.Restart;
         Image = Image with
         {
             Ip = from?.Ip ?? 0,
-            Frames = from is null ? [] : MachineWaitDeadlines.RebaseFrames(program, policy, from.Frames, notBefore),
+            Frames = from?.Frames ?? [],
             Handlers = from?.Handlers ?? [],
             LiveValues = from?.LiveValues ?? [],
             Skipped = from?.Skipped ?? [],
             LeafStates = [],
             Noted = [],
-            Pending = new RunImageRestarting(),
-            Clock = Image.Clock with { Deadline = deadline, Attempt = Attempt + 1, AttemptNotBefore = notBefore },
+            Pending = new RunImageRestarting(FailureOf(failure)),
+            Clock = Image.Clock with { Deadline = null, AttemptNotBefore = notBefore },
+        };
+    }
+
+    private static RunImageFailure FailureOf(MachineFailure failure) =>
+        new(failure.Code, failure.Category, failure.Message, failure.NodeId, failure.BlockTypeId, failure.ExceptionType);
+
+    private void OpenAttempt()
+    {
+        var notBefore = Image.Clock.AttemptNotBefore;
+        var deadline = Image.Run.TimeoutSeconds is > 0 and var seconds ? now + TimeSpan.FromSeconds(seconds) : (DateTimeOffset?)null;
+        Image = Image with
+        {
+            Pending = new RunImageNotPending(),
+            Frames = MachineWaitDeadlines.RebaseFrames(program, policy, Image.Frames, now),
+            Clock = Image.Clock with { Deadline = deadline, Attempt = Attempt + 1, AttemptNotBefore = null },
         };
         events.Add(new RunStarted(now, Attempt, Image.ExecutionId, Image.WorkflowId, Image.RootVersionId, Image.Clock.StartedAt, deadline, notBefore));
+    }
+
+    private void CancelBeforeTheNextAttempt(RunImageRestarting restarting)
+    {
+        if (Image.Restart is null)
+        {
+            Terminal(RunImageEndingKind.Failed, restarting.Failure);
+            return;
+        }
+
+        OpenAttempt();
+        End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null);
     }
 
     private void BeginAttempt(MachineInput input)
@@ -695,7 +724,7 @@ internal sealed partial class MachineTransition
             throw NotExpected(input);
         if (Image.Clock.AttemptNotBefore is not { } notBefore || now < notBefore)
             throw new MachineStepException(MachineRules.AttemptNotDue, $"The run's next attempt begins at {Image.Clock.AttemptNotBefore:O}, not at {now:O}. Ask Decide when.");
-        Image = Image with { Pending = new RunImageNotPending() };
+        OpenAttempt();
         if (Image.Restart?.Fault is { } fault)
         {
             var leaf = CurrentLeaf();

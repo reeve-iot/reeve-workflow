@@ -108,8 +108,8 @@ public sealed record RunImageTrigger(JsonElement Envelope, IReadOnlyDictionary<s
 [Experimental("RWMACHINE001")]
 public sealed record RunImagePinnedVersion(Guid WorkflowId, Guid VersionId);
 
-/// <summary>The times a run keeps: when it started, the absolute time it must end by, and its run attempt with the time that
-/// attempt may not start before.</summary>
+/// <summary>The times a run keeps: when it started, the absolute time it must end by, its run attempt, and, while it waits for its next attempt,
+/// the time that attempt may not begin before.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageClock(DateTimeOffset StartedAt, DateTimeOffset? Deadline, int Attempt, DateTimeOffset? AttemptNotBefore)
 {
@@ -256,10 +256,11 @@ public abstract record RunImagePending
 [Experimental("RWMACHINE001")]
 public sealed record RunImageNotPending : RunImagePending;
 
-/// <summary>A failed attempt is followed by the attempt in <see cref="RunImage.Clock"/>, which begins at <see cref="RunImageClock.AttemptNotBefore"/>. Nothing of it has run:
-/// the instruction pointer, the frames, the handlers and the live values are where it begins, and no deadline is enforced before it does.</summary>
+/// <summary>The attempt in <see cref="RunImage.Clock"/> failed with <paramref name="Failure"/>, and the next one begins at <see cref="RunImageClock.AttemptNotBefore"/>.
+/// Nothing of it has run: the instruction pointer, the frames, the handlers and the live values are where it begins, and it has no deadline yet.
+/// A cancel before it begins ends a run that never parked as the failed attempt ended, and a resumed segment as cancelled in that next attempt.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageRestarting : RunImagePending;
+public sealed record RunImageRestarting(RunImageFailure Failure) : RunImagePending;
 
 /// <summary>The leaf at <see cref="Node"/> has started at <see cref="At"/> and has not reported an outcome.</summary>
 [Experimental("RWMACHINE001")]

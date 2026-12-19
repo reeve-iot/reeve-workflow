@@ -52,8 +52,9 @@ public sealed class MachineWaitReviewTests
         var attempt = AttemptSteps.Begin(world.Program, world.Policy, step.Image);
 
         step.Events.OfType<RunFinished>().Select(finished => finished.WillRetry).Should().Equal(true);
-        step.Events.OfType<RunStarted>().Should().ContainSingle();
+        step.Events.OfType<RunStarted>().Should().BeEmpty("the next attempt starts when its backoff is over");
         step.Image.Pending.Should().BeOfType<RunImageRestarting>("nothing of the next attempt runs before it begins");
+        attempt.Events.OfType<RunStarted>().Should().ContainSingle().Which.Should().Match<RunStarted>(started => started.At == begins && started.Attempt == 2);
         attempt.Events.OfType<RunFinished>().Should().ContainSingle().Which.Should().Match<RunFinished>(finished => !finished.WillRetry && finished.At == begins && finished.Attempt == 2);
         attempt.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
         attempt.Image.Clock.Attempt.Should().Be(2);
@@ -112,7 +113,7 @@ public sealed class MachineWaitReviewTests
 
         var second = MachineCore.Apply(world.Program, world.Policy, image, new WakeRanOut(again.AddHours(1)), again.AddHours(1).AddSeconds(10));
 
-        first.Image.Clock.Attempt.Should().Be(2);
+        first.Image.Pending.Should().BeOfType<RunImageRestarting>();
         first.Image.Restart.Should().BeNull("a wake that ran out is not a wake the run restarts from");
         second.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
         second.Image.Clock.Attempt.Should().Be(2);

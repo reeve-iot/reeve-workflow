@@ -155,6 +155,10 @@ public sealed class WaitBlock(
             throw new InvalidOperationException("the test block cannot build its outputs");
         if (data == "\"cancel\"")
             throw new OperationCanceledException("the test block gave up");
+        if (data == "\"rethrow\"")
+            throw new SubCanvasRethrowException("the test block rethrew while it built its outputs");
+        if (data == "\"suspended\"")
+            throw new SuspendedWorkflowException(new SuspendResult(WorkflowSuspensionKind.WaitForTrigger, "{}", DateTimeOffset.MaxValue), context.NodeId!, Guid.Empty, Guid.Empty, "{}");
         if (data == "\"unreadable\"")
             throw new PersistedValueReadException(PortTerm.Atom("String"), "the test block cannot read what it was given");
         if (outcome.TryGetProperty("value", out var scoped) && scoped.GetRawText() == "99")
@@ -167,6 +171,7 @@ public sealed class WaitBlock(
         };
         if (data == "\"doc\"")
             outputs["Doc"] = JsonDocument.Parse("{\"a\":[1]}").RootElement.Clone();
+
         return outputs;
     }
 }

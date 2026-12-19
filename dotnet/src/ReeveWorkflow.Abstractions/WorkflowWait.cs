@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace ReeveWorkflow.Abstractions;
 
-/// <summary>What a block waits for. <paramref name="HostJson"/> is the block's own data for the driver, canonical JSON text, never read by the library.</summary>
+/// <summary>What a block waits for. <see cref="HostJson"/> is the block's own data for the driver, canonical JSON text, never read by the library.</summary>
 [Experimental("RWMACHINE001")]
 public abstract record WorkflowWait
 {

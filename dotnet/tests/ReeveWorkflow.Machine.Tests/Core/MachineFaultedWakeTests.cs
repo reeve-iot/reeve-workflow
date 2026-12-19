@@ -58,8 +58,11 @@ public sealed class MachineFaultedWakeTests
     private static void EveryAttemptBeginsAtItsStart(IReadOnlyList<MachineEvent> events)
     {
         foreach (var started in events.OfType<RunStarted>().Where(started => started.NotBefore is not null))
-            events.Where(machineEvent => machineEvent.Attempt == started.Attempt && machineEvent is not RunStarted)
-                .Should().NotBeEmpty().And.OnlyContain(machineEvent => machineEvent.At >= started.NotBefore!.Value, $"nothing of attempt {started.Attempt} happens before it begins");
+        {
+            started.At.Should().BeOnOrAfter(started.NotBefore!.Value, $"attempt {started.Attempt} starts when its backoff is over");
+            events.Where(machineEvent => machineEvent.Attempt == started.Attempt)
+                .Should().NotBeEmpty().And.OnlyContain(machineEvent => machineEvent.At >= started.At, $"nothing of attempt {started.Attempt} happens before it starts");
+        }
     }
 
     [Fact]
@@ -124,7 +127,8 @@ public sealed class MachineFaultedWakeTests
 
         failed.Image.Pending.Should().BeOfType<RunImageRestarting>();
         failed.Image.Clock.AttemptNotBefore.Should().Be(begins);
-        failed.Events.Where(machineEvent => machineEvent.Attempt == 2).Should().ContainSingle().Which.Should().BeOfType<RunStarted>();
+        failed.Events.Should().NotContain(machineEvent => machineEvent.Attempt == 2, "the next attempt starts when its backoff is over");
+        failed.Image.Clock.Deadline.Should().BeNull("the next attempt has no deadline before it starts");
         MachineCore.Decide(world.Program, world.Policy, failed.Image, Woke.AddSeconds(30)).Should().Be(new Wait(new RunImageWaitUntil(begins, 0), MachineWaitKind.Attempt, begins));
         MachineCore.Decide(world.Program, world.Policy, failed.Image, begins).Should().Be(new Advance(new RunRestarted()));
         ((Action)(() => Step(world, failed.Image, new RunRestarted(), begins.AddTicks(-1))))
@@ -136,14 +140,14 @@ public sealed class MachineFaultedWakeTests
     }
 
     [Fact]
-    public void An_image_waiting_for_its_next_attempt_that_is_the_first_attempt_has_moved_on_or_holds_leaf_state_is_refused()
+    public void An_image_waiting_for_its_next_attempt_without_a_time_it_begins_at_that_has_moved_on_or_holds_leaf_state_is_refused()
     {
         var world = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow);
         var restarting = Step(world, WaitingAt(world, Retry), new LeafFailed(Fault()), Woke).Image;
         var begins = restarting.Clock.AttemptNotBefore!.Value;
         RunImage[] flawed =
         [
-            restarting with { Clock = restarting.Clock with { Attempt = 1 } },
+            restarting with { Clock = restarting.Clock with { AttemptNotBefore = null } },
             restarting with { Ip = restarting.Ip + 1 },
             restarting with { LeafStates = [new RunImageLeafState(RunImageNodePath.Of(W), 1, null, null, Woke)] },
         ];
@@ -190,7 +194,7 @@ public sealed class MachineFaultedWakeTests
         Apply(world, replayed, new Cancel(), begins.AddSeconds(5)).Ending!.Kind.Should().Be(RunImageEndingKind.Cancelled);
     }
 
-    private static async Task<(RunImage Image, MachineNodePath Leaf)> ToTheWaitIn(WaitWorld world, RunImage image, DateTimeOffset at, string wait)
+    internal static async Task<(RunImage Image, MachineNodePath Leaf)> ToTheWaitIn(WaitWorld world, RunImage image, DateTimeOffset at, string wait)
     {
         while (true)
         {

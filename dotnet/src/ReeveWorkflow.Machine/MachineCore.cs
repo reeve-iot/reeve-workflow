@@ -90,8 +90,6 @@ public static class MachineCore
                     "NotIdempotentRecovery", null, false, true, false)));
         }
 
-        if (image.Clock.AttemptNotBefore is { } attemptNotBefore && now < attemptNotBefore)
-            return new Wait(new RunImageWaitUntil(attemptNotBefore, 0), MachineWaitKind.Attempt, Earliest(attemptNotBefore, Deadlines(image)));
         if (state?.NotBefore is { } notBefore && now < notBefore)
             return new Wait(new RunImageWaitUntil(notBefore, 0), MachineWaitKind.Backoff, Earliest(notBefore, Deadlines(image)));
         return Invoke(image, leaf, resilience, state, now, recovery: false);

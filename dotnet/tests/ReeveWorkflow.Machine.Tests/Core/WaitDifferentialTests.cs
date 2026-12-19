@@ -40,6 +40,12 @@ public sealed class WaitDifferentialTests
             ContinueName, () => WaitPrograms.Faulting(NodeErrorPolicy.ContinueWithDefault, """{"Out":"dflt","Outcome":"x","Data":""}""", "b"),
             FaultAfterAMinute(), null, TwoAttempts()),
         [EmitName] = new(EmitName, () => WaitPrograms.Faulting(NodeErrorPolicy.EmitError, null, "b"), FaultAfterAMinute(), null, TwoAttempts()),
+        ["a wake whose block rethrows while it builds its outputs"] = new(
+            "a wake whose block rethrows while it builds its outputs", () => WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow),
+            [new MachineDelivery(T.AddMinutes(1), "k", new Dictionary<string, object?> { ["data"] = "rethrow" })], null, TwoAttempts()),
+        ["a wake whose block suspends while it builds its outputs"] = new(
+            "a wake whose block suspends while it builds its outputs", () => WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow),
+            [new MachineDelivery(T.AddMinutes(1), "k", new Dictionary<string, object?> { ["data"] = "suspended" })], null, TwoAttempts()),
         ["a faulted wake in a loop body"] = new(
             "a faulted wake in a loop body", () => WaitPrograms.FaultedInALoop(1, NodeErrorPolicy.FailWorkflow), FaultAfterAMinute(), null, TwoAttempts()),
         ["a faulted wake in a try body with a later failure"] = new(

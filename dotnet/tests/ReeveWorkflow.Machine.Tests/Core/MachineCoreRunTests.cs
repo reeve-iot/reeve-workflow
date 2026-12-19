@@ -140,8 +140,8 @@ public sealed class MachineCoreRunTests
         restarted.LiveValues.Should().BeEmpty();
         restarted.LeafStates.Should().BeEmpty();
         restarted.Skipped.Should().BeEmpty();
-        restarted.Pending.Should().BeOfType<RunImageRestarting>();
-        restarted.Clock.Attempt.Should().Be(2);
+        restarted.Pending.Should().BeOfType<RunImageRestarting>().Which.Failure.Message.Should().Be("boom");
+        restarted.Clock.Attempt.Should().Be(1, "the next attempt has not begun");
         var begins = Start.AddSeconds(3).AddMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, 2));
         restarted.Clock.AttemptNotBefore.Should().Be(begins);
         MachineCore.Decide(world.Program, world.Policy, restarted, Start.AddSeconds(3)).Should().BeOfType<Wait>()
@@ -149,6 +149,8 @@ public sealed class MachineCoreRunTests
         MachineCore.Decide(world.Program, world.Policy, restarted, begins).Should().Be(new Advance(new RunRestarted()));
         var begun = MachineCore.Apply(world.Program, world.Policy, restarted, new RunRestarted(), begins).Image;
         begun.Pending.Should().BeOfType<RunImageNotPending>();
+        begun.Clock.Attempt.Should().Be(2);
+        begun.Clock.AttemptNotBefore.Should().BeNull("the attempt has begun");
         MachineCore.Decide(world.Program, world.Policy, begun, begins).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(A);
     }
 

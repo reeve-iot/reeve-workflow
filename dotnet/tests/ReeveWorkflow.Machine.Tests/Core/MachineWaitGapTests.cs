@@ -97,6 +97,23 @@ public sealed class MachineWaitGapTests
         delivered.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("rethrow")]
+    [InlineData("suspended")]
+    public async Task A_block_whose_resumed_outputs_throw_what_no_error_policy_may_handle_fails_the_node_and_the_core_takes_the_answer(string data)
+    {
+        var world = WaitWorlds.Trigger(null, "w");
+        var image = await WaitingAsync(world, steps: 2);
+        Task<MachineInput?> Deliver(string data) => world.World.Runner.DeliverAsync(
+            world.Program, image, new MachineWakeDelivery("k", new Dictionary<string, object?> { ["data"] = data }), world.World.Process.Services, CancellationToken.None);
+
+        var answer = (await Deliver(data)).Should().BeOfType<LeafFailed>().Subject;
+        var applied = MachineCore.Apply(world.Program, world.Policy, image, answer, world.Clock.GetUtcNow());
+
+        (answer.Error.ExceptionType, answer.Error.EscapesPolicy).Should().Be((nameof(WorkflowResumedFaultException), false), "1.x wraps what the block's resumed outputs throw as a fault of the node");
+        applied.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
+    }
+
     [Fact]
     public async Task On_the_real_engine_a_cancellation_while_a_wake_builds_its_outputs_leaves_the_row_taken_and_the_run_stranded()
     {
