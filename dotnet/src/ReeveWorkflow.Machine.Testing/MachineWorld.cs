@@ -70,12 +70,12 @@ public sealed class MachineWorld
         Cancellation = cancellation;
     }
 
-    private MachineWorld(MachineWorld source, MachineRunStart start, MachineLeafMode leafMode)
+    private MachineWorld(MachineWorld source, MachineRunStart start, MachineLeafMode leafMode, MachineCompiledWorkflow? compiled = null)
     {
         RefuseUndefined(leafMode);
         optionsFactory = source.optionsFactory;
         LeafMode = leafMode;
-        Compiled = source.Compiled;
+        Compiled = compiled ?? source.Compiled;
         blocks = source.blocks;
         Clock = source.Clock;
         Tracking = source.Tracking;
@@ -124,6 +124,13 @@ public sealed class MachineWorld
         return new MachineWorld(this, start, LeafMode);
     }
 
+    /// <summary>The same world running <paramref name="compiled"/>.</summary>
+    public MachineWorld WithCompiled(MachineCompiledWorkflow compiled)
+    {
+        ArgumentNullException.ThrowIfNull(compiled);
+        return new MachineWorld(this, Start, LeafMode, compiled);
+    }
+
     /// <summary>The same world with another leaf mode.</summary>
     public MachineWorld WithLeafMode(MachineLeafMode leafMode) => new(this, Start, leafMode);
 
@@ -139,7 +146,7 @@ public sealed class MachineWorld
         var blocks = NewBlocks();
         if (LeafMode == MachineLeafMode.Awaited)
             MachineAwaited.RefuseSuspendingBlocks(blocks, program);
-        var runner = new MachineLeafRunner(blocks, NullLoggerFactory.Instance, NewHelpers(), RunnerOptions(), Sandbox);
+        var runner = new MachineLeafRunner(blocks, NullLoggerFactory.Instance, NewHelpers(), RunnerOptions(), Sandbox, Compiled.Compilation);
         return new MachineProcess(program, runner.PolicyFor(program), runner, NewServices());
     }
 

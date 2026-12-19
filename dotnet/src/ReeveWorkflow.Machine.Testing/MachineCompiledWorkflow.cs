@@ -28,6 +28,9 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
     /// <summary>The definition the workflow was compiled from, when it is known.</summary>
     public WorkflowDefinition? Definition { get; init; }
 
+    /// <summary>The options the workflow was compiled with, which a host hands its leaf runner.</summary>
+    public CompilationOptions? Compilation { get; init; }
+
     /// <summary>Whether the workflow calls itself, which links it as a callee of itself.</summary>
     public bool CallsItself { get; init; }
 
@@ -115,6 +118,6 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
             digest ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(graph.ToJson()))),
             DependencyFingerprint.Compute(result.BoundShapes.Values, options, environment ?? NodePortEnvironment.Empty),
             true, [], [], DependencyFingerprint.CompilerVersion, DateTimeOffset.UnixEpoch);
-        return new MachineCompiledWorkflow(result.Program, verdict, workflowId ?? FixedWorkflowId, signature) { Definition = graph };
+        return new MachineCompiledWorkflow(result.Program, verdict, workflowId ?? FixedWorkflowId, signature) { Definition = graph, Compilation = options };
     }
 }

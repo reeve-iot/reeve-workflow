@@ -25,7 +25,7 @@ public sealed class MachineLeafRunner
 
     public MachineLeafRunner(
         IWorkflowBlocks blocks, ILoggerFactory loggers, IHelperResolver helpers, WorkflowGraphExecutorOptions options,
-        IWorkflowBlockSandbox? sandbox = null, WorkflowTypeVocabulary? vocabulary = null)
+        IWorkflowBlockSandbox? sandbox = null, CompilationOptions? compilation = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(loggers);
@@ -33,7 +33,7 @@ public sealed class MachineLeafRunner
         ArgumentNullException.ThrowIfNull(options);
         this.blocks = blocks;
         this.options = options;
-        host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers, vocabulary);
+        host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers, compilation);
     }
 
     /// <summary>The host facts <see cref="MachineCore"/> reads for <paramref name="program"/>.</summary>
@@ -84,7 +84,7 @@ public sealed class MachineLeafRunner
         {
             if (scope.Leaf.IsCall)
             {
-                var refused = await RefuseArgumentsAsync(program, image, scope.Leaf, inputs.Bound, services, host.Vocabulary, cancellationToken).ConfigureAwait(false);
+                var refused = await RefuseArgumentsAsync(program, image, scope.Leaf, inputs.Bound, services, host.Compilation, cancellationToken).ConfigureAwait(false);
                 if (refused is not null)
                     return new LeafFailed(ErrorOf(refused, retryable: false), observed);
             }
@@ -147,13 +147,16 @@ public sealed class MachineLeafRunner
 
     private static async Task<Exception?> RefuseArgumentsAsync(
         MachineProgram program, RunImage image, MachineLeaf leaf, IReadOnlyDictionary<string, object?> bound, IServiceProvider services,
-        WorkflowTypeVocabulary? hostVocabulary, CancellationToken cancellationToken)
+        CompilationOptions? compilation, CancellationToken cancellationToken)
     {
         var call = program.CallOf(leaf.Node);
         var chain = image.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Callee).ToList();
         if (SubWorkflowCallChain.Refusal(chain, call.Target.WorkflowId) is not null)
             return null;
-        var vocabulary = hostVocabulary ?? ExpressionNamespaceValues.VocabularyOf(services) ?? WorkflowTypeVocabulary.Builtin;
+        if (compilation is null)
+            return new MachineStepException(MachineRules.CallVocabularyMissing,
+                $"Node '{leaf.Node}' calls workflow {call.Target.WorkflowId}, and its arguments are read in the type vocabulary of the host's compilation options, which this leaf runner was built without. Build the runner with the CompilationOptions the host compiles with.");
+        var vocabulary = compilation.Vocabulary;
         var arguments = bound.Where(entry => entry.Key != "WorkflowId").ToDictionary(entry => entry.Key, entry => entry.Value);
         var read = WorkflowStartArguments.Check(call.Callee.Canvas.Signature, arguments, vocabulary);
         var findings = new List<WorkflowValidationFinding>(read.Findings);

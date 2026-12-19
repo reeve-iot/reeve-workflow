@@ -76,7 +76,7 @@ public sealed class MachineCallArgumentTests
         var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin())).RunAsync();
         var oneXWorld = world();
         var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
-            new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Compilation = Compilation, Validator = oneXValidator() });
+            new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Ledger = oneXWorld.State, Compilation = Compilation, Validator = oneXValidator() });
         return (driven, oneX);
     }
 
@@ -183,11 +183,30 @@ public sealed class MachineCallArgumentTests
     }
 
     [Fact]
-    public async Task A_null_for_a_parameter_that_is_not_nullable_is_a_type_mismatch_finding_with_the_1x_text()
+    public async Task A_required_parameter_the_call_does_not_pass_fails_the_call_with_the_finding_the_1x_check_gives()
     {
-        ReeveWorkflow.Core.Execution.WorkflowStartArguments.Check(
-            ColorSig, new Dictionary<string, object?> { ["P"] = null }, Registry.Current).Findings.Should().ContainSingle()
-            .Which.Message.Should().Be("Parameter 'P' expects Color, received null.");
-        await Task.CompletedTask;
+        var world = HostWorld(new Validator(_ => []));
+        var required = Signature(inputs: [("P", PortValueType.OfDeclaration("Color"), false), ("Q", PortValueType.String, true)], outputs: [("Result", PortValueType.String, false)]);
+        var linked = MachineCompiledWorkflow.Compile(
+            Graph([StartNode(), Lib("c", CountBlock.Id), Output()], [Edge("e0", "start", "c"), Edge("o", "c", "out", ("Out", "Result"))]),
+            new CatalogueBlockShapeSource(world.Blocks), required, Compilation, null, A, VersionOf(A));
+        var changed = world.World.WithCompiled(world.Root with { Callees = new Dictionary<Guid, MachineCompiledWorkflow> { [A] = linked } });
+
+        var driven = await new MachineReferenceDriver(changed).RunAsync();
+
+        var finding = ReeveWorkflow.Core.Execution.WorkflowStartArguments.Check(required, new Dictionary<string, object?> { ["P"] = new Color(1, 2, 3) }, Registry.Current).Findings.Should().ContainSingle().Subject;
+        driven.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().Be(
+            $"The start was refused (start-arguments-invalid): 1 problem(s), the first is {finding.Code}: {finding.Message}");
+    }
+
+    [Fact]
+    public async Task A_leaf_runner_built_without_the_hosts_compilation_options_names_what_is_missing_when_a_call_is_reached()
+    {
+        var world = HostWorld(new Validator(_ => []));
+        var bare = world.World.WithCompiled(world.Root with { Compilation = null });
+
+        var driven = await new MachineReferenceDriver(bare).RunAsync();
+
+        driven.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().Contain("type vocabulary of the host's compilation options");
     }
 }
