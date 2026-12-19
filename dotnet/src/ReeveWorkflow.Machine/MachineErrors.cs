@@ -32,6 +32,9 @@ internal static class MachineErrors
         WorkflowErrorCodes.BlockFailed, null, $"The operation didn't complete within the allowed timeout of '{timeout}'.", nameof(TimeoutRejectedException),
         null, true, false, true);
 
+    public static MachineLeafError OwnDeadline() => new(
+        WorkflowErrorCodes.BlockFailed, null, "A task was canceled.", nameof(OperationCanceledException), null, false, false, true);
+
     public static MachineLeafError Wrapper(string message) => new(
         WorkflowErrorCodes.BlockFailed, null, message, nameof(WorkflowNodeExecutionException), null, false, false, true);
 }

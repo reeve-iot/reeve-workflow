@@ -110,6 +110,12 @@ public static class RunImageSerializer
         Entries(image.Skipped, "skipped node");
         Entries(image.LeafStates, "leaf state");
         Entries(image.Noted, "noted line");
+        foreach (var handler in image.Handlers)
+        {
+            if (handler.Node is null || handler.CatchResult is RunImageCatchFailed { Error: null })
+                Malformed("a handler holds no node or an empty catch error");
+        }
+
         foreach (var frame in image.Frames.OfType<RunImageLoopFrame>())
         {
             if (frame.Collected is null || frame.Collected.Values.Any(list => list is null))
@@ -133,6 +139,7 @@ public static class RunImageSerializer
         Unique(image.Skipped, node => node.ToMachine(), "skipped node");
         Unique(image.LeafStates, state => state.Node.ToMachine(), "leaf state");
         Unique(image.Noted, line => line, "noted line");
+        Unique(image.Handlers, handler => handler.Node.ToMachine(), "handler");
         Unique(image.Frames, frame => (frame.GetType(), frame.Node.ToMachine()), "frame");
     }
 

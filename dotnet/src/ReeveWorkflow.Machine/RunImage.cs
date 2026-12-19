@@ -193,9 +193,40 @@ public enum RunImageHandlerPhase
     Finally,
 }
 
-/// <summary>An active Try handler: the node it belongs to, and the part of it that is running.</summary>
+/// <summary>The error a Try part ended with, as Catch reads it: the six fields of the Catch body's input node.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageHandler(RunImageNodePath Node, RunImageHandlerPhase Phase);
+public sealed record RunImageCaughtError(
+    string Code, string? Category, string Message, string ExceptionType, string? FailedNodeId, string? FailedBlockTypeId);
+
+/// <summary>How Catch ended: it completed, it failed, or it rethrew (a Rethrow raised there, with the node that raised it).</summary>
+[Experimental("RWMACHINE001")]
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(RunImageCatchCompleted), "completed")]
+[JsonDerivedType(typeof(RunImageCatchFailed), "failed")]
+[JsonDerivedType(typeof(RunImageCatchRethrew), "rethrew")]
+public abstract record RunImageCatchResult
+{
+    private protected RunImageCatchResult()
+    {
+    }
+}
+
+/// <summary>Catch ran and completed.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageCatchCompleted : RunImageCatchResult;
+
+/// <summary>Catch failed with <paramref name="Error"/>.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageCatchFailed(RunImageCaughtError Error) : RunImageCatchResult;
+
+/// <summary>A Rethrow raised in Catch, or leaving a nested TryCatch there, with its message and the node that raised it.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageCatchRethrew(string Message, string? NodeId, string? BlockTypeId) : RunImageCatchResult;
+
+/// <summary>An active Try handler: the node it belongs to, the part of it that is running, the error its Try part ended with (null while Try runs and when it
+/// completed), and how Catch ended (null until Catch ends, and when Catch did not run). What leaves the handler after Finally is decided from these and Finally's own outcome.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageHandler(RunImageNodePath Node, RunImageHandlerPhase Phase, RunImageCaughtError? Caught, RunImageCatchResult? CatchResult);
 
 /// <summary>What the instruction at the instruction pointer has begun.</summary>
 [Experimental("RWMACHINE001")]

@@ -85,6 +85,14 @@ internal static class MachineFingerprint
             case MachineBranchExit branchExit:
                 Body(builder, branchExit.Body);
                 break;
+            case MachineTryEnter tryEnter:
+                builder.Text(tryEnter.Part.ToString()).Count(tryEnter.CatchTarget ?? -1).Count(tryEnter.FinallyTarget ?? -1).Count(tryEnter.ExitIndex ?? -1);
+                Body(builder, tryEnter.Body);
+                break;
+            case MachineTryExit tryExit:
+                builder.Text(tryExit.Part.ToString());
+                Body(builder, tryExit.Body);
+                break;
         }
     }
 

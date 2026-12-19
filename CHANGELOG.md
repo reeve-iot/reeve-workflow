@@ -18,7 +18,7 @@ version number. Removing or renaming a public member is a major change.
   bindings, and its liveness. Refusals are `MachineLoweringException`s whose `Code` and `Node` (a path) name them:
   `machine-container-not-lowered` for a node with sub-canvases, `machine-subworkflow-not-linked` for a SubWorkflow node or
   a block that runs a workflow from a reference, `machine-read-of-unwritten-value`, `machine-value-not-fingerprintable` for
-  a configuration value with no JSON form, and `machine-liveness-not-modelled` for try instructions.
+  a configuration value with no JSON form.
 - `MachineLowering` also lowers `IfElse`, `IfPresent`, `WhileLoop`, `ForLoop` and `IterateOver`, at any depth. A container node becomes an evaluation leaf that binds the node's inputs
   (a condition or a bound is read from live values by the jump or loop instruction that follows), a region carrying the node's
   error policy, retry and timeout (a retried region restarts its body, and its deadline is in the run image), the control
@@ -35,6 +35,20 @@ version number. Removing or renaming a public member is a major change.
   `IsStandard` as a required parameter. A container that repeats an ancestor's id, or is nested more than ten deep, fails
   its region when its body is entered, with the 1.x message. `MachineBlockPolicy` carries the host's container timeout ceiling and
   node output cap. The rules of the five containers live in one place in `ReeveWorkflow.Core`, which the 1.x blocks call too.
+- `MachineLowering` also lowers `TryCatch`, at any depth and in both directions with the other containers: try, catch and finally parts
+  (`MachineTryEnter`/`MachineTryExit`), a handler table in the program, and in the run image the active handlers with the six
+  fields of the error Catch reads and how Catch ended, which are what Finally concludes from. Catch reads the same fields as on 1.x, and the node's outputs, aggregates and
+  rethrows equal the 1.x ones, with eight differences, each named in the harness: a Rethrow reaching a Try is caught by that
+  TryCatch's Catch and its Finally runs (1.x ends the run there); the timeout of a TryCatch node that fires during Try is the Try
+  error, and Catch and Finally run with it cleared (1.x runs them under the cancelled token); a run deadline or cancel inside Try ends
+  the run without Catch or Finally (1.x runs them and records the TryCatch node as failed); the timeout of the node that fires during
+  Catch or Finally fails the node with its timeout, which is retried (1.x gives an aggregate that is never retried); a container
+  around a Try fails with its own timeout and is retried (1.x gives a failure of the TryCatch node); the timeout of a node inside a
+  TryCatch nested in its Try is the Try error of the node (1.x lets the nested Try catch it); a block's own cancellation in Try is a
+  failure of the leaf under its policy (1.x lets it escape the policy); and a failure that escapes every policy and is not a Rethrow
+  (a definition or ownership failure) inside Catch or Finally ends the run at once, where 1.x still runs Finally. `machine-try-layout-malformed` and `machine_image_handler_mismatch`
+  refuse a program or image whose handlers do not hold together. The failure texts, limits and note of a node's error policy,
+  the walk's texts and the TryCatch verdict are shared with `ReeveWorkflow.Core` (internal), which the 1.x walk and block call too.
 - `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions
   as plain JSON tagged `reeve.run-image/1`: identity (execution, workflow, root version and user) and program fingerprint, parameters and trigger envelope, clock,
   instruction pointer with loop and region frames and Try handlers, live values, skipped nodes, the pending start or wait

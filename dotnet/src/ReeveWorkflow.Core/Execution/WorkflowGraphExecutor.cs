@@ -478,7 +478,7 @@ public sealed class WorkflowGraphExecutor
                     if (args.Context.Properties.GetValue(RetrySinkKey, null) is { } sink)
                     {
                         AddLogEntry(sink.Entries, sink.ExecutionId, sink.NodeId, sink.BlockTypeId, LogEntryLevel.Warning,
-                            $"Retrying block '{sink.DisplayName}' (attempt {args.AttemptNumber + 1}/{sink.RetryCount}) due to: {args.Outcome.Exception?.Message ?? "Unknown error"}",
+                            WorkflowWalkTexts.Retrying(sink.DisplayName, args.AttemptNumber + 1, sink.RetryCount, args.Outcome.Exception?.Message),
                             sink.DebugMode, sink.IterationIndex, sink.CallStackJson, sink.MaxRecorded);
                     }
                     return default;

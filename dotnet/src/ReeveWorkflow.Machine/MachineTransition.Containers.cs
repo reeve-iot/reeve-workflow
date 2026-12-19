@@ -120,7 +120,7 @@ internal sealed partial class MachineTransition
         var container = frame.Node.ToMachine();
         var evaluation = program.EvaluationOf(container);
         var resilience = MachineResilience.OfContainer(evaluation, policy);
-        PopAbove(frame);
+        var deadline = error is null;
         error ??= MachineErrors.Timeout(resilience.Timeout ?? TimeSpan.Zero);
         if (DeadlineReached)
         {
@@ -128,17 +128,25 @@ internal sealed partial class MachineTransition
             return;
         }
 
+        if (deadline && OwnHandler(frame) is { } own)
+        {
+            ReplaceFrame(frame, frame with { Deadline = null });
+            Capture(own, CaughtOf(MachineErrors.OwnDeadline()), null);
+            return;
+        }
+
+        PopAbove(frame);
+        PopHandlersInside(frame);
         if (error.EscapesPolicy)
         {
-            FailRun(FailureOf(container, evaluation.BlockTypeId, error), error.RunRetryable);
+            Escape(container.NodeId, evaluation.BlockTypeId, error);
             return;
         }
 
         if (error.Retryable && frame.RetryAttempt < resilience.EffectiveRetries)
         {
             var notBefore = resilience.RetryNotBefore(now, frame.RetryAttempt);
-            Log(evaluation, LogEntryLevel.Warning,
-                $"Retrying block '{DisplayName(evaluation)}' (attempt {frame.RetryAttempt + 1}/{resilience.RetryCount}) due to: {error.Message}");
+            Log(evaluation, LogEntryLevel.Warning, WorkflowWalkTexts.Retrying(DisplayName(evaluation), frame.RetryAttempt + 1, resilience.RetryCount, error.Message));
             ClearBodyScope(container);
             ReplaceFrame(frame, frame with { RetryAttempt = frame.RetryAttempt + 1, NotBefore = notBefore, Deadline = null });
             Image = Image with { Pending = new RunImageNotPending(), Ip = program.RegionEnterOf(container) };
@@ -162,7 +170,7 @@ internal sealed partial class MachineTransition
             var instruction = program.Instructions[Image.Ip];
             if (instruction is MachineLeaf skipped && Image.Skipped.Any(path => path.ToMachine() == skipped.Node))
             {
-                Log(skipped, LogEntryLevel.Warning, "Node skipped due to upstream error policy.");
+                Log(skipped, LogEntryLevel.Warning, WorkflowWalkTexts.NodeSkipped);
                 Image = Image with { Ip = skipped.ContinueAt ?? Image.Ip + 1 };
                 continue;
             }
@@ -190,6 +198,12 @@ internal sealed partial class MachineTransition
             }
             catch (MachineRuleFailure failure)
             {
+                if (NearestHandler() is { } handler)
+                {
+                    Capture(handler, CaughtOf(MachineErrors.Of(failure.InnerException!, false)), null);
+                    continue;
+                }
+
                 var region = Image.Frames.OfType<RunImageRegionFrame>().LastOrDefault()
                     ?? throw new RunImageException(MachineRules.ImageFrameMismatch, $"Instruction {Image.Ip} failed outside every region. Apply inputs only to images the machine wrote.", failure);
                 FailRegion(region, MachineErrors.Of(failure.InnerException!, false));
@@ -235,6 +249,12 @@ internal sealed partial class MachineTransition
             case MachineRegionExit exit:
                 ExitRegion(exit);
                 return true;
+            case MachineTryEnter tryEnter:
+                EnterTry(tryEnter);
+                return true;
+            case MachineTryExit tryExit:
+                ExitTry(tryExit);
+                return true;
             default:
                 throw new MachineStepException(MachineRules.InstructionNotExecutable,
                     $"The machine does not execute instruction {Image.Ip}, a {instruction.GetType().Name}, yet. Run this workflow with the 1.x executor.");
@@ -278,13 +298,13 @@ internal sealed partial class MachineTransition
     {
         ClearBodyScope(body.Container);
         if (body.CircularId)
-            throw new MachineRuleFailure(new InvalidOperationException($"Circular reference detected at node '{body.Container.NodeId}'. Sub-canvas execution aborted."));
+            throw new MachineRuleFailure(new InvalidOperationException(WorkflowWalkTexts.CircularReference(body.Container.NodeId)));
         var map = new Dictionary<string, object?>(ReadInputs(body.Container));
         foreach (var (name, value) in loopVariables)
             map[name] = value;
         var admitted = Rule(() => ValueGate.SubCanvasInputs(body.Container.NodeId, body.Branch, body.Canvas, map));
         if (body.Depth > WorkflowGraphWalk.MaxCallDepth)
-            throw new MachineRuleFailure(new InvalidOperationException($"Workflow execution exceeded max depth of {WorkflowGraphWalk.MaxCallDepth}. Possible recursion."));
+            throw new MachineRuleFailure(new InvalidOperationException(WorkflowWalkTexts.MaxDepth(WorkflowGraphWalk.MaxCallDepth)));
         foreach (var input in body.InputNodes)
             Write(input, Rule(() => RunImageValues.Canonicalize(program, input, admitted)).Json);
     }

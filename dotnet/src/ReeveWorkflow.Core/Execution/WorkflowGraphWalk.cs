@@ -42,7 +42,7 @@ internal sealed class WorkflowGraphWalk
         Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs)
     {
         if (scope.Depth > MaxCallDepth)
-            throw new InvalidOperationException($"Workflow execution exceeded max depth of {MaxCallDepth}. Possible recursion.");
+            throw new InvalidOperationException(WorkflowWalkTexts.MaxDepth(MaxCallDepth));
 
         var parameters = WorkflowExecutionHelpers.ParameterScope(scope.InputParameters, scope.ParameterSignature);
         var expressions = await WorkflowWalkExpressions.ResolveAsync(
@@ -72,7 +72,7 @@ internal sealed class WorkflowGraphWalk
 
         if (Skips.Contains(node.NodeId))
         {
-            Journal.Log(node, LogEntryLevel.Warning, "Node skipped due to upstream error policy.");
+            Journal.Log(node, LogEntryLevel.Warning, WorkflowWalkTexts.NodeSkipped);
             return false;
         }
 
@@ -91,7 +91,7 @@ internal sealed class WorkflowGraphWalk
         var factory = Executor.Blocks.Find(node.Shape.BlockTypeId);
         if (factory == null)
         {
-            Journal.Log(node, LogEntryLevel.Error, $"Block type '{node.Shape.BlockTypeId}' not found.");
+            Journal.Log(node, LogEntryLevel.Error, WorkflowWalkTexts.BlockNotFound(node.Shape.BlockTypeId));
             throw new InvalidBlockTypeException(node.Shape.BlockTypeId);
         }
 
@@ -144,9 +144,7 @@ internal sealed class WorkflowGraphWalk
 
     private void SayRetryCountIsNotUsed(CompiledNode node, int ignoredCount)
     {
-        var unused = $"Retry count {ignoredCount} is not used: block '{node.Shape.BlockTypeId}' does not "
-            + "declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for "
-            + "those retries.";
+        var unused = WorkflowWalkTexts.RetryCountIgnored(node.Shape.BlockTypeId, ignoredCount);
         if (Journal.HasLogged(node.NodeId, unused))
             return;
 

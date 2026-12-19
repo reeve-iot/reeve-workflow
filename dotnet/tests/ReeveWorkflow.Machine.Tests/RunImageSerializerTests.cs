@@ -26,7 +26,7 @@ public class RunImageSerializerTests
                     new Dictionary<string, IReadOnlyList<JsonElement>> { ["Squares"] = [Json("1"), Json("null"), Json("{\"k\":[true]}")] }),
                 new RunImageRegionFrame(RunImageNodePath.Of(Path("region")), StartedAt.AddMinutes(10), StartedAt.AddMinutes(30), 1, StartedAt.AddMinutes(11)),
             ],
-            Handlers = [new RunImageHandler(RunImageNodePath.Of(Path("try")), RunImageHandlerPhase.Catch)],
+            Handlers = [new RunImageHandler(RunImageNodePath.Of(Path("try")), RunImageHandlerPhase.Finally, new RunImageCaughtError("block-failed", null, "boom", "InvalidOperationException", "t", "count"), new RunImageCatchRethrew("passed up", "r", "Rethrow"))],
             Skipped = [RunImageNodePath.Of(Path("b"))],
             Pending = new RunImageStarted(RunImageNodePath.Of(Path("b")), StartedAt.AddSeconds(5)),
             LeafStates = [new RunImageLeafState(RunImageNodePath.Of(Path("b")), 2, StartedAt.AddSeconds(30), StartedAt.AddMinutes(2), StartedAt.AddSeconds(1))],
@@ -375,5 +375,19 @@ public class RunImageSerializerTests
             var refused = () => RunImageSerializer.Serialize(broken);
             refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
         }
+    }
+
+    [Fact]
+    public void A_handler_with_a_missing_slot_or_a_repeated_handler_is_refused()
+    {
+        var image = FullImage(FixedProgram());
+        var json = System.Text.Json.Nodes.JsonNode.Parse(RunImageSerializer.Serialize(image).Utf8Json)!.AsObject();
+        json["handlers"]!.AsArray()[0]!.AsObject().Remove("caught");
+
+        var missing = () => RunImageSerializer.Deserialize(json.ToJsonString());
+        var twice = () => RunImageSerializer.Serialize(image with { Handlers = [image.Handlers[0], image.Handlers[0]] });
+
+        missing.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
+        twice.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.EntryRepeated);
     }
 }
