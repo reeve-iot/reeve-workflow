@@ -18,8 +18,8 @@ public readonly record struct MachineNodeSegment(string NodeId, string? Branch) 
 }
 
 /// <summary>The stable name of an instruction's node: the segments of the nodes it sits inside, outermost first, ending in its
-/// own, each with the sub-canvas it sits in. A node of the root canvas is a path of one segment, and inlining a callee puts the
-/// caller's segments in front. Two paths with the same segments are equal, and paths order ordinally segment by segment, so a
+/// own, each with the sub-canvas it sits in. A node of the root canvas is a path of one segment, and a node of a callee starts with the segments
+/// of the call site that called it when it is named in an event. Two paths with the same segments are equal, and paths order ordinally segment by segment, so a
 /// sort over them is the same in every process.</summary>
 [Experimental("RWMACHINE001")]
 public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<MachineNodePath>
@@ -95,7 +95,6 @@ public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<M
             : null;
 
     internal MachineNodePath WithSite(MachineNodePath site) => new([.. site.segments, .. segments.Skip(1)]);
-
 
     internal MachineNodePath InputsOf() => new([.. segments, new MachineNodeSegment(InputsId, null)]);
 

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Execution;
 
 namespace ReeveWorkflow.Machine;
 
@@ -76,7 +77,12 @@ public interface ILinkGate
     ValueTask<MachineLinkVerdict> DecideAsync(MachineLinkGateRequest request, CancellationToken cancellationToken);
 }
 
+/// <summary>What the start refusals of <see cref="MachineCore.Start"/> need, so that <see cref="MachineLinker"/> can apply them to the linked program before it asks the gate: the host's block registry, its executor options, and the instant the run starts at.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineLinkStartChecks(IWorkflowBlocks Blocks, WorkflowGraphExecutorOptions Options, DateTimeOffset Now);
+
 [Experimental("RWMACHINE001")]
 public sealed record MachineLinkRequest(
     WorkflowProgram Program, CompilationVerdict Verdict, Guid WorkflowId, Guid OwnerId, MachineCalleeRunPolicy RunPolicy,
-    IReadOnlyDictionary<Guid, Guid> PinnedVersions, IMachineCalleeSource Callees, MachineLinkPhase Phase, ILinkGate? Gate = null);
+    IReadOnlyDictionary<Guid, Guid> PinnedVersions, IMachineCalleeSource Callees, MachineLinkPhase Phase, ILinkGate? Gate = null,
+    MachineLinkStartChecks? StartChecks = null);

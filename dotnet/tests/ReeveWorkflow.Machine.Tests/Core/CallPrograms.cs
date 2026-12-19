@@ -88,7 +88,7 @@ internal static class CallPrograms
 
     public const string ExecutionIdReason = "A callee leaf sees the run's execution id, not the id of a child run, so a block that counts by (execution id, node id) keeps one count across the calls of a callee, and across the root and a call of the root, where 1.x counts from one in every child run.";
 
-    internal sealed record Intended(string Scope, IReadOnlyList<string> Machine, IReadOnlyList<string> OneX);
+    internal sealed record Intended(string Scope, IReadOnlyList<string> Machine, IReadOnlyList<string> OneX, string Name = ExecutionId);
 
     private static string CallStep(string node, string? name, Guid callee, string result) =>
         $"step {node}|SubWorkflow|Succeeded||-|{{{(name is null ? string.Empty : $"\"Name\":\"{name}\",")}\"WorkflowId\":\"{callee}\"}}|{{\"Result\":\"{result}\"}}";
@@ -98,44 +98,11 @@ internal static class CallPrograms
 
     private const string LoopStep = "step f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3}";
 
-    public static IReadOnlyList<Intended> IntendedOf(string name) => name switch
-    {
-        "call: the same callee called from two sites" =>
-        [
-            new("root", [CallStep("one", "n", A, "c#1"), CallStep("two", "n", A, "c#2")], [CallStep("one", "n", A, "c#1"), CallStep("two", "n", A, "c#1")]),
-            new("call 1", [CountStep("c", "n", 2)], [CountStep("c", "n", 1)]),
-        ],
-        "call: the same callee called from two sites with different arguments" =>
-        [
-            new("root", [CallStep("one", "n", A, "c#1"), CountStep("pre", "n", 1), CallStep("two", "pre#1", A, "c#2")],
-                [CallStep("one", "n", A, "c#1"), CountStep("pre", "n", 1), CallStep("two", "pre#1", A, "c#1")]),
-            new("call 1", [CountStep("c", "pre#1", 2)], [CountStep("c", "pre#1", 1)]),
-        ],
-        "call: a callee called in each iteration of a ForLoop" =>
-        [
-            new("root", [CallStep("k", null, A, "c#1"), CallStep("k", null, A, "c#2"), CallStep("k", null, A, "c#3"), LoopStep],
-                [CallStep("k", null, A, "c#1"), CallStep("k", null, A, "c#1"), CallStep("k", null, A, "c#1"), LoopStep]),
-            new("call 1", [CountStep("c", null, 2)], [CountStep("c", null, 1)]),
-            new("call 2", [CountStep("c", null, 3)], [CountStep("c", null, 1)]),
-        ],
-        "call: the root calls itself once under EmitError" =>
-        [
-            new("root", [CallStep("call", "n", Guid.Parse("11111111-1111-1111-1111-111111111111"), "t#1"), CountStep("t", "n", 2)],
-                [CallStep("call", "n", Guid.Parse("11111111-1111-1111-1111-111111111111"), "t#1"), CountStep("t", "n", 1)]),
-        ],
-        _ => [],
-    };
+    public static IReadOnlyList<Intended> IntendedOf(string name) => CallDifferences.Of(name);
 
     public const string TimerReason = "The program waits on a node or call timeout, which the machine runs on the fake clock and the real 1.x engine would wait out in real time.";
 
-    public static readonly IReadOnlyDictionary<string, string> NotComparableReasons = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["call: the call node times out and is retried"] = TimerReason,
-        ["call: the call node times out without a retry"] = TimerReason,
-        ["call: the call node times out while the run is inside a Try of the callee"] = TimerReason,
-        ["call: a Rethrow in a callee reaches the Catch of the caller"] = "A Rethrow reaching a Try call is caught by that Try's Catch in the machine (nested-rethrow-reaches-the-outer-catch, accepted at stop point 2) and ends the 1.x run; a direct test pins both sides.",
-        ["call: the default timeout of the call node is 30 seconds"] = TimerReason,
-    };
+    public static readonly IReadOnlyDictionary<string, string> NotComparableReasons = new Dictionary<string, string>(StringComparer.Ordinal);
 
     public static IEnumerable<string> Comparable => Table.Keys.Where(name => !NotComparableReasons.ContainsKey(name));
 
@@ -175,19 +142,19 @@ internal static class CallPrograms
         table["call: the call node times out and is retried"] = Run(() =>
         {
             var world = World(Root(Call("call", A, null, ("timeoutSeconds", 4), ("retryCount", 1), ("retryEnabled", true), ("retryBackoffSeconds", 1))), CalleeOf(A, Callee()));
-            HangOn(world, "c", 1);
+            HangFirst(world, "c");
             return world;
         });
         table["call: the call node times out without a retry"] = Run(() =>
         {
             var world = World(Root(Call("call", A, Policy(NodeErrorPolicy.EmitError), ("timeoutSeconds", 4))), CalleeOf(A, Callee()));
-            HangOn(world, "c", 1);
+            HangFirst(world, "c");
             return world;
         });
         table["call: the default timeout of the call node is 30 seconds"] = Run(() =>
         {
             var world = World(Root(Call("call", A, Policy(NodeErrorPolicy.EmitError))), CalleeOf(A, Callee()));
-            HangOn(world, "c", 1);
+            HangFirst(world, "c");
             return world;
         });
 
@@ -282,7 +249,7 @@ internal static class CallPrograms
                 [StartNode(), TryPrograms.Try("tc2", Leafy("t2"), Leafy("c2"), Leafy("f2")), Output()],
                 [Edge("e0", "start", "tc2"), Edge("o", "tc2", "out", ("v", "Result"))]);
             var world = World(Root(Call("call", A, null, ("timeoutSeconds", 4), ("retryCount", 1), ("retryEnabled", true), ("retryBackoffSeconds", 1))), CalleeOf(A, inner));
-            HangOn(world, "t2", 1);
+            HangFirst(world, "t2");
             return world;
         });
 
@@ -309,6 +276,20 @@ internal static class CallPrograms
             CalleeOf(A, Graph([StartNode(), Lib("c", CountBlock.Id, ("In", "expr:${parameter.Name}")), Output()], [Edge("e0", "start", "c"), Edge("o", "c", "out", ("Out", "Result"))]), signature: SigRequired)));
 
         return table;
+    }
+
+    private static void HangFirst(CoreWorld world, string node)
+    {
+        var started = 0;
+        world.State.Behaviours[node] = async call =>
+        {
+            if (Interlocked.Increment(ref started) != 1)
+                return CountBlock.Default(call, call.Inputs);
+            var cancelled = new TaskCompletionSource();
+            using var registration = call.Token.Register(() => cancelled.TrySetResult());
+            await cancelled.Task.ConfigureAwait(false);
+            throw new TaskCanceledException(null, null, call.Token);
+        };
     }
 
     private static CoreWorld ChainOf(int length)

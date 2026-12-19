@@ -1,0 +1,187 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine.Testing;
+using ReeveWorkflow.Machine.Tests.Leaf;
+using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
+using static ReeveWorkflow.Machine.Tests.Core.CallPrograms;
+using static ReeveWorkflow.Machine.Tests.Core.ContainerPrograms;
+
+namespace ReeveWorkflow.Machine.Tests.Core;
+
+public sealed class MachineCallArgumentTests
+{
+    public sealed record Color(int R, int G, int B);
+
+    private static readonly CanvasSignature ColorSig = Signature(inputs: [("P", PortValueType.OfDeclaration("Color"), false)], outputs: [("Result", PortValueType.String, false)]);
+
+    private static readonly IWorkflowTypeRegistry Registry = new WorkflowTypeRegistry([new WorkflowTypeRecord("Color", typeof(Color))
+    {
+        Claims = new HashSet<WorkflowCapability> { WorkflowCapability.JsonSerializable },
+        JsonTypeInfo = new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver(), AllowDuplicateProperties = false }.GetTypeInfo(typeof(Color)),
+    }]);
+
+    private static CompilationOptions Compilation => new() { TypeRegistry = Registry };
+
+    private sealed class Validator(Func<WorkflowStartArgumentsRequest, IReadOnlyList<WorkflowValidationFinding>?> answer) : IWorkflowStartArgumentValidator
+    {
+        public List<WorkflowStartArgumentsRequest> Asked { get; } = [];
+
+        public ValueTask<IReadOnlyList<WorkflowValidationFinding>> ValidateAsync(WorkflowStartArgumentsRequest request, CancellationToken cancellationToken)
+        {
+            Asked.Add(request);
+            return ValueTask.FromResult(answer(request)!);
+        }
+    }
+
+    private sealed class ThrowingValidator : IWorkflowStartArgumentValidator
+    {
+        public ValueTask<IReadOnlyList<WorkflowValidationFinding>> ValidateAsync(WorkflowStartArgumentsRequest request, CancellationToken cancellationToken) =>
+            throw new TimeoutException("the host did not answer");
+    }
+
+    private static CoreWorld HostWorld(IWorkflowStartArgumentValidator validator, NodeErrorConfig? policy = null, bool cyclic = false, params (string Key, object Value)[] config)
+    {
+        var ledger = new RecordingLedger();
+        var emit = new EmitBlock(PortValueType.OfDeclaration("Color"), _ => new Color(1, 2, 3), "emitc");
+        var blocks = LeafWorld.BlocksWith(new CountBlock(ledger), emit, new SourceBlock());
+        var shapes = new CatalogueBlockShapeSource(blocks);
+        var inner = cyclic
+            ? Graph([StartNode(), Lib("e", "emitc"), Call("s", A, Policy(NodeErrorPolicy.EmitError)), Lib("c", CountBlock.Id), Output()],
+                [Edge("e0", "start", "e"), Edge("e1", "e", "s", ("Out", "P")), Edge("es", "s", "c"), Edge("o", "c", "out", ("Out", "Result"))])
+            : Graph([StartNode(), Lib("c", CountBlock.Id), Output()], [Edge("e0", "start", "c"), Edge("o", "c", "out", ("Out", "Result"))]);
+        var callee = cyclic
+            ? MachineCompiledWorkflow.CompileCalling(inner, shapes, ColorSig, [], Compilation, null, A, VersionOf(A), callsItself: true)
+            : MachineCompiledWorkflow.Compile(inner, shapes, ColorSig, Compilation, null, A, VersionOf(A));
+        var call = Call("call", A, policy, config);
+        return CoreWorld.Custom(
+            Graph([StartNode(), Lib("e", "emitc"), call, Output()],
+                [Edge("e0", "start", "e"), Edge("e1", "e", "call", ("Out", "P")), Edge("o", "call", "out", ("Result", "Result"))]),
+            Sig, ledger, [new CountBlock(ledger), emit, new SourceBlock()], services: () => new ServiceCollection().AddSingleton(Compilation).AddSingleton(validator).BuildServiceProvider(),
+            compilation: Compilation, callees: [callee]);
+    }
+
+    private static async Task<(MachineDriveResult Machine, RealEngineRuns OneX)> Both(Func<CoreWorld> world, Func<IWorkflowStartArgumentValidator> oneXValidator)
+    {
+        var machineWorld = world();
+        var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin())).RunAsync();
+        var oneXWorld = world();
+        var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
+            new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Compilation = Compilation, Validator = oneXValidator() });
+        return (driven, oneX);
+    }
+
+    private static IReadOnlyList<string> Steps(MachineDriveResult driven) => MachineHistory.Steps(MachineCallHistory.Project(driven.Events, 1).Root, 1);
+
+    [Fact]
+    public async Task The_validator_is_asked_for_an_argument_of_a_host_type_with_the_request_1x_builds()
+    {
+        var validator = new Validator(_ => []);
+        var oneXValidator = new Validator(_ => []);
+
+        var (driven, oneX) = await Both(() => HostWorld(validator), () => oneXValidator);
+
+        driven.Outcome.Should().BeOfType<Completed>();
+        oneX.Failure.Should().BeNull();
+        var asked = validator.Asked.Should().ContainSingle().Subject;
+        var oneXAsked = oneXValidator.Asked.Should().ContainSingle().Subject;
+        (asked.Start.WorkflowId, asked.Start.VersionId, asked.Start.Kind, asked.Start.CallDepth, asked.Start.ParentExecutionId)
+            .Should().Be((A, VersionOf(A), WorkflowStartKind.SubWorkflow, 1, CoreWorld.ExecutionId));
+        (oneXAsked.Start.WorkflowId, oneXAsked.Start.VersionId, oneXAsked.Start.Kind, oneXAsked.Start.CallDepth)
+            .Should().Be((A, VersionOf(A), WorkflowStartKind.SubWorkflow, 1));
+        asked.Arguments.Should().ContainSingle().Which.Should().Be(new WorkflowStartArgument("P", "Color", new Color(1, 2, 3)));
+        oneXAsked.Arguments.Should().BeEquivalentTo(asked.Arguments);
+        Steps(driven).Should().Equal(MachineHistory.Steps(oneX.Runs[0]));
+    }
+
+    [Theory]
+    [InlineData("FailWorkflow")]
+    [InlineData("ContinueWithDefault")]
+    [InlineData("EmitError")]
+    [InlineData("Skip")]
+    public async Task Findings_of_the_validator_fail_the_call_node_under_its_policy_with_the_1x_text_and_are_not_retried(string policyName)
+    {
+        var policy = Enum.Parse<NodeErrorPolicy>(policyName);
+        var config = policy == NodeErrorPolicy.ContinueWithDefault ? "{\"Result\":\"fallback\"}" : null;
+        Validator Make() => new(_ => [new WorkflowValidationFinding("host-says-no", "that is not a light.") { Parameter = "P" }]);
+        var validator = Make();
+        var oneXValidator = Make();
+
+        var (driven, oneX) = await Both(
+            () => HostWorld(validator, new NodeErrorConfig(policy, config), false, ("retryCount", 2), ("retryEnabled", true), ("retryBackoffSeconds", 1)), () => oneXValidator);
+
+        var message = "The start was refused (start-arguments-invalid): 1 problem(s), the first is host-says-no: that is not a light.";
+        validator.Asked.Should().HaveCount(1, "a refused start is not retried");
+        oneXValidator.Asked.Should().HaveCount(1);
+        Steps(driven).Should().Equal(MachineHistory.Steps(oneX.Runs[0]));
+        MachineHistory.Log(MachineCallHistory.Project(driven.Events, 1).Root, 1).Should().Equal(MachineHistory.Log(oneX.Runs[0]));
+        if (policy == NodeErrorPolicy.FailWorkflow)
+        {
+            driven.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().Be(message);
+            oneX.Failure!.Message.Should().Be(message);
+        }
+        else
+        {
+            driven.Events.OfType<NodeFinished>().Single(finished => finished.Node.ToString() == "call").Error!.Message.Should().Be(policy == NodeErrorPolicy.Skip ? message : null);
+        }
+    }
+
+    [Fact]
+    public async Task A_validator_that_answers_nothing_or_throws_fails_the_call_with_admission_faulted_and_the_1x_text()
+    {
+        var nothing = new Validator(_ => null);
+        var (nothingDriven, nothingOneX) = await Both(() => HostWorld(nothing), () => new Validator(_ => null));
+        var (thrownDriven, thrownOneX) = await Both(() => HostWorld(new ThrowingValidator()), () => new ThrowingValidator());
+
+        foreach (var (driven, oneX) in new[] { (nothingDriven, nothingOneX), (thrownDriven, thrownOneX) })
+        {
+            var failure = driven.Outcome.Should().BeOfType<Failed>().Subject.Failure;
+            failure.Message.Should().Be("Whether this workflow may start could not be answered.");
+            failure.Message.Should().Be(oneX.Failure!.Message);
+            Steps(driven).Should().Equal(MachineHistory.Steps(oneX.Runs[0]));
+        }
+    }
+
+    [Fact]
+    public async Task The_validator_is_not_asked_when_no_argument_holds_a_host_type()
+    {
+        var validator = new Validator(_ => throw new InvalidOperationException("asked"));
+        var scenario = ScenarioOf("call: a callee of one leaf");
+        var world = scenario.World();
+
+        var driven = await new MachineReferenceDriver(world.World.WithStart(scenario.Begin(world))).RunAsync();
+
+        driven.Outcome.Should().BeOfType<Completed>();
+        validator.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_call_that_the_chain_refuses_is_not_checked_and_reports_the_cycle()
+    {
+        var validator = new Validator(_ => []);
+        var oneXValidator = new Validator(_ => []);
+
+        var (driven, oneX) = await Both(() => HostWorld(validator, null, cyclic: true), () => oneXValidator);
+
+        validator.Asked.Should().HaveCount(1, "only the first call is checked; the call on the chain is refused first");
+        oneXValidator.Asked.Should().HaveCount(1);
+        driven.Events.OfType<NodeLogged>().Select(log => log.Message).Should().Contain(message => message.Contains("Sub-workflow cycle detected"));
+        Steps(driven).Should().Equal(MachineHistory.Steps(oneX.Runs[0]));
+        for (var index = 0; index < MachineCallHistory.Project(driven.Events, 1).Calls.Count; index++)
+            MachineHistory.Steps(MachineCallHistory.Project(driven.Events, 1).Calls[index].Events, 1).Should().Equal(MachineHistory.Steps(oneX.Runs[index + 1]));
+    }
+
+    [Fact]
+    public async Task A_null_for_a_parameter_that_is_not_nullable_is_a_type_mismatch_finding_with_the_1x_text()
+    {
+        ReeveWorkflow.Core.Execution.WorkflowStartArguments.Check(
+            ColorSig, new Dictionary<string, object?> { ["P"] = null }, Registry.Current).Findings.Should().ContainSingle()
+            .Which.Message.Should().Be("Parameter 'P' expects Color, received null.");
+        await Task.CompletedTask;
+    }
+}

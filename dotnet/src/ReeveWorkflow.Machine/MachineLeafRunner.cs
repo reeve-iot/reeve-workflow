@@ -25,7 +25,7 @@ public sealed class MachineLeafRunner
 
     public MachineLeafRunner(
         IWorkflowBlocks blocks, ILoggerFactory loggers, IHelperResolver helpers, WorkflowGraphExecutorOptions options,
-        IWorkflowBlockSandbox? sandbox = null)
+        IWorkflowBlockSandbox? sandbox = null, WorkflowTypeVocabulary? vocabulary = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(loggers);
@@ -33,7 +33,7 @@ public sealed class MachineLeafRunner
         ArgumentNullException.ThrowIfNull(options);
         this.blocks = blocks;
         this.options = options;
-        host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers);
+        host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers, vocabulary);
     }
 
     /// <summary>The host facts <see cref="MachineCore"/> reads for <paramref name="program"/>.</summary>
@@ -84,7 +84,7 @@ public sealed class MachineLeafRunner
         {
             if (scope.Leaf.IsCall)
             {
-                var refused = await RefuseArgumentsAsync(program, image, scope.Leaf, inputs.Bound, services, cancellationToken).ConfigureAwait(false);
+                var refused = await RefuseArgumentsAsync(program, image, scope.Leaf, inputs.Bound, services, host.Vocabulary, cancellationToken).ConfigureAwait(false);
                 if (refused is not null)
                     return new LeafFailed(ErrorOf(refused, retryable: false), observed);
             }
@@ -147,13 +147,13 @@ public sealed class MachineLeafRunner
 
     private static async Task<Exception?> RefuseArgumentsAsync(
         MachineProgram program, RunImage image, MachineLeaf leaf, IReadOnlyDictionary<string, object?> bound, IServiceProvider services,
-        CancellationToken cancellationToken)
+        WorkflowTypeVocabulary? hostVocabulary, CancellationToken cancellationToken)
     {
         var call = program.CallOf(leaf.Node);
         var chain = image.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Callee).ToList();
         if (SubWorkflowCallChain.Refusal(chain, call.Target.WorkflowId) is not null)
             return null;
-        var vocabulary = ExpressionNamespaceValues.VocabularyOf(services) ?? WorkflowTypeVocabulary.Builtin;
+        var vocabulary = hostVocabulary ?? ExpressionNamespaceValues.VocabularyOf(services) ?? WorkflowTypeVocabulary.Builtin;
         var arguments = bound.Where(entry => entry.Key != "WorkflowId").ToDictionary(entry => entry.Key, entry => entry.Value);
         var read = WorkflowStartArguments.Check(call.Callee.Canvas.Signature, arguments, vocabulary);
         var findings = new List<WorkflowValidationFinding>(read.Findings);

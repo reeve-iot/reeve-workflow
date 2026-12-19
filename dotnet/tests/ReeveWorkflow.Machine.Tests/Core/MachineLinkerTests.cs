@@ -1,5 +1,7 @@
 using System.Reflection;
 using AwesomeAssertions;
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
 using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
@@ -214,6 +216,78 @@ public sealed class MachineLinkerTests
         (await reordered.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None)).Fingerprint.Should().Be(program.Fingerprint);
         (await otherOwner.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None)).Fingerprint.Should().NotBe(program.Fingerprint);
         (await otherDigest.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None)).Fingerprint.Should().NotBe(program.Fingerprint);
+    }
+
+    private sealed class NotTheStandardCall : IWorkflowBlockFactory, IWorkflowBlockPlugin
+    {
+        public string BlockTypeId => "SubWorkflow";
+        public string DisplayName => "Not the standard call";
+        public string Description => "";
+        public string Category => "test";
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => [new("WorkflowId", "WorkflowId", PortValueType.String, true)];
+        public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+
+        public IWorkflowBlockPlugin Create() => this;
+
+        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
+    }
+
+    private static MachineLinkStartChecks Checks(IWorkflowBlocks? blocks = null, WorkflowGraphExecutorOptions? options = null) => new(
+        blocks ?? ReeveWorkflow.Machine.Tests.Leaf.LeafWorld.BlocksWith(new CountBlock(new RecordingLedger()), new ReeveWorkflow.Machine.Tests.Leaf.SourceBlock()),
+        options ?? new WorkflowGraphExecutorOptions(), CoreWorld.Start);
+
+    [Fact]
+    public async Task The_start_refusals_apply_to_the_linked_program_before_the_gate_is_asked()
+    {
+        var withoutCount = ReeveWorkflow.Machine.Tests.Leaf.LeafWorld.BlocksWith(new ReeveWorkflow.Machine.Tests.Leaf.SourceBlock());
+        var notStandard = ReeveWorkflow.Machine.Tests.Leaf.LeafWorld.BlocksWith(new CountBlock(new RecordingLedger()), new NotTheStandardCall());
+        var unappliable = Single(workflow => workflow with
+        {
+            Program = CalleeOf(A, Graph([StartNode(), Lib("c", CountBlock.Id, ("retryCount", 60), ("retryEnabled", true), ("retryBackoffSeconds", 1)), Output()],
+                [Edge("e0", "start", "c", ("Name", "In")), Edge("o", "c", "out", ("Out", "Result"))])).Program,
+        });
+        var cases = new (string Label, MachineCompiledWorkflow Root, MachineLinkStartChecks Checks, string Code)[]
+        {
+            ("a callee block that is not registered", Single(), Checks(withoutCount), MachineRules.BlockNotRegistered),
+            ("a durable sleep in a callee", Single(), Checks(options: new WorkflowGraphExecutorOptions { DurableSleepBlockTypeIds = [CountBlock.Id] }), MachineRules.DurableSleepNotLowered),
+            ("a call factory that is not the standard one", Single(), Checks(notStandard), MachineRules.CallFactoryNotStandard),
+            ("a retry delay that cannot be applied in a callee", unappliable, Checks(), MachineRules.ResilienceNotApplicable),
+        };
+
+        foreach (var (label, root, checks, code) in cases)
+        {
+            var gate = new Gate();
+            var refused = await Record.ExceptionAsync(() => root.LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None, checks));
+
+            refused.Should().BeOfType<MachineStepException>(label).Which.Code.Should().Be(code, label);
+            gate.Asked.Should().BeEmpty(label);
+        }
+    }
+
+    [Fact]
+    public async Task A_program_that_passes_the_start_refusals_reaches_the_gate()
+    {
+        var gate = new Gate();
+
+        await Single().LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None, Checks());
+
+        gate.Asked.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_callee_whose_declared_outputs_differ_from_the_ports_the_call_was_compiled_against_is_refused()
+    {
+        var changed = Single(workflow => workflow with
+        {
+            Program = CalleeOf(A, Graph([StartNode(), Lib("src", ReeveWorkflow.Machine.Tests.Leaf.SourceBlock.Id), Output()], [Edge("e0", "start", "src"), Edge("o", "src", "out", ("Num", "Result"))]),
+                signature: Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Result", PortValueType.Number, false)])).Program,
+        });
+
+        var refused = await Record.ExceptionAsync(() => changed.LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None));
+
+        refused.Should().BeOfType<MachineLinkException>().Which.Message.Should().StartWith("Node 'call' was compiled against output 'Result' of type String");
     }
 
     [Fact]

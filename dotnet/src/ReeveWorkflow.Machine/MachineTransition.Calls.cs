@@ -84,17 +84,14 @@ internal sealed partial class MachineTransition
         var chain = Image.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Callee).ToList();
         if (SubWorkflowCallChain.Refusal(chain, call.Target.WorkflowId) is { } refused)
             throw new MachineRuleFailure(refused);
+        Image = Image with { Frames = [.. Image.Frames, new RunImageCallFrame(RunImageNodePath.Of(call.Node), call.Target.WorkflowId, Image.Ip + 1)] };
         var arguments = new Dictionary<string, object?>(ReadInputs(call.Node), StringComparer.Ordinal);
         arguments.Remove("WorkflowId");
         foreach (var input in call.Callee.InputNodes)
             Write(input, Rule(() => RunImageValues.Canonicalize(program, input, arguments)).Json);
         var retry = RegionFrameOf(call.Node).RetryAttempt;
         events.Add(new CallEntered(now, Attempt, Dyn(call.Node), call.Target.WorkflowId, call.Target.VersionId, retry));
-        Image = Image with
-        {
-            Frames = [.. Image.Frames, new RunImageCallFrame(RunImageNodePath.Of(call.Node), call.Target.WorkflowId, Image.Ip + 1)],
-            Ip = call.Entry,
-        };
+        Image = Image with { Ip = call.Entry };
     }
 
     private void ReturnFromCall(MachineReturn ret)

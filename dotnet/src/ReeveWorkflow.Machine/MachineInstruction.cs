@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine;
 
@@ -238,7 +239,7 @@ public sealed record MachineLeaf : MachineInstruction
     /// <summary>Whether the leaf only binds the inputs of a container node: it runs no block, has no timeout and may run again after a crash.</summary>
     public bool Evaluates { get; }
 
-    internal bool IsCall => Evaluates && string.Equals(Compiled.Shape.BlockTypeId, "SubWorkflow", StringComparison.OrdinalIgnoreCase);
+    internal bool IsCall => Evaluates && string.Equals(Compiled.Shape.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The instruction to continue at when the node ends by its error policy or is skipped, null for the next one.</summary>
     public int? ContinueAt { get; }

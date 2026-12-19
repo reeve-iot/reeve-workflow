@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
@@ -11,6 +12,17 @@ using ReeveWorkflow.Machine.Testing;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
+internal sealed record RealEngineOptions
+{
+    public FakeTimeProvider? Clock { get; init; }
+
+    public CompilationOptions? Compilation { get; init; }
+
+    public IWorkflowStartArgumentValidator? Validator { get; init; }
+
+    public Action<RealEngineWorld>? Setup { get; init; }
+}
+
 internal sealed record RealEngineRuns(IReadOnlyDictionary<string, object?>? Outputs, Exception? Failure, IReadOnlyList<MachineOneXAttempt> Runs);
 
 internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactory
@@ -18,6 +30,7 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
     private static readonly DateTimeOffset T0 = new(2026, 9, 24, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IWorkflowBlocks blocks;
+    private readonly ToggleGate gate = new();
     private readonly Store store = new();
     private readonly Journal journal = new();
     private IWorkflowEngine? engine;
@@ -25,9 +38,11 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
     private RealEngineWorld(IWorkflowBlocks blocks) => this.blocks = blocks;
 
     public static async Task<RealEngineRuns> RunAsync(
-        MachineCompiledWorkflow root, IWorkflowBlocks blocks, IReadOnlyDictionary<string, object?> parameters, Func<IServiceProvider>? services = null)
+        MachineCompiledWorkflow root, IWorkflowBlocks blocks, IReadOnlyDictionary<string, object?> parameters, RealEngineOptions? options = null)
     {
+        options ??= new RealEngineOptions();
         var world = new RealEngineWorld(blocks);
+        options.Setup?.Invoke(world);
         foreach (var workflow in root.Callees.Values.Prepend(root))
             world.Publish(workflow);
         var built = new WorkflowEngine(
@@ -35,23 +50,51 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
             {
                 RunScopes = world,
                 Blocks = world,
-                Compiler = new WorkflowCompilationService(world, world),
-                ExecutionGate = AlwaysRunningExecutionGate.Instance,
+                Compiler = new WorkflowCompilationService(world, world, options.Compilation),
+                ExecutionGate = world.gate,
+                StartArgumentValidator = options.Validator,
                 Metrics = NullWorkflowMetrics.Instance,
                 NodeObserver = NullWorkflowNodeObserver.Instance,
             },
-            new WorkflowEngineSettings { ReplicaId = "replica-1", TraceMode = WorkflowTraceMode.Full },
+            new WorkflowEngineSettings { ReplicaId = "replica-1", TraceMode = WorkflowTraceMode.Full, TimeProvider = options.Clock },
             NullLoggerFactory.Instance);
         world.engine = built;
         try
         {
-            var outputs = await built.ExecuteAsync(root.WorkflowId, null, parameters).ConfigureAwait(false);
+            var running = built.ExecuteAsync(root.WorkflowId, null, parameters);
+            for (var step = 0; options.Clock is { } clock && step < 4000 && !running.IsCompleted; step++)
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(250));
+                await Task.Yield();
+            }
+
+            var outputs = await running.ConfigureAwait(false);
             return new RealEngineRuns(outputs, null, world.journal.Attempts());
         }
         catch (Exception ex)
         {
             return new RealEngineRuns(null, ex, world.journal.Attempts());
         }
+    }
+
+    public bool SafeMode
+    {
+        set => gate.Suspended = value;
+    }
+
+    public void Delete(Guid workflowId) => store.Workflows.TryRemove(workflowId, out _);
+
+    public void Unpublish(Guid workflowId)
+    {
+        if (store.Workflows.TryGetValue(workflowId, out var workflow))
+            store.Workflows[workflowId] = new Workflow(workflowId, "wf", null, workflow.CreatedByUserId, T0);
+    }
+
+    private sealed class ToggleGate : IWorkflowExecutionGate
+    {
+        public bool Suspended { get; set; }
+
+        public bool IsExecutionSuspended => Suspended;
     }
 
     private void Publish(MachineCompiledWorkflow workflow)

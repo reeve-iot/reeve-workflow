@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using ReeveWorkflow.Abstractions;
@@ -15,8 +14,6 @@ namespace ReeveWorkflow.Blocks;
 public class SubWorkflowBlock : IWorkflowBlockPlugin
 {
     private static readonly AsyncLocal<ImmutableStack<Guid>> _callChain = new();
-
-    private const int MaxSubWorkflowDepth = WorkflowRunAdmission.MaxWorkflowCallDepth;
 
     private const string SubWorkflowBlockTypeId = "SubWorkflow";
 

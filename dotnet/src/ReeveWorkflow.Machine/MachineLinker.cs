@@ -78,6 +78,7 @@ public static class MachineLinker
                     if (!callee.Verdict.IsValid || callee.Program is null)
                         throw new MachineLinkException(MachineLinkRules.CalleeUnavailable,
                             $"The callee source answered workflow {calleeId} version {versionId} as not compiling. Fix the callee, or start the run again.", site, calleeId);
+                    RefuseChangedPorts(node, site, callee);
                     found[calleeId] = new Discovered(calleeId, callee.Program, callee.Verdict, callee.OwnerId, callee.RunPolicy, [caller]);
                     order.Add(calleeId);
                     if (visited.Add(calleeId))
@@ -100,6 +101,13 @@ public static class MachineLinker
         }).ToList();
         var linked = MachineLowering.Lower(request.Program, rootVersion, new MachineLinkPlan(callees), request.OwnerId);
 
+        if (request.Phase == MachineLinkPhase.Start && request.StartChecks is { } checks)
+        {
+            var policy = MachineBlockPolicy.For(linked, checks.Blocks, checks.Options);
+            foreach (var leaf in linked.Instructions.OfType<MachineLeaf>())
+                MachineResilience.Refuse(leaf, policy, checks.Now);
+        }
+
         if (request.Phase == MachineLinkPhase.Start && request.Gate is { } gate)
         {
             foreach (var id in order)
@@ -116,6 +124,17 @@ public static class MachineLinker
             ? id
             : throw new MachineLinkException(MachineLinkRules.CalleeUnavailable,
                 $"Node '{site}' calls '{reference}', which is not a workflow id. Recompile the workflow; a compiled workflow always names its callee by id.", site);
+    }
+
+    private static void RefuseChangedPorts(CompiledNode node, MachineNodePath site, MachineCallee callee)
+    {
+        var root = callee.Program.Canvases.First(canvas => canvas.CanvasPath == CanvasPath.Root);
+        foreach (var (name, type) in root.OutputTypes)
+        {
+            if (node.OutputTypes.TryGetValue(name, out var called) && !string.Equals(called.Term.ToString(), type?.Term.ToString(), StringComparison.Ordinal))
+                throw new MachineLinkException(MachineLinkRules.CalleeUnavailable,
+                    $"Node '{site}' was compiled against output '{name}' of type {called.Term}, and the callee version {callee.Verdict.WorkflowVersionId} declares {type?.Term}. Recompile the workflow.", site);
+        }
     }
 
     private static MachineNodePath SiteOf(CompiledCanvas canvas, CompiledNode node)
@@ -170,11 +189,16 @@ public static class MachineLinker
             why = $"it threw {fault.GetType().Name}";
         }
 
-        if (verdict is null)
-            throw new MachineLinkException(MachineLinkRules.GateUnanswered,
-                $"The link gate gave no answer for workflow {callee.WorkflowId} ({why}), so it is not known whether that workflow may be called. Try again, or check the host's link gate.",
-                callee: callee.WorkflowId);
-        if (verdict is MachineLinkVerdict.RefusedVerdict refused)
-            throw new MachineLinkException(MachineLinkRules.GateRefused, refused.Reason, callee: callee.WorkflowId);
+        switch (verdict)
+        {
+            case MachineLinkVerdict.AllowedVerdict:
+                return;
+            case MachineLinkVerdict.RefusedVerdict refused:
+                throw new MachineLinkException(MachineLinkRules.GateRefused, refused.Reason, callee: callee.WorkflowId);
+            default:
+                throw new MachineLinkException(MachineLinkRules.GateUnanswered,
+                    $"The link gate gave no answer for workflow {callee.WorkflowId} ({why ?? "it answered a verdict this library does not know"}), so it is not known whether that workflow may be called. Try again, or check the host's link gate.",
+                    callee: callee.WorkflowId);
+        }
     }
 }

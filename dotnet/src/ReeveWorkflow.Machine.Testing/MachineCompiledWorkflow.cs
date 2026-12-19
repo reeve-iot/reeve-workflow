@@ -51,12 +51,12 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
         : LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None).GetAwaiter().GetResult();
 
     /// <summary>Links the workflow with its callees at <paramref name="phase"/>, asking <paramref name="gate"/> at <see cref="MachineLinkPhase.Start"/>.</summary>
-    public Task<MachineProgram> LinkAsync(MachineLinkPhase phase, ILinkGate? gate, CancellationToken cancellationToken) =>
+    public Task<MachineProgram> LinkAsync(MachineLinkPhase phase, ILinkGate? gate, CancellationToken cancellationToken, MachineLinkStartChecks? startChecks = null) =>
         MachineLinker.LinkAsync(
             new MachineLinkRequest(
                 Program, Verdict, WorkflowId, OwnerId, RunPolicy,
                 Callees.Values.ToDictionary(entry => entry.WorkflowId, entry => entry.Verdict.WorkflowVersionId).Append(new KeyValuePair<Guid, Guid>(WorkflowId, Verdict.WorkflowVersionId)).ToDictionary(),
-                new CalleeTable(Callees), phase, gate), cancellationToken);
+                new CalleeTable(Callees), phase, gate, startChecks), cancellationToken);
 
     private sealed class CalleeTable(IReadOnlyDictionary<Guid, MachineCompiledWorkflow> callees) : IMachineCalleeSource
     {

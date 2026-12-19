@@ -119,7 +119,7 @@ internal sealed partial class MachineTransition
             case LeafWaits waits:
                 RequireStarted(leaf);
                 if (Image.Frames.Count > 0)
-                    throw new MachineStepException(MachineRules.WaitInRegion, $"The leaf '{leaf.Node}' sits inside a container and asked to wait, which the machine cannot hold yet. Run this workflow with the 1.x executor.");
+                    throw new MachineStepException(MachineRules.WaitInRegion, $"The leaf '{leaf.Node}' sits inside a container or a called workflow and asked to wait, which the machine cannot hold yet. Run this workflow with the 1.x executor.");
                 Image = Image with { Pending = new RunImageWaiting(waits.Spec, now) };
                 events.Add(new NodeWaiting(now, Attempt, Dyn(leaf.Node), waits.Spec));
                 break;

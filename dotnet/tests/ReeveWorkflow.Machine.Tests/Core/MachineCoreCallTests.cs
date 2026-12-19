@@ -136,7 +136,7 @@ public sealed class MachineCoreCallTests
         var name = "call: a Rethrow in a callee reaches the Catch of the caller";
         var (_, driven) = await Drive(name);
         var oneXWorld = ScenarioOf(name).World();
-        var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, ScenarioOf(name).Begin(oneXWorld).Parameters);
+        var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, ScenarioOf(name).Begin(oneXWorld).Parameters, new RealEngineOptions());
 
         driven.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].Should().Be(true);
         driven.Image.Frames.Should().BeEmpty();

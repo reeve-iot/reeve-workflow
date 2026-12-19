@@ -169,8 +169,6 @@ public static class MachineLowering
                 var root = callee.Program.Canvases.First(canvas => canvas.CanvasPath == CanvasPath.Root);
                 var inputs = root.Nodes.Where(n => n.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId)
                     .Select(n => workflow.Child(n.NodeId, MachineNodePath.CalleeBranch)).ToList();
-                if (inputs.Count == 0)
-                    inputs.Add(workflow.Child("$input", MachineNodePath.CalleeBranch));
                 foreach (var input in inputs)
                     written.Add(input);
                 var context = new MachineCanvasContext(
