@@ -319,17 +319,18 @@ public sealed class MachineCoreTryTests
         var program = World("try: Try completes, Catch is skipped and Finally runs").Boot().Program;
         var instructions = program.Instructions.ToList();
         var offset = instructions.Count;
-        foreach (var instruction in program.Instructions.Skip(3).Take(10))
+        foreach (var instruction in program.Instructions.Skip(2).Take(10))
         {
             instructions.Add(instruction switch
             {
-                MachineTryEnter { Part: MachineTryPart.Try } enter => new MachineTryEnter(enter.Node, enter.Part, enter.Body, enter.CatchTarget + offset - 3, enter.FinallyTarget + offset - 3, enter.ExitIndex + offset - 3),
+                MachineTryEnter { Part: MachineTryPart.Try } enter => new MachineTryEnter(enter.Node, enter.Part, enter.Body, enter.CatchTarget + offset - 2, enter.FinallyTarget + offset - 2, enter.ExitIndex + offset - 2),
                 MachineTryEnter enter => new MachineTryEnter(enter.Node, enter.Part, enter.Body),
-                MachineJump jump => new MachineJump(jump.Target + offset - 3),
+                MachineJump jump => new MachineJump(jump.Target + offset - 2),
                 _ => instruction,
             });
         }
 
+        MachineTryLayout.Of(instructions.Take(offset).ToList()).Should().ContainSingle("the original alone is a valid layout");
         var layout = () => MachineTryLayout.Of(instructions);
 
         layout.Should().Throw<MachineLoweringException>().Which.Code.Should().Be(MachineLoweringRules.TryLayoutMalformed);
