@@ -609,6 +609,7 @@ internal sealed partial class MachineTransition
             Skipped = [],
             LeafStates = [],
             Noted = [],
+            Restart = null,
             Ending = new RunImageEnding(RunImageEndingKind.Completed),
         };
         events.Add(new RunFinished(now, Attempt, WorkflowExecutionStatus.Succeeded, null, null, outputs, false, null));

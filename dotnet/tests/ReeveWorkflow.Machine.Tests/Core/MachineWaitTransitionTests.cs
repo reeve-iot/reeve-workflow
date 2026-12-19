@@ -238,4 +238,52 @@ public sealed class MachineWaitTransitionTests
         finished.Inputs.Should().ContainKey("In");
         step.Events.OfType<NodeWoke>().Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task Every_wake_of_a_loop_starts_the_region_window_again_not_only_the_first()
+    {
+        var world = WaitPrograms.ForLoop(3, (plan, _) => plan.Trigger("w", ["k"]), ("timeoutSeconds", 10));
+        var deliveries = new[] { 1, 2, 3 }.Select(hour => new MachineDelivery(Start.AddHours(hour), "k")).ToList();
+
+        var run = await new MachineReferenceDriver(world.World.World.WithStart(world.World.Begin()).WithDeliveries(deliveries)).RunAsync();
+
+        var wakes = run.Steps.Where(step => step.Input is Woken).ToList();
+        wakes.Should().HaveCount(3);
+        wakes[0].Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline.Should().Be(Start.AddHours(1).AddSeconds(10));
+        wakes[1].Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline.Should().Be(Start.AddHours(2).AddSeconds(10));
+        wakes[2].Image.Frames.Should().BeEmpty();
+        run.Outcome.Should().BeOfType<Completed>();
+    }
+
+    [Fact]
+    public async Task A_retry_after_the_second_of_two_waits_restarts_at_that_wake_and_neither_wait_runs_again()
+    {
+        var world = WaitWorlds.Chain(["w1", "w2", "b"], id => id != "b", (plan, _) => plan.Trigger("w1", ["k1"]).Trigger("w2", ["k2"]));
+        world.State.Throw("b", call => call < 3 ? new InvalidOperationException("again") : null);
+        var retry = new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 };
+        var deliveries = new[] { new MachineDelivery(Start.AddMinutes(1), "k1"), new MachineDelivery(Start.AddMinutes(2), "k2") };
+
+        var run = await new MachineReferenceDriver(world.World.World.WithStart(world.World.Begin(retry: retry)).WithDeliveries(deliveries)).RunAsync();
+
+        run.Outcome.Should().BeOfType<Completed>();
+        world.State.CallsOf("w1").Should().Be(1);
+        world.State.CallsOf("w2").Should().Be(1);
+        world.State.CallsOf("b").Should().Be(3);
+        run.Events.OfType<RunStarted>().Should().HaveCount(3);
+        run.Image.Restart.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_failure_before_the_first_wake_restarts_the_whole_run_and_the_wait_runs_again()
+    {
+        var world = WaitWorlds.Chain(["a", "w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
+        world.State.Throw("a", call => call < 2 ? new InvalidOperationException("again") : null);
+        var retry = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 };
+
+        var run = await new MachineReferenceDriver(world.World.World.WithStart(world.World.Begin(retry: retry)).WithDeliveries([new MachineDelivery(Start.AddMinutes(1), "k")])).RunAsync();
+
+        run.Outcome.Should().BeOfType<Completed>();
+        world.State.CallsOf("a").Should().Be(2);
+        world.State.CallsOf("w").Should().Be(1);
+    }
 }
