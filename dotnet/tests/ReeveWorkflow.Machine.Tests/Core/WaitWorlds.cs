@@ -40,6 +40,6 @@ internal static class WaitWorlds
         return new WaitWorld(world, waitPlan, clock);
     }
 
-    public static WaitWorld Trigger(TimeSpan? timeout = null) =>
-        Chain(["a"], id => id == "a", (plan, _) => plan.Trigger("a", ["k"], timeout));
+    public static WaitWorld Trigger(TimeSpan? timeout = null, string node = "a") =>
+        Chain([node], _ => true, (plan, _) => plan.Trigger(node, ["k"], timeout));
 }

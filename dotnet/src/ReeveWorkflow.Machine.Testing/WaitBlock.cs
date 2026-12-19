@@ -40,7 +40,9 @@ public sealed class WaitBlock(
 {
     public const string DefaultTypeId = "wait";
 
-    public static readonly BlockPortDefinition ConditionPort = new("Condition", "Condition", PortValueType.OfDeclaration("Expression<Boolean>"), false)
+    public static readonly BlockPortDefinition ConditionPort = new("Condition", "Condition", PortValueType.OfDeclaration("Expression<Boolean>"), false);
+
+    public static readonly BlockPortDefinition PredicatePort = new("Predicate", "Predicate", PortValueType.OfDeclaration("Expression<Boolean>"), false)
     {
         ScopeVariables = [new ExpressionScopeVariable("value", "Int")],
     };
@@ -56,6 +58,7 @@ public sealed class WaitBlock(
     [
         new("In", "In", PortValueType.String, false),
         ConditionPort,
+        PredicatePort,
     ];
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs =>
@@ -122,7 +125,7 @@ public sealed class WaitBlock(
         var data = outcome.TryGetProperty("data", out var carried) ? carried.GetRawText() : null;
         return new Dictionary<string, object?>
         {
-            ["Out"] = $"{context.NodeId}({name})",
+            ["Out"] = $"{context.NodeId}({name}{(data is null ? "" : ":" + data)})",
             ["Outcome"] = name,
             ["Data"] = data ?? "",
         };

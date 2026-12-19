@@ -26,8 +26,8 @@ version number. Removing or renaming a public member is a major change.
   bodies, whose nodes are addressed by `MachineNodePath` segments with the sub-canvas they sit in. Container outputs equal
   the 1.x ones (`Iterations`, typed collected lists, `Results`). The run image's loop frame holds the index, the running value of a
   ForLoop and the outputs collected so far, its region frame the start, deadline, retry attempt and backoff, and the image notes
-  the once-per-attempt log lines. A frame stack that does not fit the instruction pointer is refused (`machine_image_frame_mismatch`),
-  as is a leaf that asks to wait inside a container (`machine_wait_in_region`). `NodeLogged` carries the `IterationIndex` of the
+  the once-per-attempt log lines. A frame stack that does not fit the instruction pointer is refused (`machine_image_frame_mismatch`).
+  `NodeLogged` carries the `IterationIndex` of the
   innermost loop the node sits in. Lowering refuses by name a node with sub-canvases that is not one of the five
   (`machine-container-not-lowered`, naming the block type), a lowered type declared with other sub-canvases
   (`machine-container-shape-unexpected`), a node id that starts with `$` (`machine-node-id-reserved`) and, at start, a container whose
@@ -207,13 +207,26 @@ version number. Removing or renaming a public member is a major change.
   refused with `machine_driver_awaited_clock_moved`, and a program with a block whose factory says `CanSuspend` is refused before anything runs with
   `machine_driver_awaited_block_can_suspend`. Not detected: a leaf that waits for its node timeout on its own token creates no timer and hangs until the test's
   hang guard, a resolver that waits on the executor's view, and a block that reads a clock other than `MachineWorld.Time`.
-- A leaf whose block type the host lists in `DurableSleepBlockTypeIds` is refused at `MachineCore.Start` with `machine_durable_sleep_not_lowered`
-  (`MachineBlockFacts.IsDurableSleep`, read from the same executor option the 1.x walk reads), until durable sleeps are lowered to waits. The refusal holds
-  on a host that has no sleep runner too, where 1.x would run the listed block inline.
 - The machine's leaf cancellation rule is one rule: every `OperationCanceledException` or `TaskCanceledException` raised anywhere inside one leaf's run while the
   caller has not cancelled (the block body, the helper read, a host namespace lookup or the sandbox while the leaf's scope is built) is a retryable failure under the node's error policy, and
   the caller cancelling still ends the run cancelled. The helper read keeps the 1.x refusal shape and the inputs bound so far. 1.x lets such a cancellation escape the node's error policy and end the run cancelled, and
   retries only a `TaskCanceledException` a block throws, besides `TimeoutRejectedException` and `HttpRequestException`; the machine retries all of them.
+- Waits in the machine core, and the additive leaf wait contract in `ReeveWorkflow.Abstractions` (`RWMACHINE001`). A block whose plugin implements
+  `IWorkflowLeafWaits` answers `ExecuteOrWaitAsync` with `WorkflowLeafDone` or `WorkflowLeafWaits(WorkflowWait)`: `WorkflowWaitTrigger` (keys, with a `WorkflowWaitCheck`
+  it is a predicate wait), `WorkflowWaitUntil` (the 1.x Sleep kind, time and duration) or `WorkflowWaitRecheck` (interval, check, keys), each with the block's own
+  data as canonical JSON text and, on a trigger and a recheck, a timeout. The 1.x `ExecuteAsync`, `WorkflowSuspendException`, the suspension rows, the waker and the resumer are
+  untouched. The run image holds the wait (`RunImageWaiting`: node, spec, start, next check, the masked inputs the step will record); the step core answers `ResumeLeaf` when a time, a
+  timeout or a recheck is due, `MachineLeafRunner.ResumeAsync` and `DeliverAsync` build the wake's outputs through the block's `IWorkflowResumedOutputs` (or the 1.x fallback
+  outputs), evaluate a template or predicate check as the waker does, and answer `Woken`, `WaitTimedOut`, `WaitRechecked` or `LeafFailed`; a timeout completes the node with the outputs of a timed-out wait, as in 1.x. A durable sleep
+  (a block in `DurableSleepBlockTypeIds`) is lowered to a wait with its 1.x outputs computed when it parks; its body is never run, the run's, a container's and a call's deadlines stay live while it sleeps,
+  and `machine_durable_sleep_not_lowered` and `machine_wait_in_region` are gone. A wait is allowed inside containers, a Try and a called workflow. While a contract block waits no deadline is enforced, and
+  at the wake the run deadline and every open region's deadline start again from the wake (`wait-deadlines-restart-at-the-wake`: equal to 1.x for the run, containers and Try; a call gets its window again where 1.x leaves none after a park). A
+  run retry after a wake restarts from that wake with a fresh attempt budget (`RunImageRestartPoint`, kept only for a run with a run retry; attempts are numbered run-wide, `segment-attempts-numbered-run-wide`).
+  A block that throws the 1.x suspend exception without the contract is still refused (`machine_block_suspends`). The reference driver holds waits and `MachineDelivery`s in memory
+  and refuses a wait nothing wakes (`machine_driver_wait_never_ends`, `machine_driver_wait_not_woken`, `machine_driver_delivery_missed`). Named differences from 1.x: `durable-sleep-body-is-never-run`,
+  `unreadable-resume-value-fails-the-run`, a wait with no timeout on `Until`, `cancel-while-waiting-leaves-no-step`, the park payload cap left to the driver, `suspend-config-invalid` for a trigger wait with no key
+  and a timeout that is not positive, `timeout-ignores-the-delivery-that-arrives-with-it` and `sleep-outputs-checked-at-the-park`. Pure refactors in `ReeveWorkflow.Core` share the wait outcome JSON, the resumed-output fill and mapping
+  and the sleep duration read.
 
 ## [1.5.0] - 2026-12-17
 

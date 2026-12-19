@@ -79,7 +79,7 @@ public static class MachineHarness
             if (crashed)
             {
                 crashCuts++;
-                if (LaterBy(step, continuous) is { } later)
+                if (world.Deliveries.Count == 0 && LaterBy(step, continuous) is { } later)
                     variants.Add((ResumeAt.Later, step.At + later));
                 else
                     skipped++;
@@ -287,7 +287,16 @@ public static class MachineHarness
         NodeStarted started => started with { At = started.At + by },
         NodeLogged logged => logged with { At = logged.At + by },
         CallEntered entered => entered with { At = entered.At + by },
-        NodeWaiting waiting => waiting with { At = waiting.At + by },
+        NodeWaiting waiting => waiting with
+        {
+            At = waiting.At + by,
+            Spec = waiting.Spec switch
+            {
+                RunImageWaitSleep sleep => sleep with { Time = sleep.Time + by },
+                RunImageWaitUntil until => until with { Time = until.Time + by },
+                var other => other,
+            },
+        },
         NodeWoke woke => woke with { At = woke.At + by },
         NodeFinished finished => finished with
         {

@@ -396,4 +396,35 @@ public class RunImageSerializerTests
         missing.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
         twice.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.EntryRepeated);
     }
+
+    public static TheoryData<string> MalformedWaits() => new()
+    {
+        "blank key", "repeated key", "interval", "timeout", "host", "next check missing", "next check on a trigger", "observed", "sleep outputs", "restart without a retry",
+    };
+
+    [Theory]
+    [MemberData(nameof(MalformedWaits))]
+    public void A_wait_or_restart_point_that_is_not_canonical_is_refused_when_the_image_is_read(string flaw)
+    {
+        var node = RunImageNodePath.Of(MachineNodePath.Of("b"));
+        RunImageWaiting Of(RunImageWaitSpec spec, DateTimeOffset? next = null, string observed = "{}") => new(node, spec, StartedAt, next, observed);
+        var image = ImageOf(FixedProgram());
+        image = flaw switch
+        {
+            "blank key" => image with { Pending = Of(new RunImageWaitTrigger([" "], null, null)) },
+            "repeated key" => image with { Pending = Of(new RunImageWaitTrigger(["a", "a"], null, null)) },
+            "interval" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.Zero, new RunImageWaitCheck("c"), [], null), StartedAt) },
+            "timeout" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, TimeSpan.FromSeconds(-1))) },
+            "host" => image with { Pending = Of(new RunImageWaitUntil(StartedAt, 0, """{ "a": 1 }""")) },
+            "next check missing" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.FromSeconds(1), new RunImageWaitCheck("c"), [], null)) },
+            "next check on a trigger" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), StartedAt) },
+            "observed" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), null, "[1]") },
+            "sleep outputs" => image with { Pending = Of(new RunImageWaitSleep(StartedAt, 0, """{"b": 1}""")) },
+            _ => image with { Restart = new RunImageRestartPoint(0, [], [], [], []), Run = RunImageRunPolicy.Once },
+        };
+
+        var refused = () => RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
 }

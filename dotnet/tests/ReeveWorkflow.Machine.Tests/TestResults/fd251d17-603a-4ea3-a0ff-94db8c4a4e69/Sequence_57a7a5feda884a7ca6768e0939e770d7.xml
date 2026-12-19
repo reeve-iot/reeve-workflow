@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<TestSequence>
+  <Test Name="ReeveWorkflow.Machine.Tests.Core.WaitSleepTests.A_durable_sleep_agrees_with_the_1x_executor_sleeping_in_process" DisplayName="ReeveWorkflow.Machine.Tests.Core.WaitSleepTests.A_durable_sleep_agrees_with_the_1x_executor_sleeping_in_process(name: &quot;a durable sleep in a loop&quot;, milliseconds: 2000, iterations: 3)" Source="/home/grzonu/worktrees/reeve-workflow-m9/dotnet/tests/ReeveWorkflow.Machine.Tests/bin/Debug/net11.0/ReeveWorkflow.Machine.Tests.dll" Completed="False" />
+</TestSequence>

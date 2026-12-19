@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Diagnostics;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
 
@@ -33,7 +35,13 @@ internal static class MachineOneXRunner
             MachineAwaited.RefuseSuspendingBlocks(registry, world.Compiled.Lower());
         var executor = new WorkflowGraphExecutor(
             registry, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance, world.NewHelpers(),
-            world.ExecutorOptions().WithRetryRandomizer(() => JitterRandomizer));
+            world.ExecutorOptions().WithRetryRandomizer(() => JitterRandomizer),
+            sleepRunner: world.Options.DurableSleepBlockTypeIds.Count == 0 ? null : new WorkflowSleepRunner(
+                new NoRunStates(), NullLogger.Instance, new WorkflowSleepOptions
+                {
+                    CancellationPollInterval = TimeSpan.FromDays(1),
+                    TimeProvider = new DriftingClock(awaited ? world.Tracking.ExecutorView : world.Time),
+                }));
         var compiled = CompiledWalk.Root(world.Compiled.Program);
         var services = world.NewServices();
         var retry = start.RunRetryPolicy;
@@ -109,4 +117,30 @@ internal static class MachineOneXRunner
             await MachineAwaited.RefuseTimersOutsideALeafAsync(world, between).ConfigureAwait(false);
         return run;
     }
+}
+
+internal sealed class NoRunStates : IWorkflowRunStateStore
+{
+    public Task<Guid> BeginAsync(WorkflowRunStateBegin request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<WorkflowRunStateRow?> GetAsync(Guid executionId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<bool> TransitionAsync(WorkflowRunStateTransition request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<bool> CompleteAsync(Guid executionId, WorkflowRunStateStatus terminalStatus, string? failureReason, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+}
+
+internal sealed class DriftingClock(TimeProvider inner) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
+
+    public override TimeZoneInfo LocalTimeZone => inner.LocalTimeZone;
+
+    public override long TimestampFrequency => inner.TimestampFrequency;
+
+    public override long GetTimestamp() =>
+        inner.GetTimestamp() + (long)(Stopwatch.GetTimestamp() * (double)inner.TimestampFrequency / Stopwatch.Frequency);
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => inner.CreateTimer(callback, state, dueTime, period);
 }

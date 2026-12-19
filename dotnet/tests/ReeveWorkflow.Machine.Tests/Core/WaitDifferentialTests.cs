@@ -1,0 +1,98 @@
+using AwesomeAssertions;
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine.Testing;
+
+namespace ReeveWorkflow.Machine.Tests.Core;
+
+public sealed class WaitDifferentialTests
+{
+    private static readonly DateTimeOffset T = CoreWorld.Start;
+
+    private static readonly IReadOnlyDictionary<string, WaitScenario> Table = Build();
+
+    public static TheoryData<string> Names() => [.. Table.Keys];
+
+    private static Dictionary<string, WaitScenario> Build() => new(StringComparer.Ordinal)
+    {
+        ["a trigger wait delivered by the second of two keys"] = new(
+            "a trigger wait delivered by the second of two keys",
+            () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k1", "k2"])),
+            [new MachineDelivery(T.AddMinutes(5), "k2", new Dictionary<string, object?> { ["data"] = "payload" })]),
+        ["a trigger wait that times out"] = new(
+            "a trigger wait that times out",
+            () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(60))), []),
+        ["a delivery after the timeout is too late"] = new(
+            "a delivery after the timeout is too late",
+            () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(60))),
+            [new MachineDelivery(T.AddSeconds(90), "k")]),
+        ["a trigger wait in a loop body, woken twice"] = new(
+            "a trigger wait in a loop body, woken twice",
+            () => WaitPrograms.ForLoop(2, (plan, _) => plan.Trigger("w", ["k"])),
+            [new MachineDelivery(T.AddMinutes(1), "k"), new MachineDelivery(T.AddMinutes(2), "k")]),
+        ["a predicate wait with refused variables, a false one and a true one"] = new(
+            "a predicate wait with refused variables, a false one and a true one",
+            () => WaitPrograms.Predicate(),
+            [
+                new MachineDelivery(T.AddMinutes(1), "k", null, new Dictionary<string, object?> { ["value"] = 3L }),
+                new MachineDelivery(T.AddMinutes(2), "k", null, new Dictionary<string, object?> { ["other"] = 9L }),
+                new MachineDelivery(T.AddMinutes(3), "k", null, new Dictionary<string, object?> { ["value"] = 9L }),
+            ]),
+        ["a predicate wait that times out"] = new(
+            "a predicate wait that times out",
+            () => WaitPrograms.Predicate(timeout: TimeSpan.FromMinutes(5)),
+            [new MachineDelivery(T.AddMinutes(1), "k", null, new Dictionary<string, object?> { ["value"] = 3L })]),
+        ["a template wait whose condition holds at the first check"] = new(
+            "a template wait whose condition holds at the first check",
+            () => WaitPrograms.Recheck("expr:${previous.a.Out} == \"a(n)\"", TimeSpan.FromSeconds(10)), []),
+        ["a template wait whose condition never holds times out"] = new(
+            "a template wait whose condition never holds times out",
+            () => WaitPrograms.Recheck("expr:${previous.a.Out} == \"never\"", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(35)), []),
+    };
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public async Task A_wait_program_agrees_with_the_real_1x_engine_resumer_and_waker(string name)
+    {
+        var runs = await WaitDifferential.RunAsync(Table[name]);
+
+        runs.Machine.Outcome.Should().BeOfType<Completed>(runs.Machine.Outcome.ToString());
+        runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, runs.OneX.Describe());
+        var machine = WaitDifferential.MachineLines(runs);
+        var oneX = WaitDifferential.OneXLines(runs);
+        machine.Steps.Should().Contain(step => step.Contains("|wait|Succeeded|") && step.EndsWith("<woken>"));
+        machine.Log.Should().Contain(line => line.EndsWith("Block 'Wait' requested suspension."));
+        machine.Steps.Should().Equal(oneX.Steps, "the steps");
+        machine.Log.Should().Equal(oneX.Log, "the log");
+    }
+
+    public static MachineScenario ScenarioOf(string name)
+    {
+        var scenario = Table[name];
+        return new MachineScenario(name, () =>
+        {
+            var world = scenario.Create();
+            return world.World.World.WithStart(world.World.Begin()).WithDeliveries(scenario.Deliveries);
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public async Task A_wait_program_resumes_from_every_cut_in_pumped_mode(string name)
+    {
+        var report = await MachineHarness.CutAnywhereAsync(ScenarioOf(name));
+
+        report.Cuts.Should().BeGreaterThan(3);
+    }
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public async Task A_wait_program_resumes_from_every_cut_in_awaited_mode(string name)
+    {
+        var scenario = ScenarioOf(name);
+
+        var report = await MachineHarness.CutAnywhereAsync(new MachineScenario(name, () => scenario.Create().WithLeafMode(MachineLeafMode.Awaited)));
+
+        report.Cuts.Should().BeGreaterThan(3);
+    }
+}

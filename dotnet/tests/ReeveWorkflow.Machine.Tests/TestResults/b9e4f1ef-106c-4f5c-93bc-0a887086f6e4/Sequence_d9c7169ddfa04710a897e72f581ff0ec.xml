@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<TestSequence>
+  <Test Name="ReeveWorkflow.Machine.Tests.Core.WaitProbeTests.Machine_side" DisplayName="ReeveWorkflow.Machine.Tests.Core.WaitProbeTests.Machine_side" Source="/home/grzonu/worktrees/reeve-workflow-m9/dotnet/tests/ReeveWorkflow.Machine.Tests/bin/Debug/net11.0/ReeveWorkflow.Machine.Tests.dll" Completed="True" />
+  <Test Name="ReeveWorkflow.Machine.Tests.Core.WaitProbeTests.OneX_side" DisplayName="ReeveWorkflow.Machine.Tests.Core.WaitProbeTests.OneX_side" Source="/home/grzonu/worktrees/reeve-workflow-m9/dotnet/tests/ReeveWorkflow.Machine.Tests/bin/Debug/net11.0/ReeveWorkflow.Machine.Tests.dll" Completed="False" />
+</TestSequence>
