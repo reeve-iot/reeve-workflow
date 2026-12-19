@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
@@ -138,9 +139,11 @@ public sealed class MachineCoreCallTests
         var oneXWorld = ScenarioOf(name).World();
         var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, ScenarioOf(name).Begin(oneXWorld).Parameters, new RealEngineOptions());
 
-        driven.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].Should().Be(true);
+        MachineCanonical.Outcome(driven.Outcome).Should().Be("completed:{\"Caught\":true,\"Msg\":\"from the callee\",\"V\":\"ff#1\"}");
         driven.Image.Frames.Should().BeEmpty();
-        oneX.Failure.Should().NotBeNull("1.x ends the run: a Rethrow reaching a Try call is not caught (D1, accepted)");
+        driven.Image.Handlers.Should().BeEmpty();
+        oneX.Failure.Should().BeOfType<SubCanvasRethrowException>().Which.Message.Should().Be("from the callee");
+        oneX.Runs[0].Steps.Select(step => step.NodeId).Should().BeEmpty("1.x ends the run with no step of the Catch or the Finally");
     }
 
     [Theory]
