@@ -11,8 +11,6 @@ internal static class WorkflowWalkTexts
         + "declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for "
         + "those retries.";
 
-    public static string NotedKey(string nodeId, string message) => $"{nodeId}\0{message}";
-
     public static string Retrying(string displayName, int attempt, int retryCount, string? message) =>
         $"Retrying block '{displayName}' (attempt {attempt}/{retryCount}) due to: {message ?? "Unknown error"}";
 

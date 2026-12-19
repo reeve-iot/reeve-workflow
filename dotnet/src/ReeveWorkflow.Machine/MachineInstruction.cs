@@ -348,7 +348,7 @@ public sealed record MachineBranchExit : MachineInstruction
 [Experimental("RWMACHINE001")]
 public sealed record MachineTryEnter : MachineInstruction
 {
-    internal MachineTryEnter(MachineNodePath node, MachineTryPart part, MachineBody body, int catchTarget, int finallyTarget, int exitIndex)
+    internal MachineTryEnter(MachineNodePath node, MachineTryPart part, MachineBody body, int? catchTarget = null, int? finallyTarget = null, int? exitIndex = null)
     {
         Node = node;
         Part = part;
@@ -367,17 +367,19 @@ public sealed record MachineTryEnter : MachineInstruction
 
     public MachineBody Body { get; }
 
-    public int CatchTarget { get; }
+    /// <summary>Where Catch starts. The handler table lives on the Try part, so the Catch and Finally parts carry no targets and these are null there.</summary>
+    public int? CatchTarget { get; }
 
-    public int FinallyTarget { get; }
+    public int? FinallyTarget { get; }
 
-    public int ExitIndex { get; }
+    /// <summary>The <see cref="MachineTryExit"/> of the Finally part, where the handler ends.</summary>
+    public int? ExitIndex { get; }
 
     public override IReadOnlyList<MachineValueKey> Reads => [new MachineValueKey(Node.InputsOf(), null)];
 
     public override IReadOnlyList<MachineNodePath> Writes { get; }
 
-    public override IReadOnlyList<int> Targets => Part == MachineTryPart.Try ? [CatchTarget, FinallyTarget] : [];
+    public override IReadOnlyList<int> Targets => CatchTarget is { } catchTarget && FinallyTarget is { } finallyTarget ? [catchTarget, finallyTarget] : [];
 
     internal override string Kind => "try-enter";
 

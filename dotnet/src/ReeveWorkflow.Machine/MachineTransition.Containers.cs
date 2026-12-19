@@ -170,7 +170,7 @@ internal sealed partial class MachineTransition
             var instruction = program.Instructions[Image.Ip];
             if (instruction is MachineLeaf skipped && Image.Skipped.Any(path => path.ToMachine() == skipped.Node))
             {
-                Log(skipped, LogEntryLevel.Warning, "Node skipped due to upstream error policy.");
+                Log(skipped, LogEntryLevel.Warning, WorkflowWalkTexts.NodeSkipped);
                 Image = Image with { Ip = skipped.ContinueAt ?? Image.Ip + 1 };
                 continue;
             }

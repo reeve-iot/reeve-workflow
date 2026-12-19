@@ -14,9 +14,6 @@ internal static class TryPrograms
 
     public static readonly IReadOnlyDictionary<string, string> NotComparableReasons = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        [StaleResult] = "A timeout of the TryCatch node during Finally is a failure of the node's region in the machine, which retries it; 1.x turns it into an AggregateException that retry does not handle, so the node is never retried.",
-        [OwnTimeoutNested] = "The timeout of a TryCatch node that fires inside a TryCatch nested in its Try is the node's Try error in the machine, which drops the nested handler; 1.x lets the nested Try call catch the cancellation first.",
-        [HandlerInRetriedRegion] = "A timeout of a container around a Try is a failure of that container's region in the machine, which retries it and drops the handler; 1.x turns it into the failure of the TryCatch node, so the container is never retried.",
     };
 
     private static readonly Dictionary<string, MachineCoreDrivenTests.Scenario> Table = Build();
@@ -47,6 +44,18 @@ internal static class TryPrograms
 
     private const string OwnReason = "The timeout of a TryCatch node that fires while Try runs is captured as the Try error and Catch and Finally run with that timeout cleared for the rest of the attempt; 1.x runs them under the node's cancelled token, where no leaf can run, so a Catch or Finally with a leaf fails and the node fails with an AggregateException of the cancellations (an empty Catch and Finally behave the same on both sides).";
 
+    public const string RetriedNode = "node-timeout-during-catch-or-finally-is-retried";
+
+    private const string RetriedNodeReason = "The timeout of a TryCatch node that first fires in Catch or Finally fails the node's region with its timeout, which is retried under the node's policy and restarts Try, Catch and Finally; 1.x gives an AggregateException of the cancellations, which retry does not handle, so the node fails and is never retried.";
+
+    public const string AroundTry = "container-around-a-try-fails-with-its-own-timeout";
+
+    private const string AroundTryReason = "The timeout of a container around a TryCatch fails that container's region with its timeout, retried under its policy, and drops the handler and the Try of the attempt without running its Catch or Finally; 1.x lets the TryCatch's Try call catch the cancellation, so the TryCatch node fails with an AggregateException and the container is never retried.";
+
+    public const string NestedOwn = "own-timeout-inside-a-nested-try";
+
+    private const string NestedOwnReason = "The timeout of a TryCatch node that fires inside a TryCatch nested in its Try is the Try error of the node, which drops the nested handler and runs the node's Catch and Finally; 1.x lets the nested Try call catch the cancellation first and then fails the node with an AggregateException when its Catch or Finally holds a leaf.";
+
     public const string RunDeadline = "try-swallows-run-cancellation";
 
     private const string RunDeadlineReason = "A run deadline (or a run cancel) that fires while Try runs ends the run at once in the machine, with no Catch, no Finally and no step for the TryCatch node; 1.x catches the cancellation at the Try call, runs Catch and Finally under the cancelled token, and records the TryCatch node as failed with an AggregateException (Failed step, Error log) when Catch or Finally hold a leaf, or lets an empty Catch and Finally succeed so that a run whose last node is the TryCatch ends Succeeded.";
@@ -71,6 +80,36 @@ internal static class TryPrograms
             new(RunDeadline, MachineDifferenceFacet.Message, RunDeadlineReason, ["attempt 1: Workflow execution timed out after 5 seconds."], ["attempt 1: <none>"]),
             new(RunDeadline, MachineDifferenceFacet.Steps, RunDeadlineReason, [], ["attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"A task was canceled.\",\"v\":\"A task was canceled.\"}"], "tc"),
         ],
+        ["try: a retried TryCatch node does not merge the Catch result of its first attempt"] =
+        [
+            new(RetriedNode, MachineDifferenceFacet.Outcome, RetriedNodeReason, ["completed:{\"Caught\":false,\"Msg\":\"\",\"V\":\"t#2\"} in 1 attempt(s)"], ["failed:block-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (first attempt) (A task was canceled.) in 1 attempt(s)"]),
+            new(RetriedNode, MachineDifferenceFacet.Message, RetriedNodeReason, ["attempt 1: <none>"], ["attempt 1: TryCatch block completed with unhandled sub-canvas errors. (first attempt) (A task was canceled.)"]),
+            new(RetriedNode, MachineDifferenceFacet.Steps, RetriedNodeReason, ["attempt 1: t|count|Failed|first attempt|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"first attempt\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|-|-", "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"t#2\"}"], ["attempt 1: t|count|Failed|first attempt|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"first attempt\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|-|-"], "t"),
+            new(RetriedNode, MachineDifferenceFacet.Steps, RetriedNodeReason, ["attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"t#2\"}"], ["attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (first attempt) (A task was canceled.)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (first attempt) (A task was canceled.)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"type\":\"AggregateException\"}|-|-"], "tc"),
+            new(RetriedNode, MachineDifferenceFacet.Steps, RetriedNodeReason, ["attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"f#2\"}"], [], "f"),
+            new(RetriedNode, MachineDifferenceFacet.Log, RetriedNodeReason, ["attempt 1: tc|Warning|Retrying block 'Try / Catch' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:05'."], ["attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (first attempt) (A task was canceled.)"], "tc"),
+        ],
+        ["try: a Try inside a retried container is dropped with the attempt"] =
+        [
+            new(AroundTry, MachineDifferenceFacet.Outcome, AroundTryReason, ["completed:{\"Count\":2,\"Squares\":[\"f#1\",\"f#2\"]} in 1 attempt(s)"], ["failed:block-failed|f|TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.) in 1 attempt(s)"]),
+            new(AroundTry, MachineDifferenceFacet.Message, AroundTryReason, ["attempt 1: <none>"], ["attempt 1: TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)"]),
+            new(AroundTry, MachineDifferenceFacet.Steps, AroundTryReason, ["attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#1\"}", "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#2\"}"], ["attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"type\":\"AggregateException\"}|-|-"], "tc"),
+            new(AroundTry, MachineDifferenceFacet.Steps, AroundTryReason, ["attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}", "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"f#2\"}", "attempt 1: f|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2,\"Squares\":[\"f#1\",\"f#2\"]}"], ["attempt 1: f|ForLoop|Failed|TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":2}|-"], "f"),
+            new(AroundTry, MachineDifferenceFacet.Steps, AroundTryReason, ["attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"t#2\"}", "attempt 1: t|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"t#3\"}"], [], "t"),
+            new(AroundTry, MachineDifferenceFacet.Log, AroundTryReason, [], ["attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)"], "tc"),
+            new(AroundTry, MachineDifferenceFacet.Log, AroundTryReason, ["attempt 1: f|Warning|Retrying block 'For Loop' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:05'."], ["attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)"], "f"),
+        ],
+        ["try: the TryCatch node's own timeout during a Try nested in its Try"] =
+        [
+            new(NestedOwn, MachineDifferenceFacet.Outcome, NestedOwnReason, ["completed:{\"Caught\":true,\"Msg\":\"A task was canceled.\",\"V\":\"f#1\"} in 1 attempt(s)"], ["failed:block-failed|outer|TryCatch block completed with unhandled sub-canvas errors. (The operation was canceled.) in 1 attempt(s)"]),
+            new(NestedOwn, MachineDifferenceFacet.Message, NestedOwnReason, ["attempt 1: <none>"], ["attempt 1: TryCatch block completed with unhandled sub-canvas errors. (The operation was canceled.)"]),
+            new(NestedOwn, MachineDifferenceFacet.Steps, NestedOwnReason, [], ["attempt 1: inner|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"A task was canceled.\"}"], "inner"),
+            new(NestedOwn, MachineDifferenceFacet.Steps, NestedOwnReason, ["attempt 1: outer|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"A task was canceled.\",\"v\":\"f#1\"}"], ["attempt 1: outer|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (The operation was canceled.)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (The operation was canceled.)\",\"nodeId\":\"outer\",\"policy\":\"FailWorkflow\",\"type\":\"AggregateException\"}|-|-"], "outer"),
+            new(NestedOwn, MachineDifferenceFacet.Steps, NestedOwnReason, ["attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}"], [], "k"),
+            new(NestedOwn, MachineDifferenceFacet.Steps, NestedOwnReason, ["attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}"], [], "f"),
+            new(NestedOwn, MachineDifferenceFacet.Log, NestedOwnReason, [], ["attempt 1: outer|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (The operation was canceled.)"], "outer"),
+        ],
+
         ["try: the TryCatch node's own timeout during Try with a leaf in Catch"] =
         [
         new(Own, MachineDifferenceFacet.Outcome, OwnReason, ["completed:{\"Caught\":true,\"Msg\":\"A task was canceled.\",\"V\":\"f#1\"} in 1 attempt(s)"], ["failed:block-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.) in 1 attempt(s)"]),
@@ -179,8 +218,15 @@ internal static class TryPrograms
 
     private static CoreWorld Simple(
         WorkflowDefinition tryBody, WorkflowDefinition catchBody, WorkflowDefinition finallyBody, NodeErrorConfig? policy = null,
-        Action<CoreWorld>? script = null, params (string Key, object Value)[] config) =>
-        Root(Try("tc", tryBody, catchBody, finallyBody, policy, config), script);
+        Action<CoreWorld>? script = null, bool idempotent = true, params (string Key, object Value)[] config) =>
+        Root(Try("tc", tryBody, catchBody, finallyBody, policy, config), script, idempotent);
+
+    public static CoreWorld CatchThatHangs() =>
+        Simple(Part("t"), Part("k"), Part("f"), script: world =>
+        {
+            Fail("t")(world);
+            world.State.Hang("k");
+        }, config: [("timeoutSeconds", 5), ("retryEnabled", false)]);
 
     private static Action<CoreWorld> Fail(string node, string message = "boom") =>
         world => Throwing(world, node, _ => new InvalidOperationException(message));
@@ -230,10 +276,11 @@ internal static class TryPrograms
             Fail("k", "catch boom")(world);
             Fail("f", "finally boom")(world);
         }));
-        foreach (var policy in new[] { NodeErrorPolicy.EmitError, NodeErrorPolicy.Skip })
+        foreach (var policy in new[] { NodeErrorPolicy.FailWorkflow, NodeErrorPolicy.ContinueWithDefault, NodeErrorPolicy.EmitError, NodeErrorPolicy.Skip })
         {
             var captured = policy;
-            table[$"try: an aggregate under {captured} on the TryCatch node"] = Run(() => Simple(Part("t"), Part("k"), Part("f"), Policy(captured), script: Fail("f", "finally boom")));
+            table[$"try: an aggregate under {captured} on the TryCatch node"] = Run(() => Simple(
+                Part("t"), Part("k"), Part("f"), Policy(captured, captured == NodeErrorPolicy.ContinueWithDefault ? """{"v":"fallback"}""" : null), script: Fail("f", "finally boom")));
         }
 
         table["try: Catch rethrows and Finally succeeds"] = Run(() => Simple(Part("t"), Rethrowing(), Part("f"), script: Fail("t")));
@@ -354,13 +401,9 @@ internal static class TryPrograms
             return Root(outer, script: world => world.State.Hang("t"));
         });
 
-        table["try: an unused retry count on the TryCatch node is noted once"] = Run(() => Simple(Part("t"), Part("k"), Part("f"), config: [("retryCount", 2)]));
+        table["try: an unused retry count on the TryCatch node is noted once"] = Run(() => Simple(Part("t"), Part("k"), Part("f"), idempotent: true, config: [("retryCount", 2)]));
 
-        table["try: a Try body with a non-idempotent leaf"] = Run(() =>
-        {
-            var world = Simple(Part("t"), Part("k"), Part("f"));
-            return world;
-        });
+        table["try: a Finally whose block is not idempotent"] = Run(() => Simple(Part("t"), Part("k"), Part("f"), script: Fail("t"), idempotent: false));
 
         return table;
     }

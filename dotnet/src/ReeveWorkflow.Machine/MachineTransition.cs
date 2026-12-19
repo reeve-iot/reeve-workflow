@@ -259,7 +259,7 @@ internal sealed partial class MachineTransition
                 if (resilience.RetryCountIgnored is { } ignored)
                 {
                     var unused = WorkflowWalkTexts.RetryCountIgnored(leaf.BlockTypeId, ignored);
-                    var key = WorkflowWalkTexts.NotedKey(leaf.Node.NodeId, unused);
+                    var key = $"{leaf.Node.NodeId}\0{unused}";
                     if (!Image.Noted.Contains(key))
                     {
                         Log(leaf, LogEntryLevel.Warning, unused);

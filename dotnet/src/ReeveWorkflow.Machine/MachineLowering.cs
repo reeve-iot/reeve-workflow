@@ -195,11 +195,11 @@ public static class MachineLowering
                     var jump = Instructions.Count;
                     Instructions.Add(null!);
                     var catchEnter = Instructions.Count;
-                    Instructions.Add(new MachineTryEnter(path, MachineTryPart.Catch, catchBody, -1, -1, -1));
+                    Instructions.Add(new MachineTryEnter(path, MachineTryPart.Catch, catchBody));
                     Canvas(walk.Child(node.NodeId, "Catch")!, catchBody.Context, inner);
                     Instructions.Add(new MachineTryExit(path, MachineTryPart.Catch, catchBody));
                     var finallyEnter = Instructions.Count;
-                    Instructions.Add(new MachineTryEnter(path, MachineTryPart.Finally, finallyBody, -1, -1, -1));
+                    Instructions.Add(new MachineTryEnter(path, MachineTryPart.Finally, finallyBody));
                     Canvas(walk.Child(node.NodeId, "Finally")!, finallyBody.Context, inner);
                     var tryExit = Instructions.Count;
                     Instructions.Add(new MachineTryExit(path, MachineTryPart.Finally, finallyBody));

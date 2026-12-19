@@ -293,4 +293,60 @@ public sealed class MachineCoreTryTests
         escaped.Image.Handlers.Should().BeEmpty();
         escaped.Image.Frames.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(RunImageHandlerPhase.Catch)]
+    [InlineData(RunImageHandlerPhase.Finally)]
+    public async Task An_escape_that_is_not_a_Rethrow_in_Catch_or_Finally_ends_the_run_at_once_and_no_Finally_follows(RunImageHandlerPhase phase)
+    {
+        var (run, world) = await Drive(Fields);
+        var process = world.Boot();
+        var cut = InPhase(run, phase).First(step => step.Image.Pending is RunImageStarted);
+
+        var step = MachineCore.Apply(
+            process.Program, process.Policy, cut.Image,
+            new LeafFailed(new MachineLeafError("owner-lost", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, false)), cut.At);
+
+        step.Image.Handlers.Should().BeEmpty();
+        step.Image.Ending!.Failure!.Code.Should().Be("owner-lost");
+        step.Events.OfType<NodeStarted>().Should().BeEmpty("neither the rest of Catch nor Finally starts");
+        step.Events.OfType<NodeFinished>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Two_tries_for_the_same_node_are_refused_by_name()
+    {
+        var program = World("try: Try completes, Catch is skipped and Finally runs").Boot().Program;
+        var instructions = program.Instructions.ToList();
+        var offset = instructions.Count;
+        foreach (var instruction in program.Instructions.Skip(3).Take(10))
+        {
+            instructions.Add(instruction switch
+            {
+                MachineTryEnter { Part: MachineTryPart.Try } enter => new MachineTryEnter(enter.Node, enter.Part, enter.Body, enter.CatchTarget + offset - 3, enter.FinallyTarget + offset - 3, enter.ExitIndex + offset - 3),
+                MachineTryEnter enter => new MachineTryEnter(enter.Node, enter.Part, enter.Body),
+                MachineJump jump => new MachineJump(jump.Target + offset - 3),
+                _ => instruction,
+            });
+        }
+
+        var layout = () => MachineTryLayout.Of(instructions);
+
+        layout.Should().Throw<MachineLoweringException>().Which.Code.Should().Be(MachineLoweringRules.TryLayoutMalformed);
+    }
+
+    [Fact]
+    public async Task The_timeout_of_the_node_that_first_fires_in_Catch_fails_the_node_with_its_timeout_and_Finally_does_not_run()
+    {
+        var world = TryPrograms.CatchThatHangs();
+
+        var run = await new MachineReferenceDriver(world.World).RunAsync();
+
+        var failure = run.Outcome.Should().BeOfType<Failed>().Which.Failure;
+        failure.NodeId.Should().Be("tc");
+        failure.ExceptionType.Should().Be("TimeoutRejectedException");
+        failure.Message.Should().Be("The operation didn't complete within the allowed timeout of '00:00:05'.");
+        world.State.CallsOf("f").Should().Be(0);
+        run.Image.Handlers.Should().BeEmpty();
+    }
 }

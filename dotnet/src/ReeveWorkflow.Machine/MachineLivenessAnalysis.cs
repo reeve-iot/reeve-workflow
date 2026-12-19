@@ -20,7 +20,7 @@ internal static class MachineLivenessAnalysis
 
         foreach (var span in MachineTryLayout.Of(instructions))
         {
-            for (var inside = span.Enter + 1; inside <= span.Exit; inside++)
+            for (var inside = span.Enter; inside <= span.Exit; inside++)
             {
                 var handled = span.PartAt(inside) switch
                 {

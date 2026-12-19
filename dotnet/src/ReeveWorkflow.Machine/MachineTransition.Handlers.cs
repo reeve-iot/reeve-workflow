@@ -5,6 +5,19 @@ namespace ReeveWorkflow.Machine;
 
 internal sealed partial class MachineTransition
 {
+    private abstract record FinallyOutcome
+    {
+        private FinallyOutcome()
+        {
+        }
+
+        public sealed record Completed(MachineBody Body, IReadOnlyDictionary<string, object?> Result) : FinallyOutcome;
+
+        public sealed record Failed(RunImageCaughtError Error) : FinallyOutcome;
+
+        public sealed record Rethrew(RunImageCatchRethrew Rethrow) : FinallyOutcome;
+    }
+
     private RunImageHandler? NearestHandler()
     {
         if (Image.Handlers.Count == 0)
@@ -73,28 +86,30 @@ internal sealed partial class MachineTransition
                 Image = Image with { Ip = span.Finally };
                 Settle();
                 break;
-            default:
-                Conclude(handler, rethrew is not null ? rethrew : new RunImageCatchFailed(caught), null, null);
+            case RunImageHandlerPhase.Finally:
+                Conclude(handler, rethrew is not null ? new FinallyOutcome.Rethrew(rethrew) : new FinallyOutcome.Failed(caught));
                 break;
+            default:
+                throw new InvalidOperationException($"The handler of '{node}' is in phase {handler.Phase}, which the machine does not write.");
         }
     }
 
-    private void Conclude(RunImageHandler handler, RunImageCatchResult? finallyOutcome, MachineBody? body, IReadOnlyDictionary<string, object?>? finallyResult)
+    private void Conclude(RunImageHandler handler, FinallyOutcome outcome)
     {
         var node = handler.Node.ToMachine();
         var catchRethrow = handler.CatchResult as RunImageCatchRethrew;
-        var finallyRethrow = finallyOutcome as RunImageCatchRethrew;
+        var finallyRethrow = (outcome as FinallyOutcome.Rethrew)?.Rethrow;
         var facts = new TryCatchFacts(
             handler.Caught is { } tried ? SubCanvasErrorOf(tried) : null,
             handler.CatchResult is RunImageCatchFailed catchFailed ? SubCanvasErrorOf(catchFailed.Error) : null,
             catchRethrow is null ? null : new SubCanvasRethrowException(catchRethrow.Message),
-            finallyOutcome is RunImageCatchFailed finallyFailed ? SubCanvasErrorOf(finallyFailed.Error) : null,
+            outcome is FinallyOutcome.Failed finallyFailed ? SubCanvasErrorOf(finallyFailed.Error) : null,
             finallyRethrow is null ? null : new SubCanvasRethrowException(finallyRethrow.Message));
         var verdict = TryCatchRules.Decide(facts);
         Image = Image with { Handlers = [.. Image.Handlers.Take(Image.Handlers.Count - 1)] };
         switch (verdict)
         {
-            case TryCatchVerdict.Completed completed:
+            case TryCatchVerdict.Completed completed when outcome is FinallyOutcome.Completed done:
             {
                 var merged = new Dictionary<string, object?>(StringComparer.Ordinal);
                 foreach (var (key, value) in RunImageValues.ReadNode(Image, program, node.ResultOf(MachineTryPart.Try)))
@@ -105,11 +120,11 @@ internal sealed partial class MachineTransition
                         merged[key] = value;
                 }
 
-                foreach (var (key, value) in finallyResult!)
+                foreach (var (key, value) in done.Result)
                     merged[key] = value;
                 merged["CaughtError"] = completed.CaughtError;
                 merged["ErrorMessage"] = completed.ErrorMessage;
-                WriteContainerOutputs(node, body!.ContainerNode, merged);
+                WriteContainerOutputs(node, done.Body.ContainerNode, merged);
                 Image = Image with { Ip = Image.Ip + 1 };
                 break;
             }
@@ -122,12 +137,14 @@ internal sealed partial class MachineTransition
                 break;
             }
 
-            default:
+            case TryCatchVerdict.Unhandled unhandled:
             {
-                var aggregate = TryCatchRules.Aggregate(((TryCatchVerdict.Unhandled)verdict).Parts);
-                FailRegion(RegionFrameOf(node), MachineErrors.Of(aggregate, false));
+                FailRegion(RegionFrameOf(node), MachineErrors.Of(TryCatchRules.Aggregate(unhandled.Parts), false));
                 break;
             }
+
+            default:
+                throw new InvalidOperationException($"The verdict of '{node}' is {verdict}, a completion that Finally did not complete.");
         }
     }
 
@@ -154,10 +171,12 @@ internal sealed partial class MachineTransition
                 break;
             }
 
-            default:
+            case MachineTryPart.Finally:
                 ReplaceLast(last => last with { Phase = RunImageHandlerPhase.Finally });
                 EnterBody(enter.Body, new Dictionary<string, object?>());
                 break;
+            default:
+                throw new InvalidOperationException($"The try part {enter.Part} is not one the machine lowers.");
         }
 
         Image = Image with { Ip = Image.Ip + 1 };
@@ -175,11 +194,11 @@ internal sealed partial class MachineTransition
             }
             catch (MachineRuleFailure failure)
             {
-                Conclude(handler, new RunImageCatchFailed(CaughtOf(MachineErrors.Of(failure.InnerException!, false))), null, null);
+                Conclude(handler, new FinallyOutcome.Failed(CaughtOf(MachineErrors.Of(failure.InnerException!, false))));
                 return;
             }
 
-            Conclude(handler, null, exit.Body, result);
+            Conclude(handler, new FinallyOutcome.Completed(exit.Body, result));
             return;
         }
 

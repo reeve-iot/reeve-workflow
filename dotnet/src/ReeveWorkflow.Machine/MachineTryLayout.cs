@@ -20,15 +20,18 @@ internal static class MachineTryLayout
             if (instructions[index] is not MachineTryEnter { Part: MachineTryPart.Try } enter)
                 continue;
             var node = enter.Node;
-            if (!(index < enter.CatchTarget && enter.CatchTarget < enter.FinallyTarget && enter.FinallyTarget < enter.ExitIndex && enter.ExitIndex < instructions.Count)
-                || instructions[enter.CatchTarget] is not MachineTryEnter { Part: MachineTryPart.Catch } catchEnter || catchEnter.Node != node
-                || instructions[enter.FinallyTarget] is not MachineTryEnter { Part: MachineTryPart.Finally } finallyEnter || finallyEnter.Node != node
-                || instructions[enter.ExitIndex] is not MachineTryExit { Part: MachineTryPart.Finally } exit || exit.Node != node)
+            if (spans.Any(span => span.Node == node))
+                throw Malformed(node, $"The program holds two tries for '{node}'.");
+            if (enter.CatchTarget is not { } catchTarget || enter.FinallyTarget is not { } finallyTarget || enter.ExitIndex is not { } exitIndex
+                || !(index < catchTarget && catchTarget < finallyTarget && finallyTarget < exitIndex && exitIndex < instructions.Count)
+                || instructions[catchTarget] is not MachineTryEnter { Part: MachineTryPart.Catch } catchEnter || catchEnter.Node != node
+                || instructions[finallyTarget] is not MachineTryEnter { Part: MachineTryPart.Finally } finallyEnter || finallyEnter.Node != node
+                || instructions[exitIndex] is not MachineTryExit { Part: MachineTryPart.Finally } exit || exit.Node != node)
                 throw Malformed(node, $"The try of '{node}' at instruction {index} does not have its catch, finally and exit parts in order.");
-            var tryExit = Find(instructions, node, MachineTryPart.Try, index, enter.CatchTarget);
-            var catchExit = Find(instructions, node, MachineTryPart.Catch, enter.CatchTarget, enter.FinallyTarget);
-            claimed.UnionWith([index, enter.CatchTarget, enter.FinallyTarget, enter.ExitIndex, tryExit, catchExit]);
-            spans.Add(new MachineTrySpan(node, index, enter.CatchTarget, enter.FinallyTarget, enter.ExitIndex));
+            var tryExit = Find(instructions, node, MachineTryPart.Try, index, catchTarget);
+            var catchExit = Find(instructions, node, MachineTryPart.Catch, catchTarget, finallyTarget);
+            claimed.UnionWith([index, catchTarget, finallyTarget, exitIndex, tryExit, catchExit]);
+            spans.Add(new MachineTrySpan(node, index, catchTarget, finallyTarget, exitIndex));
         }
 
         for (var index = 0; index < instructions.Count; index++)
