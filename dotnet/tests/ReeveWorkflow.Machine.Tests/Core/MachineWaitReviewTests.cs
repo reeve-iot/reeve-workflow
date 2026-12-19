@@ -358,4 +358,34 @@ public sealed class MachineWaitReviewTests
 
         answer.Should().BeOfType<LeafFailed>().Which.FromCheck.Should().Be(fromCheck);
     }
+
+    private sealed class GivesUp : IExpressionNamespaceResolver
+    {
+        public string Namespace => "ctx";
+
+        public ResolveResult Resolve(string[] segments) => throw new OperationCanceledException("the directory gave up");
+    }
+
+    private sealed class AnyInt : IExpressionNamespaceStaticCheck
+    {
+        public string Namespace => "ctx";
+
+        public NamespacePathCheckAnswer CheckWithKeyType(IReadOnlyList<string> segments) => new(NamespacePathCheck.Yes, "Int");
+    }
+
+    [Fact]
+    public async Task A_condition_whose_evaluation_gives_up_is_asked_again_when_due_and_dropped_when_delivered_like_a_failed_lookup()
+    {
+        var space = new WorkflowExpressionNamespace("ctx", 1, new AnyInt(), (_, _) => Task.FromResult<IExpressionNamespaceResolver>(new GivesUp()));
+        var world = WaitWorlds.Chain(
+            ["w"], _ => true, (plan, _) => plan.Recheck("w", TimeSpan.FromSeconds(10), ["k"]), node => CoreWorld.Configure(node, ("Condition", "expr:${ctx.a} == 1")), namespaces: [space],
+            compilation: new ReeveWorkflow.Core.Compilation.CompilationOptions { NamespaceRegistrations = [space] });
+        var image = WaitingAtW(world, new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), ["k"], null));
+
+        var due = await world.World.Runner.ResumeAsync(world.Program, image, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
+        var delivered = await world.World.Runner.DeliverAsync(world.Program, image, new MachineWakeDelivery("k"), world.World.Process.Services, CancellationToken.None);
+
+        due.Should().BeOfType<WaitRechecked>();
+        delivered.Should().BeNull();
+    }
 }

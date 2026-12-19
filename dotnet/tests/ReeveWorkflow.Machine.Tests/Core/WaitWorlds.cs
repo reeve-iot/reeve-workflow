@@ -20,7 +20,8 @@ internal static class WaitWorlds
     public static WaitWorld Chain(
         string[] nodes, Func<string, bool> waits, Action<WaitPlan, FakeTimeProvider>? plan = null, Action<WorkflowNodeDefinition>? tune = null,
         RecordingLedger? state = null, IReadOnlyCollection<string>? durableSleeps = null, FakeTimeProvider? clock = null,
-        ReeveWorkflow.Core.Expressions.IHelperResolver? helpers = null, IReadOnlyList<ReeveWorkflow.Core.Expressions.WorkflowExpressionNamespace>? namespaces = null)
+        ReeveWorkflow.Core.Expressions.IHelperResolver? helpers = null, IReadOnlyList<ReeveWorkflow.Core.Expressions.WorkflowExpressionNamespace>? namespaces = null,
+        ReeveWorkflow.Core.Compilation.CompilationOptions? compilation = null)
     {
         clock ??= new FakeTimeProvider(CoreWorld.Start);
         state ??= new RecordingLedger();
@@ -38,11 +39,11 @@ internal static class WaitWorlds
         edges.Add(Edge("eo", nodes[^1], "out", ("Out", "Result")));
         var world = CoreWorld.Custom(
             Graph(all, edges), Support.MachineFixtures.ChainSignature, state, [new WaitBlock(state, waitPlan, clock)], durableSleeps: durableSleeps, clock: clock, helpers: helpers, namespaces: namespaces,
-            compilation: helpers is null ? null : new ReeveWorkflow.Core.Compilation.CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
+            compilation: compilation ?? (helpers is null ? null : new ReeveWorkflow.Core.Compilation.CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
                 new Dictionary<ReeveWorkflow.Core.Expressions.HelperPath, ReeveWorkflow.Core.Expressions.NamespacePathCheckAnswer>
                 {
                     [new ReeveWorkflow.Core.Expressions.HelperPath(["k"])] = new(ReeveWorkflow.Core.Expressions.NamespacePathCheck.Yes, "String"),
-                }));
+                })));
         return new WaitWorld(world, waitPlan, clock);
     }
 

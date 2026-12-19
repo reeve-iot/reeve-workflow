@@ -199,8 +199,6 @@ public sealed partial class MachineLeafRunner
             case RunImageWaitTrigger { Check: { } predicate } when delivery is not null:
             {
                 var answer = await CheckAsync(scope, waiting, predicate.Input, delivery.Variables ?? new Dictionary<string, object?>(), cancellationToken).ConfigureAwait(false);
-                if (answer.Lookup is { } lookup)
-                    return LookupFailed(waiting, delivery, due, nodePath, lookup);
                 if (answer.Result is not { } result)
                     return answer.Failed;
                 if (!result.Satisfied)
@@ -214,8 +212,6 @@ public sealed partial class MachineLeafRunner
             case RunImageWaitRecheck recheck:
             {
                 var answer = await CheckAsync(scope, waiting, recheck.Check.Input, new Dictionary<string, object?>(), cancellationToken).ConfigureAwait(false);
-                if (answer.Lookup is { } lookup)
-                    return LookupFailed(waiting, delivery, due, nodePath, lookup);
                 if (answer.Result is not { } result)
                     return answer.Failed ?? (due == MachineDue.RecheckDue ? new WaitRechecked() : null);
                 if (!result.Satisfied)
@@ -300,7 +296,7 @@ public sealed partial class MachineLeafRunner
 
     private sealed record CheckResult(bool Satisfied, Dictionary<string, object?>? Written);
 
-    private sealed record CheckAnswer(CheckResult? Result, MachineInput? Failed, Exception? Lookup = null);
+    private sealed record CheckAnswer(CheckResult? Result, MachineInput? Failed);
 
     private async Task<CheckAnswer> CheckAsync(
         MachineLeafScope scope, RunImageWaiting waiting, string input, IReadOnlyDictionary<string, object?> variables, CancellationToken cancellationToken)
@@ -332,9 +328,9 @@ public sealed partial class MachineLeafRunner
             if (condition.Tree.HelperPaths.Count > 0)
                 helperValues = await host.HelperResolver.ReadAsync(condition.Tree.HelperPaths, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new CheckAnswer(null, null, ex);
+            return new CheckAnswer(null, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -347,9 +343,9 @@ public sealed partial class MachineLeafRunner
         {
             answer = scope.Expressions.For(node, helperValues, scope.Previous).Evaluate(input, admitted);
         }
-        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new CheckAnswer(null, null, ex);
+            return new CheckAnswer(null, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
