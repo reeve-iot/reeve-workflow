@@ -166,6 +166,15 @@ public sealed class MachineCoreCallTests
     }
 
     [Fact]
+    public async Task A_log_of_a_callee_leaf_outside_a_loop_of_its_own_carries_the_index_of_the_loop_of_the_caller()
+    {
+        var (_, driven) = await Drive("call: the unused-retry warning repeats for each iteration of a loop that calls a callee");
+
+        driven.Events.OfType<NodeLogged>().Where(log => log.Level == LogEntryLevel.Warning && log.Node.ToString().EndsWith("c@callee", StringComparison.Ordinal))
+            .Select(log => log.IterationIndex).Should().Equal(0, 1, 2);
+    }
+
+    [Fact]
     public async Task A_call_region_that_times_out_inside_a_loop_of_the_callee_unwinds_the_loop_frame_with_the_call_frame()
     {
         var (_, driven) = await Drive("call: a ForLoop inside a callee when the call region times out inside the loop");
@@ -174,6 +183,31 @@ public sealed class MachineCoreCallTests
         var retried = driven.Steps.First(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any(frame => frame.RetryAttempt == 1));
         retried.Image.Frames.Should().AllBeOfType<RunImageRegionFrame>().And.HaveCount(1);
         driven.Outcome.Should().BeOfType<Completed>();
+    }
+
+    [Fact]
+    public void An_argument_that_cannot_be_written_to_the_callee_fails_the_call_region_with_no_frame_and_no_callee_value_left()
+    {
+        var noName = Graph([StartNode(), Lib("c", CountBlock.Id), Output()], [Edge("e0", "start", "c"), Edge("o", "c", "out", ("Out", "Result"))]);
+        CanvasSignature Taking(PortValueType type) => Signature(inputs: [("Name", type, false)], outputs: [("Result", PortValueType.String, false)]);
+        var ledger = new RecordingLedger();
+        var world = CoreWorld.Custom(
+            Graph([StartNode(), Call("call", A, Policy(NodeErrorPolicy.EmitError)), Output()], [Edge("e0", "start", "call", ("Name", "Name")), Edge("o", "call", "out", ("Result", "Result"))]),
+            Taking(PortValueType.Number), ledger, [new SourceBlock(), new CountBlock(ledger)], callees: [CalleeOf(A, noName, signature: Taking(PortValueType.Number))]);
+        var intInput = CalleeOf(A, noName, signature: Taking(PortValueType.Boolean));
+        var program = (world.Root with { Callees = new Dictionary<Guid, MachineCompiledWorkflow> { [A] = intInput } }).Lower();
+        var policy = MachineBlockPolicy.For(program, world.Blocks, world.Options);
+        var started = MachineCore.Start(program, policy, world.BeginWith(new Dictionary<string, object?> { ["Name"] = 1.5 }), CoreWorld.Start).Image;
+        var invoke = MachineCore.Decide(program, policy, started, CoreWorld.Start).Should().BeOfType<InvokeLeaf>().Subject;
+        var running = MachineCore.Apply(program, policy, started, new LeafStarted(invoke.Node), CoreWorld.Start).Image;
+        var evaluated = RunImageValues.Canonicalize(program, invoke.Node.InputsOf(), new Dictionary<string, object?> { ["Name"] = 1.5 });
+
+        var step = MachineCore.Apply(program, policy, running, new LeafCompleted(evaluated), CoreWorld.Start);
+
+        step.Events.OfType<CallEntered>().Should().BeEmpty();
+        step.Events.OfType<NodeFinished>().Single(finished => finished.Node.ToString() == "call").Outputs!["_error"].ToString().Should().Contain("has no canonical JSON form");
+        step.Image.Frames.Should().BeEmpty();
+        step.Image.LiveValues.Select(value => value.Node.ToMachine().ToString()).Should().NotContain(path => path.StartsWith("$wf:", StringComparison.Ordinal));
     }
 
     [Fact]

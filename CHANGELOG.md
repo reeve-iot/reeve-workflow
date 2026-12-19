@@ -60,12 +60,15 @@ version number. Removing or renaming a public member is a major change.
   sees the callee's workflow id and owner and no trigger; `NodeLogged.CallStackJson` names the call chain of a callee node, and
   `NodeLogged.IterationIndex` is the innermost loop of the stack, which for a callee leaf outside a loop of its own is the caller's loop
   (1.x gives null for both). `CallEntered` opens each call. A Rethrow raised in a callee reaches the Catch of a Try around the call.
-  `MachineLinkRequest` carries the start refusals (`MachineLinkStartChecks`: the block registry, the executor options and the start
-  instant); at start the linker applies them to the linked program, then asks `ILinkGate` once per distinct callee, last. The refusal
+  `MachineLinkRequest` carries `MachineLinkStartChecks` (the block registry, the executor options and the start instant), and a start
+  request that carries a gate must carry them too (`machine-link-start-checks-missing` otherwise). At start the linker applies the
+  start refusals of the machine core to the linked program (a block that is not registered, a durable sleep, a call factory that is not
+  the standard one, a timeout or retry delay that cannot be applied), then asks `ILinkGate` once per distinct callee, last. The refusal
   `subworkflow-callee-run-policy` (a callee that sets its own execution timeout or run retry) and the gate apply at start only, and a
   resumed run asks neither. A callee whose declared outputs differ from the ports its call node was compiled against is refused
-  (`machine-link-callee-unavailable`). Differences from 1.x, each pinned with exact lines in the tests: a callee's state is read at link
-  time (`call-link-time-callee-state`: safe mode, a deleted or unpublished callee and its mode and slot no longer stop a later call),
+  (`machine-link-callee-unavailable`). Differences from 1.x, each pinned in the tests (the lines of both sides, or for the link-time state the 1.x
+  line and the linker's own test): a callee's state is read at link time (`call-link-time-callee-state`: safe mode, a deleted or
+  unpublished callee and import warnings no longer stop a later call; the callee's mode and slot are not pinned by any test),
   the host argument validator is not bounded by the call's timeout and runs once per call execution, not once per retry attempt
   (`call-host-argument-validator`), the callee's two Debug lines are not written (`call-debug-lines`), a callee leaf sees the run's
   execution id, so a block that counts by execution id and node keeps one count across calls (`call-execution-id`), and a callee block
@@ -73,7 +76,7 @@ version number. Removing or renaming a public member is a major change.
   that times out around a Try of its callee is retried where 1.x fails the call (`container-around-a-try-fails-with-its-own-timeout`).
   `MachineLinkException` carries the code of a refusal; every new public type is experimental. `MachineBlockFacts` takes
   `IsStandardCall`. In `ReeveWorkflow.Core` the call answer reading and the call chain rule are shared with `SubWorkflowBlock`,
-  with no change in behaviour; the machine's pure functions are unchanged.
+  with no change in behaviour; `Decide` and `Apply` keep their signatures and stay pure functions. A leaf runner reads the type vocabulary of a call's arguments from the `CompilationOptions` it is built with (as 1.x reads `compiler.Options.Vocabulary`) and names a missing one with `machine_call_vocabulary_missing`.
 - `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions
   as plain JSON tagged `reeve.run-image/1`: identity (execution, workflow, root version and user) and program fingerprint, parameters and trigger envelope, clock,
   instruction pointer with loop and region frames and Try handlers, live values, skipped nodes, the pending start or wait

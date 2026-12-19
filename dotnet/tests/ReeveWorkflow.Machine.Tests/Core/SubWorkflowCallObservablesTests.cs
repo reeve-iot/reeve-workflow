@@ -33,21 +33,20 @@ public sealed class SubWorkflowCallObservablesTests
         return world;
     }
 
-    private static async Task<(MachineDriveResult Machine, RealEngineRuns OneX)> Both(Action<RealEngineWorld> change)
+    private static async Task<RealEngineRuns> OneX(Action<RealEngineWorld> change)
     {
-        var machineWorld = Mutating(new Holder(), _ => { });
-        var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin())).RunAsync();
         var holder = new Holder();
         var oneXWorld = Mutating(holder, change);
-        var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
-            new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Setup = world => holder.World = world });
-        return (driven, oneX);
+        return await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
+            new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Ledger = oneXWorld.State, Setup = world => holder.World = world });
     }
 
     [Fact]
     public async Task The_child_writes_the_two_debug_lines_for_each_of_its_nodes_and_the_machine_writes_none()
     {
-        var (driven, oneX) = await Both(_ => { });
+        var machineWorld = Mutating(new Holder(), _ => { });
+        var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin())).RunAsync();
+        var oneX = await OneX(_ => { });
 
         MachineHistory.Log(oneX.Runs[1]).Should().Equal("c|Debug|Executing block 'Count'", "c|Debug|Block 'Count' completed with 3 outputs.");
         MachineHistory.Log(oneX.Runs[0]).Should().BeEmpty();
@@ -56,31 +55,37 @@ public sealed class SubWorkflowCallObservablesTests
     }
 
     [Fact]
-    public async Task A_callee_deleted_after_the_start_fails_the_call_in_1x_and_the_machine_runs_the_pinned_version()
+    public async Task A_callee_deleted_after_the_start_fails_the_call_in_1x()
     {
-        var (driven, oneX) = await Both(world => world.Delete(A));
+        var oneX = await OneX(world => world.Delete(A));
 
         oneX.Failure!.Message.Should().Be($"Workflow '{A}' was not found.");
-        driven.Outcome.Should().BeOfType<Completed>();
-        driven.Events.OfType<NodeFinished>().Single(finished => finished.Node.ToString() == "call").Status.Should().Be(WorkflowExecutionStepStatus.Succeeded);
     }
 
     [Fact]
-    public async Task A_callee_unpublished_after_the_start_fails_the_call_in_1x_even_though_its_version_is_pinned_and_the_machine_runs_it()
+    public async Task A_callee_unpublished_after_the_start_fails_the_call_in_1x_even_though_its_version_is_pinned()
     {
-        var (driven, oneX) = await Both(world => world.Unpublish(A));
+        var oneX = await OneX(world => world.Unpublish(A));
 
         oneX.Failure!.Message.Should().Be("Workflow has no published version.");
-        driven.Outcome.Should().BeOfType<Completed>();
     }
 
     [Fact]
-    public async Task Safe_mode_switched_on_during_the_run_refuses_the_next_call_in_1x_and_not_in_the_machine()
+    public async Task Safe_mode_switched_on_during_the_run_refuses_the_next_call_in_1x()
     {
-        var (driven, oneX) = await Both(world => world.SafeMode = true);
+        var oneX = await OneX(world => world.SafeMode = true);
 
         oneX.Failure!.Message.Should().Be($"Sub-workflow '{A}' was not started: skipped (execution_suspended).");
-        driven.Outcome.Should().BeOfType<Completed>();
+    }
+
+    [Fact]
+    public async Task Import_warnings_set_on_the_callee_after_the_start_fail_the_call_in_1x()
+    {
+        var oneX = await OneX(world => world.ImportWarnings(A));
+
+        oneX.Failure!.Message.Should().Be(
+            "Workflow cannot be executed because it has import references this host could not resolve. "
+            + "Edit the workflow to fix the references, or re-import with the correct mappings.");
     }
 
     [Fact]
@@ -117,7 +122,7 @@ public sealed class SubWorkflowCallObservablesTests
         var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin())).RunAsync();
         var oneXWorld = Build(oneXValidator);
         await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
-            new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Compilation = MachineCallArgumentTests.HostCompilation, Validator = oneXValidator });
+            new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Ledger = oneXWorld.State, Compilation = MachineCallArgumentTests.HostCompilation, Validator = oneXValidator });
 
         driven.Events.OfType<CallEntered>().Should().HaveCount(2);
         machineAsked.Should().HaveCount(1);
