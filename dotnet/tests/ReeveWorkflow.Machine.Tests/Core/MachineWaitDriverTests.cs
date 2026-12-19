@@ -64,4 +64,21 @@ public sealed class MachineWaitDriverTests
 
         (await drive.Should().ThrowAsync<MachineDriverException>()).Which.Code.Should().Be(MachineDriverRules.WaitNotWoken);
     }
+
+    [Fact]
+    public async Task A_process_that_boots_after_a_delivery_does_not_evaluate_it_and_refuses_the_wait_that_nothing_wakes()
+    {
+        var world = WaitWorlds.Trigger();
+        var start = world.World.Begin();
+        var delivered = world.World.World.WithStart(start).WithDeliveries([new MachineDelivery(T.AddMinutes(1), "k")]);
+        var first = MachineReferenceDriver.Begin(delivered, new MachineDriverOptions(), MachineCoreAdapter.Factory, null, 0);
+        first.Start(start);
+        await first.ContinueAsync(2, CancellationToken.None);
+        first.Image.Pending.Should().BeOfType<RunImageWaiting>();
+        world.Clock.SetUtcNow(T.AddMinutes(5));
+
+        var resumed = () => new MachineReferenceDriver(delivered).ResumeAsync(first.Image);
+
+        (await resumed.Should().ThrowAsync<MachineDriverException>()).Which.Code.Should().Be(MachineDriverRules.WaitNeverEnds);
+    }
 }

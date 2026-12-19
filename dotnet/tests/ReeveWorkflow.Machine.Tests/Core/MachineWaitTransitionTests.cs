@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
+using ReeveWorkflow.Machine.Tests.Leaf;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
@@ -285,5 +287,106 @@ public sealed class MachineWaitTransitionTests
         run.Outcome.Should().BeOfType<Completed>();
         world.State.CallsOf("a").Should().Be(2);
         world.State.CallsOf("w").Should().Be(1);
+    }
+
+    private static readonly MachineLeafError Escapes = new("block-failed", null, "boom", "BoomException", null, false, true, true);
+
+    private static async Task<(WaitWorld World, RunImage Image)> WaitingInTryAsync()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Start);
+        var state = new RecordingLedger();
+        var plan = new WaitPlan().Trigger("w1", ["k"]).Trigger("w2", ["k"]);
+        var body = ContainerPrograms.Canvas(
+            [Node("w1", WaitBlock.DefaultTypeId), Node("w2", WaitBlock.DefaultTypeId)],
+            Edge("e0", "bin", "w1"), Edge("e1", "w1", "w2"), Edge("o", "w2", "bout", ("Out", "v")));
+        var tryCatch = TryPrograms.Try("tc", body, TryPrograms.Part("k"), TryPrograms.Part("f"), null, ("timeoutSeconds", 20));
+        var graph = Graph(
+            [StartNode(), tryCatch, ContainerPrograms.Output()],
+            [Edge("e0", "start", "tc"), Edge("o1", "tc", "out", ("v", "V"))]);
+        var core = CoreWorld.Custom(
+            graph, ContainerPrograms.Out(("V", ReeveWorkflow.Abstractions.PortValueType.String)), state,
+            [new SourceBlock(), new CountBlock(state, true), new WaitBlock(state, plan, clock)], clock: clock);
+        var world = new WaitWorld(core, plan, clock);
+        var start = core.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 });
+        for (var step = 1; step < 20; step++)
+        {
+            var run = MachineReferenceDriver.Begin(core.World.WithStart(start), new MachineDriverOptions(), MachineCoreAdapter.Factory, null, 0);
+            run.Start(start);
+            await run.ContinueAsync(step, CancellationToken.None);
+            if (run.Image.Pending is RunImageWaiting)
+                return (world, run.Image);
+        }
+
+        throw new InvalidOperationException("The run never waits.");
+    }
+
+    private static readonly MachineNodePath InTry1 = MachineNodePath.Of(new MachineNodeSegment("tc", null), new MachineNodeSegment("w1", "Try"));
+
+    private static readonly MachineNodePath InTry2 = MachineNodePath.Of(new MachineNodeSegment("tc", null), new MachineNodeSegment("w2", "Try"));
+
+    [Fact]
+    public async Task A_run_retry_after_a_wake_inside_a_try_restores_the_handler_and_starts_the_region_window_again()
+    {
+        var (world, image) = await WaitingInTryAsync();
+        var wakes = Start.AddHours(1);
+        var out1 = RunImageValues.Canonicalize(world.Program, InTry1, new Dictionary<string, object?> { ["Out"] = "x" });
+        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(out1, MachineWakeCause.Trigger), wakes).Image;
+        image.Restart.Should().NotBeNull();
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(InTry2), wakes).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(Keys), wakes).Image;
+
+        var restarted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes), wakes.AddSeconds(5)).Image;
+
+        restarted.Handlers.Should().HaveCount(1);
+        restarted.Frames.OfType<RunImageRegionFrame>().Single().Deadline.Should().Be(wakes.AddSeconds(25));
+        restarted.Clock.Attempt.Should().Be(2);
+    }
+
+    [Fact]
+    public void A_retry_backoff_counts_from_the_last_wake_so_the_first_retry_after_a_wake_waits_as_long_as_the_first_retry_of_the_run()
+    {
+        var world = WaitWorlds.Chain(["a", "w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
+        var retry = new WorkflowRetryPolicy { MaxAttempts = 4, InitialDelayMs = 1000, BackoffStrategy = "exponential" };
+        var a = MachineNodePath.Of("a");
+        var b = MachineNodePath.Of("b");
+        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: retry), Start).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), Start).Image;
+        var first = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes), Start);
+        var delayOfFirst = first.Events.OfType<RunFinished>().Single().NextAttemptNotBefore!.Value - Start;
+        image = first.Image;
+        var resumed = Start.AddMinutes(1);
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), resumed).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, a, new Dictionary<string, object?> { ["Out"] = "a" })), resumed).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), resumed).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(Keys), resumed).Image;
+        var wakes = resumed.AddHours(1);
+        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)"), MachineWakeCause.Trigger), wakes).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(b), wakes).Image;
+
+        var second = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes), wakes);
+
+        (second.Events.OfType<RunFinished>().Single().NextAttemptNotBefore!.Value - wakes).Should().Be(delayOfFirst);
+    }
+
+    [Fact]
+    public async Task A_region_deadline_input_is_refused_while_the_run_waits_even_when_its_stored_deadline_has_passed()
+    {
+        var world = WaitPrograms.ForLoop(1, (plan, _) => plan.Trigger("w", ["k"]), ("timeoutSeconds", 10));
+        var image = await WaitingInLoopAsync(world);
+
+        var apply = () => MachineCore.Apply(world.Program, world.Policy, image, new RegionDeadlineReached(MachineNodePath.Of("f")), Start.AddHours(1));
+
+        apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.RegionDeadlineNotDue);
+    }
+
+    [Fact]
+    public async Task A_run_deadline_that_comes_during_a_sleep_ends_the_run_at_the_deadline_not_at_the_end_of_the_sleep()
+    {
+        var world = WaitPrograms.Sleep(5000);
+
+        var run = await new MachineReferenceDriver(world.World.World.WithStart(world.World.Begin(timeoutSeconds: 2))).RunAsync();
+
+        run.Outcome.Should().BeOfType<TimedOut>();
+        run.Events.OfType<RunFinished>().Single().At.Should().Be(Start.AddSeconds(2));
     }
 }
