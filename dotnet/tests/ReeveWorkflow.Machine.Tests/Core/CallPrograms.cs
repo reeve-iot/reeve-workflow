@@ -128,7 +128,14 @@ internal static class CallPrograms
 
     public const string TimerReason = "The program waits on a node or call timeout, which the machine runs on the fake clock and the real 1.x engine would wait out in real time.";
 
-    public static IEnumerable<string> Comparable => Table.Keys.Where(name => !name.Contains("times out") && !name.Contains("timeout"));
+    public static readonly IReadOnlyDictionary<string, string> NotComparableReasons = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["call: the call node times out and is retried"] = TimerReason,
+        ["call: the call node times out without a retry"] = TimerReason,
+        ["call: the default timeout of the call node is 30 seconds"] = TimerReason,
+    };
+
+    public static IEnumerable<string> Comparable => Table.Keys.Where(name => !NotComparableReasons.ContainsKey(name));
 
     private static readonly Dictionary<string, MachineCoreDrivenTests.Scenario> Table = Build();
 
@@ -209,6 +216,13 @@ internal static class CallPrograms
             CalleeOf(A, Graph([StartNode(), Call("c", B), Output()], [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]), [CalleeOf(B, Callee())]),
             CalleeOf(B, Graph([StartNode(), Call("c", A, Policy(NodeErrorPolicy.EmitError)), Output()], [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]), [CalleeOf(A, Callee())])));
 
+        table["call: a callee that calls itself fails the call node under EmitError and goes on"] = Run(() => World(
+            Root(Call("call", A)),
+            CalleeOf(A, Graph(
+                [StartNode(), Call("s", A, Policy(NodeErrorPolicy.EmitError)), Lib("t", CountBlock.Id), Output()],
+                [Edge("e0", "start", "s", ("Name", "Name")), Edge("e1", "start", "t", ("Name", "In")), Edge("es", "s", "t"), Edge("o", "t", "out", ("Out", "Result"))]),
+                callsItself: true)));
+
         table["call: a callee that calls itself fails the call node under Skip"] = Run(() => World(
             Root(Call("call", A)),
             CalleeOf(A, Graph(
@@ -226,20 +240,8 @@ internal static class CallPrograms
                 Sig, ledger, [new SourceBlock(), new CountBlock(ledger)], callsItself: true);
         });
 
-        table["call: a chain of eleven callees fails at the eleventh level under EmitError"] = Run(() =>
-        {
-            var ids = Enumerable.Range(1, 11).Select(index => Guid.Parse($"dddddddd-0000-0000-0000-{index:D12}")).ToList();
-            var workflows = new List<MachineCompiledWorkflow> { CalleeOf(ids[10], Callee()) };
-            for (var index = 9; index >= 0; index--)
-            {
-                var policy = index == 9 ? Policy(NodeErrorPolicy.EmitError) : null;
-                workflows.Insert(0, CalleeOf(ids[index], Graph(
-                    [StartNode(), Call("c", ids[index + 1], policy), Output()],
-                    [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]), [workflows[0]]));
-            }
-
-            return World(Root(Call("call", ids[0])), [.. workflows]);
-        });
+        table["call: a chain of eleven callees fails at the eleventh level under EmitError"] = Run(() => ChainOf(11));
+        table["call: a chain of ten callees completes"] = Run(() => ChainOf(10));
 
         table["call: the same callee called from two sites with different arguments"] = Run(() => World(
             Graph(
@@ -248,11 +250,49 @@ internal static class CallPrograms
                  Edge("e3", "one", "pre"), Edge("o", "two", "out", ("Result", "Result"))]),
             CalleeOf(A, Callee())));
 
+        table["call: a Try around a call to a callee with a Try of its own"] = Run(() =>
+        {
+            var ledger = new RecordingLedger();
+            var inner = Graph(
+                [StartNode(), TryPrograms.Try("tc2", Leafy("t2"), Leafy("c2"), Leafy("f2")), Output()],
+                [Edge("e0", "start", "tc2"), Edge("o", "tc2", "out", ("v", "Result"))]);
+            var world = CoreWorld.Custom(
+                Graph(
+                    [StartNode(), TryPrograms.Try("tc", Canvas([Call("k", A)], Edge("e0", "bin", "k"), Edge("o", "k", "bout", ("Result", "v"))), Leafy("cc"), Leafy("ff")), Output()],
+                    [Edge("e0", "start", "tc"), Edge("o1", "tc", "out", ("v", "V"), ("CaughtError", "Caught"), ("ErrorMessage", "Msg"))]),
+                Out(("V", PortValueType.String), ("Caught", PortValueType.Boolean), ("Msg", PortValueType.String)), ledger, [new SourceBlock(), new CountBlock(ledger)],
+                callees: [CalleeOf(A, inner)]);
+            Throwing(world, "t2", _ => new InvalidOperationException("inner boom"));
+            return world;
+        });
+
+        table["call: values the caller reads after the call stay alive inside the callee"] = Run(() => World(
+            Graph(
+                [StartNode(), Lib("pre", CountBlock.Id), Call("call", A), Lib("post", CountBlock.Id), Output()],
+                [Edge("e0", "start", "pre", ("Name", "In")), Edge("e1", "pre", "call", ("Out", "Name")), Edge("e2", "pre", "post", ("Out", "In")),
+                 Edge("e3", "call", "post"), Edge("o", "post", "out", ("Out", "Result"))]),
+            CalleeOf(A, Callee())));
+
         table["call: a callee that reads its parameter by expression"] = Run(() => World(
             Root(Call("call", A)),
             CalleeOf(A, Graph([StartNode(), Lib("c", CountBlock.Id, ("In", "expr:${parameter.Name}")), Output()], [Edge("e0", "start", "c"), Edge("o", "c", "out", ("Out", "Result"))]), signature: SigRequired)));
 
         return table;
+    }
+
+    private static CoreWorld ChainOf(int length)
+    {
+        var ids = Enumerable.Range(1, length).Select(index => Guid.Parse($"dddddddd-0000-0000-0000-{index:D12}")).ToList();
+        var workflows = new List<MachineCompiledWorkflow> { CalleeOf(ids[^1], Callee()) };
+        for (var index = length - 2; index >= 0; index--)
+        {
+            var policy = index == 9 ? Policy(NodeErrorPolicy.EmitError) : null;
+            workflows.Insert(0, CalleeOf(ids[index], Graph(
+                [StartNode(), Call("c", ids[index + 1], policy), Output()],
+                [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]), [workflows[0]]));
+        }
+
+        return World(Root(Call("call", ids[0])), [.. workflows]);
     }
 
     private static CoreWorld Failing(NodeErrorConfig? policy)

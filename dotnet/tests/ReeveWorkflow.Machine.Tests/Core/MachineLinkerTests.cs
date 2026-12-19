@@ -1,0 +1,243 @@
+using System.Reflection;
+using AwesomeAssertions;
+using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine.Testing;
+using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
+using static ReeveWorkflow.Machine.Tests.Core.CallPrograms;
+using static ReeveWorkflow.Machine.Tests.Core.ContainerPrograms;
+
+namespace ReeveWorkflow.Machine.Tests.Core;
+
+public sealed class MachineLinkerTests
+{
+    private static readonly Guid D = Guid.Parse("dddddddd-0000-0000-0000-00000000000d");
+
+    private static WorkflowDefinition Calling(Guid callee) =>
+        Graph([StartNode(), Call("c", callee), Output()], [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]);
+
+    private static MachineCompiledWorkflow Diamond(Func<MachineCompiledWorkflow, MachineCompiledWorkflow>? tune = null)
+    {
+        var d = CalleeOf(D, Callee());
+        var b = CalleeOf(B, Calling(D), [d]);
+        var c = CalleeOf(C, Calling(D), [d]);
+        tune ??= workflow => workflow;
+        var root = MachineCompiledWorkflow.CompileCalling(
+            Graph([StartNode(), Call("b", B), Call("c", C), Output()],
+                [Edge("e0", "start", "b", ("Name", "Name")), Edge("e1", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]),
+            Shapes(), Sig, [b, c, d]);
+        return root with { Callees = root.Callees.ToDictionary(entry => entry.Key, entry => tune(entry.Value)) };
+    }
+
+    private static MachineCompiledWorkflow Single(Func<MachineCompiledWorkflow, MachineCompiledWorkflow>? tune = null)
+    {
+        var a = CalleeOf(A, Callee());
+        var root = MachineCompiledWorkflow.CompileCalling(Root(Call("call", A)), Shapes(), Sig, [a]);
+        return root with { Callees = new Dictionary<Guid, MachineCompiledWorkflow> { [A] = (tune ?? (workflow => workflow))(a) } };
+    }
+
+    private sealed class Gate(Func<MachineLinkGateRequest, MachineLinkVerdict?>? answer = null) : ILinkGate
+    {
+        public List<MachineLinkGateRequest> Asked { get; } = [];
+
+        public ValueTask<MachineLinkVerdict> DecideAsync(MachineLinkGateRequest request, CancellationToken cancellationToken)
+        {
+            Asked.Add(request);
+            return ValueTask.FromResult(answer is null ? MachineLinkVerdict.Allowed : answer(request)!);
+        }
+    }
+
+    private sealed class ThrowingGate : ILinkGate
+    {
+        public ValueTask<MachineLinkVerdict> DecideAsync(MachineLinkGateRequest request, CancellationToken cancellationToken) =>
+            throw new TimeoutException("the host did not answer");
+    }
+
+    [Fact]
+    public async Task Each_distinct_callee_is_lowered_once_however_many_sites_call_it()
+    {
+        var program = await Diamond().LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None);
+
+        program.Instructions.OfType<MachineReturn>().Select(ret => ret.Callee.Target.WorkflowId).Should().BeEquivalentTo([B, C, D]);
+        program.Instructions.OfType<MachineCall>().Count(call => call.Target.WorkflowId == D).Should().Be(2);
+        program.Versions.Select(version => version.WorkflowId).Skip(1).Should().Equal(new[] { B, C, D }.OrderBy(id => id.ToString("N"), StringComparer.Ordinal));
+        program.Instructions.OfType<MachineReturn>().Single(ret => ret.Callee.Target.WorkflowId == D).ReturnSites.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task The_gate_is_asked_once_per_callee_with_every_caller_and_after_the_program_is_lowered()
+    {
+        var gate = new Gate();
+
+        await Diamond().LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None);
+
+        gate.Asked.Select(asked => asked.CalleeWorkflowId).Should().Equal(B, C, D);
+        gate.Asked.Single(asked => asked.CalleeWorkflowId == D).Callers.Select(caller => caller.WorkflowId).Should().BeEquivalentTo([B, C]);
+        gate.Asked.Single(asked => asked.CalleeWorkflowId == D).Callers.Select(caller => caller.Site.ToString()).Should().AllBe("c");
+        gate.Asked.Should().AllSatisfy(asked => asked.RootWorkflowId.Should().Be(Guid.Parse("11111111-1111-1111-1111-111111111111")));
+    }
+
+    [Fact]
+    public async Task A_gate_refusal_stops_linking_with_the_reason_of_the_gate_and_asks_no_more()
+    {
+        var gate = new Gate(request => request.CalleeWorkflowId == C ? MachineLinkVerdict.Refused("Workflow C is disabled.") : MachineLinkVerdict.Allowed);
+
+        var refused = await Record.ExceptionAsync(() => Diamond().LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None));
+
+        refused.Should().BeOfType<MachineLinkException>().Which.Should().Match<MachineLinkException>(ex =>
+            ex.Code == MachineLinkRules.GateRefused && ex.Message == "Workflow C is disabled." && ex.Callee == C);
+        gate.Asked.Select(asked => asked.CalleeWorkflowId).Should().Equal(B, C);
+    }
+
+    [Fact]
+    public async Task A_gate_that_answers_nothing_or_throws_refuses_by_name()
+    {
+        var nothing = await Record.ExceptionAsync(() => Single().LinkAsync(MachineLinkPhase.Start, new Gate(_ => null), CancellationToken.None));
+        var thrown = await Record.ExceptionAsync(() => Single().LinkAsync(MachineLinkPhase.Start, new ThrowingGate(), CancellationToken.None));
+
+        nothing.Should().BeOfType<MachineLinkException>().Which.Message.Should().Be(
+            $"The link gate gave no answer for workflow {A} (it returned nothing), so it is not known whether that workflow may be called. Try again, or check the host's link gate.");
+        thrown.Should().BeOfType<MachineLinkException>().Which.Should().Match<MachineLinkException>(ex =>
+            ex.Code == MachineLinkRules.GateUnanswered && ex.Message.Contains("it threw TimeoutException"));
+    }
+
+    [Fact]
+    public async Task A_resumed_run_asks_no_gate_and_checks_no_run_policy()
+    {
+        var gate = new Gate(_ => MachineLinkVerdict.Refused("disabled since"));
+        var policy = Single(workflow => workflow with { RunPolicy = new MachineCalleeRunPolicy(5, null) });
+
+        var resumed = await policy.LinkAsync(MachineLinkPhase.Resume, gate, CancellationToken.None);
+
+        resumed.Fingerprint.Should().Be((await Single().LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None)).Fingerprint);
+        gate.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_callee_that_sets_a_run_policy_is_refused_at_start_with_the_named_code_and_text()
+    {
+        var timeout = await Record.ExceptionAsync(() => Single(w => w with { RunPolicy = new(30, null) }).LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None));
+        var retry = await Record.ExceptionAsync(() => Single(w => w with { RunPolicy = new(null, """{"maxAttempts":3,"initialDelayMs":10,"backoffStrategy":"fixed"}""") }).LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None));
+        var both = await Record.ExceptionAsync(() => Single(w => w with { RunPolicy = new(30, """{"maxAttempts":2}""") }).LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None));
+
+        var version = VersionOf(A);
+        timeout.Should().BeOfType<MachineLinkException>().Which.Should().Match<MachineLinkException>(ex => ex.Code == MachineLinkRules.CalleeRunPolicy && ex.Message ==
+            $"Workflow {A} (version {version}) sets an execution timeout of 30 seconds, which does not apply when another workflow calls it. Remove the setting from the callee, or set 'timeoutSeconds', 'retryCount' and 'retryEnabled' on the call node 'call' of workflow 11111111-1111-1111-1111-111111111111 instead.");
+        retry.Should().BeOfType<MachineLinkException>().Which.Message.Should().Contain("sets a run retry policy of 3 attempts, which");
+        both.Should().BeOfType<MachineLinkException>().Which.Message.Should().Contain("sets an execution timeout of 30 seconds and a run retry policy of 2 attempts, which");
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(null, """{"maxAttempts":1}""")]
+    [InlineData(null, "this is not json")]
+    [InlineData(null, "")]
+    public async Task A_timeout_of_zero_one_attempt_and_a_malformed_policy_are_no_run_policy(int? seconds, string? retry)
+    {
+        var program = await Single(w => w with { RunPolicy = new(seconds, retry) }).LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None);
+
+        program.Instructions.OfType<MachineCall>().Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task The_run_policy_is_refused_before_the_gate_is_asked()
+    {
+        var gate = new Gate();
+
+        var refused = await Record.ExceptionAsync(() => Diamond(w => w.WorkflowId == D ? w with { RunPolicy = new(30, null) } : w).LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None));
+
+        refused.Should().BeOfType<MachineLinkException>().Which.Code.Should().Be(MachineLinkRules.CalleeRunPolicy);
+        gate.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_root_that_calls_itself_is_a_callee_of_itself_and_its_own_run_policy_then_refuses_the_start()
+    {
+        var self = MachineCompiledWorkflow.CompileCalling(
+            Graph([StartNode(), Call("call", Guid.Parse("11111111-1111-1111-1111-111111111111")), Output()],
+                [Edge("e0", "start", "call", ("Name", "Name")), Edge("o", "call", "out", ("Result", "Result"))]),
+            Shapes(), Sig, [], callsItself: true);
+        var gate = new Gate();
+
+        var program = await self.LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None);
+        var refused = await Record.ExceptionAsync(() => (self with { RunPolicy = new(10, null) }).LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None));
+
+        program.Instructions.OfType<MachineReturn>().Should().ContainSingle().Which.Callee.Target.WorkflowId.Should().Be(self.WorkflowId);
+        gate.Asked.Should().ContainSingle().Which.CalleeWorkflowId.Should().Be(self.WorkflowId);
+        refused.Should().BeOfType<MachineLinkException>().Which.Code.Should().Be(MachineLinkRules.CalleeRunPolicy);
+    }
+
+    [Fact]
+    public async Task A_callee_the_source_cannot_answer_for_is_refused_by_name_in_each_form()
+    {
+        var root = Single();
+        var unpinned = await Record.ExceptionAsync(() => MachineLinker.LinkAsync(Request(root, new Dictionary<Guid, Guid>(), root.Callees), CancellationToken.None));
+        var missing = await Record.ExceptionAsync(() => MachineLinker.LinkAsync(Request(root, Pins(root), new Dictionary<Guid, MachineCompiledWorkflow>()), CancellationToken.None));
+        var other = await Record.ExceptionAsync(() => MachineLinker.LinkAsync(Request(root, Pins(root, [A]), root.Callees), CancellationToken.None));
+        var invalid = await Record.ExceptionAsync(() => MachineLinker.LinkAsync(
+            Request(root, Pins(root), new Dictionary<Guid, MachineCompiledWorkflow> { [A] = root.Callees[A] with { Verdict = root.Callees[A].Verdict with { IsValid = false } } }), CancellationToken.None));
+
+        unpinned.Should().BeOfType<MachineLinkException>().Which.Message.Should().Be(
+            $"Node 'call' calls workflow {A}, which the run's pinned versions do not hold. Start the run again, so that the versions are pinned.");
+        missing.Should().BeOfType<MachineLinkException>().Which.Message.Should().Be(
+            $"The callee source holds no version {VersionOf(A)} of workflow {A}, which node 'call' calls. Restore the version, or start the run again.");
+        other.Should().BeOfType<MachineLinkException>().Which.Message.Should().StartWith($"The callee source answered version {VersionOf(A)} of workflow {A}");
+        invalid.Should().BeOfType<MachineLinkException>().Which.Message.Should().Be(
+            $"The callee source answered workflow {A} version {VersionOf(A)} as not compiling. Fix the callee, or start the run again.");
+        new[] { unpinned, missing, other, invalid }.Should().AllSatisfy(ex => ((MachineLinkException)ex!).Code.Should().Be(MachineLinkRules.CalleeUnavailable));
+    }
+
+    [Fact]
+    public async Task A_callee_changed_after_the_start_does_not_change_a_resumed_program_and_a_changed_compile_is_a_mismatch()
+    {
+        var started = await Single().LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None);
+        var gate = new Gate(_ => MachineLinkVerdict.Refused("the callee is disabled now"));
+        var later = Single(workflow => workflow with { RunPolicy = new(5, """{"maxAttempts":4}"""), OwnerId = workflow.OwnerId });
+
+        var resumed = await later.LinkAsync(MachineLinkPhase.Resume, gate, CancellationToken.None);
+        var recompiled = Single(workflow => workflow with { Verdict = workflow.Verdict with { DependencyHash = "another-hash" } });
+        var mismatch = await recompiled.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None);
+
+        resumed.Fingerprint.Should().Be(started.Fingerprint);
+        gate.Asked.Should().BeEmpty();
+        mismatch.Fingerprint.Should().NotBe(started.Fingerprint);
+    }
+
+    [Fact]
+    public async Task The_fingerprint_follows_the_callee_version_and_owner_and_not_the_order_callees_are_given_in()
+    {
+        var program = await Diamond().LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None);
+        var reordered = Diamond();
+        reordered = reordered with { Callees = reordered.Callees.Reverse().ToDictionary(entry => entry.Key, entry => entry.Value) };
+        var otherOwner = Diamond(w => w.WorkflowId == D ? w with { OwnerId = Guid.NewGuid() } : w);
+        var otherDigest = Diamond(w => w.WorkflowId == D ? w with { Verdict = w.Verdict with { DefinitionDigest = "digest" } } : w);
+
+        (await reordered.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None)).Fingerprint.Should().Be(program.Fingerprint);
+        (await otherOwner.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None)).Fingerprint.Should().NotBe(program.Fingerprint);
+        (await otherDigest.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None)).Fingerprint.Should().NotBe(program.Fingerprint);
+    }
+
+    [Fact]
+    public void Every_public_type_of_the_machine_is_experimental()
+    {
+        var offenders = typeof(MachineProgram).Assembly.GetExportedTypes()
+            .Where(type => type.GetCustomAttributes<System.Diagnostics.CodeAnalysis.ExperimentalAttribute>().All(attribute => attribute.DiagnosticId != "RWMACHINE001"))
+            .Select(type => type.FullName)
+            .ToList();
+
+        offenders.Should().BeEmpty();
+    }
+
+    private static Dictionary<Guid, Guid> Pins(MachineCompiledWorkflow root, IEnumerable<Guid>? skip = null) =>
+        root.Callees.Values.Where(callee => skip is null || !skip.Contains(callee.WorkflowId)).ToDictionary(callee => callee.WorkflowId, callee => callee.Verdict.WorkflowVersionId)
+            .Concat(skip?.ToDictionary(id => id, _ => Guid.NewGuid()) ?? [])
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
+
+    private static MachineLinkRequest Request(MachineCompiledWorkflow root, IReadOnlyDictionary<Guid, Guid> pins, IReadOnlyDictionary<Guid, MachineCompiledWorkflow> callees) =>
+        new(root.Program, root.Verdict, root.WorkflowId, root.OwnerId, root.RunPolicy, pins, new Table(callees), MachineLinkPhase.Start);
+
+    private sealed class Table(IReadOnlyDictionary<Guid, MachineCompiledWorkflow> callees) : IMachineCalleeSource
+    {
+        public ValueTask<MachineCallee?> LoadAsync(Guid workflowId, Guid versionId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(callees.TryGetValue(workflowId, out var callee) ? new MachineCallee(callee.Program, callee.Verdict, callee.OwnerId, callee.RunPolicy) : null);
+    }
+}

@@ -53,19 +53,7 @@ internal sealed partial class MachineTransition
     private static string NotedKey(MachineLeaf leaf, string message) =>
         (leaf.Canvas.Callee is { } callee ? NotedScope(callee.WorkflowId) : string.Empty) + $"{leaf.Node.NodeId}\0{message}";
 
-    private MachineNodePath Dyn(MachineNodePath path)
-    {
-        var calls = Image.Frames.OfType<RunImageCallFrame>().ToList();
-        return DynOf(path, calls, calls.Count);
-    }
-
-    private static MachineNodePath DynOf(MachineNodePath path, List<RunImageCallFrame> calls, int below)
-    {
-        if (path.CalleeId is not { } id)
-            return path;
-        var index = calls.FindIndex(0, below, frame => frame.Callee == id);
-        return index < 0 ? path : path.WithSite(DynOf(calls[index].Node.ToMachine(), calls, index));
-    }
+    private MachineNodePath Dyn(MachineNodePath path) => MachineInstancePaths.Of(Image.Frames, path);
 
     private string? CallStackJson()
     {
@@ -79,7 +67,7 @@ internal sealed partial class MachineTransition
             for (var index = 0; index < calls.Count; index++)
             {
                 writer.WriteStartObject();
-                writer.WriteString("node", DynOf(calls[index].Node.ToMachine(), calls, index).ToString());
+                writer.WriteString("node", MachineInstancePaths.Of(calls[index].Node.ToMachine(), calls, index).ToString());
                 writer.WriteString("workflowId", calls[index].Callee);
                 writer.WriteString("versionId", program.Versions.First(version => version.WorkflowId == calls[index].Callee).VersionId);
                 writer.WriteEndObject();
