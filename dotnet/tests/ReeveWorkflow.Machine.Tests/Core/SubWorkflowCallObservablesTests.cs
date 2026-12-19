@@ -121,9 +121,10 @@ public sealed class SubWorkflowCallObservablesTests
         var machineWorld = Build(machineValidator);
         var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin())).RunAsync();
         var oneXWorld = Build(oneXValidator);
-        await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
+        var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
             new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Ledger = oneXWorld.State, Compilation = MachineCallArgumentTests.HostCompilation, Validator = oneXValidator });
 
+        oneX.Advances.Should().Equal([TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(4) + FirstBackoffOfOneSecond], "the call times out at 4 s and is retried after its jittered backoff of 1 s");
         driven.Events.OfType<CallEntered>().Should().HaveCount(2);
         machineAsked.Should().HaveCount(1);
         oneXAsked.Should().HaveCount(2);

@@ -122,6 +122,7 @@ public sealed class MachineCallArgumentTests
         var message = "The start was refused (start-arguments-invalid): 1 problem(s), the first is host-says-no: that is not a light.";
         validator.Asked.Should().HaveCount(1, "a refused start is not retried");
         oneXValidator.Asked.Should().HaveCount(1);
+        oneX.Advances.Should().BeEmpty("a refused start is not retried, so 1.x waits out no backoff");
         Steps(driven).Should().Equal(MachineHistory.Steps(oneX.Runs[0]));
         MachineHistory.Log(MachineCallHistory.Project(driven.Events, 1).Root, 1).Should().Equal(MachineHistory.Log(oneX.Runs[0]));
         if (policy == NodeErrorPolicy.FailWorkflow)

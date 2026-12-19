@@ -25,12 +25,11 @@ internal sealed record RealEngineOptions
     public RecordingLedger? Ledger { get; init; }
 }
 
-internal sealed record RealEngineRuns(IReadOnlyDictionary<string, object?>? Outputs, Exception? Failure, IReadOnlyList<MachineOneXAttempt> Runs);
+internal sealed record RealEngineRuns(
+    IReadOnlyDictionary<string, object?>? Outputs, Exception? Failure, IReadOnlyList<MachineOneXAttempt> Runs, IReadOnlyList<TimeSpan> Advances);
 
 internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactory
 {
-    private static readonly TimeSpan ParkedGuard = TimeSpan.FromMinutes(2);
-
     private static readonly DateTimeOffset T0 = new(2026, 9, 24, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IWorkflowBlocks blocks;
@@ -45,12 +44,18 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
         MachineCompiledWorkflow root, IWorkflowBlocks blocks, IReadOnlyDictionary<string, object?> parameters, RealEngineOptions? options = null)
     {
         options ??= new RealEngineOptions();
-        var parking = options.Clock is { } start ? new ParkingClock(start) : null;
+        var driver = options switch
+        {
+            { Clock: { } start, Ledger: { } ledger } => new Driver(new ParkingClock(start), ledger),
+            { Clock: null } => null,
+            _ => throw new ArgumentException("A real engine on a fake clock needs the ledger of the world's blocks, whose hanging blocks tell the driver when a deadline may fire.", nameof(options)),
+        };
         var world = new RealEngineWorld(blocks);
         options.Setup?.Invoke(world);
         foreach (var workflow in root.Callees.Values.Prepend(root))
             world.Publish(workflow);
-        var built = new WorkflowEngine(
+        var settings = new WorkflowEngineSettings { ReplicaId = "replica-1", TraceMode = WorkflowTraceMode.Full, TimeProvider = driver?.Clock };
+        var built = Pumped(driver, () => new WorkflowEngine(
             new WorkflowEngineSeams
             {
                 RunScopes = world,
@@ -61,44 +66,73 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
                 Metrics = NullWorkflowMetrics.Instance,
                 NodeObserver = NullWorkflowNodeObserver.Instance,
             },
-            new WorkflowEngineSettings { ReplicaId = "replica-1", TraceMode = WorkflowTraceMode.Full, TimeProvider = parking },
-            NullLoggerFactory.Instance);
+            settings,
+            NullLoggerFactory.Instance,
+            walkOptions: WorkflowGraphExecutorOptions.For(settings).WithRetryRandomizer(() => MachineOneXRunner.JitterRandomizer)));
         world.engine = built;
+        var running = Pumped(driver, () => driver is null ? built.ExecuteAsync(root.WorkflowId, null, parameters) : driver.Watch(built.ExecuteAsync(root.WorkflowId, null, parameters)));
+        if (driver is not null)
+            await driver.DriveAsync(running).ConfigureAwait(false);
+
+        var advances = driver?.Clock.Advances ?? [];
         try
         {
-            var running = built.ExecuteAsync(root.WorkflowId, null, parameters);
-            if (parking is not null)
-                await DriveAsync(running, parking, options.Ledger).ConfigureAwait(false);
-
             var outputs = await running.ConfigureAwait(false);
-            return new RealEngineRuns(outputs, null, world.journal.Attempts());
+            return new RealEngineRuns(outputs, null, world.journal.Attempts(), advances);
         }
         catch (Exception ex)
         {
-            return new RealEngineRuns(null, ex, world.journal.Attempts());
+            return new RealEngineRuns(null, ex, world.journal.Attempts(), advances);
         }
     }
 
-    private static async Task DriveAsync(Task running, ParkingClock clock, RecordingLedger? ledger)
+    private static T Pumped<T>(Driver? driver, Func<T> work) => driver is null ? work() : driver.Clock.Pump(work);
+
+    private sealed class Driver
     {
-        while (!running.IsCompleted)
+        private static readonly TimeSpan ParkedGuard = TimeSpan.FromMinutes(2);
+
+        private readonly RecordingLedger ledger;
+
+        public Driver(ParkingClock clock, RecordingLedger ledger)
         {
-            var timersChanged = clock.Changed;
-            var hangingChanged = ledger?.HangingChanged ?? Task.Delay(Timeout.Infinite);
-            var hanging = ledger?.Hanging ?? 0;
-            if (clock.NextDue(waitsOnly: hanging == 0) is { } due)
+            Clock = clock;
+            this.ledger = ledger;
+            ledger.HangingChanging = () => clock.Watch("a block started or stopped hanging");
+        }
+
+        public ParkingClock Clock { get; }
+
+        public Task<T> Watch<T>(Task<T> running)
+        {
+            running.ContinueWith(static (_, state) => ((ParkingClock)state!).Watch("the run completed"), Clock, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return running;
+        }
+
+        public async Task DriveAsync(Task running)
+        {
+            while (!running.IsCompleted)
             {
-                clock.AdvanceTo(due);
-                continue;
+                Clock.RefuseEscape();
+                var timersChanged = Clock.Changed;
+                var hangingChanged = ledger.HangingChanged;
+                var hanging = ledger.Hanging;
+                if (Clock.NextDue(waitsOnly: hanging == 0) is { } due)
+                {
+                    Clock.AdvanceTo(due);
+                    continue;
+                }
+
+                using var give = new CancellationTokenSource();
+                var guard = Task.Delay(ParkedGuard, give.Token);
+                var woken = await Task.WhenAny(running, timersChanged, hangingChanged, guard).ConfigureAwait(false);
+                if (ReferenceEquals(woken, guard))
+                    throw new InvalidOperationException(
+                        $"The real engine neither finished nor parked on a timer within {ParkedGuard}; blocks hanging: {hanging}.");
+                await give.CancelAsync().ConfigureAwait(false);
             }
 
-            using var give = new CancellationTokenSource();
-            var guard = Task.Delay(ParkedGuard, give.Token);
-            var woken = await Task.WhenAny(running, timersChanged, hangingChanged, guard).ConfigureAwait(false);
-            if (ReferenceEquals(woken, guard))
-                throw new InvalidOperationException(
-                    $"The real engine neither finished nor parked on a timer within {ParkedGuard}; blocks hanging: {hanging}.");
-            await give.CancelAsync().ConfigureAwait(false);
+            Clock.RefuseEscape();
         }
     }
 

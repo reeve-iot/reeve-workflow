@@ -109,6 +109,21 @@ internal static class CallPrograms
 
     public static IReadOnlyList<Intended> IntendedOf(string name) => CallDifferences.Of(name);
 
+    public static readonly TimeSpan FirstBackoffOfOneSecond = TimeSpan.FromMilliseconds(897);
+
+    public static IReadOnlyList<TimeSpan> ClockMovesOf(string name) => name switch
+    {
+        "call: the call node times out and is retried" => [Seconds(4), Seconds(4) + FirstBackoffOfOneSecond],
+        "call: the call node times out without a retry" => [Seconds(4)],
+        "call: the default timeout of the call node is 30 seconds" => [Seconds(30)],
+        "call: the call node times out while the run is inside a Try of the callee" => [Seconds(4)],
+        "call: a ForLoop inside a callee when the call region times out inside the loop" => [Seconds(4), Seconds(4) + FirstBackoffOfOneSecond],
+        "call: a container of the caller times out while the run is inside the callee" => [Seconds(4), Seconds(4) + FirstBackoffOfOneSecond],
+        _ => [],
+    };
+
+    private static TimeSpan Seconds(int seconds) => TimeSpan.FromSeconds(seconds);
+
     public const string TimerReason = "The program waits on a node or call timeout, which the machine runs on the fake clock and the real 1.x engine would wait out in real time.";
 
     public static readonly IReadOnlyDictionary<string, string> NotComparableReasons = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -162,7 +177,10 @@ internal static class CallPrograms
         });
         table["call: the default timeout of the call node is 30 seconds"] = Run(() =>
         {
-            var world = World(Root(Call("call", A, Policy(NodeErrorPolicy.EmitError))), CalleeOf(A, Callee()));
+            var callee = Graph(
+                [StartNode(), Lib("c", CountBlock.Id, ("timeoutSeconds", 60)), Output()],
+                [Edge("e0", "start", "c", ("Name", "In")), Edge("o", "c", "out", ("Out", "Result"))]);
+            var world = World(Root(Call("call", A, Policy(NodeErrorPolicy.EmitError))), CalleeOf(A, callee));
             HangFirst(world, "c");
             return world;
         });
@@ -332,7 +350,6 @@ internal static class CallPrograms
                 Graph([StartNode(), call, Output()], [Edge("e0", "start", "call", ("Name", "Name")), Edge("o", "call", "out", ("Name", "Result"))]),
                 Sig, ledger, [new SourceBlock(), new CountBlock(ledger)], callees: [callee]);
         });
-
         table[PassthroughTheCalleeDoesNotReturn] = Run(() =>
         {
             var call = Call("call", A);
