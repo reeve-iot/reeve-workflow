@@ -130,16 +130,22 @@ public sealed class MachineAttemptBackoffTests
         cancelled.Events.OfType<NodeFinished>().Should().BeEmpty("the fault is not replayed before the attempt begins");
     }
 
-    [Fact]
-    public async Task A_caller_cancel_while_a_leaf_runs_ends_the_run_cancelled_even_when_the_block_then_throws_and_the_run_may_retry()
+    private static CoreWorld ThrowingAfterTheCancel(CancellationTokenSource caller)
     {
-        using var caller = new CancellationTokenSource();
         var world = CoreWorld.Chain(["a", "b", "c"], cancellation: caller.Token);
         world.State.Behaviours["b"] = _ =>
         {
             caller.Cancel();
             throw new InvalidOperationException("thrown after the cancel");
         };
+        return world;
+    }
+
+    [Fact]
+    public async Task A_caller_cancel_while_a_leaf_runs_ends_the_run_cancelled_even_when_the_block_then_throws_and_the_run_may_retry()
+    {
+        using var caller = new CancellationTokenSource();
+        var world = ThrowingAfterTheCancel(caller);
 
         var driven = await new MachineReferenceDriver(world.World.WithStart(world.Begin(retry: LongBackoff))).RunAsync();
 
@@ -148,6 +154,25 @@ public sealed class MachineAttemptBackoffTests
         driven.Events.OfType<RunFinished>().Should().ContainSingle().Which.Should().Match<RunFinished>(
             finished => finished.Status == WorkflowExecutionStatus.Cancelled && !finished.WillRetry);
         world.State.CallsOf("c").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_caller_cancel_while_a_leaf_runs_and_the_block_then_throws_records_and_ends_the_run_as_1x_does()
+    {
+        using var oneXCaller = new CancellationTokenSource();
+        var seen = ThrowingAfterTheCancel(oneXCaller);
+        var oneX = await MachineOneXRunner.RunAsync(seen.World.WithStart(seen.Begin(retry: LongBackoff)));
+        using var caller = new CancellationTokenSource();
+        var world = ThrowingAfterTheCancel(caller);
+
+        var driven = await new MachineReferenceDriver(world.World.WithStart(world.Begin(retry: LongBackoff))).RunAsync();
+
+        var finished = driven.Events.OfType<RunFinished>().Should().ContainSingle().Subject;
+        oneX.Attempts.Should().HaveCount(driven.Image.Clock.Attempt);
+        finished.Status.Should().Be(oneX.Last.Ending!.JournalStatus);
+        finished.Message.Should().Be(oneX.Last.Ending.JournalMessage);
+        MachineHistory.Steps(driven.Events, 1).Should().Equal(MachineHistory.Steps(oneX.Attempts[0]));
+        MachineHistory.Log(driven.Events, 1).Should().Equal(MachineHistory.Log(oneX.Attempts[0]));
     }
 
     [Fact]
