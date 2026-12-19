@@ -1,9 +1,11 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
@@ -211,8 +213,12 @@ public sealed class MachineCallArgumentTests
         var world = HostWorld(new Validator(_ => []), new NodeErrorConfig(policy, policy == NodeErrorPolicy.ContinueWithDefault ? "{\"Result\":\"fallback\"}" : null));
         var bare = world.World.WithCompiled(world.Root with { Compilation = null });
 
+        var runner = new MachineLeafRunner(world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options);
+
+        var refusedAtPolicy = Record.Exception(() => runner.PolicyFor(world.Program));
         var refused = await Record.ExceptionAsync(() => new MachineReferenceDriver(bare).RunAsync());
 
+        refusedAtPolicy.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.CallVocabularyMissing);
         refused.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.CallVocabularyMissing);
         refused!.Message.Should().Be(
             $"Node 'call' calls workflow {A}, and its arguments are read in the type vocabulary of the host's compilation options, which this leaf runner was built without. Build the runner with the CompilationOptions the host compiles with.");
