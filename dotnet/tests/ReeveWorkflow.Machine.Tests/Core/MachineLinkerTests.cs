@@ -70,7 +70,7 @@ public sealed class MachineLinkerTests
     {
         var gate = new Gate();
 
-        await Diamond().LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None);
+        await Diamond().LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None, Checks());
 
         gate.Asked.Select(asked => asked.CalleeWorkflowId).Should().Equal(B, C, D);
         gate.Asked.Single(asked => asked.CalleeWorkflowId == D).Callers.Select(caller => caller.WorkflowId).Should().BeEquivalentTo([B, C]);
@@ -83,7 +83,7 @@ public sealed class MachineLinkerTests
     {
         var gate = new Gate(request => request.CalleeWorkflowId == C ? MachineLinkVerdict.Refused("Workflow C is disabled.") : MachineLinkVerdict.Allowed);
 
-        var refused = await Record.ExceptionAsync(() => Diamond().LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None));
+        var refused = await Record.ExceptionAsync(() => Diamond().LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None, Checks()));
 
         refused.Should().BeOfType<MachineLinkException>().Which.Should().Match<MachineLinkException>(ex =>
             ex.Code == MachineLinkRules.GateRefused && ex.Message == "Workflow C is disabled." && ex.Callee == C);
@@ -93,8 +93,8 @@ public sealed class MachineLinkerTests
     [Fact]
     public async Task A_gate_that_answers_nothing_or_throws_refuses_by_name()
     {
-        var nothing = await Record.ExceptionAsync(() => Single().LinkAsync(MachineLinkPhase.Start, new Gate(_ => null), CancellationToken.None));
-        var thrown = await Record.ExceptionAsync(() => Single().LinkAsync(MachineLinkPhase.Start, new ThrowingGate(), CancellationToken.None));
+        var nothing = await Record.ExceptionAsync(() => Single().LinkAsync(MachineLinkPhase.Start, new Gate(_ => null), CancellationToken.None, Checks()));
+        var thrown = await Record.ExceptionAsync(() => Single().LinkAsync(MachineLinkPhase.Start, new ThrowingGate(), CancellationToken.None, Checks()));
 
         nothing.Should().BeOfType<MachineLinkException>().Which.Message.Should().Be(
             $"The link gate gave no answer for workflow {A} (it returned nothing), so it is not known whether that workflow may be called. Try again, or check the host's link gate.");
@@ -145,7 +145,7 @@ public sealed class MachineLinkerTests
     {
         var gate = new Gate();
 
-        var refused = await Record.ExceptionAsync(() => Diamond(w => w.WorkflowId == D ? w with { RunPolicy = new(30, null) } : w).LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None));
+        var refused = await Record.ExceptionAsync(() => Diamond(w => w.WorkflowId == D ? w with { RunPolicy = new(30, null) } : w).LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None, Checks()));
 
         refused.Should().BeOfType<MachineLinkException>().Which.Code.Should().Be(MachineLinkRules.CalleeRunPolicy);
         gate.Asked.Should().BeEmpty();
@@ -160,7 +160,7 @@ public sealed class MachineLinkerTests
             Shapes(), Sig, [], callsItself: true);
         var gate = new Gate();
 
-        var program = await self.LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None);
+        var program = await self.LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None, Checks());
         var refused = await Record.ExceptionAsync(() => (self with { RunPolicy = new(10, null) }).LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None));
 
         program.Instructions.OfType<MachineReturn>().Should().ContainSingle().Which.Callee.Target.WorkflowId.Should().Be(self.WorkflowId);
@@ -275,6 +275,20 @@ public sealed class MachineLinkerTests
     }
 
     [Fact]
+    public async Task A_start_request_with_a_gate_and_no_start_checks_is_refused_before_anything_is_asked()
+    {
+        var gate = new Gate();
+
+        var refused = await Record.ExceptionAsync(() => Single().LinkAsync(MachineLinkPhase.Start, gate, CancellationToken.None));
+        var resumed = await Single().LinkAsync(MachineLinkPhase.Resume, gate, CancellationToken.None);
+        var withoutGate = await Single().LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None);
+
+        refused.Should().BeOfType<MachineLinkException>().Which.Code.Should().Be(MachineLinkRules.StartChecksMissing);
+        gate.Asked.Should().BeEmpty();
+        resumed.Fingerprint.Should().Be(withoutGate.Fingerprint);
+    }
+
+    [Fact]
     public async Task A_program_that_passes_the_start_refusals_reaches_the_gate()
     {
         var gate = new Gate();
@@ -296,6 +310,35 @@ public sealed class MachineLinkerTests
         var refused = await Record.ExceptionAsync(() => changed.LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None));
 
         refused.Should().BeOfType<MachineLinkException>().Which.Message.Should().StartWith("Node 'call' was compiled against output 'Result' of type String");
+    }
+
+    [Fact]
+    public async Task Every_call_site_of_a_known_callee_is_checked_and_the_exception_names_the_callee()
+    {
+        var current = CalleeOf(D, Callee());
+        var declaredMore = CalleeOf(D, Callee(), signature: Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Result", PortValueType.String, false), ("Extra", PortValueType.String, false)]));
+        var declaredOtherType = CalleeOf(D, Graph([StartNode(), Lib("src", ReeveWorkflow.Machine.Tests.Leaf.SourceBlock.Id), Output()], [Edge("e0", "start", "src"), Edge("o", "src", "out", ("Num", "Result"))]), signature: Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Result", PortValueType.Number, false)]));
+        var cases = new[]
+        {
+            ("an output the callee no longer declares", declaredMore, PortValueType.String, "declares no such output"),
+            ("an output of another type", declaredOtherType, PortValueType.Number, "declares"),
+        };
+
+        foreach (var (label, compiledAgainst, resultType, text) in cases)
+        {
+            var b = CalleeOf(B, Calling(D), [current]);
+            var c = CalleeOf(C, Calling(D), [compiledAgainst], Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Result", resultType, false)]));
+            var root = MachineCompiledWorkflow.CompileCalling(
+                Graph([StartNode(), Call("b", B), Call("c", C), Output()], [Edge("e0", "start", "b", ("Name", "Name")), Edge("e1", "start", "c", ("Name", "Name")), Edge("o", "b", "out", ("Result", "Result"))]),
+                Shapes(), Sig, [b, c, current]);
+
+            var refused = await Record.ExceptionAsync(() => root.LinkAsync(MachineLinkPhase.Start, null, CancellationToken.None));
+
+            var link = refused.Should().BeOfType<MachineLinkException>(label).Subject;
+            link.Message.Should().Contain(text, label).And.Contain(D.ToString(), label);
+            link.Callee.Should().Be(D, label);
+            link.Node!.ToString().Should().Contain("c", label);
+        }
     }
 
     [Fact]

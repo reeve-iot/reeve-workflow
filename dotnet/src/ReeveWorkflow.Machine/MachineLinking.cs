@@ -14,6 +14,8 @@ public static class MachineLinkRules
     public const string GateUnanswered = "machine-link-gate-unanswered";
 
     public const string CalleeUnavailable = "machine-link-callee-unavailable";
+
+    public const string StartChecksMissing = "machine-link-start-checks-missing";
 }
 
 [Experimental("RWMACHINE001")]
@@ -81,6 +83,8 @@ public interface ILinkGate
 [Experimental("RWMACHINE001")]
 public sealed record MachineLinkStartChecks(IWorkflowBlocks Blocks, WorkflowGraphExecutorOptions Options, DateTimeOffset Now);
 
+/// <summary>Asks the linker to link <see cref="WorkflowId"/> with what it calls. A <see cref="MachineLinkPhase.Start"/> request that carries a <see cref="Gate"/> must carry <see cref="StartChecks"/> too, so that the gate is asked last, only about a
+/// program that passes the start refusals; the linker refuses the request with <see cref="MachineLinkRules.StartChecksMissing"/> otherwise.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record MachineLinkRequest(
     WorkflowProgram Program, CompilationVerdict Verdict, Guid WorkflowId, Guid OwnerId, MachineCalleeRunPolicy RunPolicy,

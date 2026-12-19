@@ -19,7 +19,7 @@ public static class MachineLinker
         Guid WorkflowId, WorkflowProgram Program, CompilationVerdict Verdict, Guid OwnerId, MachineCalleeRunPolicy RunPolicy, List<MachineLinkCaller> Callers);
 
     /// <summary>Links the root program and everything it calls. The refusals, in the order they apply: a callee that is not available, a callee that sets a run policy of its own (<see cref="MachineLinkRules.CalleeRunPolicy"/>,
-    /// at <see cref="MachineLinkPhase.Start"/> only), what lowering refuses, and the gate (<see cref="MachineLinkPhase.Start"/> only, once per distinct callee, after everything else).</summary>
+    /// at <see cref="MachineLinkPhase.Start"/> only), what lowering refuses, the start refusals of <see cref="MachineLinkRequest.StartChecks"/> (<see cref="MachineLinkPhase.Start"/> only), and the gate (<see cref="MachineLinkPhase.Start"/> only, once per distinct callee, after everything else; a gate without start checks is refused with <see cref="MachineLinkRules.StartChecksMissing"/>).</summary>
     /// <exception cref="MachineLinkException">A link refusal; <see cref="MachineLinkException.Code"/> is one of <see cref="MachineLinkRules"/>.</exception>
     /// <exception cref="MachineLoweringException">A workflow holds a node the machine does not lower.</exception>
     public static async Task<MachineProgram> LinkAsync(MachineLinkRequest request, CancellationToken cancellationToken)
@@ -29,6 +29,9 @@ public static class MachineLinker
         ArgumentNullException.ThrowIfNull(request.Verdict);
         ArgumentNullException.ThrowIfNull(request.PinnedVersions);
         ArgumentNullException.ThrowIfNull(request.Callees);
+        if (request.Phase == MachineLinkPhase.Start && request.Gate is not null && request.StartChecks is null)
+            throw new MachineLinkException(MachineLinkRules.StartChecksMissing,
+                "A start link request that carries a gate must carry the start checks too, so that the gate is asked only about a program that passes the start refusals. Pass the block registry, the executor options and the start instant of the run.");
         var rootVersion = new MachineProgramVersion(request.WorkflowId, request.Verdict.WorkflowVersionId, request.Verdict.DefinitionDigest, request.Verdict.DependencyHash);
         var found = new Dictionary<Guid, Discovered>();
         var order = new List<Guid>();
@@ -50,6 +53,7 @@ public static class MachineLinker
                     var caller = new MachineLinkCaller(callerId, callerOwner, site);
                     if (found.TryGetValue(calleeId, out var known))
                     {
+                        RefuseChangedPorts(node, site, calleeId, known.Program, known.Verdict.WorkflowVersionId);
                         if (known.Callers.All(existing => existing.WorkflowId != callerId))
                             known.Callers.Add(caller);
                         continue;
@@ -57,12 +61,9 @@ public static class MachineLinker
 
                     if (calleeId == request.WorkflowId)
                     {
-                        if (!found.ContainsKey(calleeId))
-                        {
-                            found[calleeId] = new Discovered(calleeId, request.Program, request.Verdict, request.OwnerId, request.RunPolicy, [caller]);
-                            order.Add(calleeId);
-                        }
-
+                        RefuseChangedPorts(node, site, calleeId, request.Program, request.Verdict.WorkflowVersionId);
+                        found[calleeId] = new Discovered(calleeId, request.Program, request.Verdict, request.OwnerId, request.RunPolicy, [caller]);
+                        order.Add(calleeId);
                         continue;
                     }
 
@@ -78,7 +79,7 @@ public static class MachineLinker
                     if (!callee.Verdict.IsValid || callee.Program is null)
                         throw new MachineLinkException(MachineLinkRules.CalleeUnavailable,
                             $"The callee source answered workflow {calleeId} version {versionId} as not compiling. Fix the callee, or start the run again.", site, calleeId);
-                    RefuseChangedPorts(node, site, callee);
+                    RefuseChangedPorts(node, site, calleeId, callee.Program, versionId);
                     found[calleeId] = new Discovered(calleeId, callee.Program, callee.Verdict, callee.OwnerId, callee.RunPolicy, [caller]);
                     order.Add(calleeId);
                     if (visited.Add(calleeId))
@@ -126,14 +127,21 @@ public static class MachineLinker
                 $"Node '{site}' calls '{reference}', which is not a workflow id. Recompile the workflow; a compiled workflow always names its callee by id.", site);
     }
 
-    private static void RefuseChangedPorts(CompiledNode node, MachineNodePath site, MachineCallee callee)
+    private const string ErrorOutputName = "_error";
+
+    private static void RefuseChangedPorts(CompiledNode node, MachineNodePath site, Guid calleeId, WorkflowProgram program, Guid versionId)
     {
-        var root = callee.Program.Canvases.First(canvas => canvas.CanvasPath == CanvasPath.Root);
-        foreach (var (name, type) in root.OutputTypes)
+        var declared = program.Canvases.First(canvas => canvas.CanvasPath == CanvasPath.Root).OutputTypes;
+        foreach (var (name, called) in node.OutputTypes)
         {
-            if (node.OutputTypes.TryGetValue(name, out var called) && !string.Equals(called.Term.ToString(), type?.Term.ToString(), StringComparison.Ordinal))
+            if (name == ErrorOutputName)
+                continue;
+            if (!declared.TryGetValue(name, out var type))
                 throw new MachineLinkException(MachineLinkRules.CalleeUnavailable,
-                    $"Node '{site}' was compiled against output '{name}' of type {called.Term}, and the callee version {callee.Verdict.WorkflowVersionId} declares {type?.Term}. Recompile the workflow.", site);
+                    $"Node '{site}' was compiled against output '{name}' of workflow {calleeId}, and the callee version {versionId} declares no such output. Recompile the workflow.", site, calleeId);
+            if (!string.Equals(called.Term.ToString(), type?.Term.ToString(), StringComparison.Ordinal))
+                throw new MachineLinkException(MachineLinkRules.CalleeUnavailable,
+                    $"Node '{site}' was compiled against output '{name}' of type {called.Term} of workflow {calleeId}, and the callee version {versionId} declares {type?.Term}. Recompile the workflow.", site, calleeId);
         }
     }
 
