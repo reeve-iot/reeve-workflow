@@ -49,6 +49,23 @@ version number. Removing or renaming a public member is a major change.
   (a definition or ownership failure) inside Catch or Finally ends the run at once, where 1.x still runs Finally. `machine-try-layout-malformed` and `machine_image_handler_mismatch`
   refuse a program or image whose handlers do not hold together. The failure texts, limits and note of a node's error policy,
   the walk's texts and the TryCatch verdict are shared with `ReeveWorkflow.Core` (internal), which the 1.x walk and block call too.
+- `MachineLinker` links a root workflow and every workflow it calls into one `MachineProgram`: each distinct callee is lowered once
+  at the version the run's manifest pins, a SubWorkflow node becomes an evaluation leaf, a region (the call node's own timeout,
+  retry and error policy, with the 30 second default of a leaf) and a `MachineCall`, and each callee ends in one `MachineReturn`
+  shared by every call site. `Call` checks the call chain as 1.x does (a callee already on the chain, the root excluded, or the
+  eleventh level, fails the call node with the 1.x text under its policy), writes the arguments as the callee's parameters and
+  pushes a `RunImageCallFrame`; `Return` maps the callee's outputs to the call node's (Materialised, passthrough, output gate,
+  size cap), discards the callee's values and pops the frame. The evaluation leaf of a call runs `WorkflowStartArguments.Check` and
+  the host's start-argument validator. A callee leaf sees the callee's workflow id and owner, no trigger, and `NodeLogged.CallStackJson`
+  names the call chain; `CallEntered` opens each call. `ILinkGate` is asked once per distinct callee, after everything else that can
+  refuse, at start only, as is the refusal `subworkflow-callee-run-policy` of a callee that sets its own execution timeout or run
+  retry; a resumed run asks neither. Differences from 1.x, each named in the tests: a callee's state is read at link time
+  (`call-link-time-callee-state`), the host argument validator is not bounded by the call's timeout and runs once per call execution
+  (`call-host-argument-validator`), the callee's Debug lines are not written (`call-debug-lines`), a callee leaf sees the run's
+  execution id (`call-execution-id`), a callee block type that is not registered refuses the start (`call-block-not-found-at-start`).
+  `MachineLinkException` carries the code of a refusal; every new public type is experimental. `MachineBlockFacts` takes `IsStandardCall`,
+  The pure core is unchanged. In `ReeveWorkflow.Core` the call answer reading and the call chain rule
+  are shared with `SubWorkflowBlock`, with no change in behaviour.
 - `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions
   as plain JSON tagged `reeve.run-image/1`: identity (execution, workflow, root version and user) and program fingerprint, parameters and trigger envelope, clock,
   instruction pointer with loop and region frames and Try handlers, live values, skipped nodes, the pending start or wait

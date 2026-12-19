@@ -221,9 +221,17 @@ internal static class CallPrograms
         table["call: a callee that calls itself fails the call node under EmitError and goes on"] = Run(() => World(
             Root(Call("call", A)),
             CalleeOf(A, Graph(
-                [StartNode(), Call("s", A, Policy(NodeErrorPolicy.EmitError)), Lib("t", CountBlock.Id), Output()],
-                [Edge("e0", "start", "s", ("Name", "Name")), Edge("e1", "start", "t", ("Name", "In")), Edge("es", "s", "t"), Edge("o", "t", "out", ("Out", "Result"))]),
+                [StartNode(), Lib("pre", CountBlock.Id), Call("s", A, Policy(NodeErrorPolicy.EmitError)), Lib("t", CountBlock.Id), Output()],
+                [Edge("e0", "start", "pre", ("Name", "In")), Edge("ep", "pre", "s"), Edge("e1", "start", "t", ("Name", "In")), Edge("es", "s", "t"), Edge("o", "t", "out", ("Out", "Result"))]),
                 callsItself: true)));
+
+        table["call: an output of the callee cannot be built"] = Run(() => World(
+            Graph([StartNode(), Call("call", A, Policy(NodeErrorPolicy.EmitError)), Output()],
+                [Edge("e0", "start", "call", ("Name", "Name")), Edge("o", "call", "out", ("Missing", "Result"))]),
+            CalleeOf(A, Graph(
+                [StartNode(), Lib("src", SourceBlock.Id), Lib("pj", "ParseJson"), Output()],
+                [Edge("e0", "start", "src"), Edge("e1", "src", "pj", ("Doc", "Json")), ProjectionEdge("o1", "pj", "out", "Value", "Missing", "$.a[5]")]),
+                signature: Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Missing", PortValueType.String, false)]))));
 
         table["call: a callee that calls itself fails the call node under Skip"] = Run(() => World(
             Root(Call("call", A)),

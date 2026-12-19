@@ -84,7 +84,6 @@ internal sealed partial class MachineTransition
         var chain = Image.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Callee).ToList();
         if (SubWorkflowCallChain.Refusal(chain, call.Target.WorkflowId) is { } refused)
             throw new MachineRuleFailure(refused);
-        DiscardScope(call.Target.WorkflowId);
         var arguments = new Dictionary<string, object?>(ReadInputs(call.Node), StringComparer.Ordinal);
         arguments.Remove("WorkflowId");
         foreach (var input in call.Callee.InputNodes)
