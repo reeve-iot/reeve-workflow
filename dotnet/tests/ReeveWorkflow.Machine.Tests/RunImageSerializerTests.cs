@@ -428,34 +428,34 @@ public class RunImageSerializerTests
         refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
     }
 
-    public static TheoryData<string> MalformedRestartPoints() => new()
-    {
-        "loop without collected", "catch failed without error", "live value twice", "skipped twice", "handler twice", "frame twice",
-    };
-
-    [Theory]
-    [MemberData(nameof(MalformedRestartPoints))]
-    public void A_restart_point_is_checked_like_the_live_lists_and_refused_with_a_named_error_never_a_null_reference(string flaw)
+    public static TheoryData<string, RunImageRestartPoint> MalformedRestartPoints()
     {
         var node = RunImageNodePath.Of(MachineNodePath.Of("b"));
         var loop = new RunImageLoopFrame(node, 1, Json("0"), new Dictionary<string, IReadOnlyList<JsonElement>>());
         var handler = new RunImageHandler(node, RunImageHandlerPhase.Body, null, null);
         var value = RunImageLiveValue.Of(Path("a"), "Out", Json("\"x\""));
-        var point = flaw switch
+        return new()
         {
-            "loop without collected" => new RunImageRestartPoint(0, [loop with { Collected = null! }], [], [], []),
-            "catch failed without error" => new RunImageRestartPoint(0, [], [handler with { CatchResult = new RunImageCatchFailed(null!) }], [], []),
-            "live value twice" => new RunImageRestartPoint(0, [], [], [value, value], []),
-            "skipped twice" => new RunImageRestartPoint(0, [], [], [], [node, node]),
-            "handler twice" => new RunImageRestartPoint(0, [], [handler, handler], [], []),
-            "frame twice" => new RunImageRestartPoint(0, [loop, loop], [], [], []),
-            _ => new RunImageRestartPoint(0, [loop, loop], [], [], []),
+            { "loop without collected", new RunImageRestartPoint(0, [loop with { Collected = null! }], [], [], []) },
+            { "catch failed without error", new RunImageRestartPoint(0, [], [handler with { CatchResult = new RunImageCatchFailed(null!) }], [], []) },
+            { "live value twice", new RunImageRestartPoint(0, [], [], [value, value], []) },
+            { "skipped twice", new RunImageRestartPoint(0, [], [], [], [node, node]) },
+            { "handler twice", new RunImageRestartPoint(0, [], [handler, handler], [], []) },
+            { "frame twice", new RunImageRestartPoint(0, [loop, loop], [], [], []) },
+            { "null frame", new RunImageRestartPoint(0, [null!], [], [], []) },
+            { "null live value list", new RunImageRestartPoint(0, [], [], null!, []) },
         };
+    }
+
+    [Theory]
+    [MemberData(nameof(MalformedRestartPoints))]
+    public void A_restart_point_is_checked_like_the_live_lists_and_refused_with_a_named_error_never_a_null_reference(string flaw, RunImageRestartPoint point)
+    {
         var image = ImageOf(FixedProgram()) with { Restart = point, Run = RunImageRunPolicy.Once with { MaxAttempts = 2 } };
 
         var refused = () => RunImageSerializer.Serialize(image);
 
-        refused.Should().Throw<RunImageException>().Which.Code.Should().BeOneOf(RunImageRules.EntryRepeated, RunImageRules.FormatUnknown);
+        refused.Should().Throw<RunImageException>(flaw).Which.Code.Should().BeOneOf(RunImageRules.EntryRepeated, RunImageRules.FormatUnknown);
     }
 
     [Theory]

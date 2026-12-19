@@ -148,20 +148,20 @@ public sealed class MachineWaitReviewTests
     }
 
     [Fact]
-    public void A_check_failure_answered_after_the_wait_ran_out_is_refused_like_a_wake_is_and_an_outputs_failure_is_not()
+    public void A_failure_answered_after_the_wait_ran_out_is_applied_only_when_it_answers_the_timeout()
     {
         var world = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(30)));
         var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(30))), T);
 
-        var late = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x"), null, true), T.AddSeconds(31));
-        var inTime = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x"), null, true), T.AddSeconds(29));
-        var outputsLate = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x")), T.AddSeconds(31));
+        var late = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x")), T.AddSeconds(31));
+        var inTime = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x")), T.AddSeconds(29));
+        var answeringTimeout = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x"), null, true), T.AddSeconds(31));
 
         late.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitAlreadyTimedOut);
         inTime.Events.OfType<NodeFinished>().Should().ContainSingle();
-        outputsLate.Events.OfType<NodeFinished>().Should().ContainSingle();
+        answeringTimeout.Events.OfType<NodeFinished>().Should().ContainSingle();
     }
 
     [Fact]
@@ -219,7 +219,7 @@ public sealed class MachineWaitReviewTests
     private static readonly RunImageWaitRecheck RecheckSpec = new(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], null);
 
     [Fact]
-    public async Task A_helper_read_for_the_outputs_of_a_wake_fails_the_leaf_the_same_way_whether_it_gives_up_or_throws()
+    public async Task A_helper_read_for_the_outputs_of_a_wake_that_gives_up_fails_the_leaf_like_the_block_that_gives_up_and_one_that_throws_is_a_fault()
     {
         MachineLeafError ErrorOf(Exception failure)
         {
@@ -238,7 +238,8 @@ public sealed class MachineWaitReviewTests
         var gaveUp = ErrorOf(new OperationCanceledException("gave up"));
         var threw = ErrorOf(new InvalidOperationException("threw"));
 
-        (gaveUp.Code, gaveUp.ExceptionType, gaveUp.Retryable).Should().Be((threw.Code, threw.ExceptionType, threw.Retryable));
+        (gaveUp.Code, gaveUp.ExceptionType, gaveUp.Retryable, gaveUp.EscapesPolicy).Should().Be(("block-failed", "OperationCanceledException", false, false));
+        threw.Code.Should().Be(WorkflowErrorCodes.ExpressionRuntimeError);
     }
 
     [Fact]
@@ -336,16 +337,16 @@ public sealed class MachineWaitReviewTests
         var failed = answer.Should().BeOfType<LeafFailed>().Subject;
         var step = MachineCore.Apply(world.Program, world.Policy, image, failed, due);
 
-        failed.FromCheck.Should().BeFalse();
+        failed.AnswersTimeout.Should().BeTrue();
         step.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
         if (fault != TimeoutFault.CannotReadItsValue)
             step.Events.OfType<NodeFinished>().Single().Status.Should().Be(WorkflowExecutionStepStatus.Failed);
     }
 
     [Theory]
-    [InlineData(1, true)]
-    [InlineData(2, false)]
-    public async Task A_failure_of_the_check_says_so_and_a_failure_of_the_outputs_does_not(int failingRead, bool fromCheck)
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_failure_of_a_due_recheck_does_not_say_it_answers_the_timeout(int failingRead)
     {
         var helpers = new Helpers();
         var world = Rechecking(helpers);
@@ -356,7 +357,40 @@ public sealed class MachineWaitReviewTests
 
         var answer = await world.World.Runner.ResumeAsync(world.Program, image, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
 
-        answer.Should().BeOfType<LeafFailed>().Which.FromCheck.Should().Be(fromCheck);
+        answer.Should().BeOfType<LeafFailed>().Which.AnswersTimeout.Should().BeFalse();
+    }
+
+    private sealed class Answers(Func<ResolveResult> answer) : IExpressionNamespaceResolver
+    {
+        public string Namespace => "ctx";
+
+        public ResolveResult Resolve(string[] segments) => answer();
+    }
+
+    private sealed class AsBoolean : IExpressionNamespaceStaticCheck
+    {
+        public string Namespace => "ctx";
+
+        public NamespacePathCheckAnswer CheckWithKeyType(IReadOnlyList<string> segments) => new(NamespacePathCheck.Yes, "Boolean");
+    }
+
+    [Theory]
+    [InlineData("throws", "expr:${ctx.a} == true")]
+    [InlineData("null", "expr:${ctx.a}")]
+    public async Task A_condition_that_cannot_be_evaluated_fails_the_leaf_with_a_check_fault_that_does_not_answer_the_timeout(string how, string condition)
+    {
+        var space = new WorkflowExpressionNamespace("ctx", 1, new AsBoolean(), (_, _) => Task.FromResult<IExpressionNamespaceResolver>(
+            new Answers(() => how == "throws" ? throw new InvalidOperationException("the host cannot answer") : ResolveResult.Resolved(null))));
+        var world = WaitWorlds.Chain(
+            ["w"], _ => true, (plan, _) => plan.Recheck("w", TimeSpan.FromSeconds(10)), node => CoreWorld.Configure(node, ("Condition", condition)), namespaces: [space],
+            compilation: new ReeveWorkflow.Core.Compilation.CompilationOptions { NamespaceRegistrations = [space] });
+        var image = WaitingAtW(world, RecheckSpec);
+
+        var answer = await world.World.Runner.ResumeAsync(world.Program, image, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
+
+        var failed = answer.Should().BeOfType<LeafFailed>().Subject;
+        failed.AnswersTimeout.Should().BeFalse();
+        failed.Error.Code.Should().Be(WorkflowErrorCodes.ExpressionRuntimeError);
     }
 
     private sealed class GivesUp : IExpressionNamespaceResolver

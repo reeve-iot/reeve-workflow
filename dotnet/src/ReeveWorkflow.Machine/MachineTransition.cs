@@ -115,7 +115,7 @@ internal sealed partial class MachineTransition
                 {
                     if (failedWait.Spec is RunImageWaitSleep)
                         throw NotExpected(failed);
-                    if (failed.FromCheck)
+                    if (!failed.AnswersTimeout)
                         RefuseLate(leaf, failedWait);
                     EndWait(failedWait, now);
                     if (RestartsAtWake(failedWait))

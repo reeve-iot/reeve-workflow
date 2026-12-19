@@ -144,7 +144,8 @@ public sealed partial class MachineLeafRunner
         {
             if (limit is { } left && left <= TimeSpan.Zero)
                 return new WakeRanOut(started);
-            return await WakeAsync(program, image, waiting, scope, plugin, due, delivery, linked.Token).ConfigureAwait(false);
+            var answer = await WakeAsync(program, image, waiting, scope, plugin, due, delivery, linked.Token).ConfigureAwait(false);
+            return due == MachineDue.TimedOut && answer is LeafFailed failed ? failed with { AnswersTimeout = true } : answer;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -282,7 +283,7 @@ public sealed partial class MachineLeafRunner
             if (node.HelperPaths.Count > 0)
                 helperValues = await host.HelperResolver.ReadAsync(node.HelperPaths, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (Ordinary(ex, cancellationToken))
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             throw new WorkflowResumedFaultException(WorkflowErrorCodes.ExpressionRuntimeError, null,
                 $"Reading helper values for resumed node '{node.NodeId}' failed: {ex.Message}");
@@ -335,7 +336,7 @@ public sealed partial class MachineLeafRunner
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new CheckAnswer(null, new LeafFailed(FaultOf(
-                WorkflowErrorCodes.ExpressionRuntimeError, null, $"Reading helper values for the parked candidate failed: {ex.GetType().Name}: {ex.Message}"), null, true));
+                WorkflowErrorCodes.ExpressionRuntimeError, null, $"Reading helper values for the parked candidate failed: {ex.GetType().Name}: {ex.Message}")));
         }
 
         object? answer;
@@ -350,14 +351,14 @@ public sealed partial class MachineLeafRunner
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             var code = WorkflowFailureCoding.Of(ex);
-            return new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, code.Category, ex.Message), null, true));
+            return new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, code.Category, ex.Message)));
         }
 
         return answer switch
         {
             true => new CheckAnswer(new CheckResult(true, written), null),
             false => new CheckAnswer(new CheckResult(false, null), null),
-            _ => new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, null, "the condition answered no Boolean"), null, true)),
+            _ => new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, null, "the condition answered no Boolean"))),
         };
     }
 }
