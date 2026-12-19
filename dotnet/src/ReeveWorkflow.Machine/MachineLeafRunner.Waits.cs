@@ -76,7 +76,7 @@ public sealed partial class MachineLeafRunner
     private static List<string> SortedKeys(IEnumerable<string> keys) => [.. keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     /// <summary>Answers the input to apply for a wait that is due.</summary>
-    /// <exception cref="MachineStepException">The run is not waiting, waits on a durable sleep (which the core completes itself), or the block is no longer what the wait says.</exception>
+    /// <exception cref="MachineStepException">The run is not waiting, waits on a durable sleep (which the core completes itself), the block is no longer what the wait says, or <paramref name="due"/> is <see cref="MachineDue.TimedOut"/> for a wait that has no timeout or whose timeout has not come.</exception>
     public Task<MachineInput?> ResumeAsync(
         MachineProgram program, RunImage image, MachineDue due, IServiceProvider services, CancellationToken cancellationToken) =>
         ResumeCoreAsync(program, image, due, null, services, cancellationToken);
@@ -103,6 +103,14 @@ public sealed partial class MachineLeafRunner
         var leaf = program.LeafOf(nodePath) ?? throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The run image says it waits at '{nodePath}', which is not a leaf of the program.");
         var policy = PolicyFor(program);
         var started = host.Clock.GetUtcNow();
+        if (due == MachineDue.TimedOut)
+        {
+            if (RunImageWaitRules.TimeoutOf(waiting.Spec) is not { } runsOutAfter)
+                throw new MachineStepException(MachineRules.InputNotExpected, $"The wait at '{nodePath}' has no timeout, so it cannot have run out. Ask Decide what is due.");
+            if (started < waiting.Since + runsOutAfter)
+                throw new MachineStepException(MachineRules.WaitNotDue, $"The wait at '{nodePath}' has until {waiting.Since + runsOutAfter:O}, and it is {started:O}. Ask Decide when.");
+        }
+
         if (delivery is not null)
         {
             var keys = waiting.Spec switch

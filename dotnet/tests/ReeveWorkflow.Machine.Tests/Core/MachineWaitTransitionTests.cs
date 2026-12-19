@@ -191,6 +191,7 @@ public sealed class MachineWaitTransitionTests
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "x", "InvalidOperationException", null, false, false, true)), Start).Image;
         image.Clock.Attempt.Should().Be(2, "the first segment restarts at the start");
         image.Restart.Should().BeNull();
+        image = AttemptSteps.Begin(world.Program, world.Policy, image).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, a, new Dictionary<string, object?> { ["Out"] = "a" })), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), Start).Image;
@@ -205,10 +206,12 @@ public sealed class MachineWaitTransitionTests
 
         failed.Image.Clock.Attempt.Should().Be(3);
         failed.Image.Ending.Should().BeNull("the segment has a fresh budget of two attempts");
-        MachineCore.Decide(world.Program, world.Policy, failed.Image, wakes).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(b);
+        MachineCore.Decide(world.Program, world.Policy, failed.Image, wakes).Should().Be(new Advance(new RunRestarted()));
         failed.Image.LiveValues.Select(value => value.Node.ToMachine().NodeId).Should().Contain("w");
+        image = AttemptSteps.Begin(world.Program, world.Policy, failed.Image).Image;
+        MachineCore.Decide(world.Program, world.Policy, image, wakes).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(b);
 
-        image = MachineCore.Apply(world.Program, world.Policy, failed.Image, new LeafStarted(b), wakes).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(b), wakes).Image;
         var exhausted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "z", "InvalidOperationException", null, false, false, true)), wakes);
         exhausted.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
         exhausted.Image.Restart.Should().BeNull();
@@ -352,7 +355,7 @@ public sealed class MachineWaitTransitionTests
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), Start).Image;
         var first = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes), Start);
         var delayOfFirst = first.Events.OfType<RunFinished>().Single().NextAttemptNotBefore!.Value - Start;
-        image = first.Image;
+        image = AttemptSteps.Begin(world.Program, world.Policy, first.Image).Image;
         var resumed = Start.AddMinutes(1);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), resumed).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, a, new Dictionary<string, object?> { ["Out"] = "a" })), resumed).Image;

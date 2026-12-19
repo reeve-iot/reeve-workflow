@@ -81,6 +81,7 @@ public sealed class MachineWaitRunnerTests
     {
         var world = WaitWorlds.Trigger(TimeSpan.FromSeconds(60), "w");
         var image = Waiting(world, new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(60)));
+        world.Clock.Advance(TimeSpan.FromSeconds(60));
 
         var answer = await ResumeAsync(world, image, MachineDue.TimedOut);
 
@@ -144,7 +145,7 @@ public sealed class MachineWaitRunnerTests
             Pending = new RunImageWaiting(RunImageNodePath.Of(W), new RunImageWaitTrigger(["k"], null, null), Start, null, "{}"),
         };
 
-        var changed = () => ResumeAsync(world, image, MachineDue.TimedOut);
+        var changed = () => DeliverAsync(world, image, new MachineWakeDelivery("k"));
 
         (await changed.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.WaitBlockChanged);
     }

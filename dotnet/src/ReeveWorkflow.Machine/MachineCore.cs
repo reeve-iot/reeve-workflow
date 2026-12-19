@@ -15,8 +15,7 @@ public static class MachineCore
 {
     /// <summary>Begins a run: the image at its first leaf, and the events of its start.</summary>
     /// <exception cref="MachineStepException">A leaf's block is not in <paramref name="policy"/> (<see cref="MachineRules.BlockNotRegistered"/>), or a
-    /// node's timeout or retry delay cannot be applied (<see cref="MachineRules.ResilienceNotApplicable"/>), or a leaf's
-    /// block is a durable sleep (<see cref="MachineRules.DurableSleepNotLowered"/>).</exception>
+    /// node's timeout or retry delay cannot be applied (<see cref="MachineRules.ResilienceNotApplicable"/>).</exception>
     /// <exception cref="MachineStepException">A container's factory is not the one of the standard blocks (<see cref="MachineRules.ContainerFactoryNotStandard"/>).</exception>
     /// <exception cref="RunImageException">A parameter or the trigger has no canonical form.</exception>
     public static MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
@@ -41,7 +40,13 @@ public static class MachineCore
 
         if (image.Ending is { } ending)
             return new Finished(OutcomeOf(program, image, ending));
-        MachineTransition.CheckFrames(program, image);
+        MachineTransition.CheckFrames(program, policy, image);
+        if (image.Pending is RunImageRestarting)
+        {
+            var begins = image.Clock.AttemptNotBefore!.Value;
+            return now < begins ? new Wait(new RunImageWaitUntil(begins, 0), MachineWaitKind.Attempt, begins) : new Advance(new RunRestarted());
+        }
+
         var parked = RunImageWaitRules.IsParked(image.Pending);
         if (!parked && image.Clock.Deadline is { } deadline && now >= deadline)
             return new Advance(new RunDeadlineReached());

@@ -160,6 +160,69 @@ public sealed class MachineWaitCallTests
         MachineHistory.Log(calls[0].Events, 1).Should().Equal(MachineHistory.Log(Of(childRun)).Where(line => !ChildDebug.IsMatch(line)), "the callee's log");
     }
 
+    private static readonly WorkflowRetryPolicy ThreeAttempts = new() { MaxAttempts = 3, InitialDelayMs = 1000 };
+
+    private static IReadOnlyList<MachineDelivery> FaultAfterAnHour() =>
+        [new MachineDelivery(T.AddHours(1), "k", new Dictionary<string, object?> { ["data"] = "fault" })];
+
+    [Fact]
+    public async Task A_faulted_wake_inside_a_called_workflow_with_a_run_retry_resumes_from_every_cut_in_both_modes()
+    {
+        var scenario = new MachineScenario(
+            "call: a faulted wake inside a callee with a run retry",
+            () => CallWorld(null) is var world ? world.World.WithStart(world.Begin(retry: ThreeAttempts)).WithDeliveries(FaultAfterAnHour()) : throw new InvalidOperationException());
+
+        var pumped = await MachineHarness.CutAnywhereAsync(scenario);
+        var awaited = await MachineHarness.CutAnywhereAsync(new MachineScenario(scenario.Name, () => scenario.Create().WithLeafMode(MachineLeafMode.Awaited)));
+
+        pumped.Cuts.Should().BeGreaterThan(5);
+        awaited.Cuts.Should().Be(pumped.Cuts);
+    }
+
+    [Fact]
+    public async Task A_faulted_wake_inside_a_called_workflow_fails_the_call_on_every_attempt_as_the_real_engine_does_without_running_or_parking_the_callee_again()
+    {
+        var machineWorld = CallWorld(null);
+        var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin(retry: ThreeAttempts)).WithDeliveries(FaultAfterAnHour())).RunAsync();
+        var oneXWorld = CallWorld(null);
+        var engine = ParkEngineWorld.Create(oneXWorld.Root, oneXWorld.World.NewBlocks(), oneXWorld.World.Clock,
+            runRetryJson: System.Text.Json.JsonSerializer.Serialize(ThreeAttempts, CoreJson.Info<WorkflowRetryPolicy>(WorkflowGraphHelpers.JsonOptions)));
+        var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
+        await engine.PumpAsync(started);
+        await started;
+        var child = engine.Suspensions.Rows.Single(row => row.Kind == WorkflowSuspensionKind.WaitForTrigger).ExecutionLogId;
+        oneXWorld.World.Clock.Advance(TimeSpan.FromHours(1));
+        var waking = engine.WakeAsync(new ReeveWorkflow.Core.Hosting.WorkflowSuspensionWake
+        {
+            Reason = ReeveWorkflow.Core.Hosting.WorkflowSuspensionWakeReasons.Trigger, ExecutionLogId = child, Data = new Dictionary<string, object?> { ["data"] = "fault" },
+        });
+        await engine.PumpAsync(waking);
+        await waking;
+        var pass = engine.PassAsync();
+        await engine.PumpAsync(pass);
+        await pass;
+        var parentSegments = engine.Journal.DetailsOf(engine.Journal.Opened.Single(run => run.WorkflowId == oneXWorld.Root.WorkflowId).Id);
+        var childSegments = engine.Journal.DetailsOf(engine.Journal.Opened.Single(run => run.WorkflowId != oneXWorld.Root.WorkflowId).Id);
+        static MachineOneXAttempt Segment((IReadOnlyList<WorkflowExecutionLogEntry> Log, IReadOnlyList<WorkflowExecutionStep> Steps) segment) =>
+            new(1, [.. segment.Steps], [.. segment.Log], null, null);
+
+        driven.Outcome.Should().BeOfType<Failed>();
+        machineWorld.State.CallsOf("w").Should().Be(1, "the callee's block never runs again");
+        driven.Events.OfType<NodeWaiting>().Should().ContainSingle("the callee never parks again");
+        parentSegments.Should().HaveCount(4, "1.x parks the caller once and runs its resumed segment three times");
+        foreach (var attempt in new[] { 1, 2, 3 })
+        {
+            var (root, _) = MachineCallHistory.Project(driven.Events, attempt);
+            MachineHistory.Steps(root, attempt).Where(line => line.StartsWith("call|", StringComparison.Ordinal))
+                .Should().Equal(MachineHistory.Steps(Segment(parentSegments[attempt])), $"the caller's step on attempt {attempt}");
+            MachineHistory.Log(root, attempt).Where(line => line.StartsWith("call|", StringComparison.Ordinal))
+                .Should().Equal(MachineHistory.Log(Segment(parentSegments[attempt])), $"the caller's log on attempt {attempt}");
+        }
+
+        var (_, calls) = MachineCallHistory.Project(driven.Events, 1);
+        MachineHistory.Steps(calls[0].Events, 1).Should().Equal(MachineHistory.Steps(Segment(childSegments[^1])), "the callee's faulted step on the first attempt");
+    }
+
     [Fact]
     public async Task The_same_callee_that_works_40_seconds_after_the_wake_completes_on_1x_because_a_parked_child_has_no_call_window()
     {

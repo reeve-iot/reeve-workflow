@@ -98,6 +98,35 @@ public sealed class MachineWaitGapTests
     }
 
     [Fact]
+    public async Task On_the_real_engine_a_cancellation_while_a_wake_builds_its_outputs_leaves_the_row_taken_and_the_run_stranded()
+    {
+        var world = WaitWorlds.Trigger(null, "w");
+        var engine = ParkEngineWorld.Create(world.World.Root, world.World.World.NewBlocks(), world.Clock);
+        var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
+        await engine.PumpAsync(started);
+        await started;
+        var run = engine.Journal.Opened.Single();
+        world.Clock.Advance(TimeSpan.FromMinutes(1));
+
+        var waking = engine.WakeAsync(new ReeveWorkflow.Core.Hosting.WorkflowSuspensionWake
+        {
+            ExecutionLogId = run.Id, Reason = ReeveWorkflow.Core.Hosting.WorkflowSuspensionWakeReasons.Trigger,
+            Data = new Dictionary<string, object?> { ["data"] = "cancel" },
+        });
+        await engine.PumpAsync(waking);
+        var taken = await waking;
+        var pass = engine.PassAsync();
+        await engine.PumpAsync(pass);
+        await pass;
+
+        taken.Should().Be(0, "the waker reports the wake as not taken");
+        engine.Suspensions.Rows.Should().ContainSingle().Which.Should().Match<ParkSuspensions.Row>(
+            row => row.Status != ReeveWorkflow.Core.Model.WorkflowSuspensionStatus.Suspended && row.TakeCount == 1, "the row stays taken");
+        engine.Journal.Opened.Single().Status.Should().Be(ReeveWorkflow.Core.Model.WorkflowExecutionStatus.Running, engine.Describe());
+        engine.Journal.DetailsOf(run.Id).SelectMany(segment => segment.Steps).Should().ContainSingle("only the park was recorded; the node never finished");
+    }
+
+    [Fact]
     public async Task A_block_whose_resumed_outputs_give_up_or_fault_fails_the_node_and_a_cancelled_caller_is_obeyed()
     {
         var world = WaitWorlds.Trigger(null, "w");
@@ -129,6 +158,7 @@ public sealed class MachineWaitGapTests
         var triggerImage = await WaitingAsync(trigger);
         var recheckImage = await WaitingAsync(recheck);
         failing = true;
+        trigger.Clock.Advance(TimeSpan.FromSeconds(30));
 
         var timedOut = () => trigger.World.Runner.ResumeAsync(trigger.Program, triggerImage, MachineDue.TimedOut, trigger.World.Process.Services, CancellationToken.None);
         var again = await recheck.World.Runner.ResumeAsync(recheck.Program, recheckImage, MachineDue.RecheckDue, recheck.World.Process.Services, CancellationToken.None);

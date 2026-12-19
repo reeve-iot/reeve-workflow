@@ -244,6 +244,7 @@ public sealed record RunImageHandler(RunImageNodePath Node, RunImageHandlerPhase
 [JsonDerivedType(typeof(RunImageNotPending), "none")]
 [JsonDerivedType(typeof(RunImageStarted), "started")]
 [JsonDerivedType(typeof(RunImageWaiting), "waiting")]
+[JsonDerivedType(typeof(RunImageRestarting), "restarting")]
 public abstract record RunImagePending
 {
     private protected RunImagePending()
@@ -254,6 +255,11 @@ public abstract record RunImagePending
 /// <summary>Nothing begun: the instruction has not started.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageNotPending : RunImagePending;
+
+/// <summary>A failed attempt is followed by the attempt in <see cref="RunImage.Clock"/>, which begins at <see cref="RunImageClock.AttemptNotBefore"/>. Nothing of it has run:
+/// the instruction pointer, the frames, the handlers and the live values are where it begins, and no deadline is enforced before it does.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageRestarting : RunImagePending;
 
 /// <summary>The leaf at <see cref="Node"/> has started at <see cref="At"/> and has not reported an outcome.</summary>
 [Experimental("RWMACHINE001")]
@@ -301,7 +307,7 @@ public sealed record RunImageWaitSleep(DateTimeOffset Time, long DurationMs, str
 [Experimental("RWMACHINE001")]
 public sealed record RunImageWaitCheck(string Input);
 
-/// <summary>Where a run retry restarts after a wake: the settled position right after the woken node completed, or, when the wake
+/// <summary>Where a run retry restarts after a wake: the position right after the woken node completed, before anything after it ran, or, when the wake
 /// faulted, at the woken node with <see cref="Fault"/> to be applied again under the node's error policy.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageRestartPoint(
@@ -311,9 +317,10 @@ public sealed record RunImageRestartPoint(
     public RunImageRestartFault? Fault { get; init; }
 }
 
-/// <summary>The fault a wake built once. A restart applies it again under the node's error policy; the block does not run and the wait does not park again.</summary>
+/// <summary>The fault a wake built once, and the leaf's masked bound inputs as a canonical JSON object ("{}" when it had none). Every attempt of the segment applies it
+/// again under the node's error policy and records the node's step with those inputs; the block does not run and the wait does not park again.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageRestartFault(MachineLeafError Error);
+public sealed record RunImageRestartFault(MachineLeafError Error, string ObservedJson);
 
 /// <summary>What one leaf carries between its attempts: its retry attempt, the time it may not start before, its deadline, and when it first started.</summary>
 [Experimental("RWMACHINE001")]

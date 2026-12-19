@@ -80,11 +80,37 @@ internal sealed partial class MachineTransition
 
     private void WaitTimeOut(MachineLeaf leaf, WaitTimedOut timedOut)
     {
-        if (Image.Pending is not RunImageWaiting waiting || RunImageWaitRules.TimeoutOf(waiting.Spec) is not { } timeout)
+        if (Image.Pending is not RunImageWaiting waiting)
             throw NotExpected(timedOut);
+        RequireTimeoutDue(waiting, timedOut);
+        Woke(leaf, waiting, timedOut.Outputs, MachineWakeCause.Timeout);
+    }
+
+    private void RequireTimeoutDue(RunImageWaiting waiting, MachineInput input)
+    {
+        if (RunImageWaitRules.TimeoutOf(waiting.Spec) is not { } timeout)
+            throw NotExpected(input);
         if (now < waiting.Since + timeout)
             throw new MachineStepException(MachineRules.WaitNotDue, $"The wait has until {waiting.Since + timeout:O}. Apply its timeout then.");
-        Woke(leaf, waiting, timedOut.Outputs, MachineWakeCause.Timeout);
+    }
+
+    private void FaultWake(MachineLeaf leaf, RunImageWaiting waiting, LeafFailed failed)
+    {
+        if (waiting.Spec is RunImageWaitSleep)
+            throw NotExpected(failed);
+        if (!RunImageWaitRules.IsWakeFault(failed.Error))
+            throw new MachineStepException(MachineRules.InputNotExpected,
+                $"The wake of '{leaf.Node}' failed with an error the node would retry or that escapes its policy while the run may retry, which a wake's fault never is. Apply what the leaf runner answers.");
+        if (failed.AnswersTimeout)
+            RequireTimeoutDue(waiting, failed);
+        else
+            RefuseLate(leaf, waiting);
+        EndWait(waiting, now);
+        var observed = failed.ObservedInputs ?? ObservedOf(waiting.ObservedJson);
+        if (RestartsAtWake(waiting) && RunImageWaitRules.IsReplayedFault(failed.Error))
+            TakeRestartPoint(new RunImageRestartFault(failed.Error, ObservedJsonOf(observed)));
+        NoteRetryCountIgnored(leaf);
+        Fail(leaf, failed.Error, observed);
     }
 
     private void WaitRecheck()
@@ -124,13 +150,13 @@ internal sealed partial class MachineTransition
         var restartHere = RestartsAtWake(waiting);
         EndWait(waiting, now);
         events.Add(new NodeWoke(now, Attempt, Dyn(leaf.Node), cause));
-        Complete(leaf, outputs, ObservedOf(waiting), restartHere);
+        Complete(leaf, outputs, ObservedOf(waiting.ObservedJson), restartHere);
     }
 
     private void EndWait(RunImageWaiting waiting, DateTimeOffset instant)
     {
         if (RunImageWaitRules.IsParked(waiting))
-            Image = MachineWaitDeadlines.Rebase(program, policy, Image, instant);
+            Image = MachineWaitDeadlines.Rebase(program, policy, Image, instant) with { Noted = [] };
     }
 
     private bool TimeoutDue(RunImageWaiting waiting) =>
@@ -144,8 +170,8 @@ internal sealed partial class MachineTransition
             ? RunImageWaitRules.Canonical(json)
             : "{}";
 
-    private static IReadOnlyDictionary<string, object?>? ObservedOf(RunImageWaiting waiting) =>
-        waiting.ObservedJson == "{}"
+    private static IReadOnlyDictionary<string, object?>? ObservedOf(string observedJson) =>
+        observedJson == "{}"
             ? null
-            : RunImageWaitRules.ObjectOf(waiting.ObservedJson).ToDictionary(entry => entry.Key, entry => (object?)entry.Value);
+            : RunImageWaitRules.ObjectOf(observedJson).ToDictionary(entry => entry.Key, entry => (object?)entry.Value);
 }

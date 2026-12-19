@@ -118,6 +118,10 @@ public static class RunImageSerializer
             {
                 if (fault.Error is null || string.IsNullOrWhiteSpace(fault.Error.Code) || fault.Error.Message is null || string.IsNullOrWhiteSpace(fault.Error.ExceptionType))
                     Malformed("a restart point's fault holds no error or an error without its code, message or exception type");
+                if (!RunImageWaitRules.IsReplayedFault(fault.Error!))
+                    Malformed("a restart point's fault is retried by the node or escapes its error policy, which a wake's fault never does");
+                if (RunImageWaitRules.ObjectJson(fault.ObservedJson, "the restart fault's observed inputs") is { } observed)
+                    Malformed(observed);
             }
         }
 
@@ -145,6 +149,8 @@ public static class RunImageSerializer
             .Concat(image.LeafStates.Select(state => state.Node));
         if (image.Pending is RunImageStarted started)
             nodes = nodes.Append(started.Node);
+        if (image.Pending is RunImageRestarting && image.Clock.AttemptNotBefore is null)
+            Malformed("the run waits for its next attempt and holds no time it begins at");
         if (image.Pending is RunImageWaiting waiting)
         {
             if (waiting.Node is null || waiting.Spec is null || waiting.ObservedJson is null)
@@ -183,6 +189,7 @@ public static class RunImageSerializer
             Malformed($"the {what} list is null or holds a null entry");
     }
 
+    [DoesNotReturn]
     private static void Malformed(string reason) =>
         throw new RunImageException(RunImageRules.FormatUnknown,
             $"The run image does not hold together: {reason}. Discard it and start the run again.");

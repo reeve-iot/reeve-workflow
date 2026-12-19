@@ -475,7 +475,7 @@ public class RunImageSerializerTests
         refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
     }
 
-    private static RunImageRestartFault Fault() => new(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true));
+    private static RunImageRestartFault Fault() => new(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), """{"In":"x"}""");
 
     [Fact]
     public void A_restart_point_that_carries_a_fault_round_trips_with_it()
@@ -494,12 +494,22 @@ public class RunImageSerializerTests
     [Theory]
     [InlineData("no code")]
     [InlineData("no exception type")]
+    [InlineData("observed not an object")]
+    [InlineData("observed not canonical")]
+    [InlineData("retried by the node")]
+    [InlineData("escapes the policy")]
+    [InlineData("not retried by the run")]
     public void A_fault_of_a_restart_point_that_does_not_hold_together_is_refused_by_name(string flaw)
     {
         var fault = flaw switch
         {
             "no code" => Fault() with { Error = Fault().Error with { Code = " " } },
-            _ => Fault() with { Error = Fault().Error with { ExceptionType = "" } },
+            "no exception type" => Fault() with { Error = Fault().Error with { ExceptionType = "" } },
+            "observed not an object" => Fault() with { ObservedJson = "[1]" },
+            "observed not canonical" => Fault() with { ObservedJson = """{"b":1,"a":2}""" },
+            "retried by the node" => Fault() with { Error = Fault().Error with { Retryable = true } },
+            "escapes the policy" => Fault() with { Error = Fault().Error with { EscapesPolicy = true, RunRetryable = false } },
+            _ => Fault() with { Error = Fault().Error with { RunRetryable = false } },
         };
         var image = ImageOf(FixedProgram()) with
         {

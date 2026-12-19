@@ -71,18 +71,19 @@ internal static class WaitDifferential
         var attempt = new MachineOneXAttempt(
             1, [.. segments.SelectMany(segment => segment.Steps)], [.. segments.SelectMany(segment => segment.Log)], null, null);
         var steps = MachineHistory.Steps(attempt).ToList();
-        for (var index = 0; index + 1 < steps.Count; index++)
-        {
-            var fields = steps[index].Split('|');
-            if (fields[1] == WaitBlock.DefaultTypeId && steps[index + 1].Split('|') is var next && next[0] == fields[0] && next[2] == nameof(WorkflowExecutionStepStatus.Failed))
-            {
-                steps.RemoveAt(index);
-                index--;
-            }
-        }
-
-        return (Woken(steps), MachineHistory.Log(attempt));
+        return (Woken([.. steps.Where((step, index) => !IsParkOfAFaultedWake(steps, index))]), MachineHistory.Log(attempt));
     }
+
+    private static bool IsParkOfAFaultedWake(IReadOnlyList<string> steps, int index)
+    {
+        var fields = steps[index].Split('|');
+        if (fields[1] != WaitBlock.DefaultTypeId || fields[2] != nameof(WorkflowExecutionStepStatus.Succeeded) || fields[^1] != ParkOutputs)
+            return false;
+        var next = steps.Skip(index + 1).Select(step => step.Split('|')).FirstOrDefault(later => later[0] == fields[0]);
+        return next is not null && next[4] != "-";
+    }
+
+    private const string ParkOutputs = """{"outcome":"suspended"}""";
 
     public static (IReadOnlyList<string> Steps, IReadOnlyList<string> Log) MachineLines(WaitRuns runs) =>
         (Woken([.. Attempts(runs).SelectMany(attempt => MachineHistory.Steps(runs.Machine.Events, attempt))]), [.. Attempts(runs).SelectMany(attempt => MachineHistory.Log(runs.Machine.Events, attempt))]);
@@ -93,7 +94,7 @@ internal static class WaitDifferential
         [.. steps.Select(step =>
         {
             var fields = step.Split('|');
-            return fields.Length > 2 && fields[1] == WaitBlock.DefaultTypeId && fields[2] == nameof(WorkflowExecutionStepStatus.Succeeded)
+            return fields.Length > 4 && fields[1] == WaitBlock.DefaultTypeId && fields[2] == nameof(WorkflowExecutionStepStatus.Succeeded) && fields[4] == "-"
                 ? step[..step.LastIndexOf('|')] + "|<woken>"
                 : step;
         })];

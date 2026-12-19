@@ -14,6 +14,12 @@ internal static class RunImageWaitRules
 
     public static bool IsParked(RunImagePending pending) => pending is RunImageWaiting { Spec: not RunImageWaitSleep };
 
+    public static bool HoldsDeadlines(RunImagePending pending) => IsParked(pending) || pending is RunImageRestarting;
+
+    public static bool IsWakeFault(MachineLeafError error) => !error.Retryable && error.EscapesPolicy != error.RunRetryable;
+
+    public static bool IsReplayedFault(MachineLeafError error) => !error.Retryable && !error.EscapesPolicy && error.RunRetryable;
+
     public static RunImageCanonicalValues SleepOutputs(RunImageWaitSleep sleep)
     {
         var json = ObjectOf(sleep.OutputsJson);
@@ -94,7 +100,7 @@ internal static class RunImageWaitRules
         }
     }
 
-    private static string? ObjectJson(string? json, string what)
+    internal static string? ObjectJson(string? json, string what)
     {
         if (json is null)
             return $"{what} are missing";

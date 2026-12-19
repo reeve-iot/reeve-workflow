@@ -120,6 +120,10 @@ public sealed record RegionDeadlineReached(MachineNodePath Node) : MachineInput;
 [Experimental("RWMACHINE001")]
 public sealed record RegionRestarted(MachineNodePath Node) : MachineInput;
 
+/// <summary>The backoff before the run's next attempt is over, and the attempt begins.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunRestarted : MachineInput;
+
 /// <summary>The run's deadline has come.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunDeadlineReached : MachineInput;

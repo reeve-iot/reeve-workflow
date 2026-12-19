@@ -86,19 +86,25 @@ internal sealed partial class MachineTransition
                 End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null);
                 return;
             case RunDeadlineReached:
-                if (RunImageWaitRules.IsParked(Image.Pending) || Image.Clock.Deadline is not { } deadline || now < deadline)
-                    throw new MachineStepException(MachineRules.DeadlineNotDue, $"The run's deadline has not come at {now:O}. Apply it when it does.");
+                if (RunImageWaitRules.HoldsDeadlines(Image.Pending) || Image.Clock.Deadline is not { } deadline || now < deadline)
+                    throw new MachineStepException(MachineRules.DeadlineNotDue, $"The run's deadline has not come at {now:O}, or the run waits at a leaf that parked it or for its next attempt, when no deadline is enforced. Apply it when it is due.");
                 TimedOut();
                 return;
             case RegionDeadlineReached reached:
-                if (RunImageWaitRules.IsParked(Image.Pending))
-                    throw new MachineStepException(MachineRules.RegionDeadlineNotDue, $"The run waits at a leaf that parked it, and no region deadline is enforced while it does. Apply the wake first.");
+                if (RunImageWaitRules.HoldsDeadlines(Image.Pending))
+                    throw new MachineStepException(MachineRules.RegionDeadlineNotDue, $"The run waits at a leaf that parked it or for its next attempt, and no region deadline is enforced while it does. Apply the wake or begin the attempt first.");
                 RegionDeadline(reached.Node);
                 return;
             case RegionRestarted restarted:
                 RegionRestart(restarted.Node);
                 return;
+            case RunRestarted:
+                BeginAttempt(input);
+                return;
         }
+
+        if (Image.Pending is RunImageRestarting)
+            throw NotExpected(input);
 
         var leaf = CurrentLeaf();
         switch (input)
@@ -113,15 +119,7 @@ internal sealed partial class MachineTransition
             case LeafFailed failed:
                 if (Image.Pending is RunImageWaiting failedWait)
                 {
-                    if (failedWait.Spec is RunImageWaitSleep)
-                        throw NotExpected(failed);
-                    if (!failed.AnswersTimeout)
-                        RefuseLate(leaf, failedWait);
-                    EndWait(failedWait, now);
-                    var observed = failed.ObservedInputs ?? ObservedOf(failedWait);
-                    if (RestartsAtWake(failedWait))
-                        TakeRestartPoint(new RunImageRestartFault(failed.Error));
-                    Fail(leaf, failed.Error, observed);
+                    FaultWake(leaf, failedWait, failed);
                     break;
                 }
 
@@ -153,7 +151,7 @@ internal sealed partial class MachineTransition
         }
     }
 
-    private void CheckFrames() => CheckFrames(program, Image);
+    private void CheckFrames() => CheckFrames(program, policy, Image);
 
     private static void CheckLoopFrame(MachineProgram program, RunImageLoopFrame loop)
     {
@@ -186,27 +184,38 @@ internal sealed partial class MachineTransition
     private static RunImageException FramesRefused(string why) =>
         new(MachineRules.ImageFrameMismatch, $"{why} Apply inputs only to images the machine wrote.");
 
-    internal static void CheckFrames(MachineProgram program, RunImage image)
+    internal static void CheckFrames(MachineProgram program, MachineBlockPolicy policy, RunImage image)
     {
         CheckFramesOnly(program, image);
         CheckHandlers(program, image);
-        CheckWaiting(program, image);
+        CheckWaiting(program, policy, image);
     }
 
-    private static void CheckWaiting(MachineProgram program, RunImage image)
+    private static void CheckWaiting(MachineProgram program, MachineBlockPolicy policy, RunImage image)
     {
         if (image.Pending is RunImageWaiting waiting
             && (program.Instructions[image.Ip] is not MachineLeaf { Evaluates: false } leaf || leaf.Node != waiting.Node.ToMachine()))
             throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The run image says it waits at '{waiting.Node.ToMachine()}', and the instruction pointer is not at that leaf.");
+        if (image.Pending is RunImageRestarting
+            && (image.Clock.AttemptNotBefore is null || image.Clock.Attempt < 2 || image.Ip != (image.Restart?.Ip ?? 0) || image.LeafStates.Count > 0))
+            throw new MachineStepException(MachineRules.ImagePendingMismatch,
+                "The run image waits for its next attempt, and it names no attempt after the first, no time the attempt begins at, or a position or leaf state the attempt does not begin with.");
         if (image.Restart is { } restart)
         {
-            var point = image with { Ip = restart.Ip, Frames = restart.Frames, Handlers = restart.Handlers, LiveValues = restart.LiveValues, Skipped = restart.Skipped, Pending = new RunImageNotPending(), Restart = null };
+            var point = image with { Ip = restart.Ip, Frames = restart.Frames, Handlers = restart.Handlers, LiveValues = restart.LiveValues, Skipped = restart.Skipped, Pending = new RunImageRestarting(), Restart = null };
             CheckFramesOnly(program, point);
             CheckHandlers(program, point);
             RunImageValues.Verify(point, program);
             RunImageValues.CheckKnown(point, program);
-            if (restart.Fault is not null && program.Instructions[restart.Ip] is not MachineLeaf { Evaluates: false })
-                throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The restart point holds a fault, and its instruction pointer {restart.Ip} is not at a leaf that waits.");
+            if (restart.Fault is { } fault)
+            {
+                if (program.Instructions[restart.Ip] is not MachineLeaf { Evaluates: false } faulted
+                    || policy.Blocks.GetValueOrDefault(faulted.BlockTypeId) is not { WaitsByContract: true })
+                    throw new MachineStepException(MachineRules.RestartFaultInvalid, $"The restart point holds a fault, and its instruction pointer {restart.Ip} is not at a leaf whose block waits by contract.");
+                if (!RunImageWaitRules.IsReplayedFault(fault.Error))
+                    throw new MachineStepException(MachineRules.RestartFaultInvalid,
+                        "The restart point holds a fault that is retried by the node or escapes its error policy, which a wake's fault never does. Apply inputs only to images the machine wrote.");
+            }
         }
     }
 
@@ -288,7 +297,7 @@ internal sealed partial class MachineTransition
         $"A {input.GetType().Name} does not fit a run that is {Describe(Image)}. Ask Decide what to apply.");
 
     private static string Describe(RunImage image) => image.Ending is not null ? "over"
-        : image.Pending switch { RunImageStarted => "running a leaf", RunImageWaiting => "waiting", _ => "between leaves" };
+        : image.Pending switch { RunImageStarted => "running a leaf", RunImageWaiting => "waiting", RunImageRestarting => "waiting for its next attempt", _ => "between leaves" };
 
     private void RequireStarted(MachineLeaf leaf)
     {
@@ -323,17 +332,7 @@ internal sealed partial class MachineTransition
             case RunImageNotPending:
                 if (Image.Clock.AttemptNotBefore is { } attemptNotBefore && now < attemptNotBefore || state?.NotBefore is { } notBefore && now < notBefore)
                     throw new MachineStepException(MachineRules.LeafNotDue, $"The leaf '{leaf.Node}' may not start before its attempt or its retry backoff is over. Ask Decide when.");
-                if (resilience.RetryCountIgnored is { } ignored)
-                {
-                    var unused = WorkflowWalkTexts.RetryCountIgnored(leaf.BlockTypeId, ignored);
-                    var key = NotedKey(leaf, unused);
-                    if (!Image.Noted.Contains(key))
-                    {
-                        Log(leaf, LogEntryLevel.Warning, unused);
-                        Image = Image with { Noted = [.. Image.Noted, key] };
-                    }
-                }
-
+                NoteRetryCountIgnored(leaf);
                 state = (state ?? new RunImageLeafState(path, 0, null, null, now)) with { NotBefore = null };
                 break;
             case RunImageStarted started:
@@ -352,6 +351,18 @@ internal sealed partial class MachineTransition
         SetState(state with { Deadline = resilience.Timeout is { } timeout && !leaf.Evaluates ? now + timeout : null });
         Image = Image with { Pending = new RunImageStarted(path, now) };
         events.Add(new NodeStarted(now, Attempt, Dyn(leaf.Node), leaf.BlockTypeId, DisplayName(leaf), state.RetryAttempt, recovered));
+    }
+
+    private void NoteRetryCountIgnored(MachineLeaf leaf)
+    {
+        if (MachineResilience.Of(leaf, policy).RetryCountIgnored is not { } ignored)
+            return;
+        var unused = WorkflowWalkTexts.RetryCountIgnored(leaf.BlockTypeId, ignored);
+        var key = NotedKey(leaf, unused);
+        if (Image.Noted.Contains(key))
+            return;
+        Log(leaf, LogEntryLevel.Warning, unused);
+        Image = Image with { Noted = [.. Image.Noted, key] };
     }
 
     private DateTimeOffset StartedAtOf(MachineLeaf leaf) =>
@@ -498,13 +509,13 @@ internal sealed partial class MachineTransition
                 {
                     Skipped = [.. Image.Skipped.Select(skipped => skipped.ToMachine()).Union(subject.Downstream).Order().Select(RunImageNodePath.Of)],
                 };
-                AddStep(Finished(subject, WorkflowExecutionStepStatus.Skipped, startedAt, inputs, null, new MachineNodeError(message, stack, errorJson)));
+                events.Add(Finished(subject, WorkflowExecutionStepStatus.Skipped, startedAt, inputs, null, new MachineNodeError(message, stack, errorJson)));
                 Keep(subject.Path, new Dictionary<string, JsonElement>(), subject.ContinueAt);
                 break;
             default:
                 Leave(subject);
                 Log(subject, LogEntryLevel.Error, WorkflowNodeFailureRules.FailWorkflowLog(display, message));
-                AddStep(Finished(subject, WorkflowExecutionStepStatus.Failed, startedAt, inputs, null, new MachineNodeError(message, stack, errorJson)));
+                events.Add(Finished(subject, WorkflowExecutionStepStatus.Failed, startedAt, inputs, null, new MachineNodeError(message, stack, errorJson)));
                 FailEnclosing(subject, error);
                 break;
         }
@@ -538,15 +549,6 @@ internal sealed partial class MachineTransition
 
     private void Log(Subject subject, LogEntryLevel level, string message) =>
         events.Add(new NodeLogged(now, Attempt, Dyn(subject.Path), subject.BlockTypeId, level, message, IterationIndex, CallStackJson()));
-
-    private MachineNodePath? replayed;
-
-    private void AddStep(NodeFinished step)
-    {
-        if (replayed is { } node && Equals(step.Node, Dyn(node)))
-            return;
-        events.Add(step);
-    }
 
     private NodeFinished Finished(
         Subject subject, WorkflowExecutionStepStatus status, DateTimeOffset startedAt, IReadOnlyDictionary<string, object?>? inputs,
@@ -589,7 +591,7 @@ internal sealed partial class MachineTransition
             return;
         }
 
-        AddStep(Finished(subject, WorkflowExecutionStepStatus.Succeeded, startedAt, inputs, canonical.Json, new MachineNodeError(null, null, errorJson)));
+        events.Add(Finished(subject, WorkflowExecutionStepStatus.Succeeded, startedAt, inputs, canonical.Json, new MachineNodeError(null, null, errorJson)));
         Keep(subject.Path, canonical.Json, subject.ContinueAt);
     }
 
@@ -610,7 +612,7 @@ internal sealed partial class MachineTransition
             ["_error"] = WorkflowNodeFailureRules.ErrorObject(
                 message, subject.BlockTypeId, error.ExceptionType, subject.Path.NodeId, now, error.Code, error.Category),
         });
-        AddStep(Finished(subject, WorkflowExecutionStepStatus.Succeeded, startedAt, inputs, canonical.Json, new MachineNodeError(null, null, errorJson)));
+        events.Add(Finished(subject, WorkflowExecutionStepStatus.Succeeded, startedAt, inputs, canonical.Json, new MachineNodeError(null, null, errorJson)));
         Keep(subject.Path, canonical.Json, subject.ContinueAt);
     }
 
@@ -681,23 +683,24 @@ internal sealed partial class MachineTransition
             Skipped = from?.Skipped ?? [],
             LeafStates = [],
             Noted = [],
-            Pending = new RunImageNotPending(),
+            Pending = new RunImageRestarting(),
             Clock = Image.Clock with { Deadline = deadline, Attempt = Attempt + 1, AttemptNotBefore = notBefore },
         };
         events.Add(new RunStarted(now, Attempt, Image.ExecutionId, Image.WorkflowId, Image.RootVersionId, Image.Clock.StartedAt, deadline, notBefore));
-        if (from?.Fault is { } fault)
+    }
+
+    private void BeginAttempt(MachineInput input)
+    {
+        if (Image.Pending is not RunImageRestarting)
+            throw NotExpected(input);
+        if (Image.Clock.AttemptNotBefore is not { } notBefore || now < notBefore)
+            throw new MachineStepException(MachineRules.AttemptNotDue, $"The run's next attempt begins at {Image.Clock.AttemptNotBefore:O}, not at {now:O}. Ask Decide when.");
+        Image = Image with { Pending = new RunImageNotPending() };
+        if (Image.Restart?.Fault is { } fault)
         {
             var leaf = CurrentLeaf();
-            replayed = leaf.Node;
-            try
-            {
-                Fail(leaf, fault.Error, null);
-            }
-            finally
-            {
-                replayed = null;
-            }
-
+            NoteRetryCountIgnored(leaf);
+            Fail(leaf, fault.Error, ObservedOf(fault.ObservedJson));
             return;
         }
 
