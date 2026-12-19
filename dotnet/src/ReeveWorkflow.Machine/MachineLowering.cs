@@ -32,7 +32,9 @@ public static class MachineLowering
     /// <summary>Lowers <paramref name="program"/>, which compiled the workflow version <paramref name="version"/>.</summary>
     /// <exception cref="MachineLoweringException">The program holds a node the machine does not lower, or a configuration value
     /// with no JSON form (<see cref="MachineLoweringRules.ValueNotFingerprintable"/>).</exception>
-    public static MachineProgram Lower(WorkflowProgram program, MachineProgramVersion version)
+    public static MachineProgram Lower(WorkflowProgram program, MachineProgramVersion version) => Lower(program, version, null, Guid.Empty);
+
+    internal static MachineProgram Lower(WorkflowProgram program, MachineProgramVersion version, MachineLinkPlan? plan, Guid rootOwner)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(version);
@@ -42,7 +44,7 @@ public static class MachineLowering
         var root = program.Canvases.FirstOrDefault(canvas => canvas.CanvasPath == CanvasPath.Root)
             ?? throw new ArgumentException("The compiled program holds no root canvas.", nameof(program));
         var walk = CompiledWalk.Root(program);
-        var lowerer = new Lowerer();
+        var lowerer = new Lowerer(plan);
         var context = MachineCanvasContext.Root(root.Signature);
         lowerer.Canvas(walk, context, []);
 
@@ -52,8 +54,9 @@ public static class MachineLowering
         foreach (var output in outputNodes)
             lowerer.RefuseUnwritten(MachineNodePath.Of(output.NodeId), output, MachineReads.OfOutputs([output], context, inputIds));
         lowerer.Instructions.Add(new MachineEnd(outputNodes, endReads));
+        lowerer.CalleeBlocks();
 
-        return new MachineProgram([version], lowerer.Instructions, MachineLivenessAnalysis.Compute(lowerer.Instructions),
+        return new MachineProgram(plan is null ? [version] : [version, .. plan.Callees.Where(callee => callee.WorkflowId != version.WorkflowId).Select(callee => callee.Version)], lowerer.Instructions, MachineLivenessAnalysis.Compute(lowerer.Instructions),
             root.Nodes.FirstOrDefault(node => node.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId),
             root.Signature);
     }
@@ -64,9 +67,11 @@ public static class MachineLowering
     private static bool IsBoundary(CompiledNode node) =>
         node.Shape.BlockTypeId is WorkflowGraphHelpers.WorkflowInputBlockTypeId or WorkflowGraphHelpers.WorkflowOutputBlockTypeId;
 
-    private sealed class Lowerer
+    private sealed class Lowerer(MachineLinkPlan? plan)
     {
         private readonly HashSet<MachineNodePath> written = [];
+
+        private readonly List<(int Index, MachineNodePath Path, CompiledNode Node, Guid Callee)> calls = [];
 
         public List<MachineInstruction> Instructions { get; } = [];
 
@@ -76,7 +81,9 @@ public static class MachineLowering
             foreach (var nodeId in walk.Canvas.NodeOrder)
             {
                 var node = walk.Required(nodeId);
-                RefuseSubWorkflow(node, context);
+                var call = plan is not null && IsSubWorkflow(node);
+                if (!call)
+                    RefuseSubWorkflow(node, context);
                 if (IsBoundary(node))
                     continue;
                 if (node.NodeId.StartsWith('$'))
@@ -89,6 +96,13 @@ public static class MachineLowering
                 var reads = MachineReads.OfNode(node, context, inputIds);
                 RefuseUnwritten(path, node, reads);
                 var downstream = DownstreamOf(walk, node, context);
+                if (call)
+                {
+                    CallSite(node, path, reads, downstream, context);
+                    written.Add(path);
+                    continue;
+                }
+
                 if (node.SubCanvases.Count == 0 && node.Shape.SubCanvasNames.Count == 0)
                 {
                     Instructions.Add(new MachineLeaf(path, node, reads, context, downstream));
@@ -123,9 +137,71 @@ public static class MachineLowering
                 .Select(context.PathOf).Order()];
         }
 
+        private static bool IsSubWorkflow(CompiledNode node) =>
+            string.Equals(node.Shape.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase);
+
+        private void CallSite(
+            CompiledNode node, MachineNodePath path, IReadOnlyList<MachineValueKey> reads, IReadOnlyList<MachineNodePath> downstream,
+            MachineCanvasContext context)
+        {
+            var callee = MachineLinker.CalleeIdOf(node, path);
+            var evaluate = Instructions.Count;
+            Instructions.Add(null!);
+            written.Add(path.InputsOf());
+            var enter = Instructions.Count;
+            Instructions.Add(null!);
+            calls.Add((Instructions.Count, path, node, callee));
+            Instructions.Add(null!);
+            var exit = Instructions.Count;
+            Instructions.Add(new MachineRegionExit(path));
+            Close(node, path, reads, downstream, context, evaluate, enter, exit);
+        }
+
+        public void CalleeBlocks()
+        {
+            if (plan is null)
+                return;
+            var blocks = new Dictionary<Guid, (MachineCalleeBlock Block, int Entry, int Return)>();
+            foreach (var callee in plan.Callees)
+            {
+                var workflow = MachineNodePath.OfWorkflow(callee.WorkflowId);
+                var walk = CompiledWalk.Root(callee.Program);
+                var root = callee.Program.Canvases.First(canvas => canvas.CanvasPath == CanvasPath.Root);
+                var inputs = root.Nodes.Where(n => n.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId)
+                    .Select(n => workflow.Child(n.NodeId, MachineNodePath.CalleeBranch)).ToList();
+                if (inputs.Count == 0)
+                    inputs.Add(workflow.Child("$input", MachineNodePath.CalleeBranch));
+                foreach (var input in inputs)
+                    written.Add(input);
+                var context = new MachineCanvasContext(
+                    root.CanvasPath, workflow, MachineNodePath.CalleeBranch, inputs[0], root.Signature,
+                    new MachineCalleeScope(callee.WorkflowId, callee.Version.VersionId, callee.OwnerId));
+                var entry = Instructions.Count;
+                Canvas(walk, context, []);
+                var outputNodes = root.OutputNodeOrder.Select(walk.Required).ToList();
+                var inputIds = InputIds(root);
+                foreach (var output in outputNodes)
+                    RefuseUnwritten(workflow.Child(output.NodeId, MachineNodePath.CalleeBranch), output, MachineReads.OfOutputs([output], context, inputIds));
+                var block = new MachineCalleeBlock(
+                    workflow, new MachineCallTarget(callee.WorkflowId, callee.Version.VersionId, callee.OwnerId), root, inputs, outputNodes,
+                    MachineReads.OfOutputs(outputNodes, context, inputIds), context);
+                blocks[callee.WorkflowId] = (block, entry, Instructions.Count);
+                Instructions.Add(null!);
+            }
+
+            foreach (var (index, path, node, calleeId) in calls)
+            {
+                var (block, entry, _) = blocks[calleeId];
+                Instructions[index] = new MachineCall(path, node, block, entry);
+            }
+
+            foreach (var (calleeId, (block, _, returnIndex)) in blocks)
+                Instructions[returnIndex] = new MachineReturn(block, [.. calls.Where(call => call.Callee == calleeId).Select(call => call.Index + 1).Order()]);
+        }
+
         private static void RefuseSubWorkflow(CompiledNode node, MachineCanvasContext context)
         {
-            if (string.Equals(node.Shape.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase)
+            if (IsSubWorkflow(node)
                 || node.Shape.RunsWorkflowFrom is not null)
             {
                 throw new MachineLoweringException(MachineLoweringRules.SubWorkflowNotLinked, context.PathOf(node.NodeId),
@@ -259,7 +335,7 @@ public static class MachineLowering
                 inputs.Add(path.Child("$input", branch));
             var bodyContext = new MachineCanvasContext(
                 child.Canvas.CanvasPath, path, branch, inputs[0],
-                InlineSubCanvasExecutor.BodyParameterSignature(child.Canvas.Signature, node.Passthrough));
+                InlineSubCanvasExecutor.BodyParameterSignature(child.Canvas.Signature, node.Passthrough), context.Callee);
             foreach (var input in inputs)
                 written.Add(input);
             var outputNodes = child.Canvas.OutputNodeOrder.Select(child.Required).ToList();

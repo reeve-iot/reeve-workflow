@@ -25,6 +25,8 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
     private readonly IReadOnlyList<(MachineNodePath Path, bool Loop)>[] frames;
     private readonly IReadOnlyList<MachineTrySpan> trySpans;
     private readonly Dictionary<MachineNodePath, MachineTrySpan> tryByNode;
+    private readonly Dictionary<MachineNodePath, int> callIndexes = [];
+    private readonly IReadOnlyList<(Guid? Workflow, int Start, int End)> blocks;
 
     internal MachineProgram(
         IReadOnlyList<MachineProgramVersion> versions, IReadOnlyList<MachineInstruction> instructions,
@@ -66,6 +68,7 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
             frames[index] = chain;
         }
 
+        blocks = MachineCallLayout.Of(instructions, callIndexes);
         trySpans = MachineTryLayout.Of(instructions);
         tryByNode = trySpans.ToDictionary(span => span.Node);
 
@@ -109,6 +112,15 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
 
     internal MachineTrySpan TryOf(MachineNodePath node) =>
         tryByNode.TryGetValue(node, out var span) ? span : throw new RunImageException(MachineRules.ImageHandlerMismatch, $"The program has no try of '{node}'. Apply inputs only to images the machine wrote.");
+
+    internal bool IsCall(MachineNodePath node) => callIndexes.ContainsKey(node);
+
+    internal MachineCall CallOf(MachineNodePath node) => (MachineCall)Instructions[callIndexes[node]];
+
+    internal Guid? WorkflowAt(int ip) => blocks.First(block => ip >= block.Start && ip <= block.End).Workflow;
+
+    internal MachineCallTarget? TargetOf(Guid workflowId) =>
+        Instructions.OfType<MachineReturn>().FirstOrDefault(ret => ret.Callee.Target.WorkflowId == workflowId)?.Callee.Target;
 
     internal IReadOnlyList<MachineTrySpan> HandlersAt(int ip) => [.. trySpans.Where(span => span.Contains(ip)).OrderBy(span => span.Enter)];
 

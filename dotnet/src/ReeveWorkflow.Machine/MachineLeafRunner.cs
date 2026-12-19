@@ -3,7 +3,10 @@ using Microsoft.Extensions.Logging;
 using Polly.Timeout;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Expressions;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine;
 
@@ -79,6 +82,13 @@ public sealed class MachineLeafRunner
 
         if (scope.Leaf.Evaluates)
         {
+            if (scope.Leaf.IsCall)
+            {
+                var refused = await RefuseArgumentsAsync(program, image, scope.Leaf, inputs.Bound, services, cancellationToken).ConfigureAwait(false);
+                if (refused is not null)
+                    return new LeafFailed(ErrorOf(refused, retryable: false), observed);
+            }
+
             try
             {
                 return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node.InputsOf(), inputs.Bound), observed);
@@ -131,6 +141,50 @@ public sealed class MachineLeafRunner
         {
             return new LeafFailed(ErrorOf(ex, retryable: false), observed);
         }
+    }
+
+    private const string StartUnanswered = "Whether this workflow may start could not be answered.";
+
+    private static async Task<Exception?> RefuseArgumentsAsync(
+        MachineProgram program, RunImage image, MachineLeaf leaf, IReadOnlyDictionary<string, object?> bound, IServiceProvider services,
+        CancellationToken cancellationToken)
+    {
+        var call = program.CallOf(leaf.Node);
+        var chain = image.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Callee).ToList();
+        if (SubWorkflowCallChain.Refusal(chain, call.Target.WorkflowId) is not null)
+            return null;
+        var vocabulary = ExpressionNamespaceValues.VocabularyOf(services) ?? WorkflowTypeVocabulary.Builtin;
+        var arguments = bound.Where(entry => entry.Key != "WorkflowId").ToDictionary(entry => entry.Key, entry => entry.Value);
+        var read = WorkflowStartArguments.Check(call.Callee.Canvas.Signature, arguments, vocabulary);
+        var findings = new List<WorkflowValidationFinding>(read.Findings);
+        if (findings.Count == 0 && read.HostArguments.Count > 0 && services.GetService(typeof(IWorkflowStartArgumentValidator)) is IWorkflowStartArgumentValidator validator)
+        {
+            var asked = new WorkflowStartArgumentsRequest(
+                new WorkflowStartRequest(call.Target.WorkflowId, call.Target.VersionId, WorkflowStartKind.SubWorkflow)
+                {
+                    ParentExecutionId = image.ExecutionId,
+                    CallDepth = chain.Count + 1,
+                }, read.HostArguments);
+            try
+            {
+                var answer = await validator.ValidateAsync(asked, cancellationToken).ConfigureAwait(false);
+                if (answer is null)
+                    return new WorkflowStartRefusedException(call.Target.WorkflowId, WorkflowStartRefusalCodes.AdmissionFaulted, StartUnanswered);
+                findings.AddRange(answer);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception fault)
+            {
+                return new WorkflowStartRefusedException(call.Target.WorkflowId, WorkflowStartRefusalCodes.AdmissionFaulted, StartUnanswered, fault);
+            }
+        }
+
+        return findings.Count == 0
+            ? null
+            : new WorkflowStartFindingsException(call.Target.WorkflowId, call.Target.VersionId, WorkflowFailureReasons.StartArgumentsInvalid, findings);
     }
 
     private static MachineLeafError ErrorOf(Exception ex, bool retryable, bool escapes = false) => MachineErrors.Of(ex, retryable, escapes);

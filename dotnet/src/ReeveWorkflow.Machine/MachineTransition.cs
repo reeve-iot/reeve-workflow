@@ -121,12 +121,12 @@ internal sealed partial class MachineTransition
                 if (Image.Frames.Count > 0)
                     throw new MachineStepException(MachineRules.WaitInRegion, $"The leaf '{leaf.Node}' sits inside a container and asked to wait, which the machine cannot hold yet. Run this workflow with the 1.x executor.");
                 Image = Image with { Pending = new RunImageWaiting(waits.Spec, now) };
-                events.Add(new NodeWaiting(now, Attempt, leaf.Node, waits.Spec));
+                events.Add(new NodeWaiting(now, Attempt, Dyn(leaf.Node), waits.Spec));
                 break;
             case Woken woken:
                 if (Image.Pending is not RunImageWaiting)
                     throw NotExpected(input);
-                events.Add(new NodeWoke(now, Attempt, leaf.Node));
+                events.Add(new NodeWoke(now, Attempt, Dyn(leaf.Node)));
                 Complete(leaf, woken.Outputs, null);
                 break;
             case WaitTimedOut:
@@ -180,11 +180,44 @@ internal sealed partial class MachineTransition
     {
         if (image.Ip < 0 || image.Ip >= program.Instructions.Count)
             throw new RunImageException(RunImageRules.IpOutsideProgram, $"The run image is at instruction {image.Ip}, and the program has {program.Instructions.Count}. Discard the image and start the run again.");
-        var expected = program.FramesAt(image.Ip);
         var actual = image.Frames;
-        if (expected.Count != actual.Count
-            || expected.Where((frame, index) => actual[index].Node.ToMachine() != frame.Path || (actual[index] is RunImageLoopFrame) != frame.Loop).Any())
-            throw FramesRefused($"The frames of the run image are not the containers around instruction {image.Ip}.");
+        var segments = new List<(int At, List<RunImageFrame> Frames)>();
+        var current = new List<RunImageFrame>();
+        var calls = new List<RunImageCallFrame>();
+        foreach (var frame in actual)
+        {
+            if (frame is RunImageCallFrame call)
+            {
+                if (call.Return < 1 || call.Return >= program.Instructions.Count || program.Instructions[call.Return - 1] is not MachineCall site
+                    || site.Node != call.Node.ToMachine() || site.Target.WorkflowId != call.Callee || program.Instructions[call.Return] is not MachineRegionExit)
+                    throw FramesRefused($"The call frame of '{call.Node.ToMachine()}' does not return to the call it names.");
+                if (calls.Any(other => other.Callee == call.Callee))
+                    throw FramesRefused($"The call frames hold workflow {call.Callee} twice, which a run never calls from itself.");
+                segments.Add((call.Return - 1, current));
+                calls.Add(call);
+                current = [];
+            }
+            else
+            {
+                current.Add(frame);
+            }
+        }
+
+        if (calls.Count > WorkflowRunAdmission.MaxWorkflowCallDepth)
+            throw FramesRefused($"The call frames are {calls.Count} deep, and a run calls at most {WorkflowRunAdmission.MaxWorkflowCallDepth} levels.");
+        segments.Add((image.Ip, current));
+        for (var segment = 0; segment < segments.Count; segment++)
+        {
+            var (at, frames) = segments[segment];
+            var owner = segment == 0 ? (Guid?)null : calls[segment - 1].Callee;
+            if (program.WorkflowAt(at) != owner)
+                throw FramesRefused($"Instruction {at} does not belong to the workflow the call frames say the run is in.");
+            var expected = program.FramesAt(at);
+            if (expected.Count != frames.Count
+                || expected.Where((frame, index) => frames[index].Node.ToMachine() != frame.Path || (frames[index] is RunImageLoopFrame) != frame.Loop).Any())
+                throw FramesRefused($"The frames of the run image are not the containers around instruction {at}.");
+        }
+
         for (var index = 0; index < actual.Count; index++)
         {
             switch (actual[index])
@@ -241,7 +274,7 @@ internal sealed partial class MachineTransition
     private int? IterationIndex => Image.Frames.OfType<RunImageLoopFrame>().LastOrDefault()?.Index;
 
     private void Log(MachineLeaf leaf, LogEntryLevel level, string message) =>
-        events.Add(new NodeLogged(now, Attempt, leaf.Node, leaf.BlockTypeId, level, message, IterationIndex));
+        events.Add(new NodeLogged(now, Attempt, Dyn(leaf.Node), leaf.BlockTypeId, level, message, IterationIndex, CallStackJson()));
 
     private void BeginLeaf(MachineLeaf leaf, MachineNodePath node)
     {
@@ -259,7 +292,7 @@ internal sealed partial class MachineTransition
                 if (resilience.RetryCountIgnored is { } ignored)
                 {
                     var unused = WorkflowWalkTexts.RetryCountIgnored(leaf.BlockTypeId, ignored);
-                    var key = $"{leaf.Node.NodeId}\0{unused}";
+                    var key = NotedKey(leaf, unused);
                     if (!Image.Noted.Contains(key))
                     {
                         Log(leaf, LogEntryLevel.Warning, unused);
@@ -284,7 +317,7 @@ internal sealed partial class MachineTransition
 
         SetState(state with { Deadline = resilience.Timeout is { } timeout && !leaf.Evaluates ? now + timeout : null });
         Image = Image with { Pending = new RunImageStarted(path, now) };
-        events.Add(new NodeStarted(now, Attempt, leaf.Node, leaf.BlockTypeId, DisplayName(leaf), state.RetryAttempt, recovered));
+        events.Add(new NodeStarted(now, Attempt, Dyn(leaf.Node), leaf.BlockTypeId, DisplayName(leaf), state.RetryAttempt, recovered));
     }
 
     private DateTimeOffset StartedAtOf(MachineLeaf leaf) =>
@@ -306,7 +339,7 @@ internal sealed partial class MachineTransition
         }
 
         var startedAt = StartedAtOf(leaf);
-        events.Add(new NodeFinished(now, Attempt, leaf.Node, leaf.BlockTypeId, WorkflowExecutionStepStatus.Succeeded, startedAt, now,
+        events.Add(new NodeFinished(now, Attempt, Dyn(leaf.Node), leaf.BlockTypeId, WorkflowExecutionStepStatus.Succeeded, startedAt, now,
             Milliseconds(startedAt), inputs, outputs.Json, null));
         Keep(leaf.Node, outputs.Json, leaf.ContinueAt);
     }
@@ -409,7 +442,7 @@ internal sealed partial class MachineTransition
         var message = WorkflowNodeFailureRules.CutMessage(error.Message);
         var stack = WorkflowNodeFailureRules.CutStackTrace(error.StackTrace);
         var errorJson = JsonSerializer.Serialize(
-            WorkflowNodeFailureRules.ErrorNote(error.ExceptionType, message, subject.BlockTypeId, subject.Path.NodeId, config.Policy, Image.Handlers.Count > 0, now),
+            WorkflowNodeFailureRules.ErrorNote(error.ExceptionType, message, subject.BlockTypeId, subject.Path.NodeId, config.Policy, Image.Handlers.Count > HandlerBase(), now),
             CoreJson.Info<WorkflowNodeErrorNote>());
         var display = subject.DisplayName;
         switch (config.Policy)
@@ -466,12 +499,12 @@ internal sealed partial class MachineTransition
     }
 
     private void Log(Subject subject, LogEntryLevel level, string message) =>
-        events.Add(new NodeLogged(now, Attempt, subject.Path, subject.BlockTypeId, level, message, IterationIndex));
+        events.Add(new NodeLogged(now, Attempt, Dyn(subject.Path), subject.BlockTypeId, level, message, IterationIndex, CallStackJson()));
 
     private NodeFinished Finished(
         Subject subject, WorkflowExecutionStepStatus status, DateTimeOffset startedAt, IReadOnlyDictionary<string, object?>? inputs,
         IReadOnlyDictionary<string, JsonElement>? outputs, MachineNodeError? error) =>
-        new(now, Attempt, subject.Path, subject.BlockTypeId, status, startedAt, now, Milliseconds(startedAt), inputs, outputs, error);
+        new(now, Attempt, Dyn(subject.Path), subject.BlockTypeId, status, startedAt, now, Milliseconds(startedAt), inputs, outputs, error);
 
     private static MachineFailure FailureOf(MachineNodePath node, string blockTypeId, MachineLeafError error) =>
         new(error.Code, error.Category, error.Message, node.NodeId, blockTypeId, error.ExceptionType);

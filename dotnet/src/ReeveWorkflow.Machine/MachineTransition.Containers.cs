@@ -35,14 +35,12 @@ internal sealed partial class MachineTransition
 
     private void PopThrough(RunImageRegionFrame frame)
     {
-        var index = Image.Frames.ToList().IndexOf(frame);
-        Image = Image with { Frames = [.. Image.Frames.Take(index)] };
+        DropFrames(Image.Frames.ToList().IndexOf(frame));
     }
 
     private void PopAbove(RunImageFrame frame)
     {
-        var index = Image.Frames.ToList().IndexOf(frame);
-        Image = Image with { Frames = [.. Image.Frames.Take(index + 1)] };
+        DropFrames(Image.Frames.ToList().IndexOf(frame) + 1);
     }
 
     private void ReplaceFrame(RunImageFrame old, RunImageFrame replacement) =>
@@ -252,6 +250,12 @@ internal sealed partial class MachineTransition
             case MachineTryEnter tryEnter:
                 EnterTry(tryEnter);
                 return true;
+            case MachineCall call:
+                EnterCall(call);
+                return true;
+            case MachineReturn ret:
+                ReturnFromCall(ret);
+                return true;
             case MachineTryExit tryExit:
                 ExitTry(tryExit);
                 return true;
@@ -287,7 +291,7 @@ internal sealed partial class MachineTransition
         var inputs = ReadInputs(exit.Node);
         var outputs = Image.LiveValues.Where(value => value.Node.ToMachine() == exit.Node).ToDictionary(value => value.Output, value => value.Value);
         events.Add(new NodeFinished(
-            now, Attempt, exit.Node, evaluation.BlockTypeId, WorkflowExecutionStepStatus.Succeeded, frame.StartedAt, now, Milliseconds(frame.StartedAt),
+            now, Attempt, Dyn(exit.Node), evaluation.BlockTypeId, WorkflowExecutionStepStatus.Succeeded, frame.StartedAt, now, Milliseconds(frame.StartedAt),
             inputs, outputs, null));
         ClearBodyScope(exit.Node);
         PopThrough(frame);

@@ -82,6 +82,21 @@ public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<M
 
     internal const string InputsId = "$inputs";
 
+    internal const string CalleeBranch = "callee";
+
+    internal const string WorkflowPrefix = "$wf:";
+
+    internal static MachineNodePath OfWorkflow(Guid workflowId) =>
+        new([new MachineNodeSegment(WorkflowPrefix + workflowId.ToString("N"), null)]);
+
+    internal Guid? CalleeId => segments[0].Branch is null && segments[0].NodeId.StartsWith(WorkflowPrefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(segments[0].NodeId.AsSpan(WorkflowPrefix.Length), "N", out var id)
+            ? id
+            : null;
+
+    internal MachineNodePath WithSite(MachineNodePath site) => new([.. site.segments, .. segments.Skip(1)]);
+
+
     internal MachineNodePath InputsOf() => new([.. segments, new MachineNodeSegment(InputsId, null)]);
 
     internal MachineNodePath ResultOf(MachineTryPart part) => new([.. segments, new MachineNodeSegment("$result." + part, null)]);

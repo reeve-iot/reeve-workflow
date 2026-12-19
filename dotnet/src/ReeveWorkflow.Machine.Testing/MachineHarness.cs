@@ -285,6 +285,7 @@ public static class MachineHarness
         RunStarted started => started with { At = started.At + by, Deadline = started.Deadline + by, NotBefore = started.NotBefore + by },
         NodeStarted started => started with { At = started.At + by },
         NodeLogged logged => logged with { At = logged.At + by },
+        CallEntered entered => entered with { At = entered.At + by },
         NodeWaiting waiting => waiting with { At = waiting.At + by },
         NodeWoke woke => woke with { At = woke.At + by },
         NodeFinished finished => finished with

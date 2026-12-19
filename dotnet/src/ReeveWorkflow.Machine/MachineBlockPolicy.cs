@@ -7,9 +7,10 @@ namespace ReeveWorkflow.Machine;
 /// <param name="DisplayName">What the block is called in history.</param>
 /// <param name="IsIdempotent">Whether the block may run again after a crash in the middle of it.</param>
 /// <param name="IsStandard">Whether the factory is the one of the standard blocks package, which the machine requires of a container it lowers by block type id.</param>
+/// <param name="IsStandardCall">Whether the factory is the standard SubWorkflow factory or derives from it, which the machine links by block type id; a derived factory's authorization is replaced by the link gate.</param>
 /// <param name="IsDurableSleep">Whether the host lists the block among the durable sleeps (<see cref="WorkflowGraphExecutorOptions.DurableSleepBlockTypeIds"/>), which the machine does not lower yet. A listed block is refused at start even on a host that has no sleep runner, where 1.x would run it inline.</param>
 [Experimental("RWMACHINE001")]
-public sealed record MachineBlockFacts(string DisplayName, bool IsIdempotent, bool IsDurableSleep, bool IsStandard);
+public sealed record MachineBlockFacts(string DisplayName, bool IsIdempotent, bool IsDurableSleep, bool IsStandard, bool IsStandardCall = false);
 
 /// <summary>The host facts the pure core reads: the ceiling a container runs under when its node names none, the cap on what a node may output, whether a node that says nothing about retries retries only idempotent blocks, and
 /// what each block type of the program is called and whether it is idempotent. Plain data.</summary>
@@ -30,13 +31,26 @@ public sealed record MachineBlockPolicy(
             if (!facts.ContainsKey(leaf.BlockTypeId) && blocks.Find(leaf.BlockTypeId) is { } factory)
                 facts[leaf.BlockTypeId] = new MachineBlockFacts(
                     factory.DisplayName, factory.IsIdempotent, options.DurableSleepBlockTypeIds.Contains(leaf.BlockTypeId),
-                    string.Equals(factory.GetType().Assembly.GetName().Name, StandardBlocksAssembly, StringComparison.Ordinal));
+                    string.Equals(factory.GetType().Assembly.GetName().Name, StandardBlocksAssembly, StringComparison.Ordinal), DerivesFromStandardCall(factory.GetType()));
         }
 
         return new MachineBlockPolicy(options.RetryOnlyIdempotentBlocks, facts, options.DefaultContainerTimeoutSeconds, options.MaxNodeOutputBytes);
     }
 
     private const string StandardBlocksAssembly = "ReeveWorkflow.Blocks";
+
+    private const string StandardCallFactory = "ReeveWorkflow.Blocks.SubWorkflowBlockFactory";
+
+    private static bool DerivesFromStandardCall(Type? type)
+    {
+        for (; type is not null; type = type.BaseType)
+        {
+            if (string.Equals(type.FullName, StandardCallFactory, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
 
     internal bool IsIdempotent(MachineLeaf leaf) => leaf.Evaluates || IsIdempotent(leaf.BlockTypeId);
 

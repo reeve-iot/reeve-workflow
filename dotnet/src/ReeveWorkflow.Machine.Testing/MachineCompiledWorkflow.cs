@@ -19,20 +19,90 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
 
     private static readonly Guid FixedVersionId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
-    /// <summary>Lowers the workflow to a machine program. Each call returns a new, equal program.</summary>
-    public MachineProgram Lower() => MachineLowering.Lower(Program, WorkflowId, Verdict);
+    /// <summary>The workflows this workflow calls, directly or not, by workflow id. Each has its own workflow id and version id.</summary>
+    public IReadOnlyDictionary<Guid, MachineCompiledWorkflow> Callees { get; init; } = new Dictionary<Guid, MachineCompiledWorkflow>();
+
+    /// <summary>The owner of the workflow, which a callee's leaves see as their user.</summary>
+    public Guid OwnerId { get; init; } = Guid.Parse("55555555-5555-5555-5555-555555555555");
+
+    /// <summary>The definition the workflow was compiled from, when it is known.</summary>
+    public WorkflowDefinition? Definition { get; init; }
+
+    /// <summary>Whether the workflow calls itself, which links it as a callee of itself.</summary>
+    public bool CallsItself { get; init; }
+
+    /// <summary>The run policy the workflow sets for itself.</summary>
+    public MachineCalleeRunPolicy RunPolicy { get; init; } = new(null, null);
+
+    /// <summary>The same workflow with <paramref name="callees"/> as the workflows it can call.</summary>
+    /// <exception cref="ArgumentException">A callee shares its workflow id or version id with this workflow or another callee.</exception>
+    public MachineCompiledWorkflow WithCallees(params MachineCompiledWorkflow[] callees)
+    {
+        ArgumentNullException.ThrowIfNull(callees);
+        var all = callees.Prepend(this).ToList();
+        if (all.Select(entry => entry.WorkflowId).Distinct().Count() != all.Count || all.Select(entry => entry.Verdict.WorkflowVersionId).Distinct().Count() != all.Count)
+            throw new ArgumentException("Every workflow of a link has its own workflow id and its own version id.", nameof(callees));
+        return this with { Callees = callees.ToDictionary(entry => entry.WorkflowId) };
+    }
+
+    /// <summary>Lowers the workflow to a machine program, linked with its callees when it has any (as a resume: no gate, no run-policy check). Each call returns a new, equal program.</summary>
+    public MachineProgram Lower() => Callees.Count == 0 && !CallsItself
+        ? MachineLowering.Lower(Program, WorkflowId, Verdict)
+        : LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None).GetAwaiter().GetResult();
+
+    /// <summary>Links the workflow with its callees at <paramref name="phase"/>, asking <paramref name="gate"/> at <see cref="MachineLinkPhase.Start"/>.</summary>
+    public Task<MachineProgram> LinkAsync(MachineLinkPhase phase, ILinkGate? gate, CancellationToken cancellationToken) =>
+        MachineLinker.LinkAsync(
+            new MachineLinkRequest(
+                Program, Verdict, WorkflowId, OwnerId, RunPolicy,
+                Callees.Values.ToDictionary(entry => entry.WorkflowId, entry => entry.Verdict.WorkflowVersionId).Append(new KeyValuePair<Guid, Guid>(WorkflowId, Verdict.WorkflowVersionId)).ToDictionary(),
+                new CalleeTable(Callees), phase, gate), cancellationToken);
+
+    private sealed class CalleeTable(IReadOnlyDictionary<Guid, MachineCompiledWorkflow> callees) : IMachineCalleeSource
+    {
+        public ValueTask<MachineCallee?> LoadAsync(Guid workflowId, Guid versionId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(callees.TryGetValue(workflowId, out var callee) && callee.Verdict.WorkflowVersionId == versionId
+                ? new MachineCallee(callee.Program, callee.Verdict, callee.OwnerId, callee.RunPolicy)
+                : null);
+    }
+
+    /// <summary>Compiles <paramref name="graph"/>, whose SubWorkflow nodes call <paramref name="callees"/> by workflow id, against <paramref name="blocks"/>.</summary>
+    /// <exception cref="InvalidOperationException">The graph does not compile.</exception>
+    public static MachineCompiledWorkflow CompileCalling(
+        WorkflowDefinition graph, IBlockShapeSource blocks, CanvasSignature signature, IReadOnlyList<MachineCompiledWorkflow> callees,
+        CompilationOptions? options = null, string? digest = null, Guid? workflowId = null, Guid? versionId = null, bool callsItself = false)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(callees);
+        var builder = new NodePortEnvironmentBuilder();
+        foreach (var frame in CanvasWalk.Frames(graph))
+        {
+            foreach (var node in frame.Canvas.Nodes.Where(node => string.Equals(node.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase)))
+            {
+                var reference = node.Config is not null && node.Config.TryGetValue("WorkflowId", out var value) ? value.GetString() : null;
+                if (!Guid.TryParse(reference, out var id))
+                    continue;
+                if (callsItself && id == (workflowId ?? FixedWorkflowId))
+                    builder.Add(frame.Path, node.Id, NodePortResolution.Resolved(reference, signature));
+                else if (callees.FirstOrDefault(callee => callee.WorkflowId == id) is { } callee)
+                    builder.Add(frame.Path, node.Id, NodePortResolution.Resolved(reference, callee.Signature));
+            }
+        }
+
+        return Compile(graph, blocks, signature, options, digest, workflowId, versionId, builder.Build()).WithCallees([.. callees]) with { CallsItself = callsItself };
+    }
 
     /// <summary>Compiles <paramref name="graph"/> against <paramref name="blocks"/> and pins it to a verdict.</summary>
     /// <exception cref="InvalidOperationException">The graph does not compile.</exception>
     public static MachineCompiledWorkflow Compile(
         WorkflowDefinition graph, IBlockShapeSource blocks, CanvasSignature signature, CompilationOptions? options = null, string? digest = null,
-        Guid? workflowId = null, Guid? versionId = null)
+        Guid? workflowId = null, Guid? versionId = null, NodePortEnvironment? environment = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(signature);
         options ??= new CompilationOptions();
-        var result = WorkflowCompiler.Compile(graph, blocks, signature, options);
+        var result = WorkflowCompiler.Compile(graph, blocks, signature, options, environment);
         if (!result.Succeeded)
             throw new InvalidOperationException(
                 "The workflow does not compile: " + string.Join("; ", result.Diagnostics.Select(d => $"{d.RuleId} {d.Message}")));
@@ -40,8 +110,8 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
         var verdict = new CompilationVerdict(
             versionId ?? FixedVersionId,
             digest ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(graph.ToJson()))),
-            DependencyFingerprint.Compute(result.BoundShapes.Values, options, NodePortEnvironment.Empty),
+            DependencyFingerprint.Compute(result.BoundShapes.Values, options, environment ?? NodePortEnvironment.Empty),
             true, [], [], DependencyFingerprint.CompilerVersion, DateTimeOffset.UnixEpoch);
-        return new MachineCompiledWorkflow(result.Program, verdict, workflowId ?? FixedWorkflowId, signature);
+        return new MachineCompiledWorkflow(result.Program, verdict, workflowId ?? FixedWorkflowId, signature) { Definition = graph };
     }
 }

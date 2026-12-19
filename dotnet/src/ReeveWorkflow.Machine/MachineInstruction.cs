@@ -57,7 +57,8 @@ public enum MachineTryPart
 
 /// <summary>Where a leaf's node sits: the canvas it belongs to, and, for a node of a sub-canvas, the node that holds the canvas's parameters.</summary>
 internal sealed record MachineCanvasContext(
-    CanvasPath Path, MachineNodePath? Container, string? Branch, MachineNodePath? InputNode, CanvasSignature? ParameterSignature)
+    CanvasPath Path, MachineNodePath? Container, string? Branch, MachineNodePath? InputNode, CanvasSignature? ParameterSignature,
+    MachineCalleeScope? Callee = null)
 {
     public static MachineCanvasContext Root(CanvasSignature? signature) => new(CanvasPath.Root, null, null, null, signature);
 
@@ -66,6 +67,101 @@ internal sealed record MachineCanvasContext(
     public MachineNodePath PathOf(string nodeId) => Container is null
         ? MachineNodePath.Of(nodeId)
         : Container.Child(nodeId, Branch!);
+}
+
+internal sealed record MachineCalleeScope(Guid WorkflowId, Guid VersionId, Guid OwnerId);
+
+/// <summary>The workflow a <see cref="MachineCall"/> calls: its id, pinned version and owner.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineCallTarget(Guid WorkflowId, Guid VersionId, Guid OwnerId);
+
+/// <summary>The root canvas of a callee workflow, lowered once: the nodes that hold its parameters, its output nodes, and the facts a call and a return need.</summary>
+[Experimental("RWMACHINE001")]
+public sealed class MachineCalleeBlock
+{
+    internal MachineCalleeBlock(
+        MachineNodePath path, MachineCallTarget target, CompiledCanvas canvas, IReadOnlyList<MachineNodePath> inputNodes,
+        IReadOnlyList<CompiledNode> outputNodes, IReadOnlyList<MachineValueKey> resultReads, MachineCanvasContext context)
+    {
+        Path = path;
+        Target = target;
+        Canvas = canvas;
+        InputNodes = inputNodes;
+        OutputNodes = outputNodes;
+        ResultReads = resultReads;
+        Context = context;
+    }
+
+    public MachineNodePath Path { get; }
+
+    public MachineCallTarget Target { get; }
+
+    public IReadOnlyList<MachineNodePath> InputNodes { get; }
+
+    internal CompiledCanvas Canvas { get; }
+
+    internal IReadOnlyList<CompiledNode> OutputNodes { get; }
+
+    internal IReadOnlyList<MachineValueKey> ResultReads { get; }
+
+    internal MachineCanvasContext Context { get; }
+}
+
+/// <summary>Calls the workflow <see cref="MachineCall.Target"/>: checks the call chain as 1.x does, writes the arguments as the callee's parameters, pushes a call frame whose return address is the next instruction, and continues at the callee's entry.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineCall : MachineInstruction
+{
+    internal MachineCall(MachineNodePath node, CompiledNode compiled, MachineCalleeBlock callee, int entry)
+    {
+        Node = node;
+        Compiled = compiled;
+        Callee = callee;
+        Entry = entry;
+    }
+
+    public override MachineNodePath Node { get; }
+
+    internal CompiledNode Compiled { get; }
+
+    public MachineCalleeBlock Callee { get; }
+
+    public MachineCallTarget Target => Callee.Target;
+
+    public int Entry { get; }
+
+    public override IReadOnlyList<MachineValueKey> Reads => [new MachineValueKey(Node.InputsOf(), null)];
+
+    public override IReadOnlyList<int> Targets => [Entry];
+
+    internal override string Kind => "call";
+
+    internal override IEnumerable<(MachineNodePath Path, MachineValueSchema Schema)> Schemas =>
+        Callee.InputNodes.Select(node => (node, MachineValueSchema.OfCanvasInputs(Callee.Canvas)));
+}
+
+/// <summary>Ends a callee: maps its outputs to the outputs of the call node that called it, pops the call frame and continues at the return address. A callee has one return, shared by every call site.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineReturn : MachineInstruction
+{
+    internal MachineReturn(MachineCalleeBlock callee, IReadOnlyList<int> returnSites)
+    {
+        Callee = callee;
+        ReturnSites = returnSites;
+    }
+
+    public override MachineNodePath Node => Callee.Path;
+
+    public MachineCalleeBlock Callee { get; }
+
+    public IReadOnlyList<int> ReturnSites { get; }
+
+    public override IReadOnlyList<MachineValueKey> Reads => Callee.ResultReads;
+
+    public override IReadOnlyList<int> Targets => ReturnSites;
+
+    public override bool FallsThrough => false;
+
+    internal override string Kind => "return";
 }
 
 /// <summary>What a body needs to be entered and left: the facts of its sub-canvas as compiled.</summary>
@@ -141,6 +237,8 @@ public sealed record MachineLeaf : MachineInstruction
 
     /// <summary>Whether the leaf only binds the inputs of a container node: it runs no block, has no timeout and may run again after a crash.</summary>
     public bool Evaluates { get; }
+
+    internal bool IsCall => Evaluates && string.Equals(Compiled.Shape.BlockTypeId, "SubWorkflow", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The instruction to continue at when the node ends by its error policy or is skipped, null for the next one.</summary>
     public int? ContinueAt { get; }
