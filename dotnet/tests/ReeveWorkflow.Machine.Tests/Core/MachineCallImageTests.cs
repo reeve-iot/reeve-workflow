@@ -30,6 +30,20 @@ public sealed class MachineCallImageTests
     }
 
     [Fact]
+    public async Task A_loop_frame_of_a_callee_that_is_a_region_frame_is_refused_when_the_image_is_read()
+    {
+        var scenario = ScenarioOf("call: a ForLoop inside a callee");
+        var world = scenario.World();
+        var driven = await new MachineReferenceDriver(world.World.WithStart(scenario.Begin(world))).RunAsync();
+        var inside = driven.Steps.First(step => step.Image.Frames.OfType<RunImageCallFrame>().Any() && step.Image.Frames.OfType<RunImageLoopFrame>().Any() && step.Image.Pending is RunImageNotPending);
+        var loop = inside.Image.Frames.OfType<RunImageLoopFrame>().First();
+
+        var image = inside.Image with { Frames = [.. inside.Image.Frames.Select(frame => ReferenceEquals(frame, loop) ? new RunImageRegionFrame(loop.Node, inside.At, null, 0, null) : frame)] };
+
+        Record.Exception(() => MachineCore.Decide(world.Program, world.Policy, image, inside.At)).Should().BeOfType<RunImageException>().Which.Code.Should().Be(MachineRules.ImageFrameMismatch);
+    }
+
+    [Fact]
     public void A_call_frame_that_misses_a_member_does_not_read()
     {
         var json = System.Text.Encoding.UTF8.GetString(RunImageSerializer.Serialize(Minimal(new RunImageCallFrame(RunImageNodePath.Of(MachineNodePath.Of("c")), A, 3))).Utf8Json);

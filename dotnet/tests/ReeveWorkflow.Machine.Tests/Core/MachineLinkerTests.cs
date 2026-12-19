@@ -208,12 +208,20 @@ public sealed class MachineLinkerTests
     public async Task The_fingerprint_follows_the_callee_version_and_owner_and_not_the_order_callees_are_given_in()
     {
         var program = await Diamond().LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None);
-        var reordered = Diamond();
-        reordered = reordered with { Callees = reordered.Callees.Reverse().ToDictionary(entry => entry.Key, entry => entry.Value) };
+        var d = CalleeOf(D, Callee());
+        var b = CalleeOf(B, Calling(D), [d]);
+        var c = CalleeOf(C, Calling(D), [d]);
+        var swapped = MachineCompiledWorkflow.CompileCalling(
+            Graph([StartNode(), Call("c", C), Call("b", B), Output()],
+                [Edge("e0", "start", "b", ("Name", "Name")), Edge("e1", "start", "c", ("Name", "Name")), Edge("ecb", "c", "b"), Edge("o", "b", "out", ("Result", "Result"))]),
+            Shapes(), Sig, [b, c, d]);
         var otherOwner = Diamond(w => w.WorkflowId == D ? w with { OwnerId = Guid.NewGuid() } : w);
         var otherDigest = Diamond(w => w.WorkflowId == D ? w with { Verdict = w.Verdict with { DefinitionDigest = "digest" } } : w);
 
-        (await reordered.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None)).Fingerprint.Should().Be(program.Fingerprint);
+        var swappedProgram = await swapped.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None);
+        swappedProgram.Versions.Select(version => version.WorkflowId).Should().Equal(program.Versions.Select(version => version.WorkflowId), "the order the callees are found in does not move them");
+        swappedProgram.Instructions.OfType<MachineReturn>().Select(ret => ret.Callee.Target.WorkflowId).Should().Equal(program.Instructions.OfType<MachineReturn>().Select(ret => ret.Callee.Target.WorkflowId));
+        swappedProgram.Instructions.OfType<MachineCall>().Take(2).Select(call => call.Node.ToString()).Should().Equal("c", "b");
         (await otherOwner.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None)).Fingerprint.Should().NotBe(program.Fingerprint);
         (await otherDigest.LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None)).Fingerprint.Should().NotBe(program.Fingerprint);
     }

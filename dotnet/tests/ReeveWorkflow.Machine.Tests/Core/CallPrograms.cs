@@ -105,14 +105,6 @@ internal static class CallPrograms
 
     internal sealed record Intended(string Scope, IReadOnlyList<string> Machine, IReadOnlyList<string> OneX, string Name = ExecutionId);
 
-    private static string CallStep(string node, string? name, Guid callee, string result) =>
-        $"step {node}|SubWorkflow|Succeeded||-|{{{(name is null ? string.Empty : $"\"Name\":\"{name}\",")}\"WorkflowId\":\"{callee}\"}}|{{\"Result\":\"{result}\"}}";
-
-    private static string CountStep(string node, string? input, int number, string? label = null) =>
-        $"step {node}|count|Succeeded||-|{(input is null ? "-" : $"{{\"In\":\"{input}\"}}")}|{{\"Continue\":{(number < 3 ? "true" : "false")},\"N\":{number},\"Out\":\"{label ?? node}#{number}\"}}";
-
-    private const string LoopStep = "step f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3}";
-
     public static IReadOnlyList<Intended> IntendedOf(string name) => CallDifferences.Of(name);
 
     public const string TimerReason = "The program waits on a node or call timeout, which the machine runs on the fake clock and the real 1.x engine would wait out in real time.";
@@ -234,6 +226,7 @@ internal static class CallPrograms
 
         table["call: a chain of eleven callees fails at the eleventh level under EmitError"] = Run(() => ChainOf(11));
         table["call: a chain of ten callees completes"] = Run(() => ChainOf(10));
+        table["call: a call that is both a cycle and past the depth fails with the cycle text"] = Run(() => ChainOf(10, backToFirst: true));
 
         table["call: the same callee called from two sites with different arguments"] = Run(() => World(
             Graph(
@@ -352,7 +345,7 @@ internal static class CallPrograms
         return table;
     }
 
-    private static void HangFirst(CoreWorld world, string node)
+    internal static void HangFirst(CoreWorld world, string node)
     {
         var started = 0;
         world.State.Behaviours[node] = async call =>
@@ -366,13 +359,18 @@ internal static class CallPrograms
         };
     }
 
-    private static CoreWorld ChainOf(int length)
+    private static CoreWorld ChainOf(int length, bool backToFirst = false)
     {
         var ids = Enumerable.Range(1, length).Select(index => Guid.Parse($"dddddddd-0000-0000-0000-{index:D12}")).ToList();
-        var workflows = new List<MachineCompiledWorkflow> { CalleeOf(ids[^1], Callee()) };
+        var last = backToFirst
+            ? MachineCompiledWorkflow.CompileCalling(
+                Graph([StartNode(), Call("c", ids[0], Policy(NodeErrorPolicy.EmitError)), Output()], [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]),
+                Shapes(), Sig, [], null, null, ids[^1], VersionOf(ids[^1]), alsoCalls: [ids[0]])
+            : CalleeOf(ids[^1], Callee());
+        var workflows = new List<MachineCompiledWorkflow> { last };
         for (var index = length - 2; index >= 0; index--)
         {
-            var policy = index == 9 ? Policy(NodeErrorPolicy.EmitError) : null;
+            var policy = index == 9 && !backToFirst ? Policy(NodeErrorPolicy.EmitError) : null;
             workflows.Insert(0, CalleeOf(ids[index], Graph(
                 [StartNode(), Call("c", ids[index + 1], policy), Output()],
                 [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]), [workflows[0]]));

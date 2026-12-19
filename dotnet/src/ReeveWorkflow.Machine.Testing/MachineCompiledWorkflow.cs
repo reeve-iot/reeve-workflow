@@ -70,7 +70,8 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
     /// <exception cref="InvalidOperationException">The graph does not compile.</exception>
     public static MachineCompiledWorkflow CompileCalling(
         WorkflowDefinition graph, IBlockShapeSource blocks, CanvasSignature signature, IReadOnlyList<MachineCompiledWorkflow> callees,
-        CompilationOptions? options = null, string? digest = null, Guid? workflowId = null, Guid? versionId = null, bool callsItself = false)
+        CompilationOptions? options = null, string? digest = null, Guid? workflowId = null, Guid? versionId = null, bool callsItself = false,
+        IReadOnlyList<Guid>? alsoCalls = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(callees);
@@ -83,6 +84,8 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
                 if (!Guid.TryParse(reference, out var id))
                     continue;
                 if (callsItself && id == (workflowId ?? FixedWorkflowId))
+                    builder.Add(frame.Path, node.Id, NodePortResolution.Resolved(reference, signature));
+                else if (alsoCalls?.Contains(id) == true)
                     builder.Add(frame.Path, node.Id, NodePortResolution.Resolved(reference, signature));
                 else if (callees.FirstOrDefault(callee => callee.WorkflowId == id) is { } callee)
                     builder.Add(frame.Path, node.Id, NodePortResolution.Resolved(reference, callee.Signature));

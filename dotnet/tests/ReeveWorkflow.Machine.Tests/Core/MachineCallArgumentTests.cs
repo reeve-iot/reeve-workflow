@@ -28,6 +28,10 @@ public sealed class MachineCallArgumentTests
 
     private static CompilationOptions Compilation => new() { TypeRegistry = Registry };
 
+    internal static CompilationOptions HostCompilation => Compilation;
+
+    internal static CoreWorld HostWorldFor(IWorkflowStartArgumentValidator validator, params (string Key, object Value)[] config) => HostWorld(validator, null, false, config);
+
     private sealed class Validator(Func<WorkflowStartArgumentsRequest, IReadOnlyList<WorkflowValidationFinding>?> answer) : IWorkflowStartArgumentValidator
     {
         public List<WorkflowStartArgumentsRequest> Asked { get; } = [];

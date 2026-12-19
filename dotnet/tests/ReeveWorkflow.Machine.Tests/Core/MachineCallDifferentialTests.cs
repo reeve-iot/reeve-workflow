@@ -40,12 +40,6 @@ public sealed partial class MachineCallDifferentialTests
                 index + 1 < oneX.Runs.Count ? Describe(MachineHistory.Steps(oneX.Runs[index + 1]), Quiet(MachineHistory.Log(oneX.Runs[index + 1]))) : []));
         }
 
-        if (Environment.GetEnvironmentVariable("DUMP_CALLS") is { } dump)
-        {
-            foreach (var (scope, machine, one) in scopes)
-                System.IO.File.AppendAllText(dump, $"\n## {name} / {scope}\nM: {string.Join(" ;; ", machine)}\nO: {string.Join(" ;; ", one)}");
-        }
-
         foreach (var (scope, machine, one) in scopes)
         {
             if (intended.FirstOrDefault(entry => entry.Scope == scope) is { } named)
