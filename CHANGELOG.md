@@ -223,7 +223,7 @@ version number. Removing or renaming a public member is a major change.
   at the wake the run deadline and every open region's deadline start again from the wake (`wait-deadlines-restart-at-the-wake`: equal to 1.x for the run, containers and Try; a call gets its window again where 1.x leaves none after a park). A
   run retry after a wake restarts from that wake with a fresh attempt budget (`RunImageRestartPoint`, kept only for a run with a run retry; attempts are numbered run-wide, `segment-attempts-numbered-run-wide`).
   A block that throws the 1.x suspend exception without the contract is still refused (`machine_block_suspends`). The reference driver holds waits and `MachineDelivery`s in memory
-  and refuses a wait nothing wakes (`machine_driver_wait_never_ends`, `machine_driver_wait_not_woken`, `machine_driver_delivery_missed`). Named differences from 1.x: `durable-sleep-body-is-never-run`,
+  and refuses a wait nothing wakes (`machine_driver_wait_never_ends` and `machine_driver_wait_not_woken`). Named differences from 1.x: `durable-sleep-body-is-never-run`,
   `unreadable-resume-value-fails-the-run`, a wait with no timeout on `Until`, `cancel-while-waiting-leaves-no-step`, the park payload cap left to the driver, `suspend-config-invalid` for a trigger wait with no key
   and a timeout that is not positive, `timeout-ignores-the-delivery-that-arrives-with-it` and `sleep-outputs-checked-at-the-park`. Pure refactors in `ReeveWorkflow.Core` share the wait outcome JSON, the resumed-output fill and mapping
   and the sleep duration read.

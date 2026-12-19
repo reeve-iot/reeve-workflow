@@ -13,6 +13,14 @@ public sealed class WaitDifferentialTests
 
     public static TheoryData<string> Names() => [.. Table.Keys];
 
+    internal static WaitScenario Faulted() => new(
+        "a wake that faults, a run retry, and a second wake in the retried segment",
+        () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"])),
+        [
+            new MachineDelivery(T.AddMinutes(1), "k", new Dictionary<string, object?> { ["data"] = "fault" }),
+            new MachineDelivery(T.AddMinutes(2), "k", new Dictionary<string, object?> { ["data"] = "ok" }),
+        ], null, new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 1 });
+
     private sealed record NamedDifference(string Name, string Node, IReadOnlyList<string> MachineShows, IReadOnlyList<string> OneXShows);
 
     private static readonly IReadOnlyDictionary<string, NamedDifference> Named = new Dictionary<string, NamedDifference>(StringComparer.Ordinal)
@@ -36,6 +44,15 @@ public sealed class WaitDifferentialTests
             "a delivery that arrives with the timeout",
             () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(60))),
             [new MachineDelivery(T.AddSeconds(60), "k", new Dictionary<string, object?> { ["data"] = "payload" })]),
+        ["a run retry after a wake restarts at the wake and the wait does not run again"] = new(
+            "a run retry after a wake restarts at the wake and the wait does not run again",
+            () =>
+            {
+                var world = WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"]));
+                world.State.Throw("b", call => call < 2 ? new InvalidOperationException("again") : null);
+                return world;
+            },
+            [new MachineDelivery(T.AddMinutes(1), "k")], null, new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 1 }),
         ["a delivery after the timeout is too late"] = new(
             "a delivery after the timeout is too late",
             () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(60))),
@@ -121,5 +138,39 @@ public sealed class WaitDifferentialTests
         var report = await MachineHarness.CutAnywhereAsync(new MachineScenario(name, () => scenario.Create().WithLeafMode(MachineLeafMode.Awaited)));
 
         report.Cuts.Should().BeGreaterThan(3);
+    }
+
+    private static async Task AgreeAsync(WaitScenario scenario)
+    {
+        var runs = await WaitDifferential.RunAsync(scenario);
+        var machine = WaitDifferential.MachineLines(runs);
+        var oneX = WaitDifferential.OneXLines(runs);
+        machine.Steps.Should().Equal(oneX.Steps, "the steps");
+        machine.Log.Should().Equal(oneX.Log, "the log");
+        runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, runs.OneX.Describe());
+    }
+
+    [Fact(Skip = "1.x behaviour difference for the owner. A contract Until parks as a 1.x Sleep row, and the 1.x resumer records the woken node again for any Sleep-kind row (WorkflowResumeSegment.cs:226-234, WorkflowGraphExecutor.cs:300-317): 1.x shows one more step `w|wait|Succeeded||-|{\"DurationMs\":null}|<woken>` and one more log line `w|Info|Block 'wait' completed with 3 outputs after its parked sleep.`; the machine shows neither.")]
+    public Task A_contract_until_agrees_with_the_real_engine() =>
+        AgreeAsync(new WaitScenario("a contract until", () => WaitPrograms.Root((plan, clock) => plan.Until("w", clock, TimeSpan.FromSeconds(5))), []));
+
+    [Fact(Skip = "1.x behaviour difference for the owner. After a faulted wake 1.x re-arms the stored fault for every attempt of the resumed segment (WorkflowResumeSegment.cs:115, :245-247), so the wait never parks again, no second wake happens and the run ends Failed after 3 attempts with three Error logs `w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs` and one `w|Failed` step; the machine restarts at the wait leaf, parks again, wakes a second time (`w|Succeeded|<woken>`, then `b`) and completes.")]
+    public Task A_faulted_wake_with_a_run_retry_agrees_with_the_real_engine() => AgreeAsync(Faulted());
+
+    [Fact]
+    public async Task A_faulted_wake_with_a_run_retry_restarts_at_the_wait_leaf_and_a_second_wake_in_the_retried_segment_completes_the_run()
+    {
+        var scenario = Faulted();
+        var world = scenario.Create();
+        var run = await new MachineReferenceDriver(world.World.World.WithStart(world.World.Begin(retry: scenario.Retry)).WithDeliveries(scenario.Deliveries)).RunAsync();
+
+        run.Outcome.Should().BeOfType<Completed>();
+        world.State.CallsOf("a").Should().Be(1, "the restart point is the wait, not the start");
+        world.State.CallsOf("w").Should().Be(2);
+        var faulted = run.Steps.First(step => step.Input is LeafFailed && step.Image.Restart is not null);
+        faulted.Image.Restart!.Ip.Should().Be(faulted.Image.Ip);
+        faulted.Image.Clock.SegmentFirstAttempt.Should().Be(1);
+        run.Events.OfType<RunStarted>().Should().HaveCount(2);
+        run.Events.OfType<NodeWoke>().Should().ContainSingle().Which.Attempt.Should().Be(2);
     }
 }

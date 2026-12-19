@@ -114,6 +114,15 @@ internal sealed partial class MachineTransition
                 if (Image.Pending is RunImageWaiting failedWait)
                 {
                     EndWait(failedWait, now);
+                    if (RunImageWaitRules.IsParked(failedWait) && Image.Run.MaxAttempts > 1)
+                    {
+                        Image = Image with
+                        {
+                            Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, Image.LiveValues, Image.Skipped),
+                            Clock = Image.Clock with { SegmentFirstAttempt = Attempt },
+                        };
+                    }
+
                     Fail(leaf, failed.Error, failed.ObservedInputs ?? ObservedOf(failedWait));
                     break;
                 }

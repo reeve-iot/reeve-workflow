@@ -5,7 +5,8 @@ using ReeveWorkflow.Machine.Testing;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
-internal sealed record WaitScenario(string Name, Func<WaitWorld> Create, IReadOnlyList<MachineDelivery> Deliveries, IReadOnlyCollection<string>? DurableSleeps = null);
+internal sealed record WaitScenario(
+    string Name, Func<WaitWorld> Create, IReadOnlyList<MachineDelivery> Deliveries, IReadOnlyCollection<string>? DurableSleeps = null, ReeveWorkflow.Core.Model.WorkflowRetryPolicy? Retry = null);
 
 internal sealed record WaitRuns(MachineDriveResult Machine, ParkEngineWorld OneX, WaitWorld MachineWorld);
 
@@ -16,10 +17,11 @@ internal static class WaitDifferential
     public static async Task<WaitRuns> RunAsync(WaitScenario scenario)
     {
         var machineWorld = scenario.Create();
-        var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin()).WithDeliveries(scenario.Deliveries)).RunAsync();
+        var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin(retry: scenario.Retry)).WithDeliveries(scenario.Deliveries)).RunAsync();
         var oneXWorld = scenario.Create();
         var engine = ParkEngineWorld.Create(
-            oneXWorld.World.Root, oneXWorld.World.World.NewBlocks(), oneXWorld.Clock, scenario.DurableSleeps);
+            oneXWorld.World.Root, oneXWorld.World.World.NewBlocks(), oneXWorld.Clock, scenario.DurableSleeps,
+            runRetryJson: scenario.Retry is null ? null : System.Text.Json.JsonSerializer.Serialize(scenario.Retry, ReeveWorkflow.Core.Model.CoreJson.Info<ReeveWorkflow.Core.Model.WorkflowRetryPolicy>(ReeveWorkflow.Core.Model.WorkflowGraphHelpers.JsonOptions)));
         var started = engine.StartAsync(Parameters);
         await engine.PumpAsync(started);
         await started;
@@ -83,7 +85,9 @@ internal static class WaitDifferential
     }
 
     public static (IReadOnlyList<string> Steps, IReadOnlyList<string> Log) MachineLines(WaitRuns runs) =>
-        (Woken(MachineHistory.Steps(runs.Machine.Events, 1)), MachineHistory.Log(runs.Machine.Events, 1));
+        (Woken([.. Attempts(runs).SelectMany(attempt => MachineHistory.Steps(runs.Machine.Events, attempt))]), [.. Attempts(runs).SelectMany(attempt => MachineHistory.Log(runs.Machine.Events, attempt))]);
+
+    private static IEnumerable<int> Attempts(WaitRuns runs) => runs.Machine.Events.Select(machineEvent => machineEvent.Attempt).Distinct().Order();
 
     private static IReadOnlyList<string> Woken(IEnumerable<string> steps) =>
         [.. steps.Select(step =>

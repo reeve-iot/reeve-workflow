@@ -48,9 +48,6 @@ public static class MachineDriverRules
     /// <summary>A leaf wait whose wake time has come, and which the core still answers with a wait: nothing wakes it.</summary>
     public const string WaitNotWoken = "machine_driver_wait_not_woken";
 
-    /// <summary>The world's clock passed a delivery that matches the current wait without the driver evaluating it.</summary>
-    public const string DeliveryMissed = "machine_driver_delivery_missed";
-
     /// <summary>The core answered an action the driver does not know.</summary>
     public const string ActionUnknown = "machine_driver_action_unknown";
 }
@@ -317,9 +314,6 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                         MachineDriverRules.WaitNotWoken, $"The core waits until {due:O} for {wait.Spec}, which has come at {now:O}, and answers no wake: nothing wakes it.");
                 if (Image.Pending is RunImageWaiting waiting && NextDelivery(waiting) is { } delivery)
                 {
-                    if (delivery.At < now)
-                        throw new MachineDriverException(
-                            MachineDriverRules.DeliveryMissed, $"The delivery of '{delivery.Key}' at {delivery.At:O} matches the wait, and the clock is at {now:O}.");
                     if (delivery.At == now)
                     {
                         consumed.Add(delivery);

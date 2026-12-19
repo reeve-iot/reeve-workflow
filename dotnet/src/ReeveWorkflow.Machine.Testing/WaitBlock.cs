@@ -123,6 +123,10 @@ public sealed class WaitBlock(
     {
         var name = outcome.TryGetProperty("outcome", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : "none";
         var data = outcome.TryGetProperty("data", out var carried) ? carried.GetRawText() : null;
+        if (data == "\"fault\"")
+            throw new InvalidOperationException("the test block cannot build its outputs");
+        if (data == "\"cancel\"")
+            throw new OperationCanceledException("the test block gave up");
         if (data == "\"unreadable\"")
             throw new PersistedValueReadException(PortTerm.Atom("String"), "the test block cannot read what it was given");
         return new Dictionary<string, object?>

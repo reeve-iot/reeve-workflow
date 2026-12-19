@@ -132,8 +132,9 @@ internal sealed class CoreWorld
         WorkflowDefinition graph, CanvasSignature signature, RecordingLedger? state = null, IReadOnlyList<IWorkflowBlockFactory>? extraBlocks = null,
         Func<IServiceProvider>? services = null, CompilationOptions? compilation = null, IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null,
         CancellationToken cancellation = default, IReadOnlyCollection<string>? durableSleeps = null, FakeTimeProvider? clock = null,
-        long maxOutputBytes = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, IReadOnlyList<MachineCompiledWorkflow>? callees = null, bool callsItself = false) =>
-        new(graph, state ?? new RecordingLedger(), clock ?? new FakeTimeProvider(Start), true, true, false, maxOutputBytes, null, namespaces ?? [],
+        long maxOutputBytes = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, IReadOnlyList<MachineCompiledWorkflow>? callees = null, bool callsItself = false,
+        IHelperResolver? helpers = null) =>
+        new(graph, state ?? new RecordingLedger(), clock ?? new FakeTimeProvider(Start), true, true, false, maxOutputBytes, helpers, namespaces ?? [],
             signature, extraBlocks, services, compilation, cancellation, durableSleeps, callees, callsItself);
 
     public MachineRunStart BeginWith(

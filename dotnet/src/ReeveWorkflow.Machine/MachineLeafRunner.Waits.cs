@@ -96,6 +96,7 @@ public sealed partial class MachineLeafRunner
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(services);
+        cancellationToken.ThrowIfCancellationRequested();
         if (image.Pending is not RunImageWaiting waiting || waiting.Spec is RunImageWaitSleep)
             throw new MachineStepException(MachineRules.InputNotExpected, "The run image does not wait at a leaf that a runner answers for. Ask Decide what to do.");
         var nodePath = waiting.Node.ToMachine();
@@ -154,6 +155,12 @@ public sealed partial class MachineLeafRunner
         catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true)
         {
             return new WakeRanOut(started);
+        }
+        catch (OperationCanceledException ex)
+        {
+            return checks
+                ? LookupFailed(waiting, delivery, checks, nodePath, ex)
+                : new LeafFailed(ErrorOf(ex, retryable: false));
         }
     }
 

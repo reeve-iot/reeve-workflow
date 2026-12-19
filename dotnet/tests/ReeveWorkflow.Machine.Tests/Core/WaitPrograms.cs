@@ -43,7 +43,7 @@ internal static class WaitPrograms
                     CoreWorld.Configure(node, (WaitBlock.ConditionPort.Name, condition));
             });
 
-    public static WaitWorld Sleep(int milliseconds, int iterations = 0)
+    public static WaitWorld Sleep(int milliseconds, int iterations = 0, long maxOutputBytes = ReeveWorkflow.Core.Execution.WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes)
     {
         var clock = new FakeTimeProvider(CoreWorld.Start);
         var state = new RecordingLedger();
@@ -54,12 +54,12 @@ internal static class WaitPrograms
             graph = Graph(
                 [StartNode(), Node("a", ScriptBlock.Id), sleep, Node("b", ScriptBlock.Id), Output()],
                 [Edge("e0", "start", "a", ("Name", "In")), Edge("e1", "a", "s"), Edge("e2", "s", "b"), Edge("e3", "b", "out", ("Out", "Result"))]);
-            return new WaitWorld(CoreWorld.Custom(graph, Support.MachineFixtures.ChainSignature, state, [], durableSleeps: ["WaitForDuration"], clock: clock), new WaitPlan(), clock);
+            return new WaitWorld(CoreWorld.Custom(graph, Support.MachineFixtures.ChainSignature, state, [], durableSleeps: ["WaitForDuration"], clock: clock, maxOutputBytes: maxOutputBytes), new WaitPlan(), clock);
         }
 
         var body = Canvas([Node("s", "WaitForDuration", new Dictionary<string, object?> { ["DurationMs"] = milliseconds })], Edge("e0", "bin", "s"));
         var loop = Box("f", "ForLoop", [("To", iterations)], Body(body));
         graph = Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]);
-        return new WaitWorld(CoreWorld.Custom(graph, Out(("Count", PortValueType.Int)), state, [], durableSleeps: ["WaitForDuration"], clock: clock), new WaitPlan(), clock);
+        return new WaitWorld(CoreWorld.Custom(graph, Out(("Count", PortValueType.Int)), state, [], durableSleeps: ["WaitForDuration"], clock: clock, maxOutputBytes: maxOutputBytes), new WaitPlan(), clock);
     }
 }
