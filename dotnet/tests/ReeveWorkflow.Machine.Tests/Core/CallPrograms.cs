@@ -352,10 +352,7 @@ internal static class CallPrograms
         {
             if (Interlocked.Increment(ref started) != 1)
                 return CountBlock.Default(call, call.Inputs);
-            var cancelled = new TaskCompletionSource();
-            using var registration = call.Token.Register(() => cancelled.TrySetResult());
-            await cancelled.Task.ConfigureAwait(false);
-            throw new TaskCanceledException(null, null, call.Token);
+            return await world.State.HangUntilCancelledAsync(call.Token).ConfigureAwait(false);
         };
     }
 

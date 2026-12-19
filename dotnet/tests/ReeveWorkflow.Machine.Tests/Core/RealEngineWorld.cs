@@ -21,12 +21,16 @@ internal sealed record RealEngineOptions
     public IWorkflowStartArgumentValidator? Validator { get; init; }
 
     public Action<RealEngineWorld>? Setup { get; init; }
+
+    public RecordingLedger? Ledger { get; init; }
 }
 
 internal sealed record RealEngineRuns(IReadOnlyDictionary<string, object?>? Outputs, Exception? Failure, IReadOnlyList<MachineOneXAttempt> Runs);
 
 internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactory
 {
+    private static readonly TimeSpan ParkedGuard = TimeSpan.FromMinutes(2);
+
     private static readonly DateTimeOffset T0 = new(2026, 9, 24, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IWorkflowBlocks blocks;
@@ -41,6 +45,7 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
         MachineCompiledWorkflow root, IWorkflowBlocks blocks, IReadOnlyDictionary<string, object?> parameters, RealEngineOptions? options = null)
     {
         options ??= new RealEngineOptions();
+        var parking = options.Clock is { } start ? new ParkingClock(start) : null;
         var world = new RealEngineWorld(blocks);
         options.Setup?.Invoke(world);
         foreach (var workflow in root.Callees.Values.Prepend(root))
@@ -56,17 +61,14 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
                 Metrics = NullWorkflowMetrics.Instance,
                 NodeObserver = NullWorkflowNodeObserver.Instance,
             },
-            new WorkflowEngineSettings { ReplicaId = "replica-1", TraceMode = WorkflowTraceMode.Full, TimeProvider = options.Clock },
+            new WorkflowEngineSettings { ReplicaId = "replica-1", TraceMode = WorkflowTraceMode.Full, TimeProvider = parking },
             NullLoggerFactory.Instance);
         world.engine = built;
         try
         {
             var running = built.ExecuteAsync(root.WorkflowId, null, parameters);
-            for (var step = 0; options.Clock is { } clock && step < 4000 && !running.IsCompleted; step++)
-            {
-                clock.Advance(TimeSpan.FromMilliseconds(250));
-                await Task.Yield();
-            }
+            if (parking is not null)
+                await DriveAsync(running, parking, options.Ledger).ConfigureAwait(false);
 
             var outputs = await running.ConfigureAwait(false);
             return new RealEngineRuns(outputs, null, world.journal.Attempts());
@@ -77,12 +79,41 @@ internal sealed class RealEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
         }
     }
 
+    private static async Task DriveAsync(Task running, ParkingClock clock, RecordingLedger? ledger)
+    {
+        while (!running.IsCompleted)
+        {
+            var timersChanged = clock.Changed;
+            var hangingChanged = ledger?.HangingChanged ?? Task.Delay(Timeout.Infinite);
+            var hanging = ledger?.Hanging ?? 0;
+            if (clock.NextDue(waitsOnly: hanging == 0) is { } due)
+            {
+                clock.AdvanceTo(due);
+                continue;
+            }
+
+            using var give = new CancellationTokenSource();
+            var guard = Task.Delay(ParkedGuard, give.Token);
+            var woken = await Task.WhenAny(running, timersChanged, hangingChanged, guard).ConfigureAwait(false);
+            if (ReferenceEquals(woken, guard))
+                throw new InvalidOperationException(
+                    $"The real engine neither finished nor parked on a timer within {ParkedGuard}; blocks hanging: {hanging}.");
+            await give.CancelAsync().ConfigureAwait(false);
+        }
+    }
+
     public bool SafeMode
     {
         set => gate.Suspended = value;
     }
 
     public void Delete(Guid workflowId) => store.Workflows.TryRemove(workflowId, out _);
+
+    public void ImportWarnings(Guid workflowId)
+    {
+        if (store.Workflows.TryGetValue(workflowId, out var workflow))
+            workflow.SetImportWarnings("[]");
+    }
 
     public void Unpublish(Guid workflowId)
     {

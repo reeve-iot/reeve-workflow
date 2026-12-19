@@ -22,7 +22,7 @@ public sealed partial class MachineCallDifferentialTests
         var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(start)).RunAsync();
         var oneXWorld = scenario.World();
         var oneX = await RealEngineWorld.RunAsync(
-            oneXWorld.Root, oneXWorld.Blocks, start.Parameters, new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start) });
+            oneXWorld.Root, oneXWorld.Blocks, start.Parameters, new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Ledger = oneXWorld.State });
 
         var (root, calls) = MachineCallHistory.Project(driven.Events, 1);
         var intended = CallPrograms.IntendedOf(name);
