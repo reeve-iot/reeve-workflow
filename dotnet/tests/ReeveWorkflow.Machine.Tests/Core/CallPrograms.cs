@@ -132,6 +132,8 @@ internal static class CallPrograms
     {
         ["call: the call node times out and is retried"] = TimerReason,
         ["call: the call node times out without a retry"] = TimerReason,
+        ["call: the call node times out while the run is inside a Try of the callee"] = TimerReason,
+        ["call: a Rethrow in a callee reaches the Catch of the caller"] = "A Rethrow reaching a Try call is caught by that Try's Catch in the machine (nested-rethrow-reaches-the-outer-catch, accepted at stop point 2) and ends the 1.x run; a direct test pins both sides.",
         ["call: the default timeout of the call node is 30 seconds"] = TimerReason,
     };
 
@@ -264,6 +266,27 @@ internal static class CallPrograms
                 callees: [CalleeOf(A, inner)]);
             Throwing(world, "t2", _ => new InvalidOperationException("inner boom"));
             return world;
+        });
+
+        table["call: the call node times out while the run is inside a Try of the callee"] = Run(() =>
+        {
+            var inner = Graph(
+                [StartNode(), TryPrograms.Try("tc2", Leafy("t2"), Leafy("c2"), Leafy("f2")), Output()],
+                [Edge("e0", "start", "tc2"), Edge("o", "tc2", "out", ("v", "Result"))]);
+            var world = World(Root(Call("call", A, null, ("timeoutSeconds", 4), ("retryCount", 1), ("retryEnabled", true), ("retryBackoffSeconds", 1))), CalleeOf(A, inner));
+            HangOn(world, "t2", 1);
+            return world;
+        });
+
+        table["call: a Rethrow in a callee reaches the Catch of the caller"] = Run(() =>
+        {
+            var ledger = new RecordingLedger();
+            return CoreWorld.Custom(
+                Graph(
+                    [StartNode(), TryPrograms.Try("tc", Canvas([Call("k", A)], Edge("e0", "bin", "k")), Leafy("cc"), Leafy("ff")), Output()],
+                    [Edge("e0", "start", "tc"), Edge("o1", "tc", "out", ("v", "V"), ("CaughtError", "Caught"), ("ErrorMessage", "Msg"))]),
+                Out(("V", PortValueType.String), ("Caught", PortValueType.Boolean), ("Msg", PortValueType.String)), ledger, [new SourceBlock(), new CountBlock(ledger)],
+                callees: [CalleeOf(A, Graph([StartNode(), Lib("r", "Rethrow", ("Message", "from the callee")), Output()], [Edge("e0", "start", "r"), Edge("o", "r", "out")]))]);
         });
 
         table["call: values the caller reads after the call stay alive inside the callee"] = Run(() => World(

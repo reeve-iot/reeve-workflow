@@ -10,7 +10,7 @@ namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineLinkerTests
 {
-    private static readonly Guid D = Guid.Parse("dddddddd-0000-0000-0000-00000000000d");
+    private static readonly Guid D = Guid.Parse("0d0d0d0d-0000-0000-0000-00000000000d");
 
     private static WorkflowDefinition Calling(Guid callee) =>
         Graph([StartNode(), Call("c", callee), Output()], [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]);

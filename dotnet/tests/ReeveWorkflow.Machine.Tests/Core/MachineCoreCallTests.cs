@@ -107,6 +107,43 @@ public sealed class MachineCoreCallTests
     }
 
     [Fact]
+    public async Task After_a_return_the_image_holds_nothing_of_the_callee_and_no_call_frame()
+    {
+        var (_, driven) = await Drive("call: the same callee called from two sites");
+
+        var after = driven.Steps.SkipWhile(step => !step.Image.Frames.OfType<RunImageCallFrame>().Any()).SkipWhile(step => step.Image.Frames.OfType<RunImageCallFrame>().Any()).TakeWhile(step => !step.Image.Frames.OfType<RunImageCallFrame>().Any()).ToList();
+        after.Should().NotBeEmpty();
+        after.Should().AllSatisfy(step =>
+        {
+            step.Image.Frames.OfType<RunImageCallFrame>().Should().BeEmpty();
+            step.Image.LiveValues.Select(value => value.Node.ToMachine().ToString()).Should().NotContain(path => path.StartsWith("$wf:", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public async Task A_call_region_that_times_out_inside_a_Try_of_the_callee_drops_that_Try_and_its_Finally()
+    {
+        var (_, driven) = await Drive("call: the call node times out while the run is inside a Try of the callee");
+
+        driven.Events.OfType<NodeFinished>().Count(finished => finished.Node.ToString().EndsWith("f2@Finally@callee", StringComparison.Ordinal) || finished.Node.ToString().EndsWith("f2@Finally", StringComparison.Ordinal)).Should().Be(1, "the Finally of the aborted attempt does not run");
+        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Image.Handlers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_Rethrow_in_a_callee_is_caught_by_the_Catch_of_the_caller_where_1x_ends_the_run()
+    {
+        var name = "call: a Rethrow in a callee reaches the Catch of the caller";
+        var (_, driven) = await Drive(name);
+        var oneXWorld = ScenarioOf(name).World();
+        var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, ScenarioOf(name).Begin(oneXWorld).Parameters);
+
+        driven.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].Should().Be(true);
+        driven.Image.Frames.Should().BeEmpty();
+        oneX.Failure.Should().NotBeNull("1.x ends the run: a Rethrow reaching a Try call is not caught (D1, accepted)");
+    }
+
+    [Fact]
     public async Task A_callee_leaf_sees_the_workflow_owner_of_the_callee_and_the_run_it_belongs_to()
     {
         var seen = new List<(string Node, Guid User, Guid Execution)>();
