@@ -13,6 +13,16 @@ public sealed class WaitDifferentialTests
 
     public static TheoryData<string> Names() => [.. Table.Keys];
 
+    private sealed record NamedDifference(string Name, string Node, IReadOnlyList<string> MachineShows, IReadOnlyList<string> OneXShows);
+
+    private static readonly IReadOnlyDictionary<string, NamedDifference> Named = new Dictionary<string, NamedDifference>(StringComparer.Ordinal)
+    {
+        ["a delivery that arrives with the timeout"] = new(
+            "timeout-ignores-the-delivery-that-arrives-with-it", "b",
+            ["""b|script|Succeeded||-|{"In":"w(timed_out)"}|{"Extra":"x","Out":"b(w(timed_out))"}"""],
+            ["""b|script|Succeeded||-|{"In":"w(timed_out:\u0022payload\u0022)"}|{"Extra":"x","Out":"b(w(timed_out:\u0022payload\u0022))"}"""]),
+    };
+
     private static Dictionary<string, WaitScenario> Build() => new(StringComparer.Ordinal)
     {
         ["a trigger wait delivered by the second of two keys"] = new(
@@ -22,6 +32,10 @@ public sealed class WaitDifferentialTests
         ["a trigger wait that times out"] = new(
             "a trigger wait that times out",
             () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(60))), []),
+        ["a delivery that arrives with the timeout"] = new(
+            "a delivery that arrives with the timeout",
+            () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(60))),
+            [new MachineDelivery(T.AddSeconds(60), "k", new Dictionary<string, object?> { ["data"] = "payload" })]),
         ["a delivery after the timeout is too late"] = new(
             "a delivery after the timeout is too late",
             () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(60))),
@@ -62,8 +76,21 @@ public sealed class WaitDifferentialTests
         var oneX = WaitDifferential.OneXLines(runs);
         machine.Steps.Should().Contain(step => step.Contains("|wait|Succeeded|") && step.EndsWith("<woken>"));
         machine.Log.Should().Contain(line => line.EndsWith("Block 'Wait' requested suspension."));
-        machine.Steps.Should().Equal(oneX.Steps, "the steps");
-        machine.Log.Should().Equal(oneX.Log, "the log");
+        var named = Named.GetValueOrDefault(name);
+        if (named is null)
+        {
+            machine.Steps.Should().Equal(oneX.Steps, "the steps");
+            machine.Log.Should().Equal(oneX.Log, "the log");
+            return;
+        }
+
+        var machineLines = machine.Steps.Where(line => line.StartsWith(named.Node + "|")).ToList();
+        var oneXLines = oneX.Steps.Where(line => line.StartsWith(named.Node + "|")).ToList();
+        machineLines.Should().Equal(named.MachineShows, $"{named.Name}: the machine's lines for '{named.Node}'");
+        oneXLines.Should().Equal(named.OneXShows, $"{named.Name}: the 1.x lines for '{named.Node}'");
+        machineLines.Should().NotEqual(oneXLines, "an intended difference shows a difference");
+        machine.Steps.Where(line => !line.StartsWith(named.Node + "|")).Should().Equal(oneX.Steps.Where(line => !line.StartsWith(named.Node + "|")));
+        machine.Log.Should().Equal(oneX.Log);
     }
 
     public static MachineScenario ScenarioOf(string name)

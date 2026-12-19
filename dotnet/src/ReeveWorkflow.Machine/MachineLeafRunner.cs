@@ -111,7 +111,16 @@ public sealed partial class MachineLeafRunner
         }
 
         if (host.Options.DurableSleepBlockTypeIds.Contains(invoke.BlockTypeId))
-            return SleepAnswer(program, node, invoke, inputs.Bound, observed);
+        {
+            try
+            {
+                return SleepAnswer(program, node, invoke, inputs.Bound, observed);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new LeafFailed(ErrorOf(ex, retryable: false), observed);
+            }
+        }
 
         var now = host.Clock.GetUtcNow();
         TimeSpan? limit = invoke.Timeout == Timeout.InfiniteTimeSpan ? null : invoke.Timeout;

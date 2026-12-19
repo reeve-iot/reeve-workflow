@@ -55,6 +55,8 @@ internal sealed class ParkEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
         IHelperResolver? helpers = null, CompilationOptions? compilation = null, int? runTimeoutSeconds = null, string? runRetryJson = null)
     {
         var world = new ParkEngineWorld(blocks, fake) { WorkflowId = root.WorkflowId };
+        foreach (var callee in root.Callees.Values)
+            world.Publish(callee, null, null);
         world.Publish(root, runTimeoutSeconds, runRetryJson);
         var settings = new WorkflowEngineSettings
         {

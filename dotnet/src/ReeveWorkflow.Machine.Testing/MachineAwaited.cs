@@ -176,6 +176,8 @@ internal static class MachineAwaited
     {
         foreach (var leaf in program.Instructions.OfType<MachineLeaf>())
         {
+            if (contractWaitsAllowed && leaf.IsCall)
+                continue;
             if (blocks.Find(leaf.BlockTypeId) is { CanSuspend: true } factory && !(contractWaitsAllowed && factory.Create() is Abstractions.IWorkflowLeafWaits))
             {
                 throw new MachineDriverException(
