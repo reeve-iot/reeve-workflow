@@ -141,6 +141,36 @@ public sealed class MachineAttemptBackoffTests
     [Fact]
     public async Task An_attempt_that_begins_late_takes_its_run_deadline_and_the_windows_of_its_restored_regions_from_when_it_begins()
     {
+        var (world, restarting, c) = await RestartingAfterAWakeInsideATimedLoopAsync();
+        var late = restarting.Clock.AttemptNotBefore!.Value.AddMinutes(10);
+
+        var begun = MachineCore.Apply(world.Program, world.Policy, restarting, new RunRestarted(), late);
+
+        restarting.Pending.Should().BeOfType<RunImageRestarting>();
+        begun.Image.Clock.Deadline.Should().Be(late.AddSeconds(600));
+        begun.Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline.Should().Be(late.AddSeconds(60));
+        begun.Events.OfType<RunStarted>().Single().At.Should().Be(late);
+        MachineCore.Decide(world.Program, world.Policy, begun.Image, late).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(c);
+    }
+
+    [Fact]
+    public async Task A_region_deadline_that_passes_during_the_backoff_after_a_wake_is_refused_and_the_attempt_gets_a_fresh_window()
+    {
+        var (world, restarting, c) = await RestartingAfterAWakeInsideATimedLoopAsync();
+        var held = restarting.Frames.OfType<RunImageRegionFrame>().Single();
+        var notBefore = restarting.Clock.AttemptNotBefore!.Value;
+        var past = (held.Deadline!.Value > notBefore ? held.Deadline.Value : notBefore).AddMinutes(1);
+
+        var apply = () => MachineCore.Apply(world.Program, world.Policy, restarting, new RegionDeadlineReached(held.Node.ToMachine()), past);
+
+        apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.RegionDeadlineNotDue);
+        var begun = MachineCore.Apply(world.Program, world.Policy, restarting, new RunRestarted(), past).Image;
+        begun.Frames.OfType<RunImageRegionFrame>().Single().Deadline.Should().Be(past.AddSeconds(60));
+        MachineCore.Decide(world.Program, world.Policy, begun, past).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(c);
+    }
+
+    private static async Task<(WaitWorld World, RunImage Restarting, MachineNodePath C)> RestartingAfterAWakeInsideATimedLoopAsync()
+    {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(T);
         var state = new RecordingLedger();
         var plan = new WaitPlan().Trigger("w", ["k"]);
@@ -160,14 +190,6 @@ public sealed class MachineAttemptBackoffTests
         woken = MachineCore.Apply(world.Program, world.Policy, woken, new LeafStarted(c), woke).Image;
         var restarting = MachineCore.Apply(world.Program, world.Policy, woken,
             new LeafFailed(new MachineLeafError("block-failed", null, "later", "InvalidOperationException", null, false, false, true)), woke.AddSeconds(5)).Image;
-        var late = restarting.Clock.AttemptNotBefore!.Value.AddMinutes(10);
-
-        var begun = MachineCore.Apply(world.Program, world.Policy, restarting, new RunRestarted(), late);
-
-        restarting.Pending.Should().BeOfType<RunImageRestarting>();
-        begun.Image.Clock.Deadline.Should().Be(late.AddSeconds(600));
-        begun.Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline.Should().Be(late.AddSeconds(60));
-        begun.Events.OfType<RunStarted>().Single().At.Should().Be(late);
-        MachineCore.Decide(world.Program, world.Policy, begun.Image, late).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(c);
+        return (world, restarting, c);
     }
 }
