@@ -170,6 +170,14 @@ public static class WorkflowExecutionHelpers
             : throw new ArgumentException("DurationMs must be an integer.");
     }
 
+    internal static long SleepDurationOrThrow(IReadOnlyDictionary<string, object?> inputs)
+    {
+        var durationMs = ResolveSleepDurationMs(inputs);
+        if (durationMs < 0)
+            throw new ArgumentException("DurationMs must be greater than or equal to 0.");
+        return durationMs;
+    }
+
     internal static DateTimeOffset SleepEnd(DateTimeOffset now, long durationMs) =>
         durationMs > (DateTimeOffset.MaxValue - now).TotalMilliseconds - 1
             ? throw new OverflowException($"DurationMs is {durationMs}, which is beyond the last time a clock can name (overflow).")
@@ -232,7 +240,13 @@ public static class WorkflowExecutionHelpers
             ["suspensionId"] = ctx.SuspensionId.ToString()
         };
 
-        using var doc = JsonDocument.Parse(ctx.OutcomeJson);
+        FillResumeOutputs(outputs, ctx.OutcomeJson, ctx.Kind);
+        return outputs;
+    }
+
+    internal static void FillResumeOutputs(Dictionary<string, object?> outputs, string outcomeJson, WorkflowSuspensionKind kind)
+    {
+        using var doc = JsonDocument.Parse(outcomeJson);
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
             throw new JsonException("The wait's outcome is not a JSON object.");
@@ -253,13 +267,11 @@ public static class WorkflowExecutionHelpers
         }
         else
         {
-            EmitAnsweredWait(outputs, root, ctx.Kind);
+            EmitAnsweredWait(outputs, root, kind);
         }
 
         if (root.TryGetProperty(WorkflowResumeDecisions.ResumeReasonKey, out var rrEl) && rrEl.ValueKind == JsonValueKind.String)
             outputs[WorkflowResumeDecisions.ResumeReasonKey] = rrEl.GetString();
-
-        return outputs;
     }
 
     private static void EmitResumeOutput(Dictionary<string, object?> outputs, string declaredPortName, string camelCaseKey, object? value)

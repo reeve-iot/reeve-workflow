@@ -280,6 +280,12 @@ public sealed class WorkflowGraphExecutor
             executionId, userId, _loggers.Block, services, sandbox, subCanvasExecutor: null, node,
             walkExpressions.For(node, helperValues, outputs), secrets: null);
 
+        return MapResumedOutputs(block, outcomeJson, context, node.Shape.BlockTypeId);
+    }
+
+    internal static IReadOnlyDictionary<string, object?> MapResumedOutputs(
+        IWorkflowResumedOutputs block, string outcomeJson, WorkflowBlockContext context, string blockTypeId)
+    {
         using var outcome = JsonDocument.Parse(outcomeJson);
         IReadOnlyDictionary<string, object?>? built;
         try
@@ -290,11 +296,11 @@ public sealed class WorkflowGraphExecutor
         {
             var failure = WorkflowFailureCoding.Of(ex);
             throw new WorkflowResumedFaultException(failure.Code, failure.Category,
-                $"Block '{node.Shape.BlockTypeId}' could not build its resumed outputs: {ex.Message}");
+                $"Block '{blockTypeId}' could not build its resumed outputs: {ex.Message}");
         }
 
         return built ?? throw new WorkflowResumedFaultException(WorkflowErrorCodes.BlockFailed, null,
-            $"Block '{node.Shape.BlockTypeId}' answered no resumed outputs.");
+            $"Block '{blockTypeId}' answered no resumed outputs.");
     }
 
     internal void RecordResumedNode(

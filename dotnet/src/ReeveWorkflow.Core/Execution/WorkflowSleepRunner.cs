@@ -29,9 +29,7 @@ public sealed class WorkflowSleepRunner(
         DateTimeOffset? wakeUpAt,
         CancellationToken cancellationToken)
     {
-        var durationMs = WorkflowExecutionHelpers.ResolveSleepDurationMs(inputs);
-        if (durationMs < 0)
-            throw new ArgumentException("DurationMs must be greater than or equal to 0.");
+        var durationMs = WorkflowExecutionHelpers.SleepDurationOrThrow(inputs);
 
         var wakesAt = wakeUpAt ?? WorkflowExecutionHelpers.SleepEnd(DateTimeOffset.UtcNow, durationMs);
 
