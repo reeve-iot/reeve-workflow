@@ -104,7 +104,7 @@ public static class MachineHarness
         {
             if (frame.Deadline is not { } due)
                 continue;
-            var left = continuous.Events.OfType<NodeFinished>().FirstOrDefault(finished => finished.Node == frame.Node.ToMachine() && finished.At >= step.At);
+            var left = continuous.Events.OfType<NodeFinished>().FirstOrDefault(finished => finished.Node == MachineInstancePaths.Of(step.Image.Frames, frame.Node.ToMachine()) && finished.At >= step.At);
             if (left is null || left.At >= due)
                 return null;
             later = TimeSpan.FromTicks(Math.Min(later.Ticks, (due - left.At).Ticks / 2));
@@ -197,18 +197,19 @@ public static class MachineHarness
         {
             var crash = where + $" (crash in the middle of idempotent leaf '{pending}')";
             var started = step.Events.OfType<NodeStarted>().Last();
+            var pendingEvent = MachineInstancePaths.Of(step.Image.Frames, pending);
             var firstVisit = continuous.Events.Skip(cumulative).FirstOrDefault(
-                later => later is NodeStarted { RetryAttempt: 0, Recovered: false } startedAgain && startedAgain.Node == pending || later is NodeFinished finishedAgain && finishedAgain.Node == pending);
+                later => later is NodeStarted { RetryAttempt: 0, Recovered: false } startedAgain && startedAgain.Node == pendingEvent || later is NodeFinished finishedAgain && finishedAgain.Node == pendingEvent);
             var adjusted = firstVisit is not NodeFinished;
             var reopened = new HashSet<MachineNodePath>();
             var tail = continuous.Events.Skip(cumulative).Select(later =>
             {
                 var moved = Shift(later, delta);
-                if (moved is NodeFinished opened && later is NodeFinished raw && opened.Node != pending
-                    && continuous.Steps[cut].Image.Frames.OfType<RunImageRegionFrame>().FirstOrDefault(frame => frame.Node.ToMachine() == opened.Node && frame.StartedAt == raw.StartedAt) is { } open
+                if (moved is NodeFinished opened && later is NodeFinished raw && opened.Node != pendingEvent
+                    && continuous.Steps[cut].Image.Frames.OfType<RunImageRegionFrame>().FirstOrDefault(frame => MachineInstancePaths.Of(continuous.Steps[cut].Image.Frames, frame.Node.ToMachine()) == opened.Node && frame.StartedAt == raw.StartedAt) is { } open
                     && reopened.Add(opened.Node))
                     return opened with { StartedAt = open.StartedAt, DurationMs = (long)(opened.EndedAt - open.StartedAt).TotalMilliseconds };
-                if (adjusted || moved is not NodeFinished finished || finished.Node != pending)
+                if (adjusted || moved is not NodeFinished finished || finished.Node != pendingEvent)
                     return moved;
                 adjusted = true;
                 return finished with { StartedAt = resumeAt, DurationMs = (long)(finished.EndedAt - resumeAt).TotalMilliseconds };
@@ -285,6 +286,7 @@ public static class MachineHarness
         RunStarted started => started with { At = started.At + by, Deadline = started.Deadline + by, NotBefore = started.NotBefore + by },
         NodeStarted started => started with { At = started.At + by },
         NodeLogged logged => logged with { At = logged.At + by },
+        CallEntered entered => entered with { At = entered.At + by },
         NodeWaiting waiting => waiting with { At = waiting.At + by },
         NodeWoke woke => woke with { At = woke.At + by },
         NodeFinished finished => finished with

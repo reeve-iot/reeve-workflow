@@ -5,9 +5,11 @@ namespace ReeveWorkflow.Machine;
 internal readonly record struct MachineResilience(
     int? TimeoutSeconds, int EffectiveRetries, int RetryCount, double BackoffSeconds, int? RetryCountIgnored)
 {
-    public static MachineResilience Of(MachineLeaf leaf, MachineBlockPolicy policy) => Of(leaf, policy, leaf.Evaluates);
+    public static MachineResilience Of(MachineLeaf leaf, MachineBlockPolicy policy) => Of(leaf, policy, HasSubCanvases(leaf));
 
-    public static MachineResilience OfContainer(MachineLeaf evaluation, MachineBlockPolicy policy) => Of(evaluation, policy, true);
+    public static MachineResilience OfContainer(MachineLeaf evaluation, MachineBlockPolicy policy) => Of(evaluation, policy, HasSubCanvases(evaluation));
+
+    private static bool HasSubCanvases(MachineLeaf leaf) => leaf.Evaluates && leaf.Compiled.Shape.SubCanvasNames.Count > 0;
 
     private static MachineResilience Of(MachineLeaf leaf, MachineBlockPolicy policy, bool container)
     {
@@ -45,7 +47,11 @@ internal readonly record struct MachineResilience(
             throw new MachineStepException(MachineRules.DurableSleepNotLowered,
                 $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, is a durable sleep. The machine runs it as a wait once the lowering of durable sleeps (M9) is built, and does not run it before. Run this workflow with the 1.x executor.");
 
-        if (leaf.Evaluates && !policy.Blocks[leaf.BlockTypeId].IsStandard)
+        if (leaf.IsCall && !policy.Blocks[leaf.BlockTypeId].IsStandardCall)
+            throw new MachineStepException(MachineRules.CallFactoryNotStandard,
+                $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, calls another workflow and is not the SubWorkflow block of the standard blocks or one derived from it, which the machine core links. Run this workflow with the 1.x executor.");
+
+        if (leaf.Evaluates && !leaf.IsCall && !policy.Blocks[leaf.BlockTypeId].IsStandard)
             throw new MachineStepException(MachineRules.ContainerFactoryNotStandard,
                 $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, holds sub-canvases and is not the container of the standard blocks, which the machine core lowers. Run this workflow with the 1.x executor.");
 

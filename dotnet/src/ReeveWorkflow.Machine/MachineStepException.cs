@@ -48,6 +48,12 @@ public static class MachineRules
     /// <summary>A leaf runs a container block whose factory is not the one of the standard blocks, which the machine lowers by block type id.</summary>
     public const string ContainerFactoryNotStandard = "machine_container_factory_not_standard";
 
+    /// <summary>A call node runs a block that is not the SubWorkflow block of the standard blocks or one derived from it, which the machine links by block type id.</summary>
+    public const string CallFactoryNotStandard = "machine_call_factory_not_standard";
+
+    /// <summary>A program that calls another workflow was given to a leaf runner built without the host's compilation options, which hold the type vocabulary the call's arguments are read in. The runner refuses it before the run starts.</summary>
+    public const string CallVocabularyMissing = "machine_call_vocabulary_missing";
+
     /// <summary>The frames of the image are not the containers the instruction pointer is inside.</summary>
     public const string ImageFrameMismatch = "machine_image_frame_mismatch";
 

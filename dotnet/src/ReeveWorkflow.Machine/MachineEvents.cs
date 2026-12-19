@@ -26,8 +26,14 @@ public sealed record NodeStarted(
 /// <summary>A node log entry. <paramref name="IterationIndex"/> is the iteration of the innermost loop the node sits in, null outside every loop.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record NodeLogged(
-    DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, LogEntryLevel Level, string Message, int? IterationIndex)
-    : MachineEvent(At, Attempt);
+    DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, LogEntryLevel Level, string Message, int? IterationIndex,
+    string? CallStackJson = null) : MachineEvent(At, Attempt);
+
+/// <summary>A call began: <paramref name="Node"/> is the call node (as the chain of call sites down to it), and everything the callee does until the call node's own
+/// <see cref="NodeFinished"/> or the next <see cref="CallEntered"/> of the same node belongs to this call. <paramref name="RetryAttempt"/> is the call region's retry attempt.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record CallEntered(
+    DateTimeOffset At, int Attempt, MachineNodePath Node, Guid WorkflowId, Guid VersionId, int RetryAttempt) : MachineEvent(At, Attempt);
 
 [Experimental("RWMACHINE001")]
 public sealed record NodeWaiting(DateTimeOffset At, int Attempt, MachineNodePath Node, RunImageWaitSpec Spec) : MachineEvent(At, Attempt);

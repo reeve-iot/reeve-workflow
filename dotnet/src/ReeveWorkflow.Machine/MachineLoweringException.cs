@@ -26,6 +26,9 @@ public static class MachineLoweringRules
 
     /// <summary>The program's try instructions do not form handlers: an exit with no enter, or the parts out of order.</summary>
     public const string TryLayoutMalformed = "machine-try-layout-malformed";
+
+    /// <summary>The program's call instructions do not form calls: a call outside its region, a callee with no or two returns, or a call that does not jump to its callee's entry.</summary>
+    public const string CallLayoutMalformed = "machine-call-layout-malformed";
 }
 
 /// <summary>A compiled workflow the machine refuses to lower. <see cref="Code"/> is one of <see cref="MachineLoweringRules"/>;

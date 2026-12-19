@@ -166,6 +166,7 @@ public sealed record RunImageLiveValue(RunImageNodePath Node, string Output, Jso
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(RunImageLoopFrame), "loop")]
 [JsonDerivedType(typeof(RunImageRegionFrame), "region")]
+[JsonDerivedType(typeof(RunImageCallFrame), "call")]
 public abstract record RunImageFrame
 {
     private protected RunImageFrame(RunImageNodePath node) => Node = node;
@@ -183,6 +184,10 @@ public sealed record RunImageLoopFrame(
 [Experimental("RWMACHINE001")]
 public sealed record RunImageRegionFrame(
     RunImageNodePath Node, DateTimeOffset StartedAt, DateTimeOffset? Deadline, int RetryAttempt, DateTimeOffset? NotBefore) : RunImageFrame(Node);
+
+/// <summary>A call in progress: the call node <paramref name="Node"/>, the workflow it called and the instruction to continue at when the callee returns. The frame sits directly above the call node's region frame.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageCallFrame(RunImageNodePath Node, Guid Callee, int Return) : RunImageFrame(Node);
 
 [Experimental("RWMACHINE001")]
 [JsonConverter(typeof(RunImageHandlerPhaseConverter))]

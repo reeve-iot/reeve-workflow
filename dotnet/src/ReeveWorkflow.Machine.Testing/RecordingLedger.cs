@@ -19,6 +19,8 @@ public sealed class RecordingLedger
     private readonly Dictionary<string, SemaphoreSlim> entered = [];
     private readonly List<string> calls = [];
     private readonly Dictionary<(Guid Run, string Node), int> effects = [];
+    private int hanging;
+    private TaskCompletionSource hangingChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>What a node does when it runs, in place of the default behaviour. It runs after the effect is recorded.</summary>
     public Dictionary<string, Func<RecordingCall, Task<IReadOnlyDictionary<string, object?>>>> Behaviours { get; } = [];
@@ -71,13 +73,51 @@ public sealed class RecordingLedger
     public void Hang(string node)
     {
         Hangs.Add(node);
-        Behaviours[node] = async call =>
+        Behaviours[node] = async call => await HangUntilCancelledAsync(call.Token).ConfigureAwait(false);
+    }
+
+    internal int Hanging
+    {
+        get
         {
-            var cancelled = new TaskCompletionSource();
-            using var registration = call.Token.Register(() => cancelled.TrySetResult());
-            await cancelled.Task.ConfigureAwait(false);
-            throw new TaskCanceledException(null, null, call.Token);
-        };
+            lock (gate)
+                return hanging;
+        }
+    }
+
+    internal Task HangingChanged
+    {
+        get
+        {
+            lock (gate)
+                return hangingChanged.Task;
+        }
+    }
+
+    internal async Task<IReadOnlyDictionary<string, object?>> HangUntilCancelledAsync(CancellationToken token)
+    {
+        var cancelled = new TaskCompletionSource();
+        SetHanging(1);
+        using var registration = token.Register(() =>
+        {
+            SetHanging(-1);
+            cancelled.TrySetResult();
+        });
+        await cancelled.Task.ConfigureAwait(false);
+        throw new TaskCanceledException(null, null, token);
+    }
+
+    private void SetHanging(int change)
+    {
+        TaskCompletionSource previous;
+        lock (gate)
+        {
+            hanging += change;
+            previous = hangingChanged;
+            hangingChanged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        previous.TrySetResult();
     }
 
     /// <summary>Scripts the failures of <paramref name="node"/>: the exception to throw on invocation <c>n</c>, or null to run the default behaviour.</summary>

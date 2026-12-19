@@ -20,10 +20,10 @@ internal sealed partial class MachineTransition
 
     private RunImageHandler? NearestHandler()
     {
-        if (Image.Handlers.Count == 0)
+        if (Image.Handlers.Count <= HandlerBase())
             return null;
         var handler = Image.Handlers[^1];
-        var region = Image.Frames.OfType<RunImageRegionFrame>().LastOrDefault();
+        var region = LocalRegions().LastOrDefault();
         return region is null || program.TryOf(handler.Node.ToMachine()).Enter > program.RegionEnterOf(region.Node.ToMachine()) ? handler : null;
     }
 
@@ -60,7 +60,15 @@ internal sealed partial class MachineTransition
     private void PopHandlersInside(RunImageRegionFrame frame)
     {
         var enter = program.RegionEnterOf(frame.Node.ToMachine());
-        Image = Image with { Handlers = [.. Image.Handlers.Where(handler => program.TryOf(handler.Node.ToMachine()).Enter < enter)] };
+        var segment = SegmentOf(frame.Node.ToMachine());
+        Image = Image with
+        {
+            Handlers = [.. Image.Handlers.Where(handler =>
+            {
+                var own = SegmentOf(handler.Node.ToMachine());
+                return own < segment || own == segment && program.TryOf(handler.Node.ToMachine()).Enter < enter;
+            })],
+        };
     }
 
     private void Capture(RunImageHandler handler, RunImageCaughtError caught, RunImageCatchRethrew? rethrew)
@@ -68,12 +76,27 @@ internal sealed partial class MachineTransition
         var node = handler.Node.ToMachine();
         var span = program.TryOf(node);
         var index = Image.Handlers.ToList().IndexOf(handler);
+        var segment = SegmentOf(node);
+        var keep = new List<RunImageFrame>();
+        var current = 0;
+        foreach (var frame in Image.Frames)
+        {
+            var kept = frame is RunImageCallFrame ? current < segment : current < segment || current == segment && program.RegionEnterOf(frame.Node.ToMachine()) < span.Enter;
+            if (kept)
+                keep.Add(frame);
+            if (frame is RunImageCallFrame)
+                current++;
+        }
+
+        var dropped = Image.Frames.Where(frame => frame is RunImageCallFrame && !keep.Contains(frame)).Cast<RunImageCallFrame>().ToList();
         Image = Image with
         {
-            Frames = [.. Image.Frames.Where(frame => program.RegionEnterOf(frame.Node.ToMachine()) < span.Enter)],
+            Frames = keep,
             Handlers = [.. Image.Handlers.Take(index + 1)],
             Pending = new RunImageNotPending(),
         };
+        foreach (var call in dropped)
+            DiscardScope(call.Callee);
         switch (handler.Phase)
         {
             case RunImageHandlerPhase.Body:
@@ -214,23 +237,34 @@ internal sealed partial class MachineTransition
 
     internal static void CheckHandlers(MachineProgram program, RunImage image)
     {
-        var expected = program.HandlersAt(image.Ip);
         var actual = image.Handlers;
-        if (expected.Count != actual.Count || expected.Where((span, index) => actual[index].Node.ToMachine() != span.Node).Any())
-            throw HandlersRefused($"The handlers of the run image are not the TryCatch nodes around instruction {image.Ip}.");
-        for (var index = 0; index < actual.Count; index++)
+        var points = image.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Return - 1).Append(image.Ip).ToList();
+        var offset = 0;
+        foreach (var at in points)
         {
-            var handler = actual[index];
-            var part = expected[index].PartAt(image.Ip);
-            var fits = part switch
+            var expected = program.HandlersAt(at);
+            if (offset + expected.Count > actual.Count
+                || expected.Where((span, index) => actual[offset + index].Node.ToMachine() != span.Node).Any())
+                throw HandlersRefused($"The handlers of the run image are not the TryCatch nodes around instruction {at}.");
+            for (var index = 0; index < expected.Count; index++)
             {
-                MachineTryPart.Try => handler is { Phase: RunImageHandlerPhase.Body, Caught: null, CatchResult: null },
-                MachineTryPart.Catch => handler is { Phase: RunImageHandlerPhase.Catch, Caught: not null, CatchResult: null },
-                _ => handler.Phase == RunImageHandlerPhase.Finally && (handler.Caught is null) == (handler.CatchResult is null),
-            };
-            if (!fits)
-                throw HandlersRefused($"The handler of '{handler.Node.ToMachine()}' is in phase {handler.Phase} with slots that do not fit instruction {image.Ip}.");
+                var handler = actual[offset + index];
+                var part = expected[index].PartAt(at);
+                var fits = part switch
+                {
+                    MachineTryPart.Try => handler is { Phase: RunImageHandlerPhase.Body, Caught: null, CatchResult: null },
+                    MachineTryPart.Catch => handler is { Phase: RunImageHandlerPhase.Catch, Caught: not null, CatchResult: null },
+                    _ => handler.Phase == RunImageHandlerPhase.Finally && (handler.Caught is null) == (handler.CatchResult is null),
+                };
+                if (!fits)
+                    throw HandlersRefused($"The handler of '{handler.Node.ToMachine()}' is in phase {handler.Phase} with slots that do not fit instruction {at}.");
+            }
+
+            offset += expected.Count;
         }
+
+        if (offset != actual.Count)
+            throw HandlersRefused($"The handlers of the run image are not the TryCatch nodes around instruction {image.Ip}.");
     }
 
     private static RunImageException HandlersRefused(string why) =>

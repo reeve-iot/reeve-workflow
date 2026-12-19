@@ -93,7 +93,42 @@ internal static class MachineFingerprint
                 builder.Text(tryExit.Part.ToString());
                 Body(builder, tryExit.Body);
                 break;
+            case MachineCall call:
+                Target(builder, call.Target);
+                builder.Count(call.Entry);
+                Bindings(builder, call.Compiled);
+                Callee(builder, call.Callee);
+                break;
+            case MachineReturn ret:
+                Target(builder, ret.Callee.Target);
+                builder.Count(ret.ReturnSites.Count);
+                foreach (var site in ret.ReturnSites)
+                    builder.Count(site);
+                Callee(builder, ret.Callee);
+                break;
         }
+    }
+
+    private static void Target(StringBuilder builder, MachineCallTarget target) =>
+        builder.Text(target.WorkflowId.ToString("D", CultureInfo.InvariantCulture)).Text(target.VersionId.ToString("D", CultureInfo.InvariantCulture))
+            .Text(target.OwnerId.ToString("D", CultureInfo.InvariantCulture));
+
+    private static void Callee(StringBuilder builder, MachineCalleeBlock callee)
+    {
+        Path(builder, callee.Path);
+        builder.Count(callee.InputNodes.Count);
+        foreach (var node in callee.InputNodes)
+            Path(builder, node);
+        builder.Count(callee.Canvas.InputTypes.Count);
+        foreach (var (name, type) in callee.Canvas.InputTypes.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            builder.Text(name).Text(type?.Term.ToString());
+        builder.Count(callee.Canvas.OutputTypes.Count);
+        foreach (var (name, type) in callee.Canvas.OutputTypes.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            builder.Text(name).Text(type?.Term.ToString());
+        builder.Count(callee.OutputNodes.Count);
+        foreach (var output in callee.OutputNodes)
+            Bindings(builder, output);
+        Canvas(builder, callee.Context);
     }
 
     private static void Canvas(StringBuilder builder, MachineCanvasContext canvas)
@@ -104,6 +139,12 @@ internal static class MachineFingerprint
         Path(builder, canvas.Container);
         builder.Text(canvas.Branch);
         Path(builder, canvas.InputNode);
+        builder.Flag(canvas.Callee is not null);
+        if (canvas.Callee is { } callee)
+        {
+            builder.Text(callee.WorkflowId.ToString("D", CultureInfo.InvariantCulture)).Text(callee.VersionId.ToString("D", CultureInfo.InvariantCulture))
+                .Text(callee.OwnerId.ToString("D", CultureInfo.InvariantCulture));
+        }
     }
 
     private static void Body(StringBuilder builder, MachineBody body)
