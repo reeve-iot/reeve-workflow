@@ -94,7 +94,7 @@ internal static class RunImageWaitRules
         }
     }
 
-    private static string? ObjectJson(string? json, string what)
+    internal static string? ObjectJson(string? json, string what)
     {
         if (json is null)
             return $"{what} are missing";

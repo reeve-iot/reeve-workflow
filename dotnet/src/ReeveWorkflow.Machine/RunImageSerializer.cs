@@ -114,6 +114,13 @@ public static class RunImageSerializer
             if (image.Run is null || image.Run.MaxAttempts <= 1)
                 Malformed("a restart point exists in a run that has no run retry");
             held.Add(new(restart.Frames, restart.Handlers, restart.LiveValues, restart.Skipped, "restart "));
+            if (restart.Fault is { } fault)
+            {
+                if (fault.Error is null || string.IsNullOrWhiteSpace(fault.Error.Code) || fault.Error.Message is null || string.IsNullOrWhiteSpace(fault.Error.ExceptionType))
+                    Malformed("a restart point's fault holds no error or an error without its code, message or exception type");
+                if (RunImageWaitRules.ObjectJson(fault.ObservedJson, "the restart fault's observed inputs") is { } observed)
+                    Malformed(observed);
+            }
         }
 
         foreach (var list in held)

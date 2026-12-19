@@ -301,11 +301,19 @@ public sealed record RunImageWaitSleep(DateTimeOffset Time, long DurationMs, str
 [Experimental("RWMACHINE001")]
 public sealed record RunImageWaitCheck(string Input);
 
-/// <summary>Where a run retry restarts after a wake: the settled position right after the woken node completed.</summary>
+/// <summary>Where a run retry restarts after a wake: the settled position right after the woken node completed, or, when the wake
+/// faulted, at the woken node with <see cref="Fault"/> to be applied again under the node's error policy.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageRestartPoint(
     int Ip, IReadOnlyList<RunImageFrame> Frames, IReadOnlyList<RunImageHandler> Handlers, IReadOnlyList<RunImageLiveValue> LiveValues,
-    IReadOnlyList<RunImageNodePath> Skipped);
+    IReadOnlyList<RunImageNodePath> Skipped)
+{
+    public RunImageRestartFault? Fault { get; init; }
+}
+
+/// <summary>The fault a wake built once, and the inputs the park recorded. A restart applies it again under the node's error policy; the block does not run and the wait does not park again.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageRestartFault(MachineLeafError Error, string ObservedJson);
 
 /// <summary>What one leaf carries between its attempts: its retry attempt, the time it may not start before, its deadline, and when it first started.</summary>
 [Experimental("RWMACHINE001")]

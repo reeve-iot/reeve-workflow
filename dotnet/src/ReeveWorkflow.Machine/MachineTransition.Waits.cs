@@ -144,8 +144,10 @@ internal sealed partial class MachineTransition
             ? RunImageWaitRules.Canonical(json)
             : "{}";
 
-    private static IReadOnlyDictionary<string, object?>? ObservedOf(RunImageWaiting waiting) =>
-        waiting.ObservedJson == "{}"
+    private static IReadOnlyDictionary<string, object?>? ObservedOf(RunImageWaiting waiting) => ObservedFrom(waiting.ObservedJson);
+
+    private static IReadOnlyDictionary<string, object?>? ObservedFrom(string observedJson) =>
+        observedJson == "{}"
             ? null
-            : RunImageWaitRules.ObjectOf(waiting.ObservedJson).ToDictionary(entry => entry.Key, entry => (object?)entry.Value);
+            : RunImageWaitRules.ObjectOf(observedJson).ToDictionary(entry => entry.Key, entry => (object?)entry.Value);
 }

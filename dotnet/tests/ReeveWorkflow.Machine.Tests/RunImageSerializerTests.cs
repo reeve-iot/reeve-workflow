@@ -474,4 +474,43 @@ public class RunImageSerializerTests
 
         refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
     }
+
+    private static RunImageRestartFault Fault() => new(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), """{"In":"x"}""");
+
+    [Fact]
+    public void A_restart_point_that_carries_a_fault_round_trips_with_it()
+    {
+        var image = ImageOf(FixedProgram()) with
+        {
+            Restart = new RunImageRestartPoint(0, [], [], [], []) { Fault = Fault() },
+            Run = RunImageRunPolicy.Once with { MaxAttempts = 2 },
+        };
+
+        var read = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
+
+        read.Restart!.Fault.Should().BeEquivalentTo(Fault());
+    }
+
+    [Theory]
+    [InlineData("no code")]
+    [InlineData("no exception type")]
+    [InlineData("observed not an object")]
+    public void A_fault_of_a_restart_point_that_does_not_hold_together_is_refused_by_name(string flaw)
+    {
+        var fault = flaw switch
+        {
+            "no code" => Fault() with { Error = Fault().Error with { Code = " " } },
+            "no exception type" => Fault() with { Error = Fault().Error with { ExceptionType = "" } },
+            _ => Fault() with { ObservedJson = "[1]" },
+        };
+        var image = ImageOf(FixedProgram()) with
+        {
+            Restart = new RunImageRestartPoint(0, [], [], [], []) { Fault = fault },
+            Run = RunImageRunPolicy.Once with { MaxAttempts = 2 },
+        };
+
+        var refused = () => RunImageSerializer.Serialize(image);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
+    }
 }

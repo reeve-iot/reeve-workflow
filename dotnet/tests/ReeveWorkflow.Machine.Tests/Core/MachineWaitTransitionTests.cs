@@ -333,7 +333,6 @@ public sealed class MachineWaitTransitionTests
         image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(out1, MachineWakeCause.Trigger), wakes).Image;
         image.Restart.Should().NotBeNull();
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(InTry2), wakes).Image;
-        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(Keys), wakes).Image;
 
         var restarted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes), wakes.AddSeconds(5)).Image;
 

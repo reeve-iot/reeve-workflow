@@ -118,9 +118,10 @@ internal sealed partial class MachineTransition
                     if (!failed.AnswersTimeout)
                         RefuseLate(leaf, failedWait);
                     EndWait(failedWait, now);
+                    var observed = failed.ObservedInputs ?? ObservedOf(failedWait);
                     if (RestartsAtWake(failedWait))
-                        TakeRestartPoint();
-                    Fail(leaf, failed.Error, failed.ObservedInputs ?? ObservedOf(failedWait));
+                        TakeRestartPoint(new RunImageRestartFault(failed.Error, ObservedJsonOf(observed)));
+                    Fail(leaf, failed.Error, observed);
                     break;
                 }
 
@@ -204,6 +205,8 @@ internal sealed partial class MachineTransition
             CheckHandlers(program, point);
             RunImageValues.Verify(point, program);
             RunImageValues.CheckKnown(point, program);
+            if (restart.Fault is not null && program.Instructions[restart.Ip] is not MachineLeaf { Evaluates: false })
+                throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The restart point holds a fault, and its instruction pointer {restart.Ip} is not at a leaf that waits.");
         }
     }
 
@@ -357,11 +360,11 @@ internal sealed partial class MachineTransition
     private bool RestartsAtWake(RunImageWaiting waiting) =>
         RunImageWaitRules.IsParked(waiting) && Image.Run.MaxAttempts > 1;
 
-    private void TakeRestartPoint()
+    private void TakeRestartPoint(RunImageRestartFault? fault = null)
     {
         Image = Image with
         {
-            Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, RunImageValues.Trim(Image, program).LiveValues, Image.Skipped),
+            Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, RunImageValues.Trim(Image, program).LiveValues, Image.Skipped) { Fault = fault },
             Clock = Image.Clock with { SegmentFirstAttempt = Attempt },
         };
     }
@@ -495,13 +498,13 @@ internal sealed partial class MachineTransition
                 {
                     Skipped = [.. Image.Skipped.Select(skipped => skipped.ToMachine()).Union(subject.Downstream).Order().Select(RunImageNodePath.Of)],
                 };
-                events.Add(Finished(subject, WorkflowExecutionStepStatus.Skipped, startedAt, inputs, null, new MachineNodeError(message, stack, errorJson)));
+                AddStep(Finished(subject, WorkflowExecutionStepStatus.Skipped, startedAt, inputs, null, new MachineNodeError(message, stack, errorJson)));
                 Keep(subject.Path, new Dictionary<string, JsonElement>(), subject.ContinueAt);
                 break;
             default:
                 Leave(subject);
                 Log(subject, LogEntryLevel.Error, WorkflowNodeFailureRules.FailWorkflowLog(display, message));
-                events.Add(Finished(subject, WorkflowExecutionStepStatus.Failed, startedAt, inputs, null, new MachineNodeError(message, stack, errorJson)));
+                AddStep(Finished(subject, WorkflowExecutionStepStatus.Failed, startedAt, inputs, null, new MachineNodeError(message, stack, errorJson)));
                 FailEnclosing(subject, error);
                 break;
         }
@@ -535,6 +538,15 @@ internal sealed partial class MachineTransition
 
     private void Log(Subject subject, LogEntryLevel level, string message) =>
         events.Add(new NodeLogged(now, Attempt, Dyn(subject.Path), subject.BlockTypeId, level, message, IterationIndex, CallStackJson()));
+
+    private MachineNodePath? replayed;
+
+    private void AddStep(NodeFinished step)
+    {
+        if (replayed is { } node && Equals(step.Node, Dyn(node)))
+            return;
+        events.Add(step);
+    }
 
     private NodeFinished Finished(
         Subject subject, WorkflowExecutionStepStatus status, DateTimeOffset startedAt, IReadOnlyDictionary<string, object?>? inputs,
@@ -577,7 +589,7 @@ internal sealed partial class MachineTransition
             return;
         }
 
-        events.Add(Finished(subject, WorkflowExecutionStepStatus.Succeeded, startedAt, inputs, canonical.Json, new MachineNodeError(null, null, errorJson)));
+        AddStep(Finished(subject, WorkflowExecutionStepStatus.Succeeded, startedAt, inputs, canonical.Json, new MachineNodeError(null, null, errorJson)));
         Keep(subject.Path, canonical.Json, subject.ContinueAt);
     }
 
@@ -598,7 +610,7 @@ internal sealed partial class MachineTransition
             ["_error"] = WorkflowNodeFailureRules.ErrorObject(
                 message, subject.BlockTypeId, error.ExceptionType, subject.Path.NodeId, now, error.Code, error.Category),
         });
-        events.Add(Finished(subject, WorkflowExecutionStepStatus.Succeeded, startedAt, inputs, canonical.Json, new MachineNodeError(null, null, errorJson)));
+        AddStep(Finished(subject, WorkflowExecutionStepStatus.Succeeded, startedAt, inputs, canonical.Json, new MachineNodeError(null, null, errorJson)));
         Keep(subject.Path, canonical.Json, subject.ContinueAt);
     }
 
@@ -673,6 +685,22 @@ internal sealed partial class MachineTransition
             Clock = Image.Clock with { Deadline = deadline, Attempt = Attempt + 1, AttemptNotBefore = notBefore },
         };
         events.Add(new RunStarted(now, Attempt, Image.ExecutionId, Image.WorkflowId, Image.RootVersionId, Image.Clock.StartedAt, deadline, notBefore));
+        if (from?.Fault is { } fault)
+        {
+            var leaf = CurrentLeaf();
+            replayed = leaf.Node;
+            try
+            {
+                Fail(leaf, fault.Error, ObservedFrom(fault.ObservedJson));
+            }
+            finally
+            {
+                replayed = null;
+            }
+
+            return;
+        }
+
         Settle();
     }
 

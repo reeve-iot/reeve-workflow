@@ -354,11 +354,6 @@ public sealed partial class MachineLeafRunner
             return new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, code.Category, ex.Message)));
         }
 
-        return answer switch
-        {
-            true => new CheckAnswer(new CheckResult(true, written), null),
-            false => new CheckAnswer(new CheckResult(false, null), null),
-            _ => new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, null, "the condition answered no Boolean"))),
-        };
+        return (bool)answer! ? new CheckAnswer(new CheckResult(true, written), null) : new CheckAnswer(new CheckResult(false, null), null);
     }
 }

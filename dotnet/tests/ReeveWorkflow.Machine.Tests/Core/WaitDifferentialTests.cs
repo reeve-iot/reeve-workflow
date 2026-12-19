@@ -14,14 +14,15 @@ public sealed class WaitDifferentialTests
     public static TheoryData<string> Names() => [.. Table.Keys];
 
     internal static WaitScenario Faulted() => new(
-        "a wake that faults, a run retry, and a second wake in the retried segment",
+        "a wake that faults under a run retry",
         () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"])),
         [
             new MachineDelivery(T.AddMinutes(1), "k", new Dictionary<string, object?> { ["data"] = "fault" }),
-            new MachineDelivery(T.AddMinutes(2), "k", new Dictionary<string, object?> { ["data"] = "ok" }),
         ], null, new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 1 });
 
-    private sealed record NamedDifference(string Name, string Node, IReadOnlyList<string> MachineShows, IReadOnlyList<string> OneXShows);
+    private sealed record NamedDifference(
+        string Name, string Node, IReadOnlyList<string> MachineShows, IReadOnlyList<string> OneXShows,
+        IReadOnlyList<string>? MachineLogShows = null, IReadOnlyList<string>? OneXLogShows = null);
 
     private static readonly IReadOnlyDictionary<string, NamedDifference> Named = new Dictionary<string, NamedDifference>(StringComparer.Ordinal)
     {
@@ -29,6 +30,10 @@ public sealed class WaitDifferentialTests
             "timeout-ignores-the-delivery-that-arrives-with-it", "b",
             ["""b|script|Succeeded||-|{"In":"w(timed_out)"}|{"Extra":"x","Out":"b(w(timed_out))"}"""],
             ["""b|script|Succeeded||-|{"In":"w(timed_out:\u0022payload\u0022)"}|{"Extra":"x","Out":"b(w(timed_out:\u0022payload\u0022))"}"""]),
+        ["a contract until"] = new(
+            "contract-until-records-the-node-once", "w",
+            ["""w|wait|Succeeded||-|{"In":"a(n)"}|<woken>"""], ["""w|wait|Succeeded||-|{"In":"a(n)"}|<woken>""", """w|wait|Succeeded||-|{"DurationMs":null}|<woken>"""], ["""w|Info|Block 'Wait' requested suspension."""],
+            ["""w|Info|Block 'Wait' requested suspension.""", """w|Info|Block 'wait' completed with 3 outputs after its parked sleep."""]),
     };
 
     private static Dictionary<string, WaitScenario> Build() => new(StringComparer.Ordinal)
@@ -73,6 +78,9 @@ public sealed class WaitDifferentialTests
             "a predicate wait that times out",
             () => WaitPrograms.Predicate(timeout: TimeSpan.FromMinutes(5)),
             [new MachineDelivery(T.AddMinutes(1), "k", null, new Dictionary<string, object?> { ["value"] = 3L })]),
+        ["a contract until"] = new(
+            "a contract until",
+            () => WaitPrograms.Root((plan, clock) => plan.Until("w", clock, TimeSpan.FromSeconds(5))), []),
         ["a template wait whose condition holds at the first check"] = new(
             "a template wait whose condition holds at the first check",
             () => WaitPrograms.Recheck("expr:${previous.a.Out} == \"a(n)\"", TimeSpan.FromSeconds(10)), []),
@@ -107,7 +115,18 @@ public sealed class WaitDifferentialTests
         oneXLines.Should().Equal(named.OneXShows, $"{named.Name}: the 1.x lines for '{named.Node}'");
         machineLines.Should().NotEqual(oneXLines, "an intended difference shows a difference");
         machine.Steps.Where(line => !line.StartsWith(named.Node + "|")).Should().Equal(oneX.Steps.Where(line => !line.StartsWith(named.Node + "|")));
-        machine.Log.Should().Equal(oneX.Log);
+        if (named.MachineLogShows is null)
+        {
+            machine.Log.Should().Equal(oneX.Log);
+            return;
+        }
+
+        var machineLog = machine.Log.Where(line => line.StartsWith(named.Node + "|")).ToList();
+        var oneXLog = oneX.Log.Where(line => line.StartsWith(named.Node + "|")).ToList();
+        machineLog.Should().Equal(named.MachineLogShows, $"{named.Name}: the machine's log lines for '{named.Node}'");
+        oneXLog.Should().Equal(named.OneXLogShows, $"{named.Name}: the 1.x log lines for '{named.Node}'");
+        machineLog.Should().NotEqual(oneXLog, "an intended difference shows a difference");
+        machine.Log.Where(line => !line.StartsWith(named.Node + "|")).Should().Equal(oneX.Log.Where(line => !line.StartsWith(named.Node + "|")));
     }
 
     public static MachineScenario ScenarioOf(string name)
@@ -150,27 +169,16 @@ public sealed class WaitDifferentialTests
         runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, runs.OneX.Describe());
     }
 
-    [Fact(Skip = "1.x behaviour difference for the owner. A contract Until parks as a 1.x Sleep row, and the 1.x resumer records the woken node again for any Sleep-kind row (WorkflowResumeSegment.cs:226-234, WorkflowGraphExecutor.cs:300-317): 1.x shows one more step `w|wait|Succeeded||-|{\"DurationMs\":null}|<woken>` and one more log line `w|Info|Block 'wait' completed with 3 outputs after its parked sleep.`; the machine shows neither.")]
-    public Task A_contract_until_agrees_with_the_real_engine() =>
-        AgreeAsync(new WaitScenario("a contract until", () => WaitPrograms.Root((plan, clock) => plan.Until("w", clock, TimeSpan.FromSeconds(5))), []));
-
-    [Fact(Skip = "1.x behaviour difference for the owner. After a faulted wake 1.x re-arms the stored fault for every attempt of the resumed segment (WorkflowResumeSegment.cs:115, :245-247), so the wait never parks again, no second wake happens and the run ends Failed after 3 attempts with three Error logs `w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs` and one `w|Failed` step; the machine restarts at the wait leaf, parks again, wakes a second time (`w|Succeeded|<woken>`, then `b`) and completes.")]
-    public Task A_faulted_wake_with_a_run_retry_agrees_with_the_real_engine() => AgreeAsync(Faulted());
-
     [Fact]
-    public async Task A_faulted_wake_with_a_run_retry_restarts_at_the_wait_leaf_and_a_second_wake_in_the_retried_segment_completes_the_run()
+    public async Task A_faulted_wake_with_a_run_retry_agrees_with_the_real_engine()
     {
-        var scenario = Faulted();
-        var world = scenario.Create();
-        var run = await new MachineReferenceDriver(world.World.World.WithStart(world.World.Begin(retry: scenario.Retry)).WithDeliveries(scenario.Deliveries)).RunAsync();
+        var runs = await WaitDifferential.RunAsync(Faulted());
+        var machine = WaitDifferential.MachineLines(runs);
+        var oneX = WaitDifferential.OneXLines(runs);
 
-        run.Outcome.Should().BeOfType<Completed>();
-        world.State.CallsOf("a").Should().Be(1, "the restart point is the wait, not the start");
-        world.State.CallsOf("w").Should().Be(2);
-        var faulted = run.Steps.First(step => step.Input is LeafFailed && step.Image.Restart is not null);
-        faulted.Image.Restart!.Ip.Should().Be(faulted.Image.Ip);
-        faulted.Image.Clock.SegmentFirstAttempt.Should().Be(1);
-        run.Events.OfType<RunStarted>().Should().HaveCount(2);
-        run.Events.OfType<NodeWoke>().Should().ContainSingle().Which.Attempt.Should().Be(2);
+        machine.Steps.Should().Equal(oneX.Steps, "the steps");
+        machine.Log.Should().Equal(oneX.Log, "the log");
+        runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Failed, runs.OneX.Describe());
+        runs.Machine.Outcome.Should().BeOfType<Failed>();
     }
 }
