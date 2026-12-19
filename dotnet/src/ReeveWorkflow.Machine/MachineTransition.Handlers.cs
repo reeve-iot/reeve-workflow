@@ -61,7 +61,6 @@ internal sealed partial class MachineTransition
             Handlers = [.. Image.Handlers.Take(index + 1)],
             Pending = new RunImageNotPending(),
         };
-        ClearBodyScope(node);
         switch (handler.Phase)
         {
             case RunImageHandlerPhase.Body:

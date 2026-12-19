@@ -81,6 +81,11 @@ public sealed class MachineCoreTryTests
         outputs["Caught"].Should().Be(false);
         world.Ledger!.CallsOf("k").Should().Be(1);
         world.Ledger.CallsOf("f").Should().Be(2);
+        var node = MachineNodePath.Of("tc");
+        var restarted = run.Steps.SkipWhile(step => !step.Image.Frames.OfType<RunImageRegionFrame>().Any(frame => frame.RetryAttempt == 1)).ToList();
+        restarted.Should().NotBeEmpty();
+        restarted.Where(step => step.Image.Ending is null).Select(step => step.Image.LiveValues).Should().OnlyContain(
+            values => values.All(value => value.Node.ToMachine() != node.ResultOf(MachineTryPart.Catch)), "the Catch result of the first attempt is gone from the image of the second");
     }
 
     [Fact]
