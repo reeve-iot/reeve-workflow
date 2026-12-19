@@ -124,7 +124,7 @@ public sealed class WaitBlock(
         {
             ["Out"] = $"{context.NodeId}({name})",
             ["Outcome"] = name,
-            ["Data"] = data,
+            ["Data"] = data ?? "",
         };
     }
 }
