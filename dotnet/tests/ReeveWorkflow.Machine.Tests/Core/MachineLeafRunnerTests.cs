@@ -102,6 +102,45 @@ public sealed class MachineLeafRunnerTests
         error.Retryable.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("start")]
+    [InlineData("missing")]
+    public async Task A_node_that_is_no_leaf_of_the_program_is_refused_before_the_leaf_runs_and_records_nothing(string node)
+    {
+        var world = Chain(["a"]);
+        var (_, image, a) = await ReadyAsync(world);
+
+        var refused = () => RunAsync(world, image, a with { Node = MachineNodePath.Of(node) });
+
+        (await refused.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.ContextNotALeaf);
+        world.State.Entered("a").CurrentCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_image_of_another_program_is_refused_by_the_runner_instead_of_failing_the_leaf()
+    {
+        var world = Chain(["a"]);
+        var other = Chain(["a", "b"]);
+        var (_, image, a) = await ReadyAsync(world);
+        var (_, foreign, _) = await ReadyAsync(other);
+
+        var refused = () => RunAsync(world, foreign, a);
+
+        (await refused.Should().ThrowAsync<RunImageException>()).Which.Code.Should().Be(RunImageRules.ProgramMismatch);
+        image.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_runner_whose_options_have_no_time_provider_is_refused()
+    {
+        var world = Chain(["a"]);
+
+        var refused = () => new MachineLeafRunner(
+            world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, new WorkflowGraphExecutorOptions(), TimeSpan.FromSeconds(5));
+
+        refused.Should().Throw<ArgumentException>().WithParameterName("options");
+    }
+
     [Fact]
     public async Task A_block_the_host_does_not_register_fails_the_run_whatever_the_node_policy()
     {
@@ -126,8 +165,8 @@ public sealed class MachineLeafRunnerTests
 
         policy.Should().BeEquivalentTo(new MachineBlockPolicy(false, new Dictionary<string, MachineBlockFacts>
         {
-            [ScriptBlock.Id] = new("Script", false, false, false),
-        }));
+            [ScriptBlock.Id] = new("Script", false, false, false, false, false),
+        }, null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes));
         new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5))
             .PolicyFor(world.Program).Blocks.Should().BeEmpty();
     }

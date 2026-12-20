@@ -412,7 +412,7 @@ public sealed class WorkflowRunAdmission(
 
     private static WorkflowExecutionLogEntry Entry(Guid row, WorkflowValidationFinding finding, Guid workflowId, Guid versionId) =>
         new(Guid.NewGuid(), row, finding.NodeId ?? string.Empty, string.Empty, LogEntryLevel.Error,
-            Cut($"{finding.Code}: {finding.Message}", EntryMessageLimit),
+            WorkflowLogEntryRules.Cut($"{finding.Code}: {finding.Message}"),
             JsonSerializer.Serialize(
                 new WorkflowFindingLogData(finding.Code, finding.NodeId, finding.Port, finding.Parameter,
                     finding.CanvasPath?.Segments ?? [], workflowId, versionId),
@@ -421,7 +421,7 @@ public sealed class WorkflowRunAdmission(
 
     private static WorkflowExecutionLogEntry Entry(Guid row, CompilationDiagnostic diagnostic, Guid workflowId, Guid versionId) =>
         new(Guid.NewGuid(), row, diagnostic.NodeId ?? string.Empty, string.Empty, LogEntryLevel.Error,
-            Cut($"{diagnostic.RuleId}: {diagnostic.Message}", EntryMessageLimit),
+            WorkflowLogEntryRules.Cut($"{diagnostic.RuleId}: {diagnostic.Message}"),
             JsonSerializer.Serialize(
                 new WorkflowDiagnosticLogData(diagnostic.RuleId, diagnostic.NodeId, diagnostic.PortName, diagnostic.CanvasPath,
                     diagnostic.BlockSource, workflowId, versionId),
@@ -515,12 +515,11 @@ public sealed class WorkflowRunAdmission(
         var said = $"{refusal.Message} The fault was a {fault.GetType().FullName}; this host's log has it.";
         await RecordRefusalAsync(request, rowClaim, runVersion, WorkflowFailureReasons.CompilationUnanswered, refusal.Message,
             row => [new WorkflowExecutionLogEntry(Guid.NewGuid(), row, string.Empty, string.Empty, LogEntryLevel.Error,
-                Cut(said, EntryMessageLimit), null, null, null, DateTimeOffset.UtcNow)]).ConfigureAwait(false);
+                WorkflowLogEntryRules.Cut(said), null, null, null, DateTimeOffset.UtcNow)]).ConfigureAwait(false);
         return refusal;
     }
 
     private const int RowMessageLimit = 2000;
-    private const int EntryMessageLimit = 4000;
 
     private async Task RecordRefusalAsync(
         WorkflowAdmissionRequest request, string? rowClaim, WorkflowVersion runVersion, string reason, string message,

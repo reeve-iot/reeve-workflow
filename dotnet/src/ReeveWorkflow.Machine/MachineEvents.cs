@@ -5,7 +5,7 @@ using ReeveWorkflow.Core.Model;
 namespace ReeveWorkflow.Machine;
 
 /// <summary>One thing that happened to a run, in the vocabulary of the 1.x history: what the execution log, its steps and its log entries
-/// record. The driver persists them; nothing here is filtered by trace mode or recording limits.</summary>
+/// record. The driver persists them; log messages are cut to 4,000 characters as 1.x cuts its entries, and nothing else here is filtered by trace mode or recording limits.</summary>
 /// <param name="At">The instant the transition was applied at.</param>
 /// <param name="Attempt">The run attempt it belongs to, from 1.</param>
 [Experimental("RWMACHINE001")]

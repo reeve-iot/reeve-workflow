@@ -654,7 +654,6 @@ public sealed class WorkflowSuspensionWaker(
         logger.HeldWakeDropped(entry.Wake.SuspensionId, entry.Wake.ExecutionLogId, HoldWakesFor);
     }
 
-    private const int EntryMessageLimit = 4000;
 
     private async Task TellTheRunAsync(HeldWake entry)
     {
@@ -671,7 +670,7 @@ public sealed class WorkflowSuspensionWaker(
               + "deadline unless the page reaches that wait first.";
 
         var note = new WorkflowExecutionLogEntry(
-            Guid.NewGuid(), runId, string.Empty, string.Empty, level, Cut(message, EntryMessageLimit),
+            Guid.NewGuid(), runId, string.Empty, string.Empty, level, WorkflowLogEntryRules.Cut(message),
             JsonSerializer.Serialize(new WorkflowWakeDropNote(entry.Wake.SuspensionId, entry.Wake.Reason, entry.Cause), CoreJson.Info<WorkflowWakeDropNote>()),
             null, null, DateTimeOffset.UtcNow);
 
@@ -690,8 +689,6 @@ public sealed class WorkflowSuspensionWaker(
                 entry.Wake.SuspensionId, runId);
         }
     }
-
-    private static string Cut(string value, int max) => value.Length > max ? value[..max] : value;
 
     private int heldWakesFullLogged;
 
@@ -1158,7 +1155,7 @@ public sealed class WorkflowSuspensionWaker(
             if (report is not null)
             {
                 report.Outcome = WorkflowSuspensionWakeOutcomes.Failed;
-                report.Cause = Cut($"{ex.GetType().Name}: {ex.Message}", EntryMessageLimit);
+                report.Cause = WorkflowLogEntryRules.Cut($"{ex.GetType().Name}: {ex.Message}");
             }
 
             return null;
@@ -1219,7 +1216,7 @@ public sealed class WorkflowSuspensionWaker(
             if (report is not null)
             {
                 report.Outcome = WorkflowSuspensionWakeOutcomes.Failed;
-                report.Cause = Cut($"{ex.GetType().Name}: {ex.Message}", EntryMessageLimit);
+                report.Cause = WorkflowLogEntryRules.Cut($"{ex.GetType().Name}: {ex.Message}");
             }
 
             return null;

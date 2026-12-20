@@ -501,7 +501,6 @@ public sealed class WorkflowGraphExecutor
         return pipelineBuilder.Build();
     }
 
-    private const int EntryMessageLimit = 4000;
 
     public static void AddLogEntry(List<WorkflowExecutionLogEntry> entries, Guid executionId,
         WorkflowNodeDefinition node, LogEntryLevel level, string message, bool debugMode,
@@ -519,13 +518,11 @@ public sealed class WorkflowGraphExecutor
 
         entries.Add(new WorkflowExecutionLogEntry(
             Guid.NewGuid(), executionId, nodeId, blockTypeId,
-            level, Cut(message, EntryMessageLimit), null, iterationIndex, callStackJson, DateTimeOffset.UtcNow));
+            level, WorkflowLogEntryRules.Cut(message), null, iterationIndex, callStackJson, DateTimeOffset.UtcNow));
     }
 
     private static bool Admits(int recorded, bool carriesAnError, int maxRecorded) =>
         recorded < (carriesAnError ? 2L * maxRecorded : maxRecorded);
-
-    private static string Cut(string value, int max) => value.Length > max ? value[..max] : value;
 
     public void AddExecutionStep(
         List<WorkflowExecutionStep> executionSteps,

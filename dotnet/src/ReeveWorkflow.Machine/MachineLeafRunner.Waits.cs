@@ -99,6 +99,7 @@ public sealed partial class MachineLeafRunner
         cancellationToken.ThrowIfCancellationRequested();
         if (image.Pending is not RunImageWaiting waiting || waiting.Spec is RunImageWaitSleep)
             throw new MachineStepException(MachineRules.InputNotExpected, "The run image does not wait at a leaf that a runner answers for. Ask Decide what to do.");
+        RunImageValues.Verify(image, program);
         var nodePath = waiting.Node.ToMachine();
         var leaf = program.LeafOf(nodePath) ?? throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The run image says it waits at '{nodePath}', which is not a leaf of the program.");
         var started = host.Clock.GetUtcNow();
@@ -125,7 +126,7 @@ public sealed partial class MachineLeafRunner
         MachineLeafScope scope;
         try
         {
-            scope = await MachineLeafScope.CreateAsync(program, image, nodePath, host, services, cancellationToken).ConfigureAwait(false);
+            scope = await MachineLeafScope.CreateAsync(program, image, leaf, host, services, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (Ordinary(ex, cancellationToken))
         {

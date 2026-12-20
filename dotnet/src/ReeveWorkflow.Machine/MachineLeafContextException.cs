@@ -2,7 +2,6 @@ namespace ReeveWorkflow.Machine;
 
 internal static class MachineLeafContextRules
 {
-    public const string NotALeaf = "machine-context-not-a-leaf";
     public const string BlockNotRegistered = "machine-context-block-not-registered";
 }
 

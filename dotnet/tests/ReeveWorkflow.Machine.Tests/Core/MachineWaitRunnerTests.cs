@@ -77,6 +77,18 @@ public sealed class MachineWaitRunnerTests
     }
 
     [Fact]
+    public async Task A_wait_of_another_program_is_refused_as_the_program_mismatch_before_anything_else()
+    {
+        var world = WaitWorlds.Trigger(null, "w");
+        var other = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"], null), node => CoreWorld.Configure(node, ("Condition", "expr:1 == 1")));
+        var foreign = Waiting(other, new RunImageWaitTrigger(["k"], null, null));
+
+        var refused = () => ResumeAsync(world, foreign, MachineDue.TimedOut);
+
+        (await refused.Should().ThrowAsync<RunImageException>()).Which.Code.Should().Be(RunImageRules.ProgramMismatch);
+    }
+
+    [Fact]
     public async Task A_block_that_waits_is_answered_with_the_wait_as_data_and_the_inputs_it_ran_with()
     {
         var world = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["b", "a", "b"], TimeSpan.FromSeconds(9), null, """{"z":1,"a":2}"""));

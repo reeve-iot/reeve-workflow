@@ -318,7 +318,7 @@ internal sealed partial class MachineTransition
     private int? IterationIndex => Image.Frames.OfType<RunImageLoopFrame>().LastOrDefault()?.Index;
 
     private void Log(MachineLeaf leaf, LogEntryLevel level, string message) =>
-        events.Add(new NodeLogged(now, Attempt, Dyn(leaf.Node), leaf.BlockTypeId, level, message, IterationIndex, CallStackJson()));
+        events.Add(new NodeLogged(now, Attempt, Dyn(leaf.Node), leaf.BlockTypeId, level, WorkflowLogEntryRules.Cut(message), IterationIndex, CallStackJson()));
 
     private void BeginLeaf(MachineLeaf leaf, MachineNodePath node)
     {
@@ -549,7 +549,7 @@ internal sealed partial class MachineTransition
     }
 
     private void Log(Subject subject, LogEntryLevel level, string message) =>
-        events.Add(new NodeLogged(now, Attempt, Dyn(subject.Path), subject.BlockTypeId, level, message, IterationIndex, CallStackJson()));
+        events.Add(new NodeLogged(now, Attempt, Dyn(subject.Path), subject.BlockTypeId, level, WorkflowLogEntryRules.Cut(message), IterationIndex, CallStackJson()));
 
     private NodeFinished Finished(
         Subject subject, WorkflowExecutionStepStatus status, DateTimeOffset startedAt, IReadOnlyDictionary<string, object?>? inputs,

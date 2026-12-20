@@ -87,6 +87,9 @@ public static class MachineRules
     /// <summary>A delivery names a key the wait does not wait for.</summary>
     public const string WakeKeyUnknown = "machine_wake_key_unknown";
 
+    /// <summary>A leaf runner was asked to run a node that is not a leaf of the program: a container or a boundary node has no context. The driver asked the wrong question; ask <see cref="MachineCore.Decide"/> which leaf to run.</summary>
+    public const string ContextNotALeaf = "machine_context_not_a_leaf";
+
     /// <summary>A host lookup failed while the outputs of a wake that is already answered were prepared; the driver decides what to do.</summary>
     public const string WakeLookupFailed = "machine_wake_lookup_failed";
 }

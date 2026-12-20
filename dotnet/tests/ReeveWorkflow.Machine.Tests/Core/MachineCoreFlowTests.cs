@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 using static ReeveWorkflow.Machine.Tests.Core.CoreWorld;
 
@@ -80,7 +81,7 @@ public sealed class MachineCoreFlowTests
         var world = Chain(["a"]);
 
         var refusal = () => MachineCore.Start(
-            world.Program, new MachineBlockPolicy(true, new Dictionary<string, MachineBlockFacts>()), world.Begin(), Start);
+            world.Program, new MachineBlockPolicy(true, new Dictionary<string, MachineBlockFacts>(), null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes), world.Begin(), Start);
 
         refusal.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockNotRegistered);
     }

@@ -42,6 +42,18 @@ public sealed class MachineCoreRetryTests
     }
 
     [Fact]
+    public async Task A_retry_warning_over_the_entry_limit_is_cut_to_4000_characters_as_1x_cuts_it()
+    {
+        var (oneX, machine, _, _) = await BothAsync(
+            state => state.Throw("b", call => call < 2 ? new HttpRequestException(new string('x', 5000)) : null),
+            Node("b", NodeErrorPolicy.FailWorkflow, ("retryCount", 2), ("retryBackoffSeconds", 0)));
+
+        CoreComparison.ShouldAgree(oneX, machine);
+        machine.Events.OfType<NodeLogged>().Where(entry => entry.Message.StartsWith("Retrying block", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Message.Should().HaveLength(4000);
+    }
+
+    [Fact]
     public async Task Exhausted_retries_fall_to_the_error_policy_with_the_last_error()
     {
         var (oneX, machine, world, seen) = await BothAsync(

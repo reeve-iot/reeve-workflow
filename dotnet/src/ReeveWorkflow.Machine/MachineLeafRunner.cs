@@ -12,7 +12,9 @@ using ReeveWorkflow.Core.Model;
 namespace ReeveWorkflow.Machine;
 
 /// <summary>Runs one leaf for a driver: resolves its inputs from the run image, runs the block, canonicalizes its outputs and answers
-/// the input to apply. It is impure and async; the pure core never calls it.</summary>
+/// the input to apply. It is impure and async; the pure core never calls it. The runner stamps wake instants with the options' <see cref="WorkflowGraphExecutorOptions.TimeProvider"/>
+/// and the driver applies them with its own clock, so the options must read the driver's clock: a runner built without a time provider is refused. A driver or a runner
+/// that does not run a node (a container or a boundary node) is refused with <see cref="MachineRules.ContextNotALeaf"/>, and an image of another program with <see cref="RunImageRules.ProgramMismatch"/>.</summary>
 [Experimental("RWMACHINE001")]
 public sealed partial class MachineLeafRunner
 {
@@ -35,6 +37,9 @@ public sealed partial class MachineLeafRunner
         ArgumentNullException.ThrowIfNull(options);
         this.blocks = blocks;
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(recheckInterval, TimeSpan.Zero);
+        if (options.TimeProvider is null)
+            throw new ArgumentException(
+                "The runner stamps wake instants with the options' TimeProvider, and the driver applies them with its own clock. Set WorkflowGraphExecutorOptions.TimeProvider to the driver's clock.", nameof(options));
         this.options = options;
         this.recheckInterval = recheckInterval;
         host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers, compilation);
@@ -64,19 +69,19 @@ public sealed partial class MachineLeafRunner
         ArgumentNullException.ThrowIfNull(invoke);
         ArgumentNullException.ThrowIfNull(services);
 
+        RunImageValues.Verify(image, program);
+        var leaf = program.LeafOf(invoke.Node) ?? throw new MachineStepException(MachineRules.ContextNotALeaf,
+            $"The program has no leaf at '{invoke.Node}'. Only a node that runs a block has a context; ask Decide which leaf to run.");
+
         MachineLeafScope scope;
         try
         {
-            scope = await MachineLeafScope.CreateAsync(program, image, invoke.Node, host, services, cancellationToken).ConfigureAwait(false);
+            scope = await MachineLeafScope.CreateAsync(program, image, leaf, host, services, cancellationToken).ConfigureAwait(false);
         }
-        catch (MachineLeafContextException ex) when (ex.Code == MachineLeafContextRules.BlockNotRegistered)
+        catch (MachineLeafContextException)
         {
-            var unavailable = new InvalidBlockTypeException(program.LeafOf(invoke.Node)?.BlockTypeId ?? invoke.BlockTypeId);
+            var unavailable = new InvalidBlockTypeException(leaf.BlockTypeId);
             return new LeafFailed(ErrorOf(unavailable, retryable: false, escapes: true));
-        }
-        catch (MachineLeafContextException ex)
-        {
-            return new LeafFailed(new MachineLeafError(ex.Code, null, ex.Message, nameof(MachineLeafContextException), null, false, true, false));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
