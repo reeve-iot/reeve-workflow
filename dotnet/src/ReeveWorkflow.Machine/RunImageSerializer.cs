@@ -28,7 +28,7 @@ public static class RunImageSerializer
         AllowDuplicateProperties = false,
     };
 
-    private static readonly RunImageJsonContext Context = new(Options);
+    internal static RunImageJsonContext Context { get; } = new(Options);
 
     /// <summary>Writes <paramref name="image"/> with its format tag first. Members with no order of their own (the parameters, the
     /// live values, the skipped nodes, the leaf states and every dictionary) are written in ordinal order.</summary>
@@ -99,13 +99,16 @@ public static class RunImageSerializer
 
     private static void Validate(RunImage image)
     {
-        if (image.Parameters is null || image.Pending is null || image.Clock is null)
+        if (image.Parameters is null || image.Pending is null || image.Clock is null || image.StartChain is null)
             Malformed("a member that must be present is null");
         if (image.Trigger is { } trigger && (trigger.Terms is null || trigger.Envelope.ValueKind != JsonValueKind.Object))
             Malformed("the trigger holds no envelope object or no terms");
+        RunImageValues.TriggerIdOf(image);
         Entries(image.PinnedVersions, "pinned version");
         Entries(image.LeafStates, "leaf state");
         Entries(image.Noted, "note");
+        if (image.Noted.Any(note => note.NodeId is null || note.BlockTypeId is null))
+            Malformed("a note holds no node id or no block type id");
         if (image.Clock.SegmentFirstAttempt < 1 || image.Clock.SegmentFirstAttempt > image.Clock.Attempt)
             Malformed("the segment's first attempt is outside the run's attempts");
         var held = new List<Held> { new(image.Frames, image.Handlers, image.LiveValues, image.Skipped, string.Empty) };

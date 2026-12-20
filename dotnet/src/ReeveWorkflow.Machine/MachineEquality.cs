@@ -15,7 +15,7 @@ internal static class MachineEquality
             return false;
         foreach (var (key, value) in left)
         {
-            if (!right.TryGetValue(key, out var other) || value.GetRawText() != other.GetRawText())
+            if (!right.TryGetValue(key, out var other) || RunImageWaitRules.Canonical(value.GetRawText()) != RunImageWaitRules.Canonical(other.GetRawText()))
                 return false;
         }
 

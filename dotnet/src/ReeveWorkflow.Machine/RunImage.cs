@@ -73,25 +73,6 @@ public sealed record RunImage
     public RunImageEnding? Ending { get; init; }
 
     public RunImageRestartPoint? Restart { get; init; }
-
-    /// <summary>Two images are equal when they serialize to the same JSON; an image that cannot be written is equal only to itself.</summary>
-    public bool Equals(RunImage? other)
-    {
-        if (ReferenceEquals(this, other))
-            return true;
-        if (other is null)
-            return false;
-        try
-        {
-            return RunImageSerializer.Serialize(this).Utf8Json.AsSpan().SequenceEqual(RunImageSerializer.Serialize(other).Utf8Json);
-        }
-        catch (RunImageException)
-        {
-            return false;
-        }
-    }
-
-    public override int GetHashCode() => HashCode.Combine(ExecutionId, Ip, Clock?.Attempt);
 }
 
 /// <summary>What the run was started with: the seconds an attempt may take, and how often and how long apart a failed attempt is
@@ -414,8 +395,10 @@ internal sealed class MachineNodePathConverter : JsonConverter<MachineNodePath>
 {
     public override MachineNodePath Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        var segments = JsonSerializer.Deserialize(ref reader, RunImageJsonContext.Default.RunImageSegmentArray)
+        var segments = JsonSerializer.Deserialize(ref reader, RunImageSerializer.Context.RunImageSegmentArray)
             ?? throw new JsonException("A node path is not null.");
+        if (segments.Any(segment => segment is null))
+            throw new JsonException("A node path holds no null segment.");
         try
         {
             return new RunImageNodePath(segments).ToMachine();
@@ -427,7 +410,7 @@ internal sealed class MachineNodePathConverter : JsonConverter<MachineNodePath>
     }
 
     public override void Write(Utf8JsonWriter writer, MachineNodePath value, JsonSerializerOptions options) =>
-        JsonSerializer.Serialize(writer, [.. RunImageNodePath.Of(value).Segments], RunImageJsonContext.Default.RunImageSegmentArray);
+        JsonSerializer.Serialize(writer, [.. RunImageNodePath.Of(value).Segments], RunImageSerializer.Context.RunImageSegmentArray);
 }
 
 [JsonSerializable(typeof(RunImage))]

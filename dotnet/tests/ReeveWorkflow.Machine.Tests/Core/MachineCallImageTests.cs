@@ -92,5 +92,27 @@ public sealed class MachineCallImageTests
 
     private sealed class DerivedCall : ReeveWorkflow.Blocks.SubWorkflowBlockFactory;
 
+    private sealed class DerivedCallWithSecretInput : ReeveWorkflow.Blocks.SubWorkflowBlockFactory, IWorkflowBlockFactory
+    {
+        public new IReadOnlyCollection<BlockPortDefinition> Inputs { get; } =
+        [
+            new("WorkflowId", "Workflow ID", PortValueType.String, true),
+            new("Key", "Key", PortValueType.MapOf(PortValueType.String), false) { SecretValues = true },
+        ];
+    }
+
+    [Fact]
+    public void A_call_of_a_standard_derived_block_that_declares_a_secret_input_is_refused_with_the_secret_code_and_not_the_factory_code()
+    {
+        var ledger = new RecordingLedger();
+        var callee = CalleeOf(A, Callee());
+        var world = CoreWorld.Custom(Root(Call("call", A)), Sig, ledger, [new SourceBlock(), new CountBlock(ledger), new DerivedCallWithSecretInput()], callees: [callee]);
+
+        var refused = Record.Exception(() => MachineCore.Start(world.Linked, world.Policy, world.Begin(), CoreWorld.Start));
+
+        world.Policy.Blocks["SubWorkflow"].IsStandardCall.Should().BeTrue();
+        refused.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.SecretInputNotMaskable);
+    }
+
     private static RunImage Minimal(params RunImageFrame[] frames) => RunImageFixtures.ImageOf(MachineFixtures.FixedProgram()) with { Frames = frames };
 }

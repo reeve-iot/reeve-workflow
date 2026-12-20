@@ -501,7 +501,6 @@ public sealed class WorkflowGraphExecutor
         return pipelineBuilder.Build();
     }
 
-
     public static void AddLogEntry(List<WorkflowExecutionLogEntry> entries, Guid executionId,
         WorkflowNodeDefinition node, LogEntryLevel level, string message, bool debugMode,
         int? iterationIndex, string? callStackJson)

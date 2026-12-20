@@ -64,7 +64,7 @@ internal sealed partial class MachineTransition
                 retry?.BackoffStrategy is "exponential" or "Exponential" ? RunImageBackoff.Exponential : RunImageBackoff.Fixed),
         };
         var transition = new MachineTransition(program, policy, image, now);
-        transition.events.Add(new RunStarted(now, 1, start.ExecutionId, root.WorkflowId, root.VersionId, start.TriggerId, image.StartChain, now, image.Clock.Deadline, null));
+        transition.events.Add(new RunStarted(now, 1, start.ExecutionId, root.WorkflowId, root.VersionId, start.TriggerId, [.. image.StartChain], now, image.Clock.Deadline, null));
         transition.Settle();
         return transition.Result;
     }
@@ -702,7 +702,7 @@ internal sealed partial class MachineTransition
             Frames = MachineWaitDeadlines.RebaseFrames(program, policy, Image.Frames, now),
             Clock = Image.Clock with { Deadline = deadline, Attempt = Attempt + 1 },
         };
-        events.Add(new RunStarted(now, Attempt, Image.ExecutionId, Image.WorkflowId, Image.RootVersionId, RunImageValues.TriggerIdOf(Image), Image.StartChain, Image.Clock.StartedAt, deadline, restarting.NotBefore));
+        events.Add(new RunStarted(now, Attempt, Image.ExecutionId, Image.WorkflowId, Image.RootVersionId, RunImageValues.TriggerIdOf(Image), [.. Image.StartChain], Image.Clock.StartedAt, deadline, restarting.NotBefore));
     }
 
     private void CancelBeforeTheNextAttempt(RunImageRestarting restarting)

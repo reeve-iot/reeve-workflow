@@ -654,7 +654,6 @@ public sealed class WorkflowSuspensionWaker(
         logger.HeldWakeDropped(entry.Wake.SuspensionId, entry.Wake.ExecutionLogId, HoldWakesFor);
     }
 
-
     private async Task TellTheRunAsync(HeldWake entry)
     {
         if (scopes is null || entry.ExecutionId is not { } runId)

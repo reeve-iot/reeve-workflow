@@ -54,6 +54,9 @@ public static class MachineRules
     /// <summary>A call node runs a block that is not the SubWorkflow block of the standard blocks or one derived from it, which the machine links by block type id.</summary>
     public const string CallFactoryNotStandard = "machine_call_factory_not_standard";
 
+    /// <summary>A container or a call node runs a block that declares an input of secret values, which the core cannot mask in the inputs it records.</summary>
+    public const string SecretInputNotMaskable = "machine_secret_input_not_maskable";
+
     /// <summary>A program that calls another workflow was given to a leaf runner built without the host's compilation options, which hold the type vocabulary the call's arguments are read in. The runner refuses it before the run starts.</summary>
     public const string CallVocabularyMissing = "machine_call_vocabulary_missing";
 

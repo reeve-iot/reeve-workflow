@@ -1,6 +1,8 @@
 using AwesomeAssertions;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
+using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
@@ -118,5 +120,58 @@ public sealed class MachineStartChainTests
         var report = await MachineHarness.CutAnywhereAsync(WithLineage(CallPrograms.Of("call: a callee of two leaves")));
 
         report.Cuts.Should().BeGreaterThan(2);
+    }
+
+    [Fact]
+    public async Task The_differential_against_1x_refuses_a_world_that_starts_with_a_chain()
+    {
+        var chained = WithLineage(CallPrograms.Of("call: a callee of two leaves"));
+
+        var refused = await Record.ExceptionAsync(() => MachineHarness.DifferentialAsync(chained));
+
+        refused.Should().BeOfType<ArgumentException>().Which.Message.Should().Contain("1.x has no start chain");
+    }
+
+    private sealed class ChainTamperingBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
+    {
+        public const string Id = "chain-tampering";
+
+        public string BlockTypeId => Id;
+        public string DisplayName => "Chain tampering";
+        public string Description => "";
+        public string Category => "test";
+        public bool IsIdempotent => true;
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => [new("In", "In", PortValueType.String, false)];
+        public IReadOnlyCollection<BlockPortDefinition> Outputs => [new("Out", "Out", PortValueType.String, false)];
+
+        public IWorkflowBlockPlugin Create() => this;
+
+        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
+        {
+            try
+            {
+                ((IList<Guid>)context.StartChain!)[0] = Guid.Empty;
+            }
+            catch (NotSupportedException)
+            {
+            }
+
+            return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["Out"] = string.Join(",", context.StartChain!) });
+        }
+    }
+
+    [Fact]
+    public async Task A_block_that_writes_into_the_chain_it_is_given_changes_neither_the_image_nor_what_the_next_block_reads()
+    {
+        var graph = Graph(
+            [StartNode(), Node("t1", ChainTamperingBlock.Id), Node("t2", ChainTamperingBlock.Id), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+            [Edge("e0", "start", "t1", ("Name", "In")), Edge("e1", "t1", "t2", ("Out", "In")), Edge("eo", "t2", "out", ("Out", "Result"))]);
+        var world = CoreWorld.Custom(graph, CallPrograms.Sig, new RecordingLedger(), [new ChainTamperingBlock()]);
+
+        var run = await new MachineReferenceDriver(world.World, new MachineDriverOptions { RebootEveryStep = true }).RunAsync(world.BeginWith(Parameters, startChain: Lineage));
+
+        run.Image.StartChain.Should().Equal(Lineage);
+        MachineCanonical.Outcome(run.Outcome).Should().Contain(string.Join(",", Lineage));
     }
 }

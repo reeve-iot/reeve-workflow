@@ -42,9 +42,7 @@ public sealed class RecordingBlock(
         };
     }
 
-    /// <summary>The outputs with the start chain of <paramref name="context"/> appended to <c>Out</c> as <c>@</c> and the chain's ids, when the context carries a chain that is not empty. A block of the harness uses it so that the chain a leaf saw
-    /// is part of the run's values; a context with no chain, as 1.x builds, leaves the outputs as they are.</summary>
-    public static IReadOnlyDictionary<string, object?> WithStartChain(IReadOnlyDictionary<string, object?> outputs, WorkflowBlockContext context)
+    internal static IReadOnlyDictionary<string, object?> WithStartChain(IReadOnlyDictionary<string, object?> outputs, WorkflowBlockContext context)
     {
         ArgumentNullException.ThrowIfNull(outputs);
         ArgumentNullException.ThrowIfNull(context);

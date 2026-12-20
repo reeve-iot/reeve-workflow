@@ -385,6 +385,25 @@ public class RunImageSerializerTests
     }
 
     [Fact]
+    public void An_image_with_no_start_chain_or_a_note_with_no_ids_or_an_unreadable_trigger_id_is_refused_when_it_is_written()
+    {
+        var image = ImageOf(FixedProgram());
+        var bad = new[]
+        {
+            image with { StartChain = null! },
+            image with { Noted = [new RunImageNote(null, null!, RunImageNoteRule.RetryCountIgnored, "block", 1)] },
+            image with { Noted = [new RunImageNote(null, "node", RunImageNoteRule.RetryCountIgnored, null!, 1)] },
+            image with { Trigger = new RunImageTrigger(Json("""{"triggerId":"not a guid"}"""), new Dictionary<string, string>()) },
+        };
+
+        foreach (var broken in bad)
+        {
+            var refused = () => RunImageSerializer.Serialize(broken);
+            refused.Should().Throw<RunImageException>();
+        }
+    }
+
+    [Fact]
     public void A_handler_with_a_missing_slot_or_a_repeated_handler_is_refused()
     {
         var image = FullImage(FixedProgram());
@@ -554,5 +573,28 @@ public class RunImageSerializerTests
         var refused = () => RunImageSerializer.Serialize(image);
 
         refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
+    }
+
+    [Fact]
+    public void A_node_path_in_an_event_is_written_exactly_as_the_image_writes_its_segments()
+    {
+        var path = MachineNodePath.Of(new MachineNodeSegment("loop", null), new MachineNodeSegment("body", "Body"));
+        var image = ImageOf(FixedProgram()) with { Skipped = [RunImageNodePath.Of(path)] };
+        var inImage = JsonNode.Parse(RunImageSerializer.Serialize(image).Utf8Json)!["skipped"]![0]!.ToJsonString();
+        var started = new NodeStarted(StartedAt, 1, path, "block", "Name", 0, false);
+
+        var inEvent = JsonNode.Parse(JsonSerializer.Serialize(started))!["Node"]!.ToJsonString();
+
+        inEvent.Should().Be(inImage);
+        JsonSerializer.Deserialize<NodeStarted>(JsonSerializer.Serialize(started))!.Node.Should().Be(path);
+    }
+
+    [Fact]
+    public void A_node_path_that_holds_a_null_segment_is_refused_as_a_json_error()
+    {
+        var read = () => JsonSerializer.Deserialize<NodeStarted>(
+            """{"At":"2026-12-17T08:00:00+00:00","Attempt":1,"Node":[null],"BlockTypeId":"b","DisplayName":"n","RetryAttempt":0,"Recovered":false}""");
+
+        read.Should().Throw<JsonException>();
     }
 }

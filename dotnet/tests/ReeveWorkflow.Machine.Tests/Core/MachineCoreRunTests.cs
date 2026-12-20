@@ -181,7 +181,7 @@ public sealed class MachineCoreRunTests
                 Start.AddSeconds(1), 1, WorkflowExecutionStatus.Cancelled, "Workflow execution was cancelled.", null, null, false, null));
             MachineCore.Decide(world.Program, world.Policy, step.Image, Start.AddSeconds(1)).Should().Be(new Finished(new MachineOutcome.Cancelled()));
             var again = MachineCore.Apply(world.Program, world.Policy, step.Image, new Cancel(), Start.AddSeconds(2));
-            again.Image.Should().Be(step.Image);
+            RunImageSerializer.Serialize(again.Image).Utf8Json.Should().Equal(RunImageSerializer.Serialize(step.Image).Utf8Json);
             again.Events.Should().BeEmpty();
         }
     }

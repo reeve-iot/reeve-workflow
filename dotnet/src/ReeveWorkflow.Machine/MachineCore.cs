@@ -6,7 +6,12 @@ namespace ReeveWorkflow.Machine;
 
 /// <summary>A new image and what happened on the way to it.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineStep(RunImage Image, IReadOnlyList<MachineEvent> Events);
+public sealed record MachineStep(RunImage Image, IReadOnlyList<MachineEvent> Events)
+{
+    public bool Equals(MachineStep? other) => other is not null && Equals(Image, other.Image) && MachineEquality.Same(Events, other.Events);
+
+    public override int GetHashCode() => HashCode.Combine(Image, MachineEquality.Count(Events));
+}
 
 /// <summary>The pure step core. It does no I/O, takes no locks, holds no state, never sleeps and reads no clock: the time is a value
 /// the caller gives. Every image it writes is settled: its instruction pointer stands on a leaf that can run, or the run has ended.</summary>

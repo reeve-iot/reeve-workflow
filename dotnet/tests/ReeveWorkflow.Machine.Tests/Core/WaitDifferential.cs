@@ -73,10 +73,11 @@ internal static class WaitDifferential
         await waking;
     }
 
-    public static (IReadOnlyList<string> Steps, IReadOnlyList<string> Log) OneXLines(WaitRuns runs)
+    public static (IReadOnlyList<string> Steps, IReadOnlyList<string> Log) OneXLines(WaitRuns runs) => OneXLines(runs, runs.OneX.Journal.Opened.Single().Id);
+
+    public static (IReadOnlyList<string> Steps, IReadOnlyList<string> Log) OneXLines(WaitRuns runs, Guid runId)
     {
-        var run = runs.OneX.Journal.Opened.Single();
-        var segments = runs.OneX.Journal.DetailsOf(run.Id);
+        var segments = runs.OneX.Journal.DetailsOf(runId);
         var attempt = new MachineOneXAttempt(
             1, [.. segments.SelectMany(segment => segment.Steps)], [.. segments.SelectMany(segment => segment.Log)], null, null);
         var steps = MachineHistory.Steps(attempt).ToList();

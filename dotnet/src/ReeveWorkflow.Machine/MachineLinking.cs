@@ -80,7 +80,7 @@ public sealed record MachineLinkRoot(
     WorkflowProgram Program, CompilationVerdict Verdict, Guid WorkflowId, Guid OwnerId, MachineCalleeRunPolicy RunPolicy,
     IReadOnlyDictionary<Guid, Guid> PinnedVersions, IMachineCalleeSource Callees);
 
-/// <summary>A program that passed the start refusals and every callee's link gate, which is all <see cref="MachineCore.Start"/> takes. Only <see cref="MachineLinker.LinkStartAsync"/> makes one.</summary>
+/// <summary>A program that passed the start refusals and every callee's link gate, which is all <see cref="MachineCore.Start"/> takes. Only <see cref="MachineLinker.LinkStartAsync"/> makes one. It is good for exactly one run start: the link gate and the start refusals were answered for that start, so a later start links again.</summary>
 [Experimental("RWMACHINE001")]
 public sealed class MachineLinkedStart
 {

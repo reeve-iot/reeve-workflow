@@ -51,6 +51,7 @@ public static class MachineHarness
     /// jittered and the un-jittered schedule therefore differs from 1.x and must name that difference. A program in which the run's deadline cancels a 1.x retry delay, or a 1.x durable sleep
     /// (<c>WorkflowSleepRunner</c> waits with <c>Task.Delay</c> and a token), has an undefined 1.x result under the harness, because that cancellation completes on the thread pool; such a program is left out of the differential.</para></summary>
     /// <exception cref="MachineHarnessException">The machine differs from 1.x in a way no intended difference states exactly.</exception>
+    /// <exception cref="ArgumentException">The scenario starts its run with a start chain, which 1.x does not have.</exception>
     public static Task<MachineDifferentialReport> DifferentialAsync(MachineScenario scenario, IReadOnlyList<MachineIntendedDifference>? intended = null) =>
         DifferentialAsync(scenario, MachineCoreAdapter.Factory, intended);
 
@@ -323,6 +324,9 @@ public static class MachineHarness
         }
 
         var machineWorld = scenario.Create();
+        if (machineWorld.Start.StartChain is { Count: > 0 })
+            throw new ArgumentException(
+                $"The scenario '{scenario.Name}' starts its run with a start chain. 1.x has no start chain, so every output a block derives from it would differ; compare such a run with the cut harness instead.", nameof(scenario));
         var run = Begin(machineWorld, new MachineDriverOptions(), core, null, 0);
         run.Start(machineWorld.Start);
         var machine = await run.ContinueAsync(null, CancellationToken.None).ConfigureAwait(false)

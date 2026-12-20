@@ -332,6 +332,7 @@ public sealed class WaitDifferentialTests
         var refused = await Record.ExceptionAsync(() => new MachineReferenceDriver(changed).ResumeAsync(parked));
 
         ShouldBeRefusedAsAnotherProgram(refused);
+        shifting!.ShiftedFinds.Should().BePositive($"{ParkedRunRefused}: the block's shape shifted before 1.x resumed the run");
         runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, $"{ParkedRunRefused}: {runs.OneX.Describe()}");
         WaitDifferential.OneXLines(runs).Steps.Should().Equal(
             [
@@ -347,7 +348,9 @@ public sealed class WaitDifferentialTests
         var scenario = new WaitScenario("a call after a trigger wait", ProgramChange.CallingAfterAWait, [new MachineDelivery(T.AddMinutes(5), "k")]);
         var transferred = ProgramChange.WithAnotherCalleeOwner(scenario.Create().World.Root);
 
-        var runs = await WaitDifferential.RunAsync(scenario, null, engine =>
+        UsersSeenBlocks? seen = null;
+
+        var runs = await WaitDifferential.RunAsync(scenario, blocks => seen = new UsersSeenBlocks(blocks, CountBlock.Id), engine =>
         {
             foreach (var callee in transferred.Callees.Values)
                 engine.Republish(callee);
@@ -358,8 +361,18 @@ public sealed class WaitDifferentialTests
 
         ShouldBeRefusedAsAnotherProgram(refused);
         var rootRun = runs.OneX.Journal.Opened.Single(run => run.WorkflowId == transferred.WorkflowId);
+        var childRun = runs.OneX.Journal.Opened.Single(run => run.WorkflowId == CallPrograms.A);
         rootRun.Status.Should().Be(WorkflowExecutionStatus.Succeeded, $"{ParkedRunRefused}: {runs.OneX.Describe()}");
-        runs.OneX.Journal.DetailsOf(rootRun.Id).SelectMany(segment => segment.Steps).Select(step => $"{step.NodeId}|{step.Status}")
-            .Should().Contain("call|Succeeded", $"{ParkedRunRefused}: 1.x resumes the run and calls the callee of its new owner");
+        WaitDifferential.OneXLines(runs, rootRun.Id).Steps.Should().Equal(
+            [
+                """a|script|Succeeded||-|{"In":"n"}|{"Extra":"x","Out":"a(n)"}""",
+                """w|wait|Succeeded||-|{"In":"a(n)"}|<woken>""",
+                """call|SubWorkflow|Succeeded||-|{"Name":"w(satisfied)"}|{"Result":"c#1"}""",
+            ], $"{ParkedRunRefused}: the 1.x lines of the resumed root run");
+        WaitDifferential.OneXLines(runs, childRun.Id).Steps.Should().Equal(
+            [
+                """c|count|Succeeded||-|{"In":"w(satisfied)"}|{"Continue":true,"N":1,"Out":"c#1"}""",
+            ], $"{ParkedRunRefused}: the 1.x lines of the callee's run");
+        seen!.Users.Should().Equal([ProgramChange.OtherOwner], $"{ParkedRunRefused}: 1.x runs the callee as the owner it has now");
     }
 }

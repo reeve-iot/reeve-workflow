@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine.Testing;
@@ -46,7 +47,7 @@ internal static class MachineCanonical
         {
             return Json(RunImageValues.WriteRunOutputs(outputs, compiled.OutputTypes));
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        catch (Exception ex) when (ExpressionJsonValue.Unwritable(ex))
         {
             return Json(outputs);
         }
