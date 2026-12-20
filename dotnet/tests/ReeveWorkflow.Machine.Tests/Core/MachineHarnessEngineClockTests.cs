@@ -148,7 +148,7 @@ public sealed class MachineHarnessEngineClockTests
         await core.State.Entered("a").WaitAsync();
         var refused = await FluentActions.Awaiting(() => engine.PumpAsync(running)).Should().ThrowAsync<MachineDriverException>();
         await cancel.CancelAsync();
-        await Task.WhenAny(running).ConfigureAwait(false);
+        await Task.WhenAny(running);
 
         refused.Which.Code.Should().Be(MachineDriverRules.OneXStuck);
         refused.Which.Message.Should().Contain("needs the world's Ledger");

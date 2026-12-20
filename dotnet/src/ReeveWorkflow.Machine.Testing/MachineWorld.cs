@@ -202,7 +202,7 @@ public sealed class MachineWorld
         var built = optionsFactory?.Invoke(provider) ?? new WorkflowGraphExecutorOptions { TimeProvider = provider };
         return ReferenceEquals(built.TimeProvider, provider)
             ? built
-            : throw new ArgumentException($"The options factory must build options that read the time provider it is given for the {user}; a factory that caches its first result or reads another provider does not.", "options");
+            : throw new ArgumentException($"The options factory must build options that read the time provider it is given for the {user}; a factory that caches its first result or reads another provider does not.");
     }
 
     private WorkflowGraphExecutorOptions OptionsReading(TimeProvider view, string user) =>

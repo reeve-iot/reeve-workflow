@@ -45,6 +45,8 @@ internal sealed record MachineOneXWiring
 
 internal sealed class MachineOneXEngine : IWorkflowBlocks, IWorkflowRunScopeFactory
 {
+    private const string LocalReplica = "replica-1";
+
     private static readonly DateTimeOffset T0 = new(2026, 9, 24, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IWorkflowBlocks blocks;
@@ -132,7 +134,7 @@ internal sealed class MachineOneXEngine : IWorkflowBlocks, IWorkflowRunScopeFact
         var cap = supplied?.MaxPayloadValueBytes ?? 8 * 1024;
         var settings = new WorkflowEngineSettings
         {
-            ReplicaId = "replica-1", TraceMode = WorkflowTraceMode.Full, TimeProvider = world.Clock,
+            ReplicaId = LocalReplica, TraceMode = WorkflowTraceMode.Full, TimeProvider = world.Clock,
             DurableSleepBlockTypeIds = durableSleeps ?? supplied?.DurableSleepBlockTypeIds ?? [], SleepPollInterval = TimeSpan.FromHours(1),
             MaxPayloadValueBytes = cap,
         };
@@ -150,14 +152,14 @@ internal sealed class MachineOneXEngine : IWorkflowBlocks, IWorkflowRunScopeFact
         var walk = new WorkflowGraphExecutor(
             world, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance, resolver, walkOptions,
             sandbox: wiring.Sandbox,
-            transitions: new WorkflowTransitionRecorder(world.RunState, NullLogger.Instance, new WorkflowTransitionOptions { ReplicaId = "replica-1" }),
+            transitions: new WorkflowTransitionRecorder(world.RunState, NullLogger.Instance, new WorkflowTransitionOptions { ReplicaId = LocalReplica }),
             sleepRunner: new WorkflowSleepRunner(world.RunState, NullLogger.Instance, new WorkflowSleepOptions
             {
-                CancellationPollInterval = TimeSpan.FromHours(1), ReplicaId = "replica-1", TimeProvider = new DriftingClock(world.Clock),
+                CancellationPollInterval = TimeSpan.FromHours(1), ReplicaId = LocalReplica, TimeProvider = new DriftingClock(world.Clock),
             }));
         world.Resumer = new WorkflowRunResumer(
             world, walk, AlwaysRunningExecutionGate.Instance, NullWorkflowMetrics.Instance, world.Logs,
-            new WorkflowResumeOptions { ReplicaId = "replica-1", TraceMode = WorkflowTraceMode.Full, TimeProvider = world.Clock, MaxPayloadValueBytes = cap },
+            new WorkflowResumeOptions { ReplicaId = LocalReplica, TraceMode = WorkflowTraceMode.Full, TimeProvider = world.Clock, MaxPayloadValueBytes = cap },
             compiler, world.RunState, world.Suspensions, world.Engine.Coordinators);
         world.Waker = new WorkflowSuspensionWaker(
             world.Suspensions, world.Resumer, world.Logs, compiler, new WorkflowSuspensionWakeOptions { SettleFor = TimeSpan.Zero },
@@ -235,7 +237,7 @@ internal sealed class MachineOneXEngine : IWorkflowBlocks, IWorkflowRunScopeFact
     public async Task<int> WakeAsync(WorkflowSuspensionWake wake, CancellationToken cancellationToken = default)
     {
         var taken = await Waker.WakeNowAsync(wake, cancellationToken).ConfigureAwait(false) ? 1 : 0;
-        await Waker.WaitForResumesAsync().WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+        await Waker.WaitForResumesAsync().WaitAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
         return taken;
     }
 
@@ -337,12 +339,12 @@ internal sealed class MachineOneXEngine : IWorkflowBlocks, IWorkflowRunScopeFact
 
     private sealed class NoAudit : IWorkflowAuditSink
     {
-        public Task WriteAsync(WorkflowAuditEvent auditEvent, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task WriteAsync(WorkflowAuditEvent auditEvent, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class Everyone : IWorkflowAuthorization
     {
-        public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken) => Task.FromResult(true);
+        public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken = default) => Task.FromResult(true);
     }
 
     private sealed class Store(ConcurrentDictionary<Guid, Workflow> workflows, ConcurrentDictionary<Guid, WorkflowVersion> versions) : IWorkflowStore

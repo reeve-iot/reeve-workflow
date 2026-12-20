@@ -7,7 +7,7 @@ namespace ReeveWorkflow.Machine.Testing;
 
 internal sealed class MachineOneXRunState(Func<DateTimeOffset> now) : IWorkflowRunStateStore
 {
-    private readonly object gate = new();
+    private readonly System.Threading.Lock gate = new();
 
     public Dictionary<Guid, WorkflowRunStateRow> Rows { get; } = [];
 
@@ -65,7 +65,7 @@ internal sealed class MachineOneXRunState(Func<DateTimeOffset> now) : IWorkflowR
 
 internal sealed class MachineOneXJournal : IWorkflowRunJournal
 {
-    private readonly object gate = new();
+    private readonly System.Threading.Lock gate = new();
     private readonly List<WorkflowExecutionLog> opened = [];
     private readonly Dictionary<Guid, List<(IReadOnlyList<WorkflowExecutionLogEntry> Log, IReadOnlyList<WorkflowExecutionStep> Steps)>> details = [];
 
@@ -147,7 +147,7 @@ internal sealed class MachineOneXJournal : IWorkflowRunJournal
 
 internal sealed class MachineOneXSuspensions(MachineOneXJournal journal, Func<DateTimeOffset> now) : IWorkflowSuspensionStore, IWorkflowSuspensionResumeStore
 {
-    private readonly object gate = new();
+    private readonly System.Threading.Lock gate = new();
 
     public sealed record Row(
         Guid Id, Guid ExecutionLogId, Guid WorkflowId, string BlockId, WorkflowSuspensionKind Kind, WorkflowSuspensionStatus Status, string ConfigJson,
@@ -265,7 +265,7 @@ internal sealed class MachineOneXSuspensions(MachineOneXJournal journal, Func<Da
 
 internal sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger
 {
-    private readonly object gate = new();
+    private readonly System.Threading.Lock gate = new();
     private readonly List<string> lines = [];
 
     public IReadOnlyList<string> Lines

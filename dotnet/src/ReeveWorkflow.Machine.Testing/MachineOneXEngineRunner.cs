@@ -8,14 +8,17 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine.Testing;
 
-internal sealed record MachineOneXEngineRun(
+internal sealed partial record MachineOneXEngineRun(
     MachineOneXEngine Engine, IReadOnlyDictionary<string, object?>? Outputs, Exception? Failure, IReadOnlyList<WorkflowExecutionLog> RootLogs,
     IReadOnlyList<WorkflowExecutionLog> CallLogs, bool EndedInAResumedSegment)
 {
     private const string WokenMask = "<woken>";
     private const string ParkOutputs = """{"outcome":"suspended"}""";
 
-    private static readonly Regex ChildDebug = new(@"^[^|]+\|Debug\|(Executing block '.*'|Block '.*' completed with \d+ outputs\.)$", RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^[^|]+\|Debug\|(Executing block '.*'|Block '.*' completed with \d+ outputs\.)$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ChildDebugRegex();
+
+    private static readonly Regex ChildDebug = ChildDebugRegex();
 
     public int Parks => Engine.Suspensions.Resolved.Count;
 
@@ -165,7 +168,7 @@ internal static class MachineOneXEngineRunner
                 consumed.Add(delivery);
                 if (WakeFor(engine, delivery, now) is { } wake)
                 {
-                    var waking = engine.WakeAsync(wake);
+                    var waking = engine.WakeAsync(wake, CancellationToken.None);
                     await engine.PumpAsync(waking).ConfigureAwait(false);
                     await waking.ConfigureAwait(false);
                 }

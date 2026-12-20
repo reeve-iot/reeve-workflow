@@ -271,7 +271,7 @@ public sealed class WaitDifferentialTests
         var runs = await WaitDifferential.RunAsync(Faulted());
 
         report.OneXParks.Should().BePositive();
-        runs.OneX.Journal.Opened.Last().Status.Should().Be(WorkflowExecutionStatus.Failed, runs.OneX.Describe());
+        runs.OneX.Journal.Opened[^1].Status.Should().Be(WorkflowExecutionStatus.Failed, runs.OneX.Describe());
         runs.Machine.Outcome.Should().BeOfType<MachineOutcome.Failed>();
     }
 

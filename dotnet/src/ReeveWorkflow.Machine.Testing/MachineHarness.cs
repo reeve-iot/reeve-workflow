@@ -18,6 +18,8 @@ namespace ReeveWorkflow.Machine.Testing;
 [Experimental("RWMACHINE001")]
 public static class MachineHarness
 {
+    private const string NoMessage = "<none>";
+
     private enum ResumeAt
     {
         Cut,
@@ -412,7 +414,7 @@ public static class MachineHarness
         var oneXMessage = oneX.RootLogs.Count == 0 ? null : oneX.RootLogs[^1].ErrorMessage;
         var machineMessage = machine.Events.OfType<RunFinished>().LastOrDefault()?.Message;
         Facet(scenario, MachineDifferenceFacet.Message, intended, applied,
-            [new MachineHistory.HistoryLine("", oneXMessage ?? "<none>")], [new MachineHistory.HistoryLine("", machineMessage ?? "<none>")]);
+            [new MachineHistory.HistoryLine("", oneXMessage ?? NoMessage)], [new MachineHistory.HistoryLine("", machineMessage ?? NoMessage)]);
         Facet(scenario, MachineDifferenceFacet.Steps, intended, applied, expectedSteps, actualSteps);
         Facet(scenario, MachineDifferenceFacet.Log, intended, applied, expectedLog, actualLog);
         return new MachineDifferentialReport(scenario.Name, attemptNumbers.Count, actualSteps.Count, applied, oneX.CallLogs.Count, oneX.Parks);
@@ -495,8 +497,8 @@ public static class MachineHarness
         {
             var journalled = oneX.Attempts.FirstOrDefault(candidate => candidate.Number == number)?.Ending?.JournalMessage;
             var finished = machine.Events.OfType<RunFinished>().FirstOrDefault(ending => ending.Attempt == number);
-            expectedMessages.Add(new MachineHistory.HistoryLine("", $"attempt {number}: {journalled ?? "<none>"}"));
-            actualMessages.Add(new MachineHistory.HistoryLine("", $"attempt {number}: {finished?.Message ?? "<none>"}"));
+            expectedMessages.Add(new MachineHistory.HistoryLine("", $"attempt {number}: {journalled ?? NoMessage}"));
+            actualMessages.Add(new MachineHistory.HistoryLine("", $"attempt {number}: {finished?.Message ?? NoMessage}"));
         }
 
         Facet(scenario, MachineDifferenceFacet.Message, intended, applied, expectedMessages, actualMessages);
