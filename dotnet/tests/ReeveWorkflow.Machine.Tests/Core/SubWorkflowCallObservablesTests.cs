@@ -16,10 +16,10 @@ public sealed class SubWorkflowCallObservablesTests
 {
     private sealed class Holder
     {
-        public RealEngineWorld? World { get; set; }
+        public MachineOneXEngine? World { get; set; }
     }
 
-    private static CoreWorld Mutating(Holder holder, Action<RealEngineWorld> change, NodeErrorConfig? policy = null)
+    private static CoreWorld Mutating(Holder holder, Action<MachineOneXEngine> change, NodeErrorConfig? policy = null)
     {
         var world = World(
             Graph([StartNode(), Lib("pre", CountBlock.Id), Call("call", A, policy), Output()],
@@ -33,12 +33,12 @@ public sealed class SubWorkflowCallObservablesTests
         return world;
     }
 
-    private static async Task<RealEngineRuns> OneX(Action<RealEngineWorld> change)
+    private static async Task<MachineOneXEngineRuns> OneX(Action<MachineOneXEngine> change)
     {
         var holder = new Holder();
         var oneXWorld = Mutating(holder, change);
-        return await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
-            new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Ledger = oneXWorld.State, Setup = world => holder.World = world });
+        return await MachineOneXEngine.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
+            new MachineOneXEngineOptions { Clock = oneXWorld.World.Tracking, Ledger = oneXWorld.State, Setup = world => holder.World = world });
     }
 
     [Fact]
@@ -121,8 +121,8 @@ public sealed class SubWorkflowCallObservablesTests
         var machineWorld = Build(machineValidator);
         var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin())).RunAsync();
         var oneXWorld = Build(oneXValidator);
-        var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
-            new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Ledger = oneXWorld.State, Compilation = MachineCallArgumentTests.HostCompilation, Validator = oneXValidator });
+        var oneX = await MachineOneXEngine.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
+            new MachineOneXEngineOptions { Clock = oneXWorld.World.Tracking, Ledger = oneXWorld.State, Compilation = MachineCallArgumentTests.HostCompilation, Validator = oneXValidator });
 
         oneX.Advances.Should().Equal([TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(4) + FirstBackoffOfOneSecond], "the call times out at 4 s and is retried after its jittered backoff of 1 s");
         driven.Events.OfType<CallEntered>().Should().HaveCount(2);

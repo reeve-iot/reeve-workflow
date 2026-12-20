@@ -72,13 +72,13 @@ public sealed class MachineCallArgumentTests
             compilation: Compilation, callees: [callee]);
     }
 
-    private static async Task<(MachineDriveResult Machine, RealEngineRuns OneX)> Both(Func<CoreWorld> world, Func<IWorkflowStartArgumentValidator> oneXValidator)
+    private static async Task<(MachineDriveResult Machine, MachineOneXEngineRuns OneX)> Both(Func<CoreWorld> world, Func<IWorkflowStartArgumentValidator> oneXValidator)
     {
         var machineWorld = world();
         var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin())).RunAsync();
         var oneXWorld = world();
-        var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
-            new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Ledger = oneXWorld.State, Compilation = Compilation, Validator = oneXValidator() });
+        var oneX = await MachineOneXEngine.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
+            new MachineOneXEngineOptions { Clock = oneXWorld.World.Tracking, Ledger = oneXWorld.State, Compilation = Compilation, Validator = oneXValidator() });
         return (driven, oneX);
     }
 

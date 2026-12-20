@@ -105,11 +105,11 @@ public sealed class MachineWakeWindowTests
         return MachineCore.Apply(world.Program, world.Policy, started, new LeafWaits(spec, null), T).Image;
     }
 
-    private static async Task<ParkEngineWorld> ParkedOnOneXAsync(WaitWorld world)
+    private static async Task<MachineOneXEngine> ParkedOnOneXAsync(WaitWorld world)
     {
         var helpers = world.World.World.NewHelpers();
-        var engine = ParkEngineWorld.Create(
-            world.World.Root, world.World.World.NewBlocks(), world.Clock, helpers: helpers,
+        var engine = MachineOneXEngine.Create(
+            world.World.Root, world.World.World.NewBlocks(), world.World.World.Tracking, helpers: helpers,
             compilation: new CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
                 new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") }));
         var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });

@@ -197,15 +197,16 @@ public sealed class MachineWorld
         _ => Options,
     };
 
-    private WorkflowGraphExecutorOptions OptionsReading(TimeProvider view, string user)
+    internal WorkflowGraphExecutorOptions OptionsFor(TimeProvider provider, string user)
     {
-        if (LeafMode != MachineLeafMode.Awaited)
-            return Options;
-        var built = optionsFactory?.Invoke(view) ?? new WorkflowGraphExecutorOptions { TimeProvider = view };
-        return ReferenceEquals(built.TimeProvider, view)
+        var built = optionsFactory?.Invoke(provider) ?? new WorkflowGraphExecutorOptions { TimeProvider = provider };
+        return ReferenceEquals(built.TimeProvider, provider)
             ? built
-            : throw new ArgumentException($"In awaited leaf mode the options factory must build options that read the time provider it is given for the {user}; a factory that caches its first result or reads another provider does not.", "options");
+            : throw new ArgumentException($"The options factory must build options that read the time provider it is given for the {user}; a factory that caches its first result or reads another provider does not.", "options");
     }
+
+    private WorkflowGraphExecutorOptions OptionsReading(TimeProvider view, string user) =>
+        LeafMode == MachineLeafMode.Awaited ? OptionsFor(view, user) : Options;
 
     private static void RefuseUndefined(MachineLeafMode leafMode)
     {

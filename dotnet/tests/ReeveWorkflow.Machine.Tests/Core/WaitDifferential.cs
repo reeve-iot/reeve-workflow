@@ -9,21 +9,21 @@ namespace ReeveWorkflow.Machine.Tests.Core;
 internal sealed record WaitScenario(
     string Name, Func<WaitWorld> Create, IReadOnlyList<MachineDelivery> Deliveries, IReadOnlyCollection<string>? DurableSleeps = null, ReeveWorkflow.Core.Model.WorkflowRetryPolicy? Retry = null);
 
-internal sealed record WaitRuns(MachineDriveResult Machine, ParkEngineWorld OneX, WaitWorld MachineWorld);
+internal sealed record WaitRuns(MachineDriveResult Machine, MachineOneXEngine OneX, WaitWorld MachineWorld);
 
 internal static class WaitDifferential
 {
     private static readonly IReadOnlyDictionary<string, object?> Parameters = new Dictionary<string, object?> { ["Name"] = "n" };
 
     public static async Task<WaitRuns> RunAsync(
-        WaitScenario scenario, Func<IWorkflowBlocks, IWorkflowBlocks>? wrapBlocks = null, Action<ParkEngineWorld>? beforeTheFirstWake = null)
+        WaitScenario scenario, Func<IWorkflowBlocks, IWorkflowBlocks>? wrapBlocks = null, Action<MachineOneXEngine>? beforeTheFirstWake = null)
     {
         var machineWorld = scenario.Create();
         var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin(retry: scenario.Retry)).WithDeliveries(scenario.Deliveries)).RunAsync();
         var oneXWorld = scenario.Create();
-        var engine = ParkEngineWorld.Create(
-            oneXWorld.World.Root, wrapBlocks is null ? oneXWorld.World.World.NewBlocks() : wrapBlocks(oneXWorld.World.World.NewBlocks()), oneXWorld.Clock, scenario.DurableSleeps,
-            runRetryJson: scenario.Retry is null ? null : System.Text.Json.JsonSerializer.Serialize(scenario.Retry, ReeveWorkflow.Core.Model.CoreJson.Info<ReeveWorkflow.Core.Model.WorkflowRetryPolicy>(ReeveWorkflow.Core.Model.WorkflowGraphHelpers.JsonOptions)));
+        var engine = MachineOneXEngine.Create(
+            oneXWorld.World.Root, wrapBlocks is null ? oneXWorld.World.World.NewBlocks() : wrapBlocks(oneXWorld.World.World.NewBlocks()), oneXWorld.World.World.Tracking, scenario.DurableSleeps,
+            runRetryJson: MachineOneXEngine.RetryJsonOf(scenario.Retry));
         var started = engine.StartAsync(Parameters);
         await engine.PumpAsync(started);
         await started;
@@ -59,7 +59,7 @@ internal static class WaitDifferential
         return new WaitRuns(driven, engine, machineWorld);
     }
 
-    private static async Task WakeAsync(ParkEngineWorld engine, Guid run, MachineDelivery delivery)
+    private static async Task WakeAsync(MachineOneXEngine engine, Guid run, MachineDelivery delivery)
     {
         var wake = new WorkflowSuspensionWake
         {

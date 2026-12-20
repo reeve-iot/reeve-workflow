@@ -18,6 +18,12 @@ public static class MachineDriverRules
     /// <summary>The 1.x executor waits and no timer is due.</summary>
     public const string OneXStuck = "machine_driver_one_x_stuck";
 
+    /// <summary>More than one block hangs on its own cancellation token at once on the 1.x engine, which the harness can read as the engine parking on one block only.</summary>
+    public const string OneXMoreThanOneHang = "machine_driver_one_x_more_than_one_hang";
+
+    /// <summary>A block of the 1.x engine created a second live timer of the world's clock while one was live, which the harness cannot tell from the first.</summary>
+    public const string OneXSecondWorldTimer = "machine_driver_one_x_second_world_timer";
+
     /// <summary>A leaf waits and no timer is due.</summary>
     public const string LeafStuck = "machine_driver_leaf_stuck";
 

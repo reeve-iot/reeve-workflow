@@ -10,11 +10,11 @@ public sealed class RealEngineDriverTests
     [Fact]
     public void A_move_of_the_clock_that_is_not_ahead_of_it_is_refused_instead_of_spinning()
     {
-        var clock = new ParkingClock(new FakeTimeProvider(CoreWorld.Start));
+        var clock = new ParkingClock(new TrackingTimeProvider(new FakeTimeProvider(CoreWorld.Start)));
 
         var refused = Record.Exception(() => clock.AdvanceTo(CoreWorld.Start));
 
-        refused.Should().BeOfType<MachineDriverException>().Which.Code.Should().Be(ParkingClock.ClockNotBehindTheTimer);
+        refused.Should().BeOfType<MachineDriverException>().Which.Code.Should().Be(MachineDriverRules.LeftThePump);
         clock.Advances.Should().BeEmpty();
     }
 
@@ -28,9 +28,9 @@ public sealed class RealEngineDriverTests
             return new Dictionary<string, object?>();
         };
 
-        var refused = await Record.ExceptionAsync(() => RealEngineWorld.RunAsync(
-            world.Root, world.Blocks, world.Begin().Parameters, new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Ledger = world.State }));
+        var refused = await Record.ExceptionAsync(() => MachineOneXEngine.RunAsync(
+            world.Root, world.Blocks, world.Begin().Parameters, new MachineOneXEngineOptions { Clock = world.World.Tracking, Ledger = world.State }));
 
-        refused.Should().BeOfType<MachineDriverException>().Which.Code.Should().Be(RealEngineWorld.MoreThanOneHang);
+        refused.Should().BeOfType<MachineDriverException>().Which.Code.Should().Be(MachineDriverRules.OneXMoreThanOneHang);
     }
 }

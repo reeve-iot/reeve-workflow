@@ -14,6 +14,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     private int inFlight;
     private TimeProvider? runnerView;
     private TimeProvider? executorView;
+    private TimeProvider? engineView;
 
     public MachinePump? Pump
     {
@@ -50,6 +51,25 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     public TimeProvider RunnerView => runnerView ??= new ViewOf(this, TimerOrigin.Runner);
 
     public TimeProvider ExecutorView => executorView ??= new ViewOf(this, TimerOrigin.Executor);
+
+    public TimeProvider EngineView => engineView ??= new ViewOf(this, TimerOrigin.OneXEngine);
+
+    public FakeTimeProvider Fake => inner;
+
+    public TimerPicture Picture()
+    {
+        lock (gate)
+        {
+            timers.RemoveAll(timer => timer.Disposed);
+            var live = timers.Where(timer => timer.DueAt is not null && !timer.Periodic).ToList();
+            var earliest = live.MinBy(timer => timer.DueAt);
+            return new TimerPicture(
+                earliest?.DueAt, earliest?.Kind,
+                live.Any(timer => timer.Origin == TimerOrigin.OneXEngine && timer.Kind == TimerKind.Wait),
+                live.Any(timer => timer.Origin == TimerOrigin.Other && timer.Kind == TimerKind.Wait),
+                live.Count(timer => timer.Origin == TimerOrigin.Other));
+        }
+    }
 
     public Task Changed
     {
@@ -300,6 +320,15 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
             }
         }
 
+        public bool Periodic
+        {
+            get
+            {
+                lock (owner.gate)
+                    return Period != Timeout.InfiniteTimeSpan && Period != TimeSpan.Zero;
+            }
+        }
+
         public TimerKind Kind => kind;
 
         public TimerOrigin Origin => origin;
@@ -313,8 +342,11 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
             {
                 var due = owner.DueFrom(dueTime);
                 lock (owner.gate)
+                {
                     dueAt = due;
-                Period = period;
+                    Period = period;
+                }
+
                 owner.NotePump("a timer was changed from another thread");
                 owner.BetweenBeginAndRecord?.Invoke();
                 owner.Violate(this, dueTime);

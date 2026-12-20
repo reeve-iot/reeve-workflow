@@ -21,8 +21,8 @@ public sealed partial class MachineCallDifferentialTests
         var start = scenario.Begin(machineWorld);
         var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(start)).RunAsync();
         var oneXWorld = scenario.World();
-        var oneX = await RealEngineWorld.RunAsync(
-            oneXWorld.Root, oneXWorld.Blocks, start.Parameters, new RealEngineOptions { Clock = new FakeTimeProvider(CoreWorld.Start), Ledger = oneXWorld.State });
+        var oneX = await MachineOneXEngine.RunAsync(
+            oneXWorld.Root, oneXWorld.Blocks, start.Parameters, new MachineOneXEngineOptions { Clock = oneXWorld.World.Tracking, Ledger = oneXWorld.State });
 
         oneX.Advances.Should().Equal(CallPrograms.ClockMovesOf(name), "the instants the driver moved the clock of the real engine to");
         var (root, calls) = MachineCallHistory.Project(driven.Events, 1);
