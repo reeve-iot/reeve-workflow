@@ -125,7 +125,9 @@ Each of these is an `ArgumentException` that names the cause and the remedy, rai
 - a start the stored workflow would refuse: a written `MaxAttempts` below 1, a backoff strategy other than `fixed` or
   `exponential`, or a run timeout of 0 or less;
 - a run retry that waits between attempts (any backoff above 0 ms), because the 1.x backoff is a real delay during which the
-  world's clock stands still, so the two clocks would drift apart; write `InitialDelayMs = 0`.
+  world's clock stands still, so the two clocks would drift apart; write `InitialDelayMs = 0`;
+- a program that calls its own root, directly or through a callee, when its start sets a run timeout or a run retry,
+  because 1.x applies both to the called root as well and the machine does not.
 
 A delivery is checked when it is due: more than one parked wait that is not a sub-workflow wait, a key the parked wait does
 not have, variables sent to a wait that is not a predicate wait (or none to one that is), and any delivery to a sleep are
@@ -185,8 +187,7 @@ The engine path compares what 1.x records and the same projection of the machine
   logs** are the remaining logs of the root workflow in the order they were opened: one for each attempt of the first
   segment, and resumed segments write into the last of them. The **call logs** are the rest in open order; the n-th is call
   n. 1.x admits one call of the root workflow by itself, and that run's log is a call log. Any other root
-  attempt out of sequence, whose attempt number does not run 1, 2, and so on, is refused with an `ArgumentException`. A
-  program that calls its own root is refused when its start sets a run timeout or a run retry.
+  attempt out of sequence, whose attempt number does not run 1, 2, and so on, is refused with an `ArgumentException`.
 - **Where a run ended.** A run ended in a resumed segment exactly when its last root log has a suspension row.
 - **Outcome.** A run that ended in the first segment is compared by what 1.x returned or threw; a timed-out run and a
   cancelled one read `timed_out` and `cancelled` from the last root log's status. A run that ended in a resumed segment is

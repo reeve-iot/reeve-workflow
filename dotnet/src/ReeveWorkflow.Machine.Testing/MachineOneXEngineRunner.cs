@@ -113,8 +113,8 @@ internal static class MachineOneXEngineRunner
             throw Refused(scenario, "the executor options park a sleep, and a parked 1.x sleep reads the wall clock", "leave ParkSleepWhenAtLeast unset");
         if (WorkflowRowSettings.TimeoutFault(start.ExecutionTimeoutSeconds) is { } timeout)
             throw Refused(scenario, $"the stored workflow would refuse the run timeout: {timeout.Message}", "set the start's ExecutionTimeoutSeconds to a positive number of seconds or leave it null");
-        if (world.Compiled.CallsItself && (start.ExecutionTimeoutSeconds is not null || start.RunRetryPolicy is not null))
-            throw Refused(scenario, "the program calls its own root and the start sets a run timeout or a run retry, which 1.x applies to the called root too and the machine does not", "leave the start's ExecutionTimeoutSeconds and RunRetryPolicy unset, or compare the self-call with a direct test");
+        if (world.Compiled.Calls(world.Compiled.WorkflowId) && (start.ExecutionTimeoutSeconds is not null || start.RunRetryPolicy is not null))
+            throw Refused(scenario, "the program calls its own root, directly or through a callee, and the start sets a run timeout or a run retry, which 1.x applies to the called root too and the machine does not", "leave the start's ExecutionTimeoutSeconds and RunRetryPolicy unset, or compare the self-call with a direct test");
         if (start.RunRetryPolicy is { } retry)
         {
             if (WorkflowRowSettings.RetryPolicyFault(MachineOneXEngine.RetryJsonOf(retry)) is { } fault)

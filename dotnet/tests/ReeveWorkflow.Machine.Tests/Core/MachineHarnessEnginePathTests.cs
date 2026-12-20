@@ -94,7 +94,7 @@ public sealed class MachineHarnessEnginePathTests
     private static MachineScenario RetriedAtOnce() => new("a failure retried at once", () =>
     {
         var core = CoreWorld.Chain(["a", "b"]);
-        core.State.Throw("b", call => call < 2 ? new InvalidOperationException("first attempt") : null);
+        core.State.Throw("b", _ => new InvalidOperationException("every attempt"));
         return core.World.WithStart(core.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 }) with { UserId = core.Root.OwnerId });
     });
 
@@ -149,18 +149,41 @@ public sealed class MachineHarnessEnginePathTests
     [Fact]
     public async Task A_core_that_drops_a_line_of_the_second_attempt_is_caught_on_the_engine_path()
     {
+        var honest = await MachineHarness.DifferentialAsync(RetriedAtOnce(), MachineCoreAdapter.Factory, [], forceTheEngine: true);
+
         var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(RetriedAtOnce(), () => new DropsALineOfTheSecondAttempt(), null, forceTheEngine: true))
             .Should().ThrowAsync<MachineHarnessException>();
 
+        honest.Attempts.Should().Be(2);
         caught.Which.Kind.Should().Be(MachineHarnessFailure.DifferentialMismatch);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_program_that_calls_its_own_root_is_refused_when_the_start_sets_a_run_timeout_or_a_run_retry(bool timeout)
+    private static MachineScenario RootCallingACalleeThatCallsTheRoot()
     {
-        var scenario = CallPrograms.Of("call: the root calls itself once under EmitError");
+        var root = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        var calling = MachineCompiledWorkflow.CompileCalling(
+            Graph([StartNode(), CallPrograms.Call("c", root), Output()], [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]),
+            CallPrograms.Shapes(), CallPrograms.Sig, [], null, null, CallPrograms.A, CallPrograms.VersionOf(CallPrograms.A), alsoCalls: [root]);
+        return new MachineScenario("the root calls a callee that calls the root", () =>
+        {
+            var world = CallPrograms.World(CallPrograms.Root(CallPrograms.Call("call", CallPrograms.A)), calling);
+            return world.World.WithStart(world.Begin() with { UserId = world.Root.OwnerId });
+        });
+    }
+
+    public static TheoryData<string> SelfCallingPrograms() => ["directly", "through a callee"];
+
+    [Theory]
+    [MemberData(nameof(SelfCallingPrograms))]
+    public async Task A_program_that_calls_its_own_root_is_refused_when_the_start_sets_a_run_timeout_or_a_run_retry(string how)
+    {
+        var scenario = how == "directly" ? CallPrograms.Of("call: the root calls itself once under EmitError") : RootCallingACalleeThatCallsTheRoot();
+        foreach (var timeout in new[] { true, false })
+            await RefusedWithALimit(scenario, timeout);
+    }
+
+    private static async Task RefusedWithALimit(MachineScenario scenario, bool timeout)
+    {
         var limited = new MachineScenario(scenario.Name, () =>
         {
             var world = scenario.Create();
