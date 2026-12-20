@@ -76,7 +76,7 @@ public sealed partial class MachineLeafRunner
     private static List<string> SortedKeys(IEnumerable<string> keys) => [.. keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     /// <summary>Answers the input to apply for a wait that is due. A wake, a recheck and a failure carry the instant the call began as <c>AskedAt</c>.</summary>
-    /// <exception cref="MachineStepException">The run is not waiting, waits on a durable sleep (which the core completes itself), the block is no longer what the wait says, or <paramref name="due"/> is <see cref="MachineDue.TimedOut"/> for a wait that has no timeout or whose timeout has not come.</exception>
+    /// <exception cref="MachineStepException">The run is not waiting, waits on a durable sleep (which the core completes itself), the block is no longer what the wait says, or <paramref name="due"/> is not what the wait can be due as or has not come yet.</exception>
     public Task<MachineInput?> ResumeAsync(
         MachineProgram program, RunImage image, MachineDue due, IServiceProvider services, CancellationToken cancellationToken) =>
         ResumeCoreAsync(program, image, due, null, services, cancellationToken);
@@ -102,12 +102,12 @@ public sealed partial class MachineLeafRunner
         var nodePath = waiting.Node.ToMachine();
         var leaf = program.LeafOf(nodePath) ?? throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The run image says it waits at '{nodePath}', which is not a leaf of the program.");
         var started = host.Clock.GetUtcNow();
-        if (due == MachineDue.TimedOut)
+        if (due is { } asked)
         {
-            if (RunImageWaitRules.TimeoutOf(waiting.Spec) is not { } runsOutAfter)
-                throw new MachineStepException(MachineRules.InputNotExpected, $"The wait at '{nodePath}' has no timeout, so it cannot have run out. Ask Decide what is due.");
-            if (started < waiting.Since + runsOutAfter)
-                throw new MachineStepException(MachineRules.WaitNotDue, $"The wait at '{nodePath}' has until {waiting.Since + runsOutAfter:O}, and it is {started:O}. Ask Decide when.");
+            if (RunImageWaitRules.DueAt(waiting, asked) is not { } dueAt)
+                throw new MachineStepException(MachineRules.InputNotExpected, $"The wait at '{nodePath}' is never due as {asked}. Ask Decide what is due.");
+            if (started < dueAt)
+                throw new MachineStepException(MachineRules.WaitNotDue, $"The wait at '{nodePath}' is due as {asked} at {dueAt:O}, and it is {started:O}. Ask Decide when.");
         }
 
         if (delivery is not null)
@@ -147,7 +147,7 @@ public sealed partial class MachineLeafRunner
     }
 
     private static MachineInput? AskedAt(MachineInput? answer, DateTimeOffset started, MachineDue? due) =>
-        answer is LeafFailed failed ? failed with { AskedAt = started, AnswersTimeout = due == MachineDue.TimedOut } : answer;
+        answer is LeafFailed failed ? failed with { AskedAt = started, Answers = due } : answer;
 
     private static MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, MachineDue? due, MachineNodePath node, Exception ex, DateTimeOffset started)
     {

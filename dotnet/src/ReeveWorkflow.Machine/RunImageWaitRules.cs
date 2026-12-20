@@ -12,6 +12,14 @@ internal static class RunImageWaitRules
         _ => null,
     };
 
+    public static DateTimeOffset? DueAt(RunImageWaiting waiting, MachineDue due) => (due, waiting.Spec) switch
+    {
+        (MachineDue.TimedOut, var spec) => TimeoutOf(spec) is { } timeout ? waiting.Since + timeout : null,
+        (MachineDue.RecheckDue, RunImageWaitRecheck) => waiting.NextCheck,
+        (MachineDue.UntilReached, RunImageWaitUntil until) => until.Time,
+        _ => null,
+    };
+
     public static bool IsParked(RunImagePending pending) => pending is RunImageWaiting { Spec: not RunImageWaitSleep };
 
     public static bool HoldsDeadlines(RunImagePending pending) => IsParked(pending) || pending is RunImageRestarting;

@@ -260,11 +260,11 @@ public sealed class MachineFaultedWakeTests
         open = Apply(untimed, open, new LeafStarted(W), T);
         open = Apply(untimed, open, new LeafWaits(Keys), T);
 
-        ((Action)(() => Step(timed, image, new LeafFailed(Fault(), null, true, AskedAt: T.AddSeconds(29)), T.AddSeconds(29))))
+        ((Action)(() => Step(timed, image, new LeafFailed(Fault(), null, MachineDue.TimedOut, AskedAt: T.AddSeconds(29)), T.AddSeconds(29))))
             .Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
-        ((Action)(() => Step(untimed, open, new LeafFailed(Fault(), null, true, AskedAt: T.AddHours(1)), T.AddHours(1))))
+        ((Action)(() => Step(untimed, open, new LeafFailed(Fault(), null, MachineDue.TimedOut, AskedAt: T.AddHours(1)), T.AddHours(1))))
             .Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
-        Step(timed, image, new LeafFailed(Fault(), null, true, AskedAt: T.AddSeconds(30)), T.AddSeconds(30)).Events.OfType<NodeFinished>().Should().ContainSingle();
+        Step(timed, image, new LeafFailed(Fault(), null, MachineDue.TimedOut, AskedAt: T.AddSeconds(30)), T.AddSeconds(30)).Events.OfType<NodeFinished>().Should().ContainSingle();
     }
 
     [Fact]

@@ -142,7 +142,7 @@ internal static class ContainerPrograms
 
     internal static CoreWorld ForLoop(
         WorkflowDefinition body, (string, object)[] config, NodeErrorConfig? policy = null, bool idempotent = true, Action<CoreWorld>? script = null,
-        string? declared = "Squares", PortValueType? declaredType = null, PortValueType? listType = null)
+        string? declared = "Squares", PortValueType? declaredType = null, PortValueType? listType = null, CancellationToken cancellation = default)
     {
         var loop = Box("f", "ForLoop", config, Body(body), policy, declared, declared is null ? null : declaredType ?? PortValueType.Int);
         var mappings = new List<(string, string)> { ("Iterations", "Count") };
@@ -153,7 +153,20 @@ internal static class ContainerPrograms
             outputs.Add((declared, listType ?? IntList));
         }
 
-        return Of([loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", [.. mappings])], Out([.. outputs]), idempotent, script);
+        return Of([loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", [.. mappings])], Out([.. outputs]), idempotent, script, cancellation: cancellation);
+    }
+
+    internal static CoreWorld CancelledInTheBody((string, object)[] config, NodeErrorConfig? policy)
+    {
+        var cancelling = new CancellationTokenSource();
+        return ForLoop(CountingBody(), config, policy, script: world =>
+        {
+            world.State.Behaviours["c"] = _ =>
+            {
+                cancelling.Cancel();
+                throw new InvalidOperationException("thrown after the cancel");
+            };
+        }, cancellation: cancelling.Token);
     }
 
     internal static WorkflowDefinition CountingBody() =>
@@ -326,6 +339,9 @@ internal static class ContainerPrograms
         table["container: ContinueWithDefault on the container after its body failed"] = Run(() =>
             ForLoop(CountingBody(), Config(("To", 3)), Policy(NodeErrorPolicy.ContinueWithDefault, """{"Iterations":7}"""),
                 script: world => Throwing(world, "c", _ => new InvalidOperationException("body failed"))));
+
+        table["container: a caller cancel and then a body failure the container's ContinueWithDefault takes"] = Run(() =>
+            CancelledInTheBody(Config(("To", 2)), Policy(NodeErrorPolicy.ContinueWithDefault, """{"Iterations":7}""")));
 
         table["container: a container input that cannot be evaluated"] = Run(() => Of(
             [Node("src2", "src"),

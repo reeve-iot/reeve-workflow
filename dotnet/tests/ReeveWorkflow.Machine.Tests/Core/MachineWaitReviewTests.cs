@@ -94,7 +94,7 @@ public sealed class MachineWaitReviewTests
     }
 
     [Fact]
-    public void A_failure_of_a_sleep_is_not_an_answer_for_a_durable_sleep_the_runner_never_answers_for()
+    public void A_failure_of_a_sleep_is_not_an_answer_for_a_durable_sleep_the_runner_never_answers_for_and_its_wake_applied_before_Decide_found_it_over_is_refused()
     {
         var world = WaitPrograms.Sleep(1000);
         var s = MachineNodePath.Of("s");
@@ -107,6 +107,11 @@ public sealed class MachineWaitReviewTests
         var refused = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x"), AskedAt: T.AddSeconds(2)), T.AddSeconds(2));
 
         refused.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
+        var over = MachineCore.Decide(world.Program, world.Policy, image, T.AddSeconds(3)).Should().BeOfType<Advance>().Subject.Input;
+        var clockWentBack = () => MachineCore.Apply(world.Program, world.Policy, image, over, T.AddSeconds(2));
+        clockWentBack.Should().Throw<MachineStepException>().Which.Should().Match<MachineStepException>(
+            refusal => refusal.Code == MachineRules.WakeAskedOutsideTheWait && refusal.Message.Contains("the clock went back"));
+        MachineCore.Apply(world.Program, world.Policy, image, over, T.AddSeconds(3)).Events.OfType<NodeWoke>().Should().ContainSingle();
     }
 
     [Fact]
@@ -119,7 +124,7 @@ public sealed class MachineWaitReviewTests
 
         var late = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x"), AskedAt: T.AddSeconds(31)), T.AddSeconds(31));
         var inTime = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x"), AskedAt: T.AddSeconds(29)), T.AddSeconds(29));
-        var answeringTimeout = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x"), null, true, AskedAt: T.AddSeconds(31)), T.AddSeconds(31));
+        var answeringTimeout = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("x"), null, MachineDue.TimedOut, AskedAt: T.AddSeconds(31)), T.AddSeconds(31));
 
         late.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitAlreadyTimedOut);
         inTime.Events.OfType<NodeFinished>().Should().ContainSingle();
@@ -301,7 +306,7 @@ public sealed class MachineWaitReviewTests
         var failed = answer.Should().BeOfType<LeafFailed>().Subject;
         var step = MachineCore.Apply(world.Program, world.Policy, image, failed, due);
 
-        failed.AnswersTimeout.Should().BeTrue();
+        failed.Answers.Should().Be(MachineDue.TimedOut);
         step.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
         if (fault != TimeoutFault.CannotReadItsValue)
             step.Events.OfType<NodeFinished>().Single().Status.Should().Be(WorkflowExecutionStepStatus.Failed);
@@ -321,7 +326,7 @@ public sealed class MachineWaitReviewTests
 
         var answer = await world.World.Runner.ResumeAsync(world.Program, image, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
 
-        answer.Should().BeOfType<LeafFailed>().Which.AnswersTimeout.Should().BeFalse();
+        answer.Should().BeOfType<LeafFailed>().Which.Answers.Should().Be(MachineDue.RecheckDue);
     }
 
     private sealed class Answers(Func<ResolveResult> answer) : IExpressionNamespaceResolver
@@ -353,7 +358,7 @@ public sealed class MachineWaitReviewTests
         var answer = await world.World.Runner.ResumeAsync(world.Program, image, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
 
         var failed = answer.Should().BeOfType<LeafFailed>().Subject;
-        failed.AnswersTimeout.Should().BeFalse();
+        failed.Answers.Should().Be(MachineDue.RecheckDue);
         failed.Error.Code.Should().Be(WorkflowErrorCodes.ExpressionRuntimeError);
     }
 
@@ -421,7 +426,7 @@ public sealed class MachineWaitReviewTests
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(spec), T);
 
-        var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("the timeout outputs fault"), null, true, AskedAt: T.AddSeconds(30)), T.AddSeconds(30));
+        var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Error("the timeout outputs fault"), null, MachineDue.TimedOut, AskedAt: T.AddSeconds(30)), T.AddSeconds(30));
         var (ended, later) = AttemptSteps.Through(world.Program, world.Policy, step.Image, T.AddSeconds(30));
         var events = step.Events.Concat(later).ToList();
 

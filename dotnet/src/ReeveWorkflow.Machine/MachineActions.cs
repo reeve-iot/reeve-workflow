@@ -73,10 +73,11 @@ public sealed record LeafStarted(MachineNodePath Node) : MachineInput;
 [Experimental("RWMACHINE001")]
 public sealed record LeafCompleted(RunImageCanonicalValues Outputs, IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
 
-/// <summary>The leaf failed. <paramref name="AnswersTimeout"/> says the failure answers the resume of a wait that ran out, the only answer a wait that has run out still takes.
+/// <summary>The leaf failed. <paramref name="Answers"/> is, for the wake of a wait, what was due when the leaf runner was asked, null for a delivery: a failure that answers a wait that ran out is the only answer
+/// such a wait still takes, and one that answers a recheck or a time is refused when that was not due at <paramref name="AskedAt"/>.
 /// <paramref name="AskedAt"/> is, for the wake of a wait, the instant the call that built it began, at which the wait's own timeout is judged; the wake of a wait requires it, and a leaf that does not wait takes none.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, object?>? ObservedInputs = null, bool AnswersTimeout = false, DateTimeOffset? AskedAt = null) : MachineInput;
+public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, object?>? ObservedInputs = null, MachineDue? Answers = null, DateTimeOffset? AskedAt = null) : MachineInput;
 
 /// <summary>The leaf did not finish within the timeout it was given. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
 [Experimental("RWMACHINE001")]

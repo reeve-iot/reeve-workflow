@@ -42,6 +42,9 @@ internal sealed partial class MachineTransition
     {
         if (Image.Pending is not RunImageWaiting waiting)
             throw NotExpected(woken);
+        if (waiting.Spec is RunImageWaitSleep && woken.AskedAt > now)
+            throw new MachineStepException(MachineRules.WakeAskedOutsideTheWait,
+                $"Decide found the durable sleep at '{leaf.Node}' over at {woken.AskedAt:O}, and the core applies its wake at {now:O}, which is earlier: the clock went back. Apply what Decide answers at the instant Decide was asked or later.");
         RefuseLate(leaf, waiting, woken.AskedAt);
         switch (woken.Cause, waiting.Spec)
         {
@@ -54,14 +57,14 @@ internal sealed partial class MachineTransition
                     throw NotDue(waiting);
                 break;
             case (MachineWakeCause.Until, RunImageWaitUntil until):
-                if (now < until.Time)
+                if (woken.AskedAt < until.Time)
                     throw NotDue(waiting);
                 break;
             case (MachineWakeCause.Until, RunImageWaitSleep sleep):
                 if (policy.Blocks.GetValueOrDefault(leaf.BlockTypeId) is not { IsDurableSleep: true })
                     throw new MachineStepException(MachineRules.WaitBlockChanged,
                         $"The run waits at '{leaf.Node}' on a durable sleep, and block '{leaf.BlockTypeId}' is no longer one of the host's durable sleeps.");
-                if (now < sleep.Time)
+                if (woken.AskedAt < sleep.Time)
                     throw NotDue(waiting);
                 break;
             default:
@@ -98,6 +101,14 @@ internal sealed partial class MachineTransition
         Woke(leaf, waiting, timedOut.Outputs, MachineWakeCause.Timeout);
     }
 
+    private void RequireDue(RunImageWaiting waiting, MachineDue answers, DateTimeOffset asked, MachineInput input)
+    {
+        if (RunImageWaitRules.DueAt(waiting, answers) is not { } dueAt)
+            throw NotExpected(input);
+        if (asked < dueAt)
+            throw NotDue(waiting);
+    }
+
     private void RequireTimeoutDue(RunImageWaiting waiting, MachineInput input)
     {
         if (RunImageWaitRules.TimeoutOf(waiting.Spec) is not { } timeout)
@@ -113,13 +124,11 @@ internal sealed partial class MachineTransition
         if (!RunImageWaitRules.IsWakeFault(failed.Error))
             throw new MachineStepException(MachineRules.InputNotExpected,
                 $"The wake of '{leaf.Node}' failed with an error the node would retry or that escapes its policy while the run may retry, which a wake's fault never is. Apply what the leaf runner answers.");
-        if (failed.AnswersTimeout)
-        {
-            AskedWithin(waiting, failed.AskedAt);
-            RequireTimeoutDue(waiting, failed);
-        }
-        else
-            RefuseLate(leaf, waiting, failed.AskedAt);
+        var asked = AskedWithin(waiting, failed.AskedAt);
+        if (failed.Answers is { } answers)
+            RequireDue(waiting, answers, asked, failed);
+        if (failed.Answers != MachineDue.TimedOut)
+            RefuseLate(leaf, waiting, asked);
         EndWait(waiting);
         var observed = failed.ObservedInputs ?? ObservedOf(waiting.ObservedJson);
         if (RestartsAtWake(waiting) && RunImageWaitRules.IsReplayedFault(failed.Error))
