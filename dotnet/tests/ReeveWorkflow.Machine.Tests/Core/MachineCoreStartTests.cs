@@ -56,7 +56,7 @@ public sealed class MachineCoreStartTests
         var running = MachineCore.Apply(world.Program, world.Policy, started, new LeafStarted(MachineNodePath.Of("a")), Start).Image;
         var outputs = RunImageValues.Canonicalize(world.Program, MachineNodePath.Of("a"), new Dictionary<string, object?> { ["Out"] = "x" });
 
-        var done = MachineCore.Apply(world.Program, world.Policy, running, new LeafCompleted(outputs), Start).Image;
+        var done = MachineCore.Apply(world.Program, world.Policy, running, new LeafCompleted(outputs.Json, null), Start).Image;
 
         MachineCore.Decide(world.Program, world.Policy, done, Start).Should().BeOfType<InvokeLeaf>().Which.Timeout.Should().Be(TimeSpan.FromSeconds(1));
     }
@@ -74,7 +74,7 @@ public sealed class MachineCoreStartTests
 
         var failed = MachineCore.Apply(
             world.Program, world.Policy, running,
-            new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true)), Start).Image;
+            new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true), null), Start).Image;
 
         MachineCore.Decide(world.Program, world.Policy, failed, Start).Should().BeOfType<InvokeLeaf>().Which.RetryAttempt.Should().Be(1);
     }

@@ -76,9 +76,9 @@ public sealed class MachineHarnessTests
         {
             if (input is not LeafCompleted completed || image.Pending is not RunImageStarted started)
                 return base.Apply(program, policy, image, input, now);
-            var changed = completed.Outputs.Json.ToDictionary(entry => entry.Key, entry => (object?)(entry.Value.GetString() + "!"));
+            var changed = completed.Outputs.ToDictionary(entry => entry.Key, entry => (object?)(entry.Value.GetString() + "!"));
             var outputs = RunImageValues.Canonicalize(program, started.Node.ToMachine(), changed);
-            return base.Apply(program, policy, image, completed with { Outputs = outputs }, now);
+            return base.Apply(program, policy, image, completed with { Outputs = outputs.Json }, now);
         }
     }
 

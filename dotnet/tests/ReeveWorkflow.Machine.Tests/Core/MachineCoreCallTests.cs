@@ -6,6 +6,7 @@ using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
 using ReeveWorkflow.Machine.Tests.Leaf;
+using ReeveWorkflow.Machine.Tests.Support;
 using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 using static ReeveWorkflow.Machine.Tests.Core.CallPrograms;
 using static ReeveWorkflow.Machine.Tests.Core.ContainerPrograms;
@@ -94,7 +95,7 @@ public sealed class MachineCoreCallTests
 
         driven.Outcome.Should().BeOfType<Completed>();
         driven.Events.OfType<NodeFinished>().Where(finished => finished.Node.ToString() == "call/t@callee")
-            .Should().ContainSingle().Which.Inputs.Should().BeEquivalentTo(new Dictionary<string, object?> { ["In"] = "n" });
+            .Should().ContainSingle().Which.Inputs.Should().BeEquivalentTo(Observed.Of(new Dictionary<string, object?> { ["In"] = "n" }));
     }
 
     [Fact]
@@ -202,7 +203,7 @@ public sealed class MachineCoreCallTests
         var running = MachineCore.Apply(program, policy, started, new LeafStarted(invoke.Node), CoreWorld.Start).Image;
         var evaluated = RunImageValues.Canonicalize(program, invoke.Node.InputsOf(), new Dictionary<string, object?> { ["Name"] = 1.5 });
 
-        var step = MachineCore.Apply(program, policy, running, new LeafCompleted(evaluated), CoreWorld.Start);
+        var step = MachineCore.Apply(program, policy, running, new LeafCompleted(evaluated.Json, null), CoreWorld.Start);
 
         step.Events.OfType<CallEntered>().Should().BeEmpty();
         step.Events.OfType<NodeFinished>().Single(finished => finished.Node.ToString() == "call").Outputs!["_error"].ToString().Should().Contain("has no canonical JSON form");
@@ -274,7 +275,7 @@ public sealed class MachineCoreCallTests
         var (world, driven) = await Drive("call: a callee of one leaf");
         var inside = driven.Steps.First(step => step.Image.Pending is RunImageStarted && step.Image.Frames.OfType<RunImageCallFrame>().Any());
 
-        var refused = Record.Exception(() => MachineCore.Apply(world.Program, world.Policy, inside.Image, new LeafWaits(new RunImageWaitUntil(inside.At.AddSeconds(5), 5000)), inside.At));
+        var refused = Record.Exception(() => MachineCore.Apply(world.Program, world.Policy, inside.Image, new LeafWaits(new RunImageWaitUntil(inside.At.AddSeconds(5), 5000), null), inside.At));
 
         refused.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockCannotWait);
     }

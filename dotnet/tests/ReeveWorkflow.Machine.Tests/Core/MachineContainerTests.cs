@@ -38,7 +38,7 @@ public sealed class MachineContainerTests
         var (resumed, world, cut) = await ResumeAt("container: WhileLoop that stops on the third body", image => image.Pending is RunImageNotPending && image.Frames.OfType<RunImageLoopFrame>().Any(frame => frame.Index == 2));
 
         cut.Frames.OfType<RunImageLoopFrame>().Single().Index.Should().Be(2);
-        resumed.Outcome.Should().BeOfType<Completed>().Which.Outputs["Count"].Should().Be(3L);
+        resumed.Outcome.Should().BeOfType<Completed>().Which.Outputs["Count"].GetInt64().Should().Be(3L);
         world.Ledger!.CallsOf("c").Should().Be(3, "iterations 1 and 2 ran before the cut and are not run again");
     }
 
@@ -47,7 +47,7 @@ public sealed class MachineContainerTests
     {
         var (resumed, world, _) = await ResumeAt("container: IterateOver with typed results", image => InLoopAt(image, 3));
 
-        var results = resumed.Outcome.Should().BeOfType<Completed>().Which.Outputs["R"];
+        var results = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), resumed.Outcome.Should().BeOfType<Completed>().Which.Outputs)["R"];
         results.Should().BeAssignableTo<IList<long>>().Which.Should().Equal(1, 3, 2, 5, 4);
         world.Ledger!.CallsOf("c").Should().Be(5);
     }
@@ -183,7 +183,7 @@ public sealed class MachineContainerTests
         var started = run.Steps.First(step => step.Image.Pending is RunImageStarted && step.Image.Frames.Count > 0).Image;
         var process = world.Boot();
 
-        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafWaits(new RunImageWaitUntil(CoreWorld.Start.AddHours(1), 3_600_000)), CoreWorld.Start);
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafWaits(new RunImageWaitUntil(CoreWorld.Start.AddHours(1), 3_600_000), null), CoreWorld.Start);
 
         apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockCannotWait);
     }
@@ -355,7 +355,7 @@ public sealed class MachineContainerTests
         var process = world.Boot();
         var outputs = RunImageValues.Canonicalize(process.Program, leaf, new Dictionary<string, object?> { ["N"] = 1L });
 
-        var apply = () => MachineCore.Apply(process.Program, process.Policy, tampered, new LeafCompleted(outputs), CoreWorld.Start);
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, tampered, new LeafCompleted(outputs.Json, null), CoreWorld.Start);
 
         apply.Should().Throw<RunImageException>().Which.Code.Should().Be(MachineRules.ImageFrameMismatch);
     }
@@ -380,7 +380,7 @@ public sealed class MachineContainerTests
         var started = run.Steps.First(step => step.Image.Pending is RunImageStarted pending && pending.Node.ToMachine() == MachineNodePath.Of("f")).Image;
         var process = world.Boot();
 
-        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafTimedOut(), CoreWorld.Start);
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafTimedOut(null), CoreWorld.Start);
 
         apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.TimeoutNotDue);
     }
@@ -430,9 +430,10 @@ public sealed class MachineContainerTests
     [Fact]
     public async Task A_ten_thousand_item_iterate_over_of_pure_body_nodes_completes_with_the_typed_list()
     {
-        var run = await Drive(ContainerPrograms.Big().World().World.WithStart(new MachineRunStart(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, [], null, null)));
+        var world = ContainerPrograms.Big().World().World.WithStart(new MachineRunStart(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, [], null, null));
+        var run = await Drive(world);
 
-        var list = run.Outcome.Should().BeOfType<Completed>().Which.Outputs["R"].Should().BeAssignableTo<IList<long>>().Subject;
+        var list = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), run.Outcome.Should().BeOfType<Completed>().Which.Outputs)["R"].Should().BeAssignableTo<IList<long>>().Subject;
         list.Should().HaveCount(10_000);
         list[0].Should().Be(0);
         list[9_999].Should().Be(9_999);
@@ -448,7 +449,7 @@ public sealed class MachineContainerTests
         var process = world.Boot();
         var outputs = RunImageValues.Canonicalize(process.Program, leaf, new Dictionary<string, object?> { [output] = output == "N" ? 1L : true });
 
-        var apply = () => MachineCore.Apply(process.Program, process.Policy, tampered, new LeafCompleted(outputs), CoreWorld.Start);
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, tampered, new LeafCompleted(outputs.Json, null), CoreWorld.Start);
 
         return apply.Should().Throw<RunImageException>().Which;
     }

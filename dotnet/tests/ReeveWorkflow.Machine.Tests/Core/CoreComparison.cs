@@ -10,7 +10,7 @@ internal static class CoreComparison
         oneX.NodeOutputs is not null && oneX.NodeOutputs.TryGetValue("c", out var outputs) && outputs.TryGetValue("Out", out var value) ? (string?)value : null;
 
     public static string? Result(MachineOutcome outcome) =>
-        outcome is Completed completed && completed.Outputs.TryGetValue("Result", out var value) ? (string?)value : null;
+        outcome is Completed completed && completed.Outputs.TryGetValue("Result", out var value) ? value.GetString() : null;
 
     public static void ShouldAgree(MachineOneXRun oneX, MachineDriveResult machine)
     {

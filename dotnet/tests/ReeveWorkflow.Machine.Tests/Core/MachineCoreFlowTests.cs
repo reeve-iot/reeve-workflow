@@ -81,7 +81,7 @@ public sealed class MachineCoreFlowTests
         var world = Chain(["a"]);
 
         var refusal = () => MachineCore.Start(
-            world.Program, new MachineBlockPolicy(true, new Dictionary<string, MachineBlockFacts>(), null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes), world.Begin(), Start);
+            world.Program, new MachineBlockPolicy(true, new Dictionary<string, MachineBlockFacts>(), null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, new WorkflowGraphExecutorOptions().MaxPayloadValueBytes), world.Begin(), Start);
 
         refusal.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockNotRegistered);
     }
@@ -120,7 +120,7 @@ public sealed class MachineCoreFlowTests
         var running = MachineCore.Apply(world.Program, world.Policy, started, new LeafStarted(MachineNodePath.Of("a")), Start).Image;
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
 
-        var step = MachineCore.Apply(world.Program, world.Policy, running, new LeafFailed(error), Start);
+        var step = MachineCore.Apply(world.Program, world.Policy, running, new LeafFailed(error, null), Start);
 
         step.Image.Ending.Should().NotBeNull();
         step.Events.OfType<NodeLogged>().Select(entry => entry.Message).Should().Contain("Node skipped due to upstream error policy.");

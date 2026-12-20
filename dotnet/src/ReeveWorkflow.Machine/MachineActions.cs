@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 
 namespace ReeveWorkflow.Machine;
 
@@ -69,23 +70,24 @@ public abstract record MachineInput
 [Experimental("RWMACHINE001")]
 public sealed record LeafStarted(MachineNodePath Node) : MachineInput;
 
-/// <summary>The leaf finished; its outputs are canonical. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
+/// <summary>The leaf finished; <paramref name="Outputs"/> are its outputs as canonical JSON by port. <paramref name="ObservedInputs"/> are the inputs it ran with for the history, secrets masked and cut per value as the
+/// runner cuts them, null when it ran with none.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafCompleted(RunImageCanonicalValues Outputs, IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
+public sealed record LeafCompleted(IReadOnlyDictionary<string, JsonElement> Outputs, IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput;
 
 /// <summary>The leaf failed. <paramref name="Answers"/> is, for the wake of a wait, what was due when the leaf runner was asked, null for a delivery: a failure that answers a wait that ran out is the only answer
 /// such a wait still takes, and one that answers a recheck or a time is refused when that was not due at <paramref name="AskedAt"/>.
 /// <paramref name="AskedAt"/> is, for the wake of a wait, the instant the call that built it began, at which the wait's own timeout is judged; the wake of a wait requires it, and a leaf that does not wait takes none.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, object?>? ObservedInputs = null, MachineDue? Answers = null, DateTimeOffset? AskedAt = null) : MachineInput;
+public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, JsonElement>? ObservedInputs, MachineDue? Answers = null, DateTimeOffset? AskedAt = null) : MachineInput;
 
 /// <summary>The leaf did not finish within the timeout it was given. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafTimedOut(IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
+public sealed record LeafTimedOut(IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput;
 
 /// <summary>The leaf asks the run to wait for <paramref name="Spec"/>. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafWaits(RunImageWaitSpec Spec, IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
+public sealed record LeafWaits(RunImageWaitSpec Spec, IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput;
 
 /// <summary>Why a wait ended.</summary>
 [Experimental("RWMACHINE001")]
@@ -98,14 +100,14 @@ public enum MachineWakeCause
     Timeout,
 }
 
-/// <summary>The wait the leaf asked for is over, and the leaf's outputs are canonical. <paramref name="AskedAt"/> is the instant the call that built the wake began, at which the wait's own timeout is judged,
+/// <summary>The wait the leaf asked for is over, and <paramref name="Outputs"/> are the leaf's outputs as canonical JSON by port. <paramref name="AskedAt"/> is the instant the call that built the wake began, at which the wait's own timeout is judged,
 /// as the 1.x waker decides a wake from the time it read before the outputs were built. It may not be before the wait began or after the core applies it.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record Woken(RunImageCanonicalValues Outputs, MachineWakeCause Cause, DateTimeOffset AskedAt) : MachineInput;
+public sealed record Woken(IReadOnlyDictionary<string, JsonElement> Outputs, MachineWakeCause Cause, DateTimeOffset AskedAt) : MachineInput;
 
-/// <summary>The wait ran past its timeout; the leaf's outputs for a timed-out wait are canonical. A wait that times out is not a failure.</summary>
+/// <summary>The wait ran past its timeout; <paramref name="Outputs"/> are the leaf's outputs for a timed-out wait as canonical JSON by port. A wait that times out is not a failure.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record WaitTimedOut(RunImageCanonicalValues Outputs) : MachineInput;
+public sealed record WaitTimedOut(IReadOnlyDictionary<string, JsonElement> Outputs) : MachineInput;
 
 /// <summary>A recheck wait was asked again and did not hold yet. <paramref name="AskedAt"/> is the instant the check began, at which the wait's own timeout is judged and from which the next check is counted,
 /// as 1.x starts its next pass a poll interval after the last one began. It may not be before the wait began or after the core applies it.</summary>
@@ -159,9 +161,9 @@ public abstract record MachineOutcome
     }
 }
 
-/// <summary>The run finished; <paramref name="Outputs"/> are its result outputs, canonical typed values.</summary>
+/// <summary>The run finished; <paramref name="Outputs"/> are its result outputs as the canonical JSON of their port terms, which <see cref="RunImageValues.ReadRunOutputs"/> reads back as typed values.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record Completed(IReadOnlyDictionary<string, object?> Outputs) : MachineOutcome;
+public sealed record Completed(IReadOnlyDictionary<string, JsonElement> Outputs) : MachineOutcome;
 
 [Experimental("RWMACHINE001")]
 public sealed record Failed(MachineFailure Failure) : MachineOutcome;

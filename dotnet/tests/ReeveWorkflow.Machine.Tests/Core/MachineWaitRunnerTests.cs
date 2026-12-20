@@ -23,7 +23,7 @@ public sealed class MachineWaitRunnerTests
     {
         var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), Start).Image;
-        return MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(spec), Start).Image;
+        return MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(spec, null), Start).Image;
     }
 
     private static Task<MachineInput?> ResumeAsync(WaitWorld world, RunImage image, MachineDue due) =>
@@ -131,7 +131,7 @@ public sealed class MachineWaitRunnerTests
 
         var answer = await ResumeAsync(world, image, MachineDue.TimedOut);
 
-        answer.Should().BeOfType<WaitTimedOut>().Which.Outputs.Values["Outcome"].Should().Be("timed_out");
+        answer.Should().BeOfType<WaitTimedOut>().Which.Outputs["Outcome"].GetString().Should().Be("timed_out");
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public sealed class MachineWaitRunnerTests
 
         var woken = answer.Should().BeOfType<Woken>().Subject;
         woken.Cause.Should().Be(MachineWakeCause.Trigger);
-        woken.Outputs.Values["Out"].Should().Be("w(satisfied:\"payload\")");
+        woken.Outputs["Out"].GetString().Should().Be("w(satisfied:\"payload\")");
         (await refused.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.WakeKeyUnknown);
     }
 

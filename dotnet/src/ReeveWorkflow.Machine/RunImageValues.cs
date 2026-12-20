@@ -10,8 +10,7 @@ namespace ReeveWorkflow.Machine;
 /// Both come out of the persisted-value codec, so a value in memory is always equal to the one a resumed run reads from an image.</summary>
 /// <param name="Json">The canonical JSON of each output, by port.</param>
 /// <param name="Values">The value each output reads back as, by port.</param>
-[Experimental("RWMACHINE001")]
-public sealed record RunImageCanonicalValues(
+internal sealed record RunImageCanonicalValues(
     IReadOnlyDictionary<string, JsonElement> Json, IReadOnlyDictionary<string, object?> Values);
 
 /// <summary>Moves values into and out of a <see cref="RunImage"/> through the persisted-value codec the 1.x checkpoint uses.</summary>
@@ -25,7 +24,7 @@ public static class RunImageValues
     /// <exception cref="RunImageException">The program writes no value at <paramref name="node"/> (<see cref="RunImageRules.LiveValueUnknown"/>).</exception>
     /// <exception cref="RunImageException">An output has no canonical form (<see cref="RunImageRules.OutputNotCanonical"/>); the
     /// exception names the node and the port, and the node fails under its error policy.</exception>
-    public static RunImageCanonicalValues Canonicalize(
+    internal static RunImageCanonicalValues Canonicalize(
         MachineProgram program, MachineNodePath node, IReadOnlyDictionary<string, object?> outputs)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -41,7 +40,7 @@ public static class RunImageValues
 
     /// <summary>Writes the run's parameters as canonical JSON through the root canvas's input node, and reads them straight back.</summary>
     /// <exception cref="RunImageException">A parameter has no canonical form (<see cref="RunImageRules.ConstantNotCanonical"/>).</exception>
-    public static RunImageCanonicalValues CanonicalizeParameters(
+    internal static RunImageCanonicalValues CanonicalizeParameters(
         MachineProgram program, IReadOnlyDictionary<string, object?> parameters)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -103,6 +102,37 @@ public static class RunImageValues
             throw new RunImageException(RunImageRules.ValueUnreadable,
                 "The run image's trigger envelope has no readable trigger id. Discard the image.", ex);
         }
+    }
+
+    internal static IReadOnlyDictionary<string, JsonElement> WriteRunOutputs(
+        IReadOnlyDictionary<string, object?> outputs, IReadOnlyDictionary<string, ClosedPortType?> types) =>
+        RunImageWaitRules.ObjectOf(PersistedValueCodec.WriteAnswer(outputs, types));
+
+    /// <summary>Reads the outputs of a finished run, <see cref="Completed.Outputs"/>, back as the values the 1.x run returns: a port the root workflow declares by its closed type, and an output with no declared type as
+    /// the plain value 1.x reads an untyped answer as. Every name in <paramref name="outputs"/> is read.</summary>
+    /// <exception cref="RunImageException">An output does not read as its type (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
+    public static IReadOnlyDictionary<string, object?> ReadRunOutputs(MachineProgram program, IReadOnlyDictionary<string, JsonElement> outputs)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(outputs);
+        var types = program.Instructions.OfType<MachineEnd>().Single().OutputTypes;
+        var read = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (name, value) in outputs)
+        {
+            try
+            {
+                read[name] = types.GetValueOrDefault(name) is { } type
+                    ? PersistedValueCodec.Read(type, value, "outputs", null, name)
+                    : PersistedValueCodec.UntypedAny(value);
+            }
+            catch (PersistedPayloadException ex)
+            {
+                throw new RunImageException(RunImageRules.ValueUnreadable, null, name,
+                    $"Output '{name}' of the run does not read as its type: {ex.Message} Read outputs only with the program that wrote them.", ex);
+            }
+        }
+
+        return read;
     }
 
     /// <summary>Checks that <paramref name="image"/> was written for <paramref name="program"/>.</summary>

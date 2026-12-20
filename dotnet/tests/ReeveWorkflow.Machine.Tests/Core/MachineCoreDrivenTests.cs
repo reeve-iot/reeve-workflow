@@ -108,9 +108,9 @@ public sealed class MachineCoreDrivenTests
         var image = MachineCore.Start(program, policy, world.Begin(), now).Image;
         var scripted = new Queue<Func<InvokeLeaf, MachineInput>>(
         [
-            invoke => new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, new Dictionary<string, object?> { ["Out"] = "first" })),
-            _ => new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true)),
-            invoke => new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, new Dictionary<string, object?> { ["Out"] = "second" })),
+            invoke => new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, new Dictionary<string, object?> { ["Out"] = "first" }).Json, null),
+            _ => new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true), null),
+            invoke => new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, new Dictionary<string, object?> { ["Out"] = "second" }).Json, null),
         ]);
 
         for (var guard = 0; guard < 20; guard++)
@@ -118,7 +118,7 @@ public sealed class MachineCoreDrivenTests
             switch (MachineCore.Decide(program, policy, image, now))
             {
                 case Finished finished:
-                    finished.Outcome.Should().BeOfType<Completed>().Which.Outputs["Result"].Should().Be("second");
+                    RunImageValues.ReadRunOutputs(program, finished.Outcome.Should().BeOfType<Completed>().Which.Outputs)["Result"].Should().Be("second");
                     scripted.Should().BeEmpty();
                     now.Should().Be(Start.AddSeconds(3));
                     return;

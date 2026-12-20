@@ -17,7 +17,7 @@ public sealed record MachineWakeDelivery(
 public sealed partial class MachineLeafRunner
 {
     private LeafWaits SleepAnswer(
-        MachineProgram program, CompiledNode node, InvokeLeaf invoke, IReadOnlyDictionary<string, object?> bound, IReadOnlyDictionary<string, object?>? observed)
+        MachineProgram program, CompiledNode node, InvokeLeaf invoke, IReadOnlyDictionary<string, object?> bound, IReadOnlyDictionary<string, JsonElement>? observed)
     {
         var durationMs = WorkflowExecutionHelpers.SleepDurationOrThrow(bound);
         var time = WorkflowExecutionHelpers.SleepEnd(host.Clock.GetUtcNow(), durationMs);
@@ -233,18 +233,18 @@ public sealed partial class MachineLeafRunner
         {
             return new LeafFailed(new MachineLeafError(
                 WorkflowAbandonmentReasons.ResumeValueInvalid, null, $"{WorkflowAbandonmentReasons.ResumeValueInvalid}: outcome, node '{nodePath.NodeId}': {ex.Message}",
-                ex.GetType().Name, null, false, true, false));
+                ex.GetType().Name, null, false, true, false), null);
         }
         catch (WorkflowResumedFaultException ex)
         {
-            return new LeafFailed(FaultOf(ex.Code, ex.Category, ex.Message));
+            return new LeafFailed(FaultOf(ex.Code, ex.Category, ex.Message), null);
         }
         catch (Exception ex) when (Ordinary(ex, cancellationToken))
         {
-            return new LeafFailed(ErrorOf(ex, retryable: false));
+            return new LeafFailed(ErrorOf(ex, retryable: false), null);
         }
 
-        return cause == MachineWakeCause.Timeout ? new WaitTimedOut(canonical) : new Woken(canonical, cause, started);
+        return cause == MachineWakeCause.Timeout ? new WaitTimedOut(canonical.Json) : new Woken(canonical.Json, cause, started);
     }
 
     private static WorkflowSuspensionKind KindOf(RunImageWaitSpec spec) => spec switch
@@ -329,7 +329,7 @@ public sealed partial class MachineLeafRunner
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new CheckAnswer(null, new LeafFailed(FaultOf(
-                WorkflowErrorCodes.ExpressionRuntimeError, null, $"Reading helper values for the parked candidate failed: {ex.GetType().Name}: {ex.Message}")));
+                WorkflowErrorCodes.ExpressionRuntimeError, null, $"Reading helper values for the parked candidate failed: {ex.GetType().Name}: {ex.Message}"), null));
         }
 
         object? answer;
@@ -344,7 +344,7 @@ public sealed partial class MachineLeafRunner
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             var code = WorkflowFailureCoding.Of(ex);
-            return new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, code.Category, ex.Message)));
+            return new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, code.Category, ex.Message), null));
         }
 
         return (bool)answer! ? new CheckAnswer(new CheckResult(true, written), null) : new CheckAnswer(new CheckResult(false, null), null);

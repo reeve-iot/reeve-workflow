@@ -333,7 +333,7 @@ public static class MachineHarness
         var attempts = Math.Max(machineAttempts, oneX.Attempts.Count);
         var applied = new List<string>();
 
-        var oneXOutcome = MachineCanonical.OneXOutcome(oneX);
+        var oneXOutcome = MachineCanonical.OneXOutcome(oneX, machineWorld.Compiled);
         Facet(scenario, MachineDifferenceFacet.Outcome, intended, applied,
             [new MachineHistory.HistoryLine("", $"{oneXOutcome.Text} in {oneX.Attempts.Count} attempt(s)")],
             [new MachineHistory.HistoryLine("", $"{MachineCanonical.Outcome(machine.Outcome, oneXOutcome.NamesNode)} in {machineAttempts} attempt(s)")]);

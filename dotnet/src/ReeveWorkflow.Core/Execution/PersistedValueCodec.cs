@@ -381,7 +381,7 @@ internal static class PersistedValueCodec
         throw new PersistedPayloadException(path, nodeId, null, "the payload is not a JSON object");
     }
 
-    private static object? UntypedAny(JsonElement element) => element.ValueKind switch
+    internal static object? UntypedAny(JsonElement element) => element.ValueKind switch
     {
         JsonValueKind.String => element.GetString(),
         JsonValueKind.Number when element.TryGetInt64(out var whole) => whole,

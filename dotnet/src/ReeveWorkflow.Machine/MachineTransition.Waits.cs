@@ -32,7 +32,7 @@ internal sealed partial class MachineTransition
         if (StateOf(leaf.Node) is { } state)
             SetState(state with { Deadline = null });
         var nextCheck = waits.Spec is RunImageWaitRecheck ? now : (DateTimeOffset?)null;
-        Image = Image with { Pending = new RunImageWaiting(path, waits.Spec, now, nextCheck, ObservedJsonOf(waits.ObservedInputs)) };
+        Image = Image with { Pending = new RunImageWaiting(path, waits.Spec, now, nextCheck, MachineObserved.Json(waits.ObservedInputs)) };
         if (waits.Spec is not RunImageWaitSleep)
             Log(leaf, LogEntryLevel.Info, $"Block '{DisplayName(leaf)}' requested suspension.");
         events.Add(new NodeWaiting(now, Attempt, Dyn(leaf.Node), waits.Spec));
@@ -130,9 +130,9 @@ internal sealed partial class MachineTransition
         if (failed.Answers != MachineDue.TimedOut)
             RefuseLate(leaf, waiting, asked);
         EndWait(waiting);
-        var observed = failed.ObservedInputs ?? ObservedOf(waiting.ObservedJson);
+        var observed = failed.ObservedInputs ?? MachineObserved.Map(waiting.ObservedJson);
         if (RestartsAtWake(waiting) && RunImageWaitRules.IsReplayedFault(failed.Error))
-            TakeRestartPoint(RunImageRestartFault.Of(failed.Error, ObservedJsonOf(observed)));
+            TakeRestartPoint(RunImageRestartFault.Of(failed.Error, MachineObserved.Json(observed)));
         NoteRetryCountIgnored(leaf);
         Fail(leaf, failed.Error, observed);
     }
@@ -149,12 +149,12 @@ internal sealed partial class MachineTransition
         Image = Image with { Pending = waiting with { NextCheck = asked + recheck.Interval } };
     }
 
-    private void Woke(MachineLeaf leaf, RunImageWaiting waiting, RunImageCanonicalValues outputs, MachineWakeCause cause)
+    private void Woke(MachineLeaf leaf, RunImageWaiting waiting, IReadOnlyDictionary<string, JsonElement> outputs, MachineWakeCause cause)
     {
         var restartHere = RestartsAtWake(waiting);
         EndWait(waiting);
         events.Add(new NodeWoke(now, Attempt, Dyn(leaf.Node), cause));
-        Complete(leaf, outputs, ObservedOf(waiting.ObservedJson), restartHere);
+        Complete(leaf, outputs, MachineObserved.Map(waiting.ObservedJson), restartHere);
     }
 
     private void EndWait(RunImageWaiting waiting)
@@ -168,14 +168,4 @@ internal sealed partial class MachineTransition
 
     private static MachineStepException NotDue(RunImageWaiting waiting) => new(MachineRules.WaitNotDue,
         $"The wait that began at {waiting.Since:O} is not due yet.");
-
-    private string ObservedJsonOf(IReadOnlyDictionary<string, object?>? observed) =>
-        observed is { Count: > 0 } && PayloadSanitizer.SerializeAndSanitize(observed, (int)Math.Min(policy.MaxNodeOutputBytes, int.MaxValue)) is { } json
-            ? RunImageWaitRules.Canonical(json)
-            : "{}";
-
-    private static IReadOnlyDictionary<string, object?>? ObservedOf(string observedJson) =>
-        observedJson == "{}"
-            ? null
-            : RunImageWaitRules.ObjectOf(observedJson).ToDictionary(entry => entry.Key, entry => (object?)entry.Value);
 }

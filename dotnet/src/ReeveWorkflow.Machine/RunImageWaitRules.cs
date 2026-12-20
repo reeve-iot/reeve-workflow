@@ -28,11 +28,7 @@ internal static class RunImageWaitRules
 
     public static bool IsReplayedFault(MachineLeafError error) => !error.Retryable && !error.EscapesPolicy && error.RunRetryable;
 
-    public static RunImageCanonicalValues SleepOutputs(RunImageWaitSleep sleep)
-    {
-        var json = ObjectOf(sleep.OutputsJson);
-        return new RunImageCanonicalValues(json, json.ToDictionary(entry => entry.Key, entry => (object?)entry.Value));
-    }
+    public static IReadOnlyDictionary<string, JsonElement> SleepOutputs(RunImageWaitSleep sleep) => ObjectOf(sleep.OutputsJson);
 
     public static Dictionary<string, JsonElement> ObjectOf(string json)
     {

@@ -104,12 +104,12 @@ public sealed class MachineAttemptBackoffTests
         var image = MachineCore.Start(machineWorld.Program, machineWorld.Policy, machineWorld.World.Begin(timeoutSeconds: 600, retry: LongBackoff), T).Image;
         image = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image, new LeafStarted(A), T).Image;
         image = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image,
-            new LeafCompleted(RunImageValues.Canonicalize(machineWorld.Program, A, new Dictionary<string, object?> { ["Out"] = "a(n)" })), T).Image;
+            new LeafCompleted(RunImageValues.Canonicalize(machineWorld.Program, A, new Dictionary<string, object?> { ["Out"] = "a(n)" }).Json, null), T).Image;
         image = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image, new LeafStarted(W), T).Image;
-        image = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image, new LeafWaits(new RunImageWaitTrigger(["k"], null, null)), T).Image;
+        image = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image, new LeafWaits(new RunImageWaitTrigger(["k"], null, null), null), T).Image;
         var woke = T.AddMinutes(1);
         var faulted = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image,
-            new LeafFailed(new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true), AskedAt: woke), woke);
+            new LeafFailed(new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true), null, AskedAt: woke), woke);
         var cancelled = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, faulted.Image, new Cancel(), woke.AddSeconds(30));
         var oneXWorld = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow);
         var engine = ParkEngineWorld.Create(oneXWorld.World.Root, oneXWorld.World.World.NewBlocks(), oneXWorld.Clock, runTimeoutSeconds: 600, runRetryJson: Json(LongBackoff));
@@ -271,14 +271,14 @@ public sealed class MachineAttemptBackoffTests
         var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(timeoutSeconds: 600, retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1000 }), T).Image;
         var (waiting, wait) = await MachineFaultedWakeTests.ToTheWaitIn(world, image, T, "w");
         waiting = MachineCore.Apply(world.Program, world.Policy, waiting, new LeafStarted(wait), T).Image;
-        waiting = MachineCore.Apply(world.Program, world.Policy, waiting, new LeafWaits(new RunImageWaitTrigger(["k"], null, null)), T).Image;
+        waiting = MachineCore.Apply(world.Program, world.Policy, waiting, new LeafWaits(new RunImageWaitTrigger(["k"], null, null), null), T).Image;
         var woke = T.AddHours(1);
         var woken = MachineCore.Apply(world.Program, world.Policy, waiting,
-            new Woken(RunImageValues.Canonicalize(world.Program, wait, new Dictionary<string, object?> { ["Out"] = "x" }), MachineWakeCause.Trigger, woke), woke).Image;
+            new Woken(RunImageValues.Canonicalize(world.Program, wait, new Dictionary<string, object?> { ["Out"] = "x" }).Json, MachineWakeCause.Trigger, woke), woke).Image;
         var c = MachineCore.Decide(world.Program, world.Policy, woken, woke).Should().BeOfType<InvokeLeaf>().Subject.Node;
         woken = MachineCore.Apply(world.Program, world.Policy, woken, new LeafStarted(c), woke).Image;
         var restarting = MachineCore.Apply(world.Program, world.Policy, woken,
-            new LeafFailed(new MachineLeafError("block-failed", null, "later", "InvalidOperationException", null, false, false, true)), woke.AddSeconds(5)).Image;
+            new LeafFailed(new MachineLeafError("block-failed", null, "later", "InvalidOperationException", null, false, false, true), null), woke.AddSeconds(5)).Image;
         return (world, restarting, c);
     }
 }

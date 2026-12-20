@@ -36,8 +36,8 @@ public sealed class MachineLeafRunnerTests
         var answer = await RunAsync(world, image, b);
 
         var completed = answer.Should().BeOfType<LeafCompleted>().Subject;
-        completed.Outputs.Json["Out"].GetString().Should().Be("b(a(n))");
-        completed.ObservedInputs!["In"].Should().Be("a(n)");
+        completed.Outputs["Out"].GetString().Should().Be("b(a(n))");
+        completed.ObservedInputs!["In"].GetString().Should().Be("a(n)");
         image.LiveValues.Select(value => $"{value.Node.ToMachine()}.{value.Output}").Should().Equal("a.Out");
     }
 
@@ -166,7 +166,7 @@ public sealed class MachineLeafRunnerTests
         policy.Should().BeEquivalentTo(new MachineBlockPolicy(false, new Dictionary<string, MachineBlockFacts>
         {
             [ScriptBlock.Id] = new("Script", false, false, false, false, false),
-        }, null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes));
+        }, null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, new WorkflowGraphExecutorOptions().MaxPayloadValueBytes));
         new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5))
             .PolicyFor(world.Program).Blocks.Should().BeEmpty();
     }

@@ -53,7 +53,7 @@ public static class MachineLowering
         var endReads = MachineReads.OfOutputs(outputNodes, context, inputIds);
         foreach (var output in outputNodes)
             lowerer.RefuseUnwritten(MachineNodePath.Of(output.NodeId), output, MachineReads.OfOutputs([output], context, inputIds));
-        lowerer.Instructions.Add(new MachineEnd(outputNodes, endReads));
+        lowerer.Instructions.Add(new MachineEnd(outputNodes, endReads, root.OutputTypes));
         lowerer.CalleeBlocks();
 
         return new MachineProgram(plan is null ? [version] : [version, .. plan.Callees.Where(callee => callee.WorkflowId != version.WorkflowId).Select(callee => callee.Version)], lowerer.Instructions, MachineLivenessAnalysis.Compute(lowerer.Instructions),

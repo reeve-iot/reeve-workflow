@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 
@@ -280,11 +281,14 @@ public sealed record MachineJump : MachineInstruction
 [Experimental("RWMACHINE001")]
 public sealed record MachineEnd : MachineInstruction
 {
-    internal MachineEnd(IReadOnlyList<CompiledNode> outputNodes, IReadOnlyList<MachineValueKey> reads)
+    internal MachineEnd(IReadOnlyList<CompiledNode> outputNodes, IReadOnlyList<MachineValueKey> reads, IReadOnlyDictionary<string, ClosedPortType?> outputTypes)
     {
         OutputNodes = outputNodes;
         Reads = reads;
+        OutputTypes = outputTypes;
     }
+
+    internal IReadOnlyDictionary<string, ClosedPortType?> OutputTypes { get; }
 
     /// <summary>The Workflow Output nodes, in the order their outputs are written.</summary>
     public IReadOnlyList<CompiledNode> OutputNodes { get; }

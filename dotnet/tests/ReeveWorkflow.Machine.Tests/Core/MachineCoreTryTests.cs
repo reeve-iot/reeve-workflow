@@ -76,7 +76,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive(TryPrograms.StaleResult);
 
-        var outputs = run.Outcome.Should().BeOfType<Completed>().Which.Outputs;
+        var outputs = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), run.Outcome.Should().BeOfType<Completed>().Which.Outputs);
         outputs["V"].Should().Be("t#2", "the second attempt's Try succeeded, and Catch ran only in the first");
         outputs["Caught"].Should().Be(false);
         world.Ledger!.CallsOf("k").Should().Be(1);
@@ -107,7 +107,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive("try: the TryCatch node's own timeout during Try with a leaf in Catch");
 
-        run.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].Should().Be(true);
+        run.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].GetBoolean().Should().BeTrue();
         InPhase(run, RunImageHandlerPhase.Catch).Should().OnlyContain(step => step.Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline == null);
         InPhase(run, RunImageHandlerPhase.Catch).First().Image.Handlers[^1].Caught.Should()
             .Be(new RunImageCaughtError("block-failed", null, "A task was canceled.", "OperationCanceledException", null, null));
@@ -160,7 +160,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive("try: a Rethrow from an inner Catch reaches the outer Catch");
 
-        run.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].Should().Be(true);
+        run.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].GetBoolean().Should().BeTrue();
         var order = run.Events.OfType<NodeStarted>().Select(started => started.Node.NodeId).Where(id => id is "t" or "f1" or "k" or "f2").ToList();
         order.Should().Equal("t", "f1", "k", "f2");
         run.Events.OfType<NodeFinished>().Should().NotContain(finished => finished.Node.NodeId == "inner", "a Rethrow passes the node it leaves without a step");
@@ -287,7 +287,7 @@ public sealed class MachineCoreTryTests
 
         var escaped = MachineCore.Apply(
             process.Program, process.Policy, running.Image,
-            new LeafFailed(new MachineLeafError("block-failed", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, true)), cut.At);
+            new LeafFailed(new MachineLeafError("block-failed", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, true), null), cut.At);
 
         escaped.Image.Pending.Should().BeOfType<RunImageRestarting>();
         escaped.Image.Handlers.Should().BeEmpty();
@@ -305,7 +305,7 @@ public sealed class MachineCoreTryTests
 
         var step = MachineCore.Apply(
             process.Program, process.Policy, cut.Image,
-            new LeafFailed(new MachineLeafError("owner-lost", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, false)), cut.At);
+            new LeafFailed(new MachineLeafError("owner-lost", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, false), null), cut.At);
 
         step.Image.Handlers.Should().BeEmpty();
         step.Image.Ending!.Failure!.Code.Should().Be("owner-lost");

@@ -79,10 +79,10 @@ public sealed class MachineCoreRunTests
         var image = Running(world, MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 10), Start).Image, A, Start);
         var outputs = RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "done" });
 
-        var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(outputs), Start.AddSeconds(11));
+        var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(outputs.Json, null), Start.AddSeconds(11));
 
         MachineCore.Decide(world.Program, world.Policy, step.Image, Start.AddSeconds(11)).Should().BeOfType<Finished>()
-            .Which.Outcome.Should().BeOfType<Completed>().Which.Outputs["Result"].Should().Be("done");
+            .Which.Outcome.Should().BeOfType<Completed>().Which.Outputs["Result"].GetString().Should().Be("done");
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class MachineCoreRunTests
         var image = Running(world, MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 10), Start).Image, A, Start);
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
 
-        var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error), Start.AddSeconds(10));
+        var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error, null), Start.AddSeconds(10));
 
         step.Events.Should().ContainSingle().Which.Should().BeOfType<RunFinished>().Which.Status.Should().Be(WorkflowExecutionStatus.TimedOut);
     }
@@ -129,12 +129,12 @@ public sealed class MachineCoreRunTests
         var image = MachineCore.Start(world.Program, world.Policy, world.Begin(retry: retry), Start).Image;
         image = Running(world, image, A, Start);
         image = MachineCore.Apply(world.Program, world.Policy, image,
-            new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" })), Start).Image;
+            new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" }).Json, null), Start).Image;
         var b = MachineNodePath.Of("b");
         image = Running(world, image, b, Start);
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
 
-        var restarted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error), Start.AddSeconds(3)).Image;
+        var restarted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error, null), Start.AddSeconds(3)).Image;
 
         restarted.Ip.Should().Be(0);
         restarted.LiveValues.Should().BeEmpty();
@@ -172,7 +172,7 @@ public sealed class MachineCoreRunTests
         var world = WaitWorlds.Trigger(TimeSpan.FromSeconds(30));
         var between = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image;
         var running = Running(world.World, between, A, Start);
-        var waiting = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(new RunImageWaitTrigger(["k"], null, null)), Start).Image;
+        var waiting = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(new RunImageWaitTrigger(["k"], null, null), null), Start).Image;
 
         foreach (var image in new[] { between, running, waiting })
         {
@@ -192,14 +192,14 @@ public sealed class MachineCoreRunTests
         var world = WaitWorlds.Trigger(TimeSpan.FromSeconds(30));
         var running = Running(world.World, MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image, A, Start);
         var waiting = MachineCore.Apply(world.Program, world.Policy, running,
-            new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(30))), Start).Image;
+            new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(30)), null), Start).Image;
         var outputs = RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "late", ["Outcome"] = "timed_out" });
 
         var wait = MachineCore.Decide(world.Program, world.Policy, waiting, Start.AddSeconds(5)).Should().BeOfType<Wait>().Subject;
         var due = MachineCore.Decide(world.Program, world.Policy, waiting, Start.AddSeconds(30));
-        var timedOut = MachineCore.Apply(world.Program, world.Policy, waiting, new WaitTimedOut(outputs), Start.AddSeconds(30));
-        var woken = MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(outputs, MachineWakeCause.Trigger, Start.AddSeconds(5)), Start.AddSeconds(5));
-        var late = () => MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(outputs, MachineWakeCause.Trigger, Start.AddSeconds(30)), Start.AddSeconds(30));
+        var timedOut = MachineCore.Apply(world.Program, world.Policy, waiting, new WaitTimedOut(outputs.Json), Start.AddSeconds(30));
+        var woken = MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(outputs.Json, MachineWakeCause.Trigger, Start.AddSeconds(5)), Start.AddSeconds(5));
+        var late = () => MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(outputs.Json, MachineWakeCause.Trigger, Start.AddSeconds(30)), Start.AddSeconds(30));
 
         wait.Kind.Should().Be(MachineWaitKind.Leaf);
         wait.WakeAt.Should().Be(Start.AddSeconds(30));

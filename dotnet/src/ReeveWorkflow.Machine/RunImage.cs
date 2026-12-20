@@ -6,7 +6,7 @@ namespace ReeveWorkflow.Machine;
 
 /// <summary>The whole state of a run between two instructions, as plain data. It holds no reference to a process object, so it
 /// serializes to JSON, is read back by another process, and a run resumed from it continues as the original would. Resolved
-/// leaf inputs have no place in it: a leaf's inputs are bound again from the values below when the leaf runs. Every value is
+/// leaf inputs have no place in it: a leaf's inputs are bound again from the values below when the leaf runs; the only inputs it keeps are the masked and cut copy a waiting leaf and a replayed fault hold for the step of the wake. Every value is
 /// the canonical JSON the persisted-value codec writes for its port term. The image imposes no size cap.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImage
@@ -288,7 +288,7 @@ public sealed record RunImageRestarting(RunImageFailure Failure, DateTimeOffset 
 public sealed record RunImageStarted(RunImageNodePath Node, DateTimeOffset At) : RunImagePending;
 
 /// <summary>The run waits at the leaf <paramref name="Node"/> for <paramref name="Spec"/>, which began at <paramref name="Since"/>. <paramref name="NextCheck"/> is when a recheck wait is next asked, null for every other kind.
-/// <paramref name="ObservedJson"/> is the leaf's masked bound inputs as a canonical JSON object, "{}" when it had none; the step of the wake records them.</summary>
+/// <paramref name="ObservedJson"/> is the leaf's inputs for the history as a canonical JSON object, "{}" when it had none: masked and cut per value at the host's <see cref="MachineBlockPolicy.MaxPayloadValueBytes"/> by the runner, which is what the step of the wake records.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageWaiting(
     RunImageNodePath Node, RunImageWaitSpec Spec, DateTimeOffset Since, DateTimeOffset? NextCheck, string ObservedJson) : RunImagePending;
@@ -336,7 +336,7 @@ public sealed record RunImageRestartPoint(
     int Ip, IReadOnlyList<RunImageFrame> Frames, IReadOnlyList<RunImageHandler> Handlers, IReadOnlyList<RunImageLiveValue> LiveValues,
     IReadOnlyList<RunImageNodePath> Skipped, RunImageRestartFault? Fault);
 
-/// <summary>The fault a wake built once, and the leaf's masked bound inputs as a canonical JSON object ("{}" when it had none). Every attempt of the segment applies it
+/// <summary>The fault a wake built once, and the leaf's inputs for the history as a canonical JSON object ("{}" when it had none), masked and cut per value at <see cref="MachineBlockPolicy.MaxPayloadValueBytes"/>. Every attempt of the segment applies it
 /// again under the node's error policy and records the node's step with those inputs; the block does not run and the wait does not park again. It holds no error flags: a replayed fault
 /// is never retried by the node, never escapes its policy and may be attempted again by the run.</summary>
 [Experimental("RWMACHINE001")]
@@ -376,6 +376,26 @@ internal sealed class RunImageNodePathConverter : JsonConverter<RunImageNodePath
 
     public override void Write(Utf8JsonWriter writer, RunImageNodePath value, JsonSerializerOptions options) =>
         JsonSerializer.Serialize(writer, [.. value.Segments], options.GetTypeInfo<RunImageSegment[]>());
+}
+
+internal sealed class MachineNodePathConverter : JsonConverter<MachineNodePath>
+{
+    public override MachineNodePath Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var segments = JsonSerializer.Deserialize(ref reader, RunImageJsonContext.Default.RunImageSegmentArray)
+            ?? throw new JsonException("A node path is not null.");
+        try
+        {
+            return new RunImageNodePath(segments).ToMachine();
+        }
+        catch (RunImageException ex)
+        {
+            throw new JsonException(ex.Message, ex);
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, MachineNodePath value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, [.. RunImageNodePath.Of(value).Segments], RunImageJsonContext.Default.RunImageSegmentArray);
 }
 
 [JsonSerializable(typeof(RunImage))]

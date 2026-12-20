@@ -45,16 +45,18 @@ public sealed record NodeWoke(DateTimeOffset At, int Attempt, MachineNodePath No
 [Experimental("RWMACHINE001")]
 public sealed record MachineNodeError(string? Message, string? StackTrace, string ErrorJson);
 
-/// <summary>A node ended; this is a <see cref="WorkflowExecutionStep"/>. Its sort order is the order of these events within an attempt.</summary>
+/// <summary>A node ended; this is a <see cref="WorkflowExecutionStep"/>. Its sort order is the order of these events within an attempt. <paramref name="Inputs"/> are the inputs the step records, masked and cut per value at the
+/// host's <see cref="MachineBlockPolicy.MaxPayloadValueBytes"/> once, null when the node had none; a driver writes them as they are and never sanitizes them again. <paramref name="Outputs"/> are canonical JSON and uncut: a driver that
+/// writes a step row cuts them with <see cref="ReeveWorkflow.Core.Execution.PayloadSanitizer.SerializeAndSanitize"/>, as 1.x does.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record NodeFinished(
     DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, WorkflowExecutionStepStatus Status,
-    DateTimeOffset StartedAt, DateTimeOffset EndedAt, long DurationMs, IReadOnlyDictionary<string, object?>? Inputs,
+    DateTimeOffset StartedAt, DateTimeOffset EndedAt, long DurationMs, IReadOnlyDictionary<string, JsonElement>? Inputs,
     IReadOnlyDictionary<string, JsonElement>? Outputs, MachineNodeError? Error) : MachineEvent(At, Attempt);
 
-/// <summary>An attempt ended; the last event of a run when <paramref name="WillRetry"/> is false. A cancel before the next attempt of a run that never parked
+/// <summary>An attempt ended; <paramref name="Outputs"/> are the run's result outputs as canonical JSON, the same as <see cref="Completed.Outputs"/>; the last event of a run when <paramref name="WillRetry"/> is false. A cancel before the next attempt of a run that never parked
 /// begins ends the run as this attempt ended, with no further event.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunFinished(
     DateTimeOffset At, int Attempt, WorkflowExecutionStatus Status, string? Message, MachineFailure? Failure,
-    IReadOnlyDictionary<string, object?>? Outputs, bool WillRetry, DateTimeOffset? NextAttemptNotBefore) : MachineEvent(At, Attempt);
+    IReadOnlyDictionary<string, JsonElement>? Outputs, bool WillRetry, DateTimeOffset? NextAttemptNotBefore) : MachineEvent(At, Attempt);

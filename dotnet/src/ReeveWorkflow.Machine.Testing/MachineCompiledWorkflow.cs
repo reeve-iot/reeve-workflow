@@ -31,6 +31,9 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
     /// <summary>The options the workflow was compiled with, which a host hands its leaf runner.</summary>
     public CompilationOptions? Compilation { get; init; }
 
+    internal IReadOnlyDictionary<string, ClosedPortType?> OutputTypes =>
+        Program.Canvases.First(canvas => canvas.CanvasPath == CanvasPath.Root).OutputTypes;
+
     /// <summary>Whether the workflow calls itself, which links it as a callee of itself.</summary>
     public bool CallsItself { get; init; }
 

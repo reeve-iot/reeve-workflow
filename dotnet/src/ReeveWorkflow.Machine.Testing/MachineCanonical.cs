@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 
@@ -25,12 +26,12 @@ internal static class MachineCanonical
         _ => Json(outcome),
     };
 
-    public static (string Text, bool NamesNode) OneXOutcome(MachineOneXRun run)
+    public static (string Text, bool NamesNode) OneXOutcome(MachineOneXRun run, MachineCompiledWorkflow compiled)
     {
         var last = run.Last;
         return last.Failure switch
         {
-            null => ("completed:" + Json(run.Outputs), true),
+            null => ("completed:" + Json(RunImageValues.WriteRunOutputs(run.Outputs!, compiled.OutputTypes)), true),
             SuspendedWorkflowException suspended => ($"suspended:{suspended.SuspendResult.Kind}", true),
             _ when last.Ending?.Outcome == WorkflowAttemptOutcome.TimedOut => ("timed_out", true),
             _ when last.Ending?.Outcome == WorkflowAttemptOutcome.Cancelled => ("cancelled", true),

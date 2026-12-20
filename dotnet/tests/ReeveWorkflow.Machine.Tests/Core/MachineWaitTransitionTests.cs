@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using ReeveWorkflow.Machine.Tests.Support;
 using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 using ReeveWorkflow.Machine.Tests.Leaf;
 using ReeveWorkflow.Abstractions;
@@ -26,7 +27,7 @@ public sealed class MachineWaitTransitionTests
     }
 
     private static RunImage Waiting(WaitWorld world, RunImageWaitSpec spec, MachineRunStart? start = null, IReadOnlyDictionary<string, object?>? observed = null) =>
-        MachineCore.Apply(world.Program, world.Policy, Running(world, start), new LeafWaits(spec, observed), Start).Image;
+        MachineCore.Apply(world.Program, world.Policy, Running(world, start), new LeafWaits(spec, observed is null ? null : Observed.Of(observed)), Start).Image;
 
     private static RunImageCanonicalValues Out(WaitWorld world, string text) =>
         RunImageValues.Canonicalize(world.Program, W, new Dictionary<string, object?> { ["Out"] = text });
@@ -37,7 +38,7 @@ public sealed class MachineWaitTransitionTests
         var world = Single();
         var running = Running(world);
 
-        var step = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(Keys, new Dictionary<string, object?> { ["In"] = "x" }), Start.AddSeconds(2));
+        var step = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(Keys, Observed.Of(new Dictionary<string, object?> { ["In"] = "x" })), Start.AddSeconds(2));
 
         var waiting = step.Image.Pending.Should().BeOfType<RunImageWaiting>().Subject;
         (waiting.Since, waiting.NextCheck, waiting.ObservedJson).Should().Be((Start.AddSeconds(2), null, """{"In":"x"}"""));
@@ -53,7 +54,7 @@ public sealed class MachineWaitTransitionTests
         var world = Single();
         var running = Running(world, world.World.Begin(timeoutSeconds: 5));
 
-        var step = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(Keys), Start.AddSeconds(6));
+        var step = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(Keys, null), Start.AddSeconds(6));
 
         MachineCore.Decide(world.Program, world.Policy, step.Image, Start.AddSeconds(6)).Should().Be(new Finished(new TimedOut(5)));
         step.Events.OfType<NodeWaiting>().Should().BeEmpty();
@@ -79,7 +80,7 @@ public sealed class MachineWaitTransitionTests
             _ => new RunImageWaitTrigger(["k"], null, null, """{ "a" : 1 }"""),
         };
 
-        var apply = () => MachineCore.Apply(world.Program, world.Policy, Running(world), new LeafWaits(spec), Start);
+        var apply = () => MachineCore.Apply(world.Program, world.Policy, Running(world), new LeafWaits(spec, null), Start);
 
         apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitSpecInvalid);
     }
@@ -130,9 +131,9 @@ public sealed class MachineWaitTransitionTests
     {
         var wakes = Start.AddHours(1);
         var chain = WaitWorlds.Chain(["w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
-        var image = MachineCore.Apply(chain.Program, chain.Policy, Running(chain, chain.World.Begin(timeoutSeconds: 60)), new LeafWaits(Keys), Start).Image;
+        var image = MachineCore.Apply(chain.Program, chain.Policy, Running(chain, chain.World.Begin(timeoutSeconds: 60)), new LeafWaits(Keys, null), Start).Image;
 
-        var after = MachineCore.Apply(chain.Program, chain.Policy, image, new Woken(Out(chain, "w(satisfied)"), MachineWakeCause.Trigger, wakes), wakes);
+        var after = MachineCore.Apply(chain.Program, chain.Policy, image, new Woken(Out(chain, "w(satisfied)").Json, MachineWakeCause.Trigger, wakes), wakes);
 
         after.Image.Clock.Deadline.Should().Be(wakes.AddSeconds(60));
     }
@@ -159,9 +160,9 @@ public sealed class MachineWaitTransitionTests
         var wakes = Start.AddHours(1);
 
         MachineCore.Decide(world.Program, world.Policy, image, wakes).Should().BeOfType<Wait>();
-        var failed = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), AskedAt: wakes), wakes).Image;
+        var failed = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), null, AskedAt: wakes), wakes).Image;
         failed.Ending.Should().NotBeNull("a faulted wake ends the wait, and the node fails under its policy");
-        var woken = MachineCore.Apply(world.Program, world.Policy, image, new Woken(RunImageValues.Canonicalize(world.Program, path, new Dictionary<string, object?> { ["Out"] = "x" }), MachineWakeCause.Trigger, wakes), wakes);
+        var woken = MachineCore.Apply(world.Program, world.Policy, image, new Woken(RunImageValues.Canonicalize(world.Program, path, new Dictionary<string, object?> { ["Out"] = "x" }).Json, MachineWakeCause.Trigger, wakes), wakes);
         woken.Image.Frames.Should().BeEmpty("the loop has run its one iteration and left");
     }
 
@@ -174,22 +175,22 @@ public sealed class MachineWaitTransitionTests
         var b = MachineNodePath.Of("b");
         var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: retry), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), Start).Image;
-        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "x", "InvalidOperationException", null, false, false, true)), Start).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "x", "InvalidOperationException", null, false, false, true), null), Start).Image;
         image.Pending.Should().BeOfType<RunImageRestarting>();
         image.Restart.Should().BeNull();
         image = AttemptSteps.Begin(world.Program, world.Policy, image).Image;
         image.Clock.Attempt.Should().Be(2, "the first segment restarts at the start");
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), Start).Image;
-        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, a, new Dictionary<string, object?> { ["Out"] = "a" })), Start).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, a, new Dictionary<string, object?> { ["Out"] = "a" }).Json, null), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), Start).Image;
-        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(Keys), Start).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(Keys, null), Start).Image;
         var wakes = Start.AddMinutes(1);
-        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)"), MachineWakeCause.Trigger, wakes), wakes).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)").Json, MachineWakeCause.Trigger, wakes), wakes).Image;
         image.Restart.Should().NotBeNull();
         image.Clock.SegmentFirstAttempt.Should().Be(2);
 
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(b), wakes).Image;
-        var failed = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "y", "InvalidOperationException", null, false, false, true)), wakes);
+        var failed = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "y", "InvalidOperationException", null, false, false, true), null), wakes);
 
         failed.Image.Pending.Should().BeOfType<RunImageRestarting>();
         failed.Image.Ending.Should().BeNull("the segment has a fresh budget of two attempts");
@@ -200,7 +201,7 @@ public sealed class MachineWaitTransitionTests
         MachineCore.Decide(world.Program, world.Policy, image, wakes).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(b);
 
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(b), wakes).Image;
-        var exhausted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "z", "InvalidOperationException", null, false, false, true)), wakes);
+        var exhausted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "z", "InvalidOperationException", null, false, false, true), null), wakes);
         exhausted.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
         exhausted.Image.Restart.Should().BeNull();
     }
@@ -209,9 +210,9 @@ public sealed class MachineWaitTransitionTests
     public void A_restart_point_exists_only_for_a_run_with_a_run_retry()
     {
         var world = WaitWorlds.Chain(["w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
-        var image = MachineCore.Apply(world.Program, world.Policy, Running(world), new LeafWaits(Keys), Start).Image;
+        var image = MachineCore.Apply(world.Program, world.Policy, Running(world), new LeafWaits(Keys, null), Start).Image;
 
-        var woken = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)"), MachineWakeCause.Trigger, Start.AddMinutes(1)), Start.AddMinutes(1)).Image;
+        var woken = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)").Json, MachineWakeCause.Trigger, Start.AddMinutes(1)), Start.AddMinutes(1)).Image;
 
         woken.Restart.Should().BeNull();
         woken.Clock.SegmentFirstAttempt.Should().Be(1);
@@ -224,7 +225,7 @@ public sealed class MachineWaitTransitionTests
         var waiting = Waiting(world, Keys, observed: new Dictionary<string, object?> { ["In"] = "seen" });
 
         var step = MachineCore.Apply(world.Program, world.Policy, waiting, new LeafFailed(new MachineLeafError(
-            "expression-runtime-error", null, "boom", "WorkflowResumedFaultException", null, false, false, true), AskedAt: Start.AddMinutes(1)), Start.AddMinutes(1));
+            "expression-runtime-error", null, "boom", "WorkflowResumedFaultException", null, false, false, true), null, AskedAt: Start.AddMinutes(1)), Start.AddMinutes(1));
 
         var finished = step.Events.OfType<NodeFinished>().Single();
         finished.Status.Should().Be(WorkflowExecutionStepStatus.Failed);
@@ -321,11 +322,11 @@ public sealed class MachineWaitTransitionTests
         var (world, image) = await WaitingInTryAsync();
         var wakes = Start.AddHours(1);
         var out1 = RunImageValues.Canonicalize(world.Program, InTry1, new Dictionary<string, object?> { ["Out"] = "x" });
-        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(out1, MachineWakeCause.Trigger, wakes), wakes).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(out1.Json, MachineWakeCause.Trigger, wakes), wakes).Image;
         image.Restart.Should().NotBeNull();
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(InTry2), wakes).Image;
 
-        var restarted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes), wakes.AddSeconds(5)).Image;
+        var restarted = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes, null), wakes.AddSeconds(5)).Image;
 
         var begins = AttemptSteps.NotBeforeOf(restarted);
         var begun = AttemptSteps.Begin(world.Program, world.Policy, restarted).Image;
@@ -345,19 +346,19 @@ public sealed class MachineWaitTransitionTests
         var b = MachineNodePath.Of("b");
         var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: retry), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), Start).Image;
-        var first = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes), Start);
+        var first = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes, null), Start);
         var delayOfFirst = first.Events.OfType<RunFinished>().Single().NextAttemptNotBefore!.Value - Start;
         image = AttemptSteps.Begin(world.Program, world.Policy, first.Image).Image;
         var resumed = Start.AddMinutes(1);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), resumed).Image;
-        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, a, new Dictionary<string, object?> { ["Out"] = "a" })), resumed).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, a, new Dictionary<string, object?> { ["Out"] = "a" }).Json, null), resumed).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), resumed).Image;
-        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(Keys), resumed).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(Keys, null), resumed).Image;
         var wakes = resumed.AddHours(1);
-        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)"), MachineWakeCause.Trigger, wakes), wakes).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)").Json, MachineWakeCause.Trigger, wakes), wakes).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(b), wakes).Image;
 
-        var second = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes), wakes);
+        var second = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes, null), wakes);
 
         (second.Events.OfType<RunFinished>().Single().NextAttemptNotBefore!.Value - wakes).Should().Be(delayOfFirst);
     }

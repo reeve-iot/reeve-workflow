@@ -53,10 +53,20 @@ public sealed class WaitDifferentialTests
         [SecondWakeName] = new(
             SecondWakeName, () => WaitPrograms.FaultedInALoop(2, NodeErrorPolicy.ContinueWithDefault, """{"Out":"dflt","Outcome":"x","Data":""}"""),
             [.. FaultAfterAMinute(), new MachineDelivery(T.AddMinutes(2), "k")], null, TwoAttempts()),
+        ["a faulted wake whose inputs are over the payload cap"] = new(
+            "a faulted wake whose inputs are over the payload cap", () => WithAnInputOverTheCap(WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow)),
+            FaultAfterAMinute(), null, TwoAttempts()),
         ["a faulted wake of a node whose retry count is not used"] = new(
             "a faulted wake of a node whose retry count is not used", () => WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow, unusedRetryCount: true),
             FaultAfterAMinute(), null, TwoAttempts()),
     };
+
+    private static WaitWorld WithAnInputOverTheCap(WaitWorld world)
+    {
+        world.State.Behaviours["a"] = _ => Task.FromResult<IReadOnlyDictionary<string, object?>>(
+            new Dictionary<string, object?> { ["Out"] = new string('x', 9000), ["Extra"] = "x" });
+        return world;
+    }
 
     internal static WaitScenario Faulted() => new(
         "a wake that faults under a run retry",
@@ -103,6 +113,10 @@ public sealed class WaitDifferentialTests
                 return world;
             },
             [new MachineDelivery(T.AddMinutes(1), "k")], null, new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 1 }),
+        ["a trigger wait whose inputs are over the payload cap"] = new(
+            "a trigger wait whose inputs are over the payload cap",
+            () => WithAnInputOverTheCap(WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"]))),
+            [new MachineDelivery(T.AddMinutes(1), "k")]),
         ["a delivery after the timeout is too late"] = new(
             "a delivery after the timeout is too late",
             () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(60))),

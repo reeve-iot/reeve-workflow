@@ -81,13 +81,13 @@ public sealed partial class MachineLeafRunner
         catch (MachineLeafContextException)
         {
             var unavailable = new InvalidBlockTypeException(leaf.BlockTypeId);
-            return new LeafFailed(ErrorOf(unavailable, retryable: false, escapes: true));
+            return new LeafFailed(ErrorOf(unavailable, retryable: false, escapes: true), null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return ex is OperationCanceledException
-                ? new LeafFailed(ErrorOf(ex, retryable: true))
-                : new LeafFailed(ErrorOf(ex, retryable: false, escapes: true));
+                ? new LeafFailed(ErrorOf(ex, retryable: true), null)
+                : new LeafFailed(ErrorOf(ex, retryable: false, escapes: true), null);
         }
 
         var node = scope.Node;
@@ -95,7 +95,7 @@ public sealed partial class MachineLeafRunner
             node, scope.Factory, scope.Previous, scope.Expressions, host.HelperResolver, null, cancellationToken,
             refuseQuietCancellationOfHelperRead: true).ConfigureAwait(false);
 
-        var observed = WorkflowGraphExecutor.MaskedInputs(services, node, inputs.Bound);
+        var observed = MachineObserved.Cut(WorkflowGraphExecutor.RecordedInputs(services, node, inputs.Bound, WorkflowTraceMode.Full), options.MaxPayloadValueBytes);
         if (inputs.Refusal is { } refusal)
             return new LeafFailed(ErrorOf(refusal, retryable: refusal.InnerException is OperationCanceledException), observed);
 
@@ -110,7 +110,7 @@ public sealed partial class MachineLeafRunner
 
             try
             {
-                return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node.InputsOf(), inputs.Bound), observed);
+                return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node.InputsOf(), inputs.Bound).Json, observed);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -200,7 +200,7 @@ public sealed partial class MachineLeafRunner
         {
             var gated = ValueGate.Outputs(node, WorkflowNodeRun.WithPassthrough(node, inputs.Bound, outputs));
             WorkflowOutputSize.EnsureWithin(node.NodeId, gated, options.MaxNodeOutputBytes);
-            return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, gated), observed);
+            return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, gated).Json, observed);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
