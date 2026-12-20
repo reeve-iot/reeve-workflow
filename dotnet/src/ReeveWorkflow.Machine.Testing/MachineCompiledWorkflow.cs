@@ -88,6 +88,28 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(callees);
+        var environment = CallEnvironment(graph, signature, callees, workflowId, callsItself, alsoCalls);
+        return Compile(graph, blocks, signature, options, digest, workflowId, versionId, environment).WithCallees([.. callees]) with { CallsItself = callsItself, AlsoCalls = alsoCalls ?? [] };
+    }
+
+    /// <summary>Compiles <paramref name="graph"/>, whose SubWorkflow nodes call <paramref name="callees"/> by workflow id, against <paramref name="blocks"/>, and checks its helper paths with <see cref="CompilationOptions.HelperResolver"/> as <see cref="CompileAsync"/> does.</summary>
+    /// <exception cref="InvalidOperationException">The graph does not compile.</exception>
+    /// <exception cref="CompilationFaultException">The helper resolver failed while checking the paths of the graph.</exception>
+    public static async Task<MachineCompiledWorkflow> CompileCallingAsync(
+        WorkflowDefinition graph, IBlockShapeSource blocks, CanvasSignature signature, IReadOnlyList<MachineCompiledWorkflow> callees,
+        CompilationOptions? options = null, string? digest = null, Guid? workflowId = null, Guid? versionId = null, bool callsItself = false,
+        IReadOnlyList<Guid>? alsoCalls = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(callees);
+        var environment = CallEnvironment(graph, signature, callees, workflowId, callsItself, alsoCalls);
+        var compiled = await CompileAsync(graph, blocks, signature, options, digest, workflowId, versionId, environment, cancellationToken).ConfigureAwait(false);
+        return compiled.WithCallees([.. callees]) with { CallsItself = callsItself, AlsoCalls = alsoCalls ?? [] };
+    }
+
+    private static NodePortEnvironment CallEnvironment(
+        WorkflowDefinition graph, CanvasSignature signature, IReadOnlyList<MachineCompiledWorkflow> callees, Guid? workflowId, bool callsItself, IReadOnlyList<Guid>? alsoCalls)
+    {
         var builder = new NodePortEnvironmentBuilder();
         foreach (var frame in CanvasWalk.Frames(graph))
         {
@@ -105,7 +127,7 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
             }
         }
 
-        return Compile(graph, blocks, signature, options, digest, workflowId, versionId, builder.Build()).WithCallees([.. callees]) with { CallsItself = callsItself, AlsoCalls = alsoCalls ?? [] };
+        return builder.Build();
     }
 
     /// <summary>Compiles <paramref name="graph"/> against <paramref name="blocks"/> and pins it to a verdict.</summary>
@@ -119,6 +141,29 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
         ArgumentNullException.ThrowIfNull(signature);
         options ??= new CompilationOptions();
         var result = WorkflowCompiler.Compile(graph, blocks, signature, options, environment);
+        return Pinned(graph, signature, options, options, result, digest, workflowId, versionId, environment);
+    }
+
+    /// <summary>Compiles <paramref name="graph"/> against <paramref name="blocks"/>, checks its helper paths with <see cref="CompilationOptions.HelperResolver"/>, and pins it to a verdict.
+    /// <see cref="Compile"/> never checks helper paths, so a graph that reads a helper compiles only here. <see cref="Compilation"/> holds the options as given, and the verdict's fingerprint is computed over the options with the resolver's answers, as the 1.x compiler does.</summary>
+    /// <exception cref="InvalidOperationException">The graph does not compile.</exception>
+    /// <exception cref="CompilationFaultException">The helper resolver failed while checking the paths of the graph.</exception>
+    public static async Task<MachineCompiledWorkflow> CompileAsync(
+        WorkflowDefinition graph, IBlockShapeSource blocks, CanvasSignature signature, CompilationOptions? options = null, string? digest = null,
+        Guid? workflowId = null, Guid? versionId = null, NodePortEnvironment? environment = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(blocks);
+        ArgumentNullException.ThrowIfNull(signature);
+        options ??= new CompilationOptions();
+        var (result, effective) = await WorkflowCompiler.CompileCheckedAsync(graph, blocks, signature, options, environment, cancellationToken).ConfigureAwait(false);
+        return Pinned(graph, signature, options, effective, result, digest, workflowId, versionId, environment);
+    }
+
+    private static MachineCompiledWorkflow Pinned(
+        WorkflowDefinition graph, CanvasSignature signature, CompilationOptions given, CompilationOptions effective, CompilationResult result,
+        string? digest, Guid? workflowId, Guid? versionId, NodePortEnvironment? environment)
+    {
         if (!result.Succeeded)
             throw new InvalidOperationException(
                 "The workflow does not compile: " + string.Join("; ", result.Diagnostics.Select(d => $"{d.RuleId} {d.Message}")));
@@ -126,8 +171,8 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
         var verdict = new CompilationVerdict(
             versionId ?? FixedVersionId,
             digest ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(graph.ToJson()))),
-            DependencyFingerprint.Compute(result.BoundShapes.Values, options, environment ?? NodePortEnvironment.Empty),
+            DependencyFingerprint.Compute(result.BoundShapes.Values, effective, environment ?? NodePortEnvironment.Empty),
             true, [], [], DependencyFingerprint.CompilerVersion, DateTimeOffset.UnixEpoch);
-        return new MachineCompiledWorkflow(result.Program, verdict, workflowId ?? FixedWorkflowId, signature) { Definition = graph, Compilation = options };
+        return new MachineCompiledWorkflow(result.Program, verdict, workflowId ?? FixedWorkflowId, signature) { Definition = graph, Compilation = given };
     }
 }

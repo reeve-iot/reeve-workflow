@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -162,7 +163,12 @@ internal sealed class MachineOneXEngine : IWorkflowBlocks, IWorkflowRunScopeFact
             new WorkflowResumeOptions { ReplicaId = LocalReplica, TraceMode = WorkflowTraceMode.Full, TimeProvider = world.Clock, MaxPayloadValueBytes = cap },
             compiler, world.RunState, world.Suspensions, world.Engine.Coordinators);
         world.Waker = new WorkflowSuspensionWaker(
-            world.Suspensions, world.Resumer, world.Logs, compiler, new WorkflowSuspensionWakeOptions { SettleFor = TimeSpan.Zero },
+            world.Suspensions, world.Resumer, world.Logs, compiler, new WorkflowSuspensionWakeOptions
+            {
+                SettleFor = TimeSpan.Zero,
+                ExpressionNamespaces = supplied?.ExpressionNamespaces ?? [],
+                NamespaceScopeFactory = wiring.Services is { } services ? new MachineOneXScopeFactory(services) : null,
+            },
             helpers, world, timeProvider: world.Clock);
         return world;
     }
@@ -334,6 +340,20 @@ internal sealed class MachineOneXEngine : IWorkflowBlocks, IWorkflowRunScopeFact
 
         public void Dispose()
         {
+        }
+    }
+
+    private sealed class MachineOneXScopeFactory(Func<IServiceProvider> services) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new WorldScope(services());
+
+        private sealed class WorldScope(IServiceProvider provider) : IServiceScope
+        {
+            public IServiceProvider ServiceProvider => provider;
+
+            public void Dispose()
+            {
+            }
         }
     }
 
