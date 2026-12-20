@@ -16,6 +16,11 @@ naming a key and the data or variables it carries. `WithCallees` gives a world t
 harness follows a callee node by the chain of call sites. A scenario (`MachineScenario`) is a name and a factory that
 builds a new, independent world each time it is called.
 
+A workflow whose expressions read helper paths is compiled with `MachineCompiledWorkflow.CompileAsync` (or
+`CompileCallingAsync`), which checks them with `CompilationOptions.HelperResolver`; the synchronous `Compile` refuses such
+a graph. The world's helper factory should return the same kind of resolver, because the 1.x compiler checks the paths with
+the resolver of the compilation options and values are read through the world's factory.
+
 ## The reference driver
 
 `MachineReferenceDriver` loops Decide, the leaf runner and Apply in memory over the fake clock. A backoff or attempt wait
@@ -109,8 +114,9 @@ in which the run's deadline cancels a 1.x retry delay or a 1.x durable sleep has
 Both paths refuse a world that starts with a start chain, because 1.x has none.
 
 The engine path runs the 1.x engine with its run scope, stores, waker and resumer. The world's block registry, helper
-resolver, services, sandbox and compilation options are wired into the first segment and into every resumed one, and the
-world's payload cap applies to both. The run starts as the workflow's owner, so a scenario starts as
+resolver, services, sandbox and compilation options are wired into the first segment and into every resumed one, the
+waker reads the expression namespaces of the world's executor options, resolved over a scope of the world's services, and
+the world's payload cap applies to both. The run starts as the workflow's owner, so a scenario starts as
 `MachineCompiledWorkflow.OwnerId`.
 
 ### What the engine path refuses
