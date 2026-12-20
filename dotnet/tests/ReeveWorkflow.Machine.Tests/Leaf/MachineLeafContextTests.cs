@@ -158,49 +158,6 @@ public sealed class MachineLeafContextTests
     }
 
     [Fact]
-    public async Task A_path_that_is_no_leaf_of_the_program_is_refused_with_its_code()
-    {
-        var world = LeafWorld.Of("Math", new() { ["Op"] = "Add" }, [("Whole", "A"), ("Whole", "B")]);
-        var image = world.ImageBefore(LeafWorld.Node, LeafWorld.SourceOutputs(world.Program));
-        var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock());
-
-        foreach (var path in new[] { "start", "missing" })
-        {
-            var refused = () => MachineLeafScope.CreateAsync(
-                world.Program, image, MachineNodePath.Of(path), host, LeafWorld.Services(), CancellationToken.None);
-
-            (await refused.Should().ThrowAsync<MachineLeafContextException>()).Which.Code.Should().Be("machine-context-not-a-leaf");
-        }
-    }
-
-    [Fact]
-    public async Task A_path_the_program_holds_no_leaf_at_is_refused_with_its_code()
-    {
-        var world = LeafWorld.Of("Math", new() { ["Op"] = "Add" }, [("Whole", "A"), ("Whole", "B")]);
-        var image = world.ImageBefore(LeafWorld.Node, LeafWorld.SourceOutputs(world.Program));
-        var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock());
-        var nested = MachineNodePath.Of(new MachineNodeSegment("box", null), new MachineNodeSegment(LeafWorld.Node, "Body"));
-
-        var refused = () => MachineLeafScope.CreateAsync(world.Program, image, nested, host, LeafWorld.Services(), CancellationToken.None);
-
-        (await refused.Should().ThrowAsync<MachineLeafContextException>()).Which.Code.Should().Be("machine-context-not-a-leaf");
-    }
-
-    [Fact]
-    public async Task An_image_of_another_program_is_refused_with_the_program_mismatch_code()
-    {
-        var world = LeafWorld.Of("Math", new() { ["Op"] = "Add" }, [("Whole", "A"), ("Whole", "B")]);
-        var other = LeafWorld.Of("Math", new() { ["Op"] = "Sub" }, [("Whole", "A"), ("Whole", "B")]);
-        var image = other.ImageBefore(LeafWorld.Node, LeafWorld.SourceOutputs(other.Program));
-        var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock());
-
-        var refused = () => MachineLeafScope.CreateAsync(
-            world.Program, image, world.Leaf(LeafWorld.Node), host, LeafWorld.Services(), CancellationToken.None);
-
-        (await refused.Should().ThrowAsync<RunImageException>()).Which.Code.Should().Be("run_image_program_mismatch");
-    }
-
-    [Fact]
     public async Task A_leaf_whose_block_the_host_does_not_register_is_refused_with_its_code()
     {
         var world = LeafWorld.Of("Math", new() { ["Op"] = "Add" }, [("Whole", "A"), ("Whole", "B")]);
@@ -208,7 +165,7 @@ public sealed class MachineLeafContextTests
         var host = LeafWorld.Host(new RegisteredWorkflowBlocks([new SourceBlock()]), LeafWorld.Clock());
 
         var refused = () => MachineLeafScope.CreateAsync(
-            world.Program, image, world.Leaf(LeafWorld.Node), host, LeafWorld.Services(), CancellationToken.None);
+            world.Program, image, world.Program.LeafOf(world.Leaf(LeafWorld.Node))!, host, LeafWorld.Services(), CancellationToken.None);
 
         (await refused.Should().ThrowAsync<MachineLeafContextException>()).Which.Code.Should().Be("machine-context-block-not-registered");
     }

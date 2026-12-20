@@ -27,7 +27,7 @@ public sealed class MachineCoreStartTests
     {
         var world = Sleeping("WaitForDuration");
 
-        var started = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start);
+        var started = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start);
 
         MachineCore.Decide(world.Program, world.Policy, started.Image, Start).Should().BeOfType<InvokeLeaf>().Which.BlockTypeId.Should().Be("WaitForDuration");
         world.State.CallLog().Should().BeEmpty();
@@ -39,7 +39,7 @@ public sealed class MachineCoreStartTests
         var listed = Sleeping("WaitForDuration");
         var unlisted = Sleeping("Sleep");
 
-        MachineCore.Start(unlisted.Program, unlisted.Policy, unlisted.Begin(), Start).Image.Ip.Should().BeGreaterThanOrEqualTo(0);
+        MachineCore.Start(unlisted.Linked, unlisted.Policy, unlisted.Begin(), Start).Image.Ip.Should().BeGreaterThanOrEqualTo(0);
         listed.Policy.Blocks["WaitForDuration"].IsDurableSleep.Should().BeTrue();
         unlisted.Policy.Blocks["WaitForDuration"].IsDurableSleep.Should().BeFalse();
         listed.Options.DurableSleepBlockTypeIds.Should().Equal("WaitForDuration");
@@ -52,11 +52,11 @@ public sealed class MachineCoreStartTests
     {
         var world = Chain(["a", "b"], Tuned(("timeoutSeconds", timeoutSeconds), ("retryEnabled", false)));
 
-        var started = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var started = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var running = MachineCore.Apply(world.Program, world.Policy, started, new LeafStarted(MachineNodePath.Of("a")), Start).Image;
         var outputs = RunImageValues.Canonicalize(world.Program, MachineNodePath.Of("a"), new Dictionary<string, object?> { ["Out"] = "x" });
 
-        var done = MachineCore.Apply(world.Program, world.Policy, running, new LeafCompleted(outputs), Start).Image;
+        var done = MachineCore.Apply(world.Program, world.Policy, running, new LeafCompleted(outputs.Json, null), Start).Image;
 
         MachineCore.Decide(world.Program, world.Policy, done, Start).Should().BeOfType<InvokeLeaf>().Which.Timeout.Should().Be(TimeSpan.FromSeconds(1));
     }
@@ -69,12 +69,12 @@ public sealed class MachineCoreStartTests
             if (node.Id == "a")
                 Configure(node, ("retryCount", 2), ("retryBackoffSeconds", -5));
         });
-        var started = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var started = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var running = MachineCore.Apply(world.Program, world.Policy, started, new LeafStarted(MachineNodePath.Of("a")), Start).Image;
 
         var failed = MachineCore.Apply(
             world.Program, world.Policy, running,
-            new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true)), Start).Image;
+            new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true), null), Start).Image;
 
         MachineCore.Decide(world.Program, world.Policy, failed, Start).Should().BeOfType<InvokeLeaf>().Which.RetryAttempt.Should().Be(1);
     }

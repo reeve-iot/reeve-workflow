@@ -81,7 +81,7 @@ public sealed class MachineWaitGapTests
         Task<MachineInput?> Deliver(string data) => world.World.Runner.DeliverAsync(
             world.Program, image, new MachineWakeDelivery("k", new Dictionary<string, object?> { ["data"] = data }), world.World.Process.Services, CancellationToken.None);
 
-        var answer = (await Deliver(data)).Should().BeOfType<LeafFailed>().Subject;
+        var answer = (await Deliver(data)).Should().BeOfType<WakeFailed>().Subject;
         var applied = MachineCore.Apply(world.Program, world.Policy, image, answer, world.Clock.GetUtcNow());
 
         (answer.Error.ExceptionType, answer.Error.EscapesPolicy).Should().Be((nameof(WorkflowResumedFaultException), false), "1.x wraps what the block's resumed outputs throw as a fault of the node");
@@ -92,7 +92,7 @@ public sealed class MachineWaitGapTests
     public async Task On_the_real_engine_a_cancellation_while_a_wake_builds_its_outputs_leaves_the_row_taken_and_the_run_stranded()
     {
         var world = WaitWorlds.Trigger(null, "w");
-        var engine = ParkEngineWorld.Create(world.World.Root, world.World.World.NewBlocks(), world.Clock);
+        var engine = MachineOneXEngine.Create(world.World.Root, world.World.World.NewBlocks(), world.World.World.Tracking);
         var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
         await engine.PumpAsync(started);
         await started;
@@ -111,7 +111,7 @@ public sealed class MachineWaitGapTests
         await pass;
 
         taken.Should().Be(0, "the waker reports the wake as not taken");
-        engine.Suspensions.Rows.Should().ContainSingle().Which.Should().Match<ParkSuspensions.Row>(
+        engine.Suspensions.Rows.Should().ContainSingle().Which.Should().Match<MachineOneXSuspensions.Row>(
             row => row.Status != ReeveWorkflow.Core.Model.WorkflowSuspensionStatus.Suspended && row.TakeCount == 1, "the row stays taken");
         engine.Journal.Opened.Single().Status.Should().Be(ReeveWorkflow.Core.Model.WorkflowExecutionStatus.Running, engine.Describe());
         engine.Journal.DetailsOf(run.Id).SelectMany(segment => segment.Steps).Should().ContainSingle("only the park was recorded; the node never finished");
@@ -125,8 +125,8 @@ public sealed class MachineWaitGapTests
         MachineInput? Answer(string data) => world.World.Runner.DeliverAsync(
             world.Program, image, new MachineWakeDelivery("k", new Dictionary<string, object?> { ["data"] = data }), world.World.Process.Services, CancellationToken.None).GetAwaiter().GetResult();
 
-        var cancelled = Answer("cancel").Should().BeOfType<LeafFailed>().Subject.Error;
-        var faulted = Answer("fault").Should().BeOfType<LeafFailed>().Subject.Error;
+        var cancelled = Answer("cancel").Should().BeOfType<WakeFailed>().Subject.Error;
+        var faulted = Answer("fault").Should().BeOfType<WakeFailed>().Subject.Error;
         using var stop = new CancellationTokenSource();
         await stop.CancelAsync();
         var obeyed = () => world.World.Runner.DeliverAsync(
@@ -170,7 +170,7 @@ public sealed class MachineWaitGapTests
         var machineLines = MachineHistory.Steps(driven.Events, 1).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).ToList();
         var oneXLines = MachineHistory.Steps(oneX.Attempts[0]).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).ToList();
 
-        driven.Outcome.Should().BeOfType<Failed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         oneX.Outputs.Should().BeNull();
         machineLines.Should().Equal(oneXLines, "the step lines of the sleep node are the same on both sides");
         machineLines.Should().ContainSingle().Which.Should().StartWith("s|WaitForDuration|Failed|block-output-too-large: the outputs");

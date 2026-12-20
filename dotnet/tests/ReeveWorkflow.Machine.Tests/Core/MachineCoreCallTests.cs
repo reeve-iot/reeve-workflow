@@ -60,7 +60,7 @@ public sealed class MachineCoreCallTests
             && log.Message.StartsWith("Retrying block 'Run Sub-Workflow' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:04'.", StringComparison.Ordinal));
         driven.Steps.Where(step => step.Image.Frames.OfType<RunImageCallFrame>().Any()).Should().NotBeEmpty();
         driven.Image.Frames.Should().BeEmpty();
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
@@ -92,9 +92,9 @@ public sealed class MachineCoreCallTests
     {
         var (_, driven) = await Drive("call: a callee that calls itself fails the call node under EmitError and goes on");
 
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         driven.Events.OfType<NodeFinished>().Where(finished => finished.Node.ToString() == "call/t@callee")
-            .Should().ContainSingle().Which.Inputs.Should().BeEquivalentTo(new Dictionary<string, object?> { ["In"] = "n" });
+            .Should().ContainSingle().Which.Inputs.Should().NotBeNull().And.Subject.Should().Match(inputs => MachineCanonical.Json(inputs) == """{"In":"n"}""");
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public sealed class MachineCoreCallTests
         var (_, driven) = await Drive("call: the call node times out while the run is inside a Try of the callee");
 
         driven.Events.OfType<NodeFinished>().Count(finished => finished.Node.ToString().EndsWith("f2@Finally@callee", StringComparison.Ordinal) || finished.Node.ToString().EndsWith("f2@Finally", StringComparison.Ordinal)).Should().Be(1, "the Finally of the aborted attempt does not run");
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         driven.Image.Handlers.Should().BeEmpty();
     }
 
@@ -137,7 +137,7 @@ public sealed class MachineCoreCallTests
         var name = "call: a Rethrow in a callee reaches the Catch of the caller";
         var (_, driven) = await Drive(name);
         var oneXWorld = ScenarioOf(name).World();
-        var oneX = await RealEngineWorld.RunAsync(oneXWorld.Root, oneXWorld.Blocks, ScenarioOf(name).Begin(oneXWorld).Parameters, new RealEngineOptions());
+        var oneX = await MachineOneXEngine.RunAsync(oneXWorld.Root, oneXWorld.Blocks, ScenarioOf(name).Begin(oneXWorld).Parameters, new MachineOneXEngineOptions { Clock = oneXWorld.World.Tracking });
 
         MachineCanonical.Outcome(driven.Outcome).Should().Be("completed:{\"Caught\":true,\"Msg\":\"from the callee\",\"V\":\"ff#1\"}");
         driven.Image.Frames.Should().BeEmpty();
@@ -182,11 +182,11 @@ public sealed class MachineCoreCallTests
         driven.Steps.Should().Contain(step => step.Image.Frames.OfType<RunImageCallFrame>().Any() && step.Image.Frames.OfType<RunImageLoopFrame>().Any());
         var retried = driven.Steps.First(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any(frame => frame.RetryAttempt == 1));
         retried.Image.Frames.Should().AllBeOfType<RunImageRegionFrame>().And.HaveCount(1);
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
-    public void An_argument_that_cannot_be_written_to_the_callee_fails_the_call_region_with_no_frame_and_no_callee_value_left()
+    public async Task An_argument_that_cannot_be_written_to_the_callee_fails_the_call_region_with_no_frame_and_no_callee_value_left()
     {
         var noName = Graph([StartNode(), Lib("c", CountBlock.Id), Output()], [Edge("e0", "start", "c"), Edge("o", "c", "out", ("Out", "Result"))]);
         CanvasSignature Taking(PortValueType type) => Signature(inputs: [("Name", type, false)], outputs: [("Result", PortValueType.String, false)]);
@@ -195,14 +195,16 @@ public sealed class MachineCoreCallTests
             Graph([StartNode(), Call("call", A, Policy(NodeErrorPolicy.EmitError)), Output()], [Edge("e0", "start", "call", ("Name", "Name")), Edge("o", "call", "out", ("Result", "Result"))]),
             Taking(PortValueType.Number), ledger, [new SourceBlock(), new CountBlock(ledger)], callees: [CalleeOf(A, noName, signature: Taking(PortValueType.Number))]);
         var intInput = CalleeOf(A, noName, signature: Taking(PortValueType.Boolean));
-        var program = (world.Root with { Callees = new Dictionary<Guid, MachineCompiledWorkflow> { [A] = intInput } }).Lower();
+        var linked = await (world.Root with { Callees = new Dictionary<Guid, MachineCompiledWorkflow> { [A] = intInput } })
+            .LinkStartAsync(MachineLinkGates.AllowAll, new MachineLinkStartChecks(world.Blocks, world.Options, CoreWorld.Start), CancellationToken.None);
+        var program = linked.Program;
         var policy = MachineBlockPolicy.For(program, world.Blocks, world.Options);
-        var started = MachineCore.Start(program, policy, world.BeginWith(new Dictionary<string, object?> { ["Name"] = 1.5 }), CoreWorld.Start).Image;
+        var started = MachineCore.Start(linked, policy, world.BeginWith(new Dictionary<string, object?> { ["Name"] = 1.5 }), CoreWorld.Start).Image;
         var invoke = MachineCore.Decide(program, policy, started, CoreWorld.Start).Should().BeOfType<InvokeLeaf>().Subject;
         var running = MachineCore.Apply(program, policy, started, new LeafStarted(invoke.Node), CoreWorld.Start).Image;
         var evaluated = RunImageValues.Canonicalize(program, invoke.Node.InputsOf(), new Dictionary<string, object?> { ["Name"] = 1.5 });
 
-        var step = MachineCore.Apply(program, policy, running, new LeafCompleted(evaluated), CoreWorld.Start);
+        var step = MachineCore.Apply(program, policy, running, new LeafCompleted(evaluated.Json, null), CoreWorld.Start);
 
         step.Events.OfType<CallEntered>().Should().BeEmpty();
         step.Events.OfType<NodeFinished>().Single(finished => finished.Node.ToString() == "call").Outputs!["_error"].ToString().Should().Contain("has no canonical JSON form");
@@ -274,7 +276,7 @@ public sealed class MachineCoreCallTests
         var (world, driven) = await Drive("call: a callee of one leaf");
         var inside = driven.Steps.First(step => step.Image.Pending is RunImageStarted && step.Image.Frames.OfType<RunImageCallFrame>().Any());
 
-        var refused = Record.Exception(() => MachineCore.Apply(world.Program, world.Policy, inside.Image, new LeafWaits(new RunImageWaitUntil(inside.At.AddSeconds(5), 5000)), inside.At));
+        var refused = Record.Exception(() => MachineCore.Apply(world.Program, world.Policy, inside.Image, new LeafWaits(new RunImageWaitUntil(inside.At.AddSeconds(5), 5000), null), inside.At));
 
         refused.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockCannotWait);
     }

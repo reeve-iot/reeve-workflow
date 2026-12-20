@@ -9,8 +9,8 @@ namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class WaitSpikeTests
 {
-    private static ParkEngineWorld Park(WaitWorld world, int? runTimeoutSeconds = null) =>
-        ParkEngineWorld.Create(world.World.Root, world.World.World.NewBlocks(), world.Clock, runTimeoutSeconds: runTimeoutSeconds);
+    private static MachineOneXEngine Park(WaitWorld world, int? runTimeoutSeconds = null) =>
+        MachineOneXEngine.Create(world.World.Root, world.World.World.NewBlocks(), world.World.World.Tracking, runTimeoutSeconds: runTimeoutSeconds);
 
     private static readonly IReadOnlyDictionary<string, object?> Parameters = new Dictionary<string, object?> { ["Name"] = "n" };
 

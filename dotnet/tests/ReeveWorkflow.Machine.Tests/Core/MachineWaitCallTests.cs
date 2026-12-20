@@ -64,7 +64,7 @@ public sealed class MachineWaitCallTests
 
         var run = await new MachineReferenceDriver(world.World.WithStart(world.Begin()).WithDeliveries(After(TimeSpan.FromHours(1)))).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>("a wait of an hour does not fail the call's 30 s, and 20 s of work after the wake fit its new window");
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>("a wait of an hour does not fail the call's 30 s, and 20 s of work after the wake fit its new window");
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class MachineWaitCallTests
 
         var run = await new MachineReferenceDriver(world.World.WithStart(world.Begin()).WithDeliveries(After(TimeSpan.FromHours(1)))).RunAsync();
 
-        var failure = run.Outcome.Should().BeOfType<Failed>().Subject.Failure;
+        var failure = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure;
         failure.Message.Should().Contain("'00:00:30'");
         run.Events.OfType<NodeFinished>().Last().At.Should().Be(T.AddHours(1).AddSeconds(30));
     }
@@ -83,7 +83,7 @@ public sealed class MachineWaitCallTests
     public async Task A_called_workflow_that_waits_parks_its_caller_on_the_real_engine_and_resumes_when_the_waker_wakes_it()
     {
         var world = CallWorld(null);
-        var engine = ParkEngineWorld.Create(world.Root, world.World.NewBlocks(), world.World.Clock);
+        var engine = MachineOneXEngine.Create(world.Root, world.World.NewBlocks(), world.World.Tracking);
 
         await engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
 
@@ -132,7 +132,7 @@ public sealed class MachineWaitCallTests
         var machineWorld = CallWorld(null);
         var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin()).WithDeliveries(After(TimeSpan.FromHours(1)))).RunAsync();
         var oneXWorld = CallWorld(null);
-        var engine = ParkEngineWorld.Create(oneXWorld.Root, oneXWorld.World.NewBlocks(), oneXWorld.World.Clock);
+        var engine = MachineOneXEngine.Create(oneXWorld.Root, oneXWorld.World.NewBlocks(), oneXWorld.World.Tracking);
         await engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
         var child = engine.Suspensions.Rows.Single(row => row.Kind == ReeveWorkflow.Core.Model.WorkflowSuspensionKind.WaitForTrigger).ExecutionLogId;
         oneXWorld.World.Clock.Advance(TimeSpan.FromHours(1));
@@ -151,7 +151,7 @@ public sealed class MachineWaitCallTests
             return new MachineOneXAttempt(1, [.. segments.SelectMany(segment => segment.Steps)], [.. segments.SelectMany(segment => segment.Log)], null, null);
         }
 
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         engine.Journal.Opened.Select(run => run.Status).Should().OnlyContain(status => status == WorkflowExecutionStatus.Succeeded, engine.Describe());
         Masked(MachineHistory.Steps(root, 1)).Should().Equal(Masked(OneXParent(MachineHistory.Steps(Of(parentRun)))), "the caller's steps");
         MachineHistory.Log(root, 1).Should().Equal(
@@ -184,7 +184,7 @@ public sealed class MachineWaitCallTests
     {
         var (machineWorld, driven, parentSegments, childSegments) = await FaultedWakeInACalleeAsync();
 
-        driven.Outcome.Should().BeOfType<Failed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         machineWorld.State.CallsOf("w").Should().Be(1, "the callee's block never runs again");
         driven.Events.OfType<NodeWaiting>().Should().ContainSingle("the callee never parks again");
         parentSegments.Should().HaveCount(4, "1.x parks the caller once and runs its resumed segment three times");
@@ -238,7 +238,7 @@ public sealed class MachineWaitCallTests
         var machineWorld = CallWorld(null);
         var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin(retry: ThreeAttempts)).WithDeliveries(FaultAfterAnHour())).RunAsync();
         var oneXWorld = CallWorld(null);
-        var engine = ParkEngineWorld.Create(oneXWorld.Root, oneXWorld.World.NewBlocks(), oneXWorld.World.Clock,
+        var engine = MachineOneXEngine.Create(oneXWorld.Root, oneXWorld.World.NewBlocks(), oneXWorld.World.Tracking,
             runRetryJson: System.Text.Json.JsonSerializer.Serialize(ThreeAttempts, CoreJson.Info<WorkflowRetryPolicy>(WorkflowGraphHelpers.JsonOptions)));
         var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
         await engine.PumpAsync(started);
@@ -263,7 +263,7 @@ public sealed class MachineWaitCallTests
     public async Task The_same_callee_that_works_40_seconds_after_the_wake_completes_on_1x_because_a_parked_child_has_no_call_window()
     {
         var world = CallWorld(null);
-        var engine = ParkEngineWorld.Create(world.Root, world.World.NewBlocks(), world.World.Clock);
+        var engine = MachineOneXEngine.Create(world.Root, world.World.NewBlocks(), world.World.Tracking);
         world.State.Behaviours["t"] = async call =>
         {
             var done = new TaskCompletionSource();

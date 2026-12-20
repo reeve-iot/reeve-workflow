@@ -15,7 +15,7 @@ public enum MachineDifferenceFacet
     /// <summary>How the run ended, its result outputs, and how many attempts it took.</summary>
     Outcome,
 
-    /// <summary>The steps of every attempt.</summary>
+    /// <summary>The steps of every attempt, and of every call.</summary>
     Steps,
 
     /// <summary>The log entries of every attempt.</summary>
@@ -35,9 +35,10 @@ public enum MachineDifferenceFacet
 /// <param name="MachineShows">The lines the machine produces there.</param>
 /// <param name="OneXShows">The lines 1.x produces there.</param>
 /// <param name="Node">The node whose lines differ; null for the outcome and the message.</param>
+/// <param name="Call">The zero-based position of the call, among the calls of the whole run in the order they were entered, whose lines differ; null for the root workflow's lines. On 1.x this is the order in which the child runs were opened. An outcome or message entry takes none.</param>
 [Experimental("RWMACHINE001")]
 public sealed record MachineIntendedDifference(
-    string Name, MachineDifferenceFacet Facet, string Reason, IReadOnlyList<string> MachineShows, IReadOnlyList<string> OneXShows, string? Node = null);
+    string Name, MachineDifferenceFacet Facet, string Reason, IReadOnlyList<string> MachineShows, IReadOnlyList<string> OneXShows, string? Node = null, int? Call = null);
 
 /// <summary>What the harness found wrong.</summary>
 [Experimental("RWMACHINE001")]
@@ -83,5 +84,8 @@ public sealed record MachineCutReport(string Scenario, int Cuts, int CrashCuts, 
 /// <param name="Attempts">The run attempts compared.</param>
 /// <param name="Steps">The steps compared.</param>
 /// <param name="AppliedDifferences">The intended differences that took effect.</param>
+/// <param name="OneXCalls">The child runs the 1.x engine opened. It is 0 when the run was compared on the 1.x walk, which cannot open a child run.</param>
+/// <param name="OneXParks">The suspension rows the 1.x waker resolved. It is 0 when the run was compared on the 1.x walk, which cannot park.</param>
 [Experimental("RWMACHINE001")]
-public sealed record MachineDifferentialReport(string Scenario, int Attempts, int Steps, IReadOnlyList<string> AppliedDifferences);
+public sealed record MachineDifferentialReport(
+    string Scenario, int Attempts, int Steps, IReadOnlyList<string> AppliedDifferences, int OneXCalls, int OneXParks);

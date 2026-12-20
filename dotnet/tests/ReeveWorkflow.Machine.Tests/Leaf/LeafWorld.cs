@@ -159,7 +159,7 @@ internal sealed class LeafWorld
     public async Task<IReadOnlyDictionary<string, object?>> RunLeafAsync(
         RunImage image, MachineLeaf leaf, MachineLeafHost host, IServiceProvider services)
     {
-        var scope = await MachineLeafScope.CreateAsync(Program, image, leaf.Node, host, services, CancellationToken.None);
+        var scope = await MachineLeafScope.CreateAsync(Program, image, leaf, host, services, CancellationToken.None);
         var node = scope.Node;
         var wired = new HashSet<string>(StringComparer.Ordinal);
         var bound = WorkflowGraphExecutor.ResolveInputs(node, scope.Previous, wired);

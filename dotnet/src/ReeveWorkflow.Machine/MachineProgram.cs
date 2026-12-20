@@ -11,7 +11,7 @@ public sealed record MachineProgramVersion(Guid WorkflowId, Guid VersionId, stri
 /// <summary>The values the run state holds around one instruction: <paramref name="LiveIn"/> when the instruction pointer is at
 /// it, <paramref name="LiveOut"/> after it ran. A value outside both has no later reader and is dropped.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineLiveness(IReadOnlyList<MachineValueKey> LiveIn, IReadOnlyList<MachineValueKey> LiveOut);
+internal sealed record MachineLiveness(IReadOnlyList<MachineValueKey> LiveIn, IReadOnlyList<MachineValueKey> LiveOut);
 
 /// <summary>A workflow as a flat list of instructions, with the liveness of each instruction and a fingerprint of the whole.
 /// Two programs are equal when their fingerprints are.</summary>
@@ -81,10 +81,9 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
     /// <summary>The versions the program was lowered from, in the order they were given.</summary>
     public IReadOnlyList<MachineProgramVersion> Versions { get; }
 
-    public IReadOnlyList<MachineInstruction> Instructions { get; }
+    internal IReadOnlyList<MachineInstruction> Instructions { get; }
 
-    /// <summary>The liveness of each instruction, at the same index.</summary>
-    public IReadOnlyList<MachineLiveness> Liveness { get; }
+    internal IReadOnlyList<MachineLiveness> Liveness { get; }
 
     /// <summary>The lowercase hex SHA-256 over the versions with their dependency hashes, every instruction with what it binds, and the
     /// liveness. The same compiled workflow has the same fingerprint in every process.</summary>

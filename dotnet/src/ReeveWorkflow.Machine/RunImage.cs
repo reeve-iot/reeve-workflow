@@ -6,7 +6,7 @@ namespace ReeveWorkflow.Machine;
 
 /// <summary>The whole state of a run between two instructions, as plain data. It holds no reference to a process object, so it
 /// serializes to JSON, is read back by another process, and a run resumed from it continues as the original would. Resolved
-/// leaf inputs have no place in it: a leaf's inputs are bound again from the values below when the leaf runs. Every value is
+/// leaf inputs have no place in it: a leaf's inputs are bound again from the values below when the leaf runs; the only inputs it keeps are the masked and cut copy a waiting leaf and a replayed fault hold for the step of the wake. Every value is
 /// the canonical JSON the persisted-value codec writes for its port term. The image imposes no size cap.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImage
@@ -38,6 +38,9 @@ public sealed record RunImage
     /// <summary>The trigger that started the run, or null for a run no trigger started.</summary>
     public RunImageTrigger? Trigger { get; init; }
 
+    /// <summary>The ids of the workflows whose starts led to this run, oldest first, as the host gave them to <see cref="MachineRunStart"/>.</summary>
+    public required IReadOnlyList<Guid> StartChain { get; init; }
+
     public required RunImageClock Clock { get; init; }
 
     /// <summary>The index of the instruction the run is at.</summary>
@@ -63,8 +66,8 @@ public sealed record RunImage
     /// <summary>The run's own timeout and retry policy, which a retried attempt and a resumed run read again.</summary>
     public required RunImageRunPolicy Run { get; init; }
 
-    /// <summary>The log lines written once per run attempt, as <c>node id</c>, a NUL and the message.</summary>
-    public required IReadOnlyList<string> Noted { get; init; }
+    /// <summary>The log lines written once per run attempt, each as the facts its message is made of and the node and callee scope it belongs to.</summary>
+    public required IReadOnlyList<RunImageNote> Noted { get; init; }
 
     /// <summary>How the run ended, or null while it runs.</summary>
     public RunImageEnding? Ending { get; init; }
@@ -75,11 +78,33 @@ public sealed record RunImage
 /// <summary>What the run was started with: the seconds an attempt may take, and how often and how long apart a failed attempt is
 /// made again.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageRunPolicy(int? TimeoutSeconds, int MaxAttempts, int InitialDelayMs, bool Exponential)
+public sealed record RunImageRunPolicy(int? TimeoutSeconds, int MaxAttempts, int InitialDelayMs, RunImageBackoff Backoff)
 {
     /// <summary>No timeout and one attempt.</summary>
-    public static RunImageRunPolicy Once { get; } = new(null, 1, 0, false);
+    public static RunImageRunPolicy Once { get; } = new(null, 1, 0, RunImageBackoff.Fixed);
 }
+
+/// <summary>How the delay before a run's next attempt grows.</summary>
+[Experimental("RWMACHINE001")]
+[JsonConverter(typeof(RunImageBackoffConverter))]
+public enum RunImageBackoff
+{
+    Fixed,
+    Exponential,
+}
+
+/// <summary>The kinds of line a run notes once per attempt.</summary>
+[Experimental("RWMACHINE001")]
+[JsonConverter(typeof(RunImageNoteRuleConverter))]
+public enum RunImageNoteRule
+{
+    RetryCountIgnored,
+}
+
+/// <summary>A line the run wrote once and does not write again in the attempt, or in the callee scope <paramref name="Callee"/> (null for the root workflow). It keeps what the line's
+/// message is made of, <paramref name="BlockTypeId"/> and <paramref name="Count"/>, and not its text, so rewording the line does not change the image.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageNote(Guid? Callee, string NodeId, RunImageNoteRule Rule, string BlockTypeId, int Count);
 
 [Experimental("RWMACHINE001")]
 [JsonConverter(typeof(RunImageEndingKindConverter))]
@@ -108,12 +133,9 @@ public sealed record RunImageTrigger(JsonElement Envelope, IReadOnlyDictionary<s
 [Experimental("RWMACHINE001")]
 public sealed record RunImagePinnedVersion(Guid WorkflowId, Guid VersionId);
 
-/// <summary>The times a run keeps: when it started, the absolute time it must end by, and its run attempt.</summary>
+/// <summary>The times a run keeps: when it started, the absolute time it must end by, its run attempt and the first attempt of the segment since its last wake.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageClock(DateTimeOffset StartedAt, DateTimeOffset? Deadline, int Attempt)
-{
-    public int SegmentFirstAttempt { get; init; } = 1;
-}
+public sealed record RunImageClock(DateTimeOffset StartedAt, DateTimeOffset? Deadline, int Attempt, int SegmentFirstAttempt);
 
 /// <summary>One step of a node path: a node id and the sub-canvas it sits in, null for the root canvas.</summary>
 [Experimental("RWMACHINE001")]
@@ -266,7 +288,7 @@ public sealed record RunImageRestarting(RunImageFailure Failure, DateTimeOffset 
 public sealed record RunImageStarted(RunImageNodePath Node, DateTimeOffset At) : RunImagePending;
 
 /// <summary>The run waits at the leaf <paramref name="Node"/> for <paramref name="Spec"/>, which began at <paramref name="Since"/>. <paramref name="NextCheck"/> is when a recheck wait is next asked, null for every other kind.
-/// <paramref name="ObservedJson"/> is the leaf's masked bound inputs as a canonical JSON object, "{}" when it had none; the step of the wake records them.</summary>
+/// <paramref name="ObservedJson"/> is the leaf's inputs for the history as a canonical JSON object, "{}" when it had none: masked and cut per value at the host's <see cref="MachineBlockPolicy.MaxPayloadValueBytes"/> by the runner, which is what the step of the wake records.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageWaiting(
     RunImageNodePath Node, RunImageWaitSpec Spec, DateTimeOffset Since, DateTimeOffset? NextCheck, string ObservedJson) : RunImagePending;
@@ -288,7 +310,13 @@ public abstract record RunImageWaitSpec
 /// <summary>A wait for a delivery that names one of <paramref name="Keys"/>: ordinal-sorted, distinct, not blank. With a <paramref name="Check"/> it is a predicate wait, which stays parked while the check is false.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageWaitTrigger(
-    IReadOnlyList<string> Keys, RunImageWaitCheck? Check, TimeSpan? Timeout, string? HostJson = null) : RunImageWaitSpec(HostJson);
+    IReadOnlyList<string> Keys, RunImageWaitCheck? Check, TimeSpan? Timeout, string? HostJson = null) : RunImageWaitSpec(HostJson)
+{
+    public bool Equals(RunImageWaitTrigger? other) =>
+        other is not null && MachineEquality.Same(Keys, other.Keys) && Equals(Check, other.Check) && Timeout == other.Timeout && HostJson == other.HostJson;
+
+    public override int GetHashCode() => HashCode.Combine(MachineEquality.Count(Keys), Check, Timeout, HostJson);
+}
 
 /// <summary>A wait for the time <paramref name="Time"/> that a block asked for (the 1.x Sleep kind); <paramref name="DurationMs"/> is the length it asked for. It has no timeout.</summary>
 [Experimental("RWMACHINE001")]
@@ -297,7 +325,14 @@ public sealed record RunImageWaitUntil(DateTimeOffset Time, long DurationMs, str
 /// <summary>A wait that evaluates <paramref name="Check"/> every <paramref name="Interval"/>, and when a delivery names one of <paramref name="Keys"/>, until it holds or <paramref name="Timeout"/> passes.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageWaitRecheck(
-    TimeSpan Interval, RunImageWaitCheck Check, IReadOnlyList<string> Keys, TimeSpan? Timeout, string? HostJson = null) : RunImageWaitSpec(HostJson);
+    TimeSpan Interval, RunImageWaitCheck Check, IReadOnlyList<string> Keys, TimeSpan? Timeout, string? HostJson = null) : RunImageWaitSpec(HostJson)
+{
+    public bool Equals(RunImageWaitRecheck? other) =>
+        other is not null && Interval == other.Interval && Equals(Check, other.Check) && MachineEquality.Same(Keys, other.Keys)
+        && Timeout == other.Timeout && HostJson == other.HostJson;
+
+    public override int GetHashCode() => HashCode.Combine(Interval, Check, MachineEquality.Count(Keys), Timeout, HostJson);
+}
 
 /// <summary>A durable sleep. Its final outputs, canonical, are known when it parks, so nothing but the clock wakes it. Every deadline of the run stays live while it waits.</summary>
 [Experimental("RWMACHINE001")]
@@ -312,15 +347,23 @@ public sealed record RunImageWaitCheck(string Input);
 [Experimental("RWMACHINE001")]
 public sealed record RunImageRestartPoint(
     int Ip, IReadOnlyList<RunImageFrame> Frames, IReadOnlyList<RunImageHandler> Handlers, IReadOnlyList<RunImageLiveValue> LiveValues,
-    IReadOnlyList<RunImageNodePath> Skipped)
-{
-    public RunImageRestartFault? Fault { get; init; }
-}
+    IReadOnlyList<RunImageNodePath> Skipped, RunImageRestartFault? Fault);
 
-/// <summary>The fault a wake built once, and the leaf's masked bound inputs as a canonical JSON object ("{}" when it had none). Every attempt of the segment applies it
-/// again under the node's error policy and records the node's step with those inputs; the block does not run and the wait does not park again.</summary>
+/// <summary>The fault a wake built once, and the leaf's inputs for the history as a canonical JSON object ("{}" when it had none), masked and cut per value at <see cref="MachineBlockPolicy.MaxPayloadValueBytes"/>. Every attempt of the segment applies it
+/// again under the node's error policy and records the node's step with those inputs; the block does not run and the wait does not park again. It holds no error flags: a replayed fault
+/// is never retried by the node, never escapes its policy and may be attempted again by the run.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageRestartFault(MachineLeafError Error, string ObservedJson);
+public sealed record RunImageRestartFault(string Code, string? Category, string Message, string ExceptionType, string? StackTrace, string ObservedJson)
+{
+    /// <summary>The fault of <paramref name="error"/> with the inputs the wake observed.</summary>
+    public static RunImageRestartFault Of(MachineLeafError error, string observedJson)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return new RunImageRestartFault(error.Code, error.Category, error.Message, error.ExceptionType, error.StackTrace, observedJson);
+    }
+
+    internal MachineLeafError ToError() => new(Code, Category, Message, ExceptionType, StackTrace, false, false, true);
+}
 
 /// <summary>What one leaf carries between its attempts: its retry attempt, the time it may not start before, its deadline, and when it first started.</summary>
 [Experimental("RWMACHINE001")]
@@ -330,6 +373,10 @@ public sealed record RunImageLeafState(
 internal sealed class RunImageHandlerPhaseConverter() : JsonStringEnumConverter<RunImageHandlerPhase>(null, false);
 
 internal sealed class RunImageEndingKindConverter() : JsonStringEnumConverter<RunImageEndingKind>(null, false);
+
+internal sealed class RunImageBackoffConverter() : JsonStringEnumConverter<RunImageBackoff>(null, false);
+
+internal sealed class RunImageNoteRuleConverter() : JsonStringEnumConverter<RunImageNoteRule>(null, false);
 
 internal sealed class RunImageNodePathConverter : JsonConverter<RunImageNodePath>
 {
@@ -342,6 +389,28 @@ internal sealed class RunImageNodePathConverter : JsonConverter<RunImageNodePath
 
     public override void Write(Utf8JsonWriter writer, RunImageNodePath value, JsonSerializerOptions options) =>
         JsonSerializer.Serialize(writer, [.. value.Segments], options.GetTypeInfo<RunImageSegment[]>());
+}
+
+internal sealed class MachineNodePathConverter : JsonConverter<MachineNodePath>
+{
+    public override MachineNodePath Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var segments = JsonSerializer.Deserialize(ref reader, RunImageSerializer.Context.RunImageSegmentArray)
+            ?? throw new JsonException("A node path is not null.");
+        if (segments.Any(segment => segment is null))
+            throw new JsonException("A node path holds no null segment.");
+        try
+        {
+            return new RunImageNodePath(segments).ToMachine();
+        }
+        catch (RunImageException ex)
+        {
+            throw new JsonException(ex.Message, ex);
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, MachineNodePath value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, [.. RunImageNodePath.Of(value).Segments], RunImageSerializer.Context.RunImageSegmentArray);
 }
 
 [JsonSerializable(typeof(RunImage))]

@@ -1,5 +1,7 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Machine.Testing;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
@@ -19,9 +21,9 @@ public sealed class MachineWaitRunnerTests
 
     private static RunImage Waiting(WaitWorld world, RunImageWaitSpec spec, DateTimeOffset? nextCheck = null)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), Start).Image;
-        return MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(spec), Start).Image;
+        return MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(spec, null), Start).Image;
     }
 
     private static Task<MachineInput?> ResumeAsync(WaitWorld world, RunImage image, MachineDue due) =>
@@ -38,8 +40,52 @@ public sealed class MachineWaitRunnerTests
 
     private static RunImage Started(WaitWorld world)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), Start).Image;
         return MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), Start).Image;
+    }
+
+    [Fact]
+    public async Task A_recheck_wait_without_an_interval_parks_with_the_interval_of_the_runner_and_an_explicit_interval_wins()
+    {
+        var unset = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Recheck("w", null), node => CoreWorld.Configure(node, ("Condition", "expr:1 == 2")));
+        var explicitly = Template("expr:1 == 2");
+        var runner = new MachineLeafRunner(
+            unset.World.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, unset.World.Options, TimeSpan.FromSeconds(7));
+        var image = Started(unset);
+        var invoke = (InvokeLeaf)MachineCore.Decide(unset.Program, unset.Policy, image, Start);
+
+        var fromRunner = await runner.RunAsync(unset.Program, image, invoke, unset.World.Process.Services, CancellationToken.None);
+        var fromWorld = await RunAsync(unset, image);
+        var fromPlan = await RunAsync(explicitly, Started(explicitly));
+
+        fromRunner.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(7));
+        fromWorld.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(5));
+        fromPlan.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(10));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void A_runner_without_a_positive_recheck_interval_is_refused(int seconds)
+    {
+        var world = Template("expr:1 == 2");
+
+        var refused = () => new MachineLeafRunner(
+            world.World.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, world.World.Options, TimeSpan.FromSeconds(seconds));
+
+        refused.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task A_wait_of_another_program_is_refused_as_the_program_mismatch_before_anything_else()
+    {
+        var world = WaitWorlds.Trigger(null, "w");
+        var other = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"], null), node => CoreWorld.Configure(node, ("Condition", "expr:1 == 1")));
+        var foreign = Waiting(other, new RunImageWaitTrigger(["k"], null, null));
+
+        var refused = () => ResumeAsync(world, foreign, MachineDue.TimedOut);
+
+        (await refused.Should().ThrowAsync<RunImageException>()).Which.Code.Should().Be(RunImageRules.ProgramMismatch);
     }
 
     [Fact]
@@ -85,7 +131,7 @@ public sealed class MachineWaitRunnerTests
 
         var answer = await ResumeAsync(world, image, MachineDue.TimedOut);
 
-        answer.Should().BeOfType<WaitTimedOut>().Which.Outputs.Values["Outcome"].Should().Be("timed_out");
+        answer.Should().BeOfType<WaitTimedOut>().Which.Outputs["Outcome"].GetString().Should().Be("timed_out");
     }
 
     [Fact]
@@ -99,7 +145,7 @@ public sealed class MachineWaitRunnerTests
 
         var woken = answer.Should().BeOfType<Woken>().Subject;
         woken.Cause.Should().Be(MachineWakeCause.Trigger);
-        woken.Outputs.Values["Out"].Should().Be("w(satisfied:\"payload\")");
+        woken.Outputs["Out"].GetString().Should().Be("w(satisfied:\"payload\")");
         (await refused.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.WakeKeyUnknown);
     }
 

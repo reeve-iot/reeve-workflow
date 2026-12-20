@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 
 namespace ReeveWorkflow.Abstractions;
@@ -30,6 +31,11 @@ public sealed class WorkflowBlockContext
     /// <summary>The outputs the node's author declared (<c>outputPorts</c>), in declared order, as the executor fills it; a block
     /// that collects them builds each through <see cref="Types"/>. Empty for a node with none and for a context built by hand.</summary>
     public IReadOnlyList<string> DeclaredOutputs { get; init; } = [];
+
+    /// <summary>The ids of the workflows whose starts led to this run, oldest first, exactly as the host gave them. Null when the executor carries
+    /// no chain (the 1.x executor); empty for a machine run started with none. The library neither reads nor checks it.</summary>
+    [Experimental("RWMACHINE001")]
+    public IReadOnlyList<Guid>? StartChain { get; init; }
 
     internal IReadOnlyDictionary<string, ClosedPortType>? OutputTypes { get; init; }
 

@@ -76,7 +76,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive(TryPrograms.StaleResult);
 
-        var outputs = run.Outcome.Should().BeOfType<Completed>().Which.Outputs;
+        var outputs = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), run.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs);
         outputs["V"].Should().Be("t#2", "the second attempt's Try succeeded, and Catch ran only in the first");
         outputs["Caught"].Should().Be(false);
         world.Ledger!.CallsOf("k").Should().Be(1);
@@ -93,7 +93,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive(TryPrograms.HandlerInRetriedRegion);
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         var restarted = run.Steps.Where(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any(frame => frame.RetryAttempt == 1) && step.Image.Pending is RunImageNotPending).ToList();
         restarted.Should().NotBeEmpty();
         restarted.First().Image.Handlers.Should().BeEmpty("the handler of the attempt that timed out is gone");
@@ -107,7 +107,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive("try: the TryCatch node's own timeout during Try with a leaf in Catch");
 
-        run.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].Should().Be(true);
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs["Caught"].GetBoolean().Should().BeTrue();
         InPhase(run, RunImageHandlerPhase.Catch).Should().OnlyContain(step => step.Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline == null);
         InPhase(run, RunImageHandlerPhase.Catch).First().Image.Handlers[^1].Caught.Should()
             .Be(new RunImageCaughtError("block-failed", null, "A task was canceled.", "OperationCanceledException", null, null));
@@ -119,7 +119,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive("try: the run deadline during Try with a leaf in Catch");
 
-        run.Outcome.Should().BeOfType<TimedOut>();
+        run.Outcome.Should().BeOfType<MachineOutcome.TimedOut>();
         run.Image.Handlers.Should().BeEmpty();
         world.Ledger!.CallsOf("k").Should().Be(0);
         world.Ledger.CallsOf("f").Should().Be(0);
@@ -133,7 +133,7 @@ public sealed class MachineCoreTryTests
     {
         var name = "try: Catch fails, Finally still runs, the node fails with the aggregate";
         var (run, world) = await Drive(name);
-        var process = world.Boot();
+        var process = world.BootForStart();
         var cut = InPhase(run, phase).First();
 
         var step = MachineCore.Apply(process.Program, process.Policy, cut.Image, new Cancel(), cut.At);
@@ -160,7 +160,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive("try: a Rethrow from an inner Catch reaches the outer Catch");
 
-        run.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].Should().Be(true);
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs["Caught"].GetBoolean().Should().BeTrue();
         var order = run.Events.OfType<NodeStarted>().Select(started => started.Node.NodeId).Where(id => id is "t" or "f1" or "k" or "f2").ToList();
         order.Should().Equal("t", "f1", "k", "f2");
         run.Events.OfType<NodeFinished>().Should().NotContain(finished => finished.Node.NodeId == "inner", "a Rethrow passes the node it leaves without a step");
@@ -172,7 +172,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, _) = await Drive("try: Try, Catch and Finally all fail");
 
-        var failure = run.Outcome.Should().BeOfType<Failed>().Which.Failure;
+        var failure = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure;
         failure.Message.Should().StartWith("TryCatch block completed with unhandled sub-canvas errors.");
         Regex.Matches(failure.Message, @"\) \(").Count.Should().Be(2);
         failure.NodeId.Should().Be("tc");
@@ -186,7 +186,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, _) = await Drive(name);
 
-        var failure = run.Outcome.Should().BeOfType<Failed>().Which.Failure;
+        var failure = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure;
         failure.ExceptionType.Should().Be("AggregateException");
         Regex.Matches(failure.Message, @"\) \(").Count.Should().Be(separators);
         run.Events.OfType<NodeFinished>().Should().Contain(finished => finished.Node.NodeId == "tc" && finished.Status == WorkflowExecutionStepStatus.Failed);
@@ -205,7 +205,7 @@ public sealed class MachineCoreTryTests
     public async Task A_hand_built_image_whose_handlers_do_not_fit_its_instruction_pointer_is_refused_by_name()
     {
         var (run, world) = await Drive(Fields);
-        var process = world.Boot();
+        var process = world.BootForStart();
         var cut = InPhase(run, RunImageHandlerPhase.Catch).First();
         var handler = cut.Image.Handlers.Single();
         var broken = new[]
@@ -228,7 +228,7 @@ public sealed class MachineCoreTryTests
     [Fact]
     public void A_try_is_lowered_to_nine_instructions_with_its_handler_table_in_the_program()
     {
-        var program = World("try: Try completes, Catch is skipped and Finally runs").Boot().Program;
+        var program = World("try: Try completes, Catch is skipped and Finally runs").BootForStart().Program;
 
         program.Instructions.Select(instruction => instruction.Kind).Should().Equal(
             "evaluate", "region-enter", "try-enter", "leaf", "try-exit", "jump", "try-enter", "leaf", "try-exit", "try-enter", "leaf", "try-exit", "region-exit", "end");
@@ -244,7 +244,7 @@ public sealed class MachineCoreTryTests
     [Fact]
     public void The_results_of_an_earlier_attempt_are_dead_from_the_region_entry_and_live_at_the_end_of_Finally()
     {
-        var program = World("try: Try completes, Catch is skipped and Finally runs").Boot().Program;
+        var program = World("try: Try completes, Catch is skipped and Finally runs").BootForStart().Program;
         var node = MachineNodePath.Of("tc");
 
         program.Liveness[1].LiveIn.Select(key => key.Node).Should().NotContain(node.ResultOf(MachineTryPart.Try)).And.NotContain(node.ResultOf(MachineTryPart.Catch));
@@ -257,12 +257,12 @@ public sealed class MachineCoreTryTests
     [Fact]
     public void Changing_a_part_changes_the_fingerprint()
     {
-        var baseline = World("try: Try completes, Catch is skipped and Finally runs").Boot().Program.Fingerprint;
+        var baseline = World("try: Try completes, Catch is skipped and Finally runs").BootForStart().Program.Fingerprint;
 
-        World("try: Try completes, Catch is skipped and Finally runs").Boot().Program.Fingerprint.Should().Be(baseline);
-        World(Fields).Boot().Program.Fingerprint.Should().NotBe(baseline);
-        World("try: Finally fails after Try completed").Boot().Program.Fingerprint.Should().Be(baseline, "only a script differs");
-        World("try: Finally's result mapping fails after Try completed").Boot().Program.Fingerprint.Should().NotBe(baseline);
+        World("try: Try completes, Catch is skipped and Finally runs").BootForStart().Program.Fingerprint.Should().Be(baseline);
+        World(Fields).BootForStart().Program.Fingerprint.Should().NotBe(baseline);
+        World("try: Finally fails after Try completed").BootForStart().Program.Fingerprint.Should().Be(baseline, "only a script differs");
+        World("try: Finally's result mapping fails after Try completed").BootForStart().Program.Fingerprint.Should().NotBe(baseline);
     }
 
     [Fact]
@@ -273,21 +273,21 @@ public sealed class MachineCoreTryTests
         var inCatch = InPhase(run, RunImageHandlerPhase.Catch).First();
         inCatch.Image.Handlers.Should().ContainSingle().Which.Node.ToMachine().Should().Be(MachineNodePath.Of("outer"));
         world.Ledger!.CallsOf("k").Should().Be(1);
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
     public async Task A_run_that_starts_another_attempt_after_an_escape_inside_a_Try_starts_it_with_no_handler()
     {
         var (run, world) = await Drive(Fields);
-        var process = world.Boot();
+        var process = world.BootForStart();
         var cut = InPhase(run, RunImageHandlerPhase.Body).First(step => step.Image.Pending is RunImageStarted);
-        var running = new MachineStep(cut.Image with { Run = new RunImageRunPolicy(null, 2, 0, false) }, []);
+        var running = new MachineStep(cut.Image with { Run = new RunImageRunPolicy(null, 2, 0, RunImageBackoff.Fixed) }, []);
         running.Image.Handlers.Should().ContainSingle();
 
         var escaped = MachineCore.Apply(
             process.Program, process.Policy, running.Image,
-            new LeafFailed(new MachineLeafError("block-failed", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, true)), cut.At);
+            new LeafFailed(new MachineLeafError("block-failed", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, true), null), cut.At);
 
         escaped.Image.Pending.Should().BeOfType<RunImageRestarting>();
         escaped.Image.Handlers.Should().BeEmpty();
@@ -300,12 +300,12 @@ public sealed class MachineCoreTryTests
     public async Task An_escape_that_is_not_a_Rethrow_in_Catch_or_Finally_ends_the_run_at_once_and_no_Finally_follows(RunImageHandlerPhase phase)
     {
         var (run, world) = await Drive(Fields);
-        var process = world.Boot();
+        var process = world.BootForStart();
         var cut = InPhase(run, phase).First(step => step.Image.Pending is RunImageStarted);
 
         var step = MachineCore.Apply(
             process.Program, process.Policy, cut.Image,
-            new LeafFailed(new MachineLeafError("owner-lost", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, false)), cut.At);
+            new LeafFailed(new MachineLeafError("owner-lost", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, false), null), cut.At);
 
         step.Image.Handlers.Should().BeEmpty();
         step.Image.Ending!.Failure!.Code.Should().Be("owner-lost");
@@ -316,7 +316,7 @@ public sealed class MachineCoreTryTests
     [Fact]
     public void Two_tries_for_the_same_node_are_refused_by_name()
     {
-        var program = World("try: Try completes, Catch is skipped and Finally runs").Boot().Program;
+        var program = World("try: Try completes, Catch is skipped and Finally runs").BootForStart().Program;
         var instructions = program.Instructions.ToList();
         var offset = instructions.Count;
         foreach (var instruction in program.Instructions.Skip(2).Take(10))
@@ -343,7 +343,7 @@ public sealed class MachineCoreTryTests
 
         var run = await new MachineReferenceDriver(world.World).RunAsync();
 
-        var failure = run.Outcome.Should().BeOfType<Failed>().Which.Failure;
+        var failure = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure;
         failure.NodeId.Should().Be("tc");
         failure.ExceptionType.Should().Be("TimeoutRejectedException");
         failure.Message.Should().Be("The operation didn't complete within the allowed timeout of '00:00:05'.");

@@ -20,26 +20,27 @@ public sealed class MachineCoreInvalidInputTests
     private static MachineInput Input(string name, CoreWorld world, Pending pending) => name switch
     {
         nameof(LeafStarted) => new LeafStarted(A),
-        nameof(LeafCompleted) => new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" })),
-        nameof(LeafFailed) => new LeafFailed(Error, AskedAt: pending == Pending.Waiting ? Start : null),
-        nameof(LeafTimedOut) => new LeafTimedOut(),
-        nameof(LeafWaits) => new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(10))),
-        nameof(Woken) => new Woken(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" }), MachineWakeCause.Trigger, Start),
-        nameof(WaitTimedOut) => new WaitTimedOut(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" })),
+        nameof(LeafCompleted) => new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" }).Json, null),
+        nameof(LeafFailed) => new LeafFailed(Error, null),
+        nameof(WakeFailed) => new WakeFailed(Error, Start, null),
+        nameof(LeafTimedOut) => new LeafTimedOut(null),
+        nameof(LeafWaits) => new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(10)), null),
+        nameof(Woken) => new Woken(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" }).Json, MachineWakeCause.Trigger, Start),
+        nameof(WaitTimedOut) => new WaitTimedOut(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" }).Json),
         nameof(RunDeadlineReached) => new RunDeadlineReached(),
         _ => new Cancel(),
     };
 
     private static RunImage ImageIn(CoreWorld world, Pending pending)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         if (pending == Pending.None)
             return image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(A), Start).Image;
         if (pending == Pending.Started)
             return image;
         if (pending == Pending.Waiting)
-            return MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(10))), Start).Image;
+            return MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(10)), null), Start).Image;
         return MachineCore.Apply(world.Program, world.Policy, image, new Cancel(), Start).Image;
     }
 
@@ -48,14 +49,14 @@ public sealed class MachineCoreInvalidInputTests
         const string not = MachineRules.InputNotExpected;
         string?[,] table =
         {
-            { null, not, not, not, not, not, not, MachineRules.DeadlineNotDue, null },
-            { null, null, null, MachineRules.TimeoutNotDue, null, not, not, MachineRules.DeadlineNotDue, null },
-            { not, not, null, not, not, null, MachineRules.WaitNotDue, MachineRules.DeadlineNotDue, null },
-            { not, not, not, not, not, not, not, not, null },
+            { null, not, not, not, not, not, not, not, MachineRules.DeadlineNotDue, null },
+            { null, null, null, not, MachineRules.TimeoutNotDue, null, not, not, MachineRules.DeadlineNotDue, null },
+            { not, not, not, null, not, not, null, MachineRules.WaitNotDue, MachineRules.DeadlineNotDue, null },
+            { not, not, not, not, not, not, not, not, not, null },
         };
         string[] inputs =
         [
-            nameof(LeafStarted), nameof(LeafCompleted), nameof(LeafFailed), nameof(LeafTimedOut), nameof(LeafWaits), nameof(Woken),
+            nameof(LeafStarted), nameof(LeafCompleted), nameof(LeafFailed), nameof(WakeFailed), nameof(LeafTimedOut), nameof(LeafWaits), nameof(Woken),
             nameof(WaitTimedOut), nameof(RunDeadlineReached), nameof(Cancel),
         ];
         var data = new TheoryData<Pending, string, string?>();
@@ -91,7 +92,7 @@ public sealed class MachineCoreInvalidInputTests
         var wrongLeaf = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(MachineNodePath.Of("b")), Start);
         var otherNode = () => MachineCore.Apply(world.Program, world.Policy,
             image with { Pending = new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("b")), Start) },
-            new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?>())), Start);
+            new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?>()).Json, null), Start);
 
         wrongLeaf.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.ImagePendingMismatch);
         otherNode.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.ImagePendingMismatch);

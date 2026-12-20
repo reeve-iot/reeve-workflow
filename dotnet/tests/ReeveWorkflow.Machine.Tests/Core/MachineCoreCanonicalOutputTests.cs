@@ -13,7 +13,7 @@ public sealed class MachineCoreCanonicalOutputTests
     public async Task A_leaf_output_that_passes_the_1x_gate_and_cannot_be_written_fails_the_leaf_as_not_canonical_without_a_retry_and_without_escaping_the_policy()
     {
         var world = LibraryPrograms.BoomWorld(NodeErrorPolicy.FailWorkflow);
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var invoke = (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(invoke.Node), Start).Image;
 
@@ -31,7 +31,7 @@ public sealed class MachineCoreCanonicalOutputTests
 
         var run = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
-        var failure = run.Outcome.Should().BeOfType<Failed>().Subject.Failure;
+        var failure = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure;
         (failure.Code, failure.NodeId, failure.BlockTypeId).Should().Be((RunImageRules.OutputNotCanonical, "e", EmitBlock.Id));
         run.Events.OfType<NodeFinished>().Single().Status.Should().Be(WorkflowExecutionStepStatus.Failed);
     }
@@ -43,7 +43,7 @@ public sealed class MachineCoreCanonicalOutputTests
 
         var run = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         var step = run.Events.OfType<NodeFinished>().Single();
         step.Status.Should().Be(WorkflowExecutionStepStatus.Succeeded);
         step.Outputs!["_error"].GetProperty("code").GetString().Should().Be(RunImageRules.OutputNotCanonical);
@@ -56,7 +56,7 @@ public sealed class MachineCoreCanonicalOutputTests
 
         var run = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         run.Events.OfType<NodeFinished>().Single().Status.Should().Be(WorkflowExecutionStepStatus.Skipped);
     }
 
@@ -67,7 +67,7 @@ public sealed class MachineCoreCanonicalOutputTests
 
         var run = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         var step = run.Events.OfType<NodeFinished>().Single();
         step.Status.Should().Be(WorkflowExecutionStepStatus.Succeeded);
         step.Error!.ErrorJson.Should().Contain("RunImageException");

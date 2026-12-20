@@ -49,7 +49,7 @@ public sealed class MachineCoreReviewTests
 
     private static (CoreWorld World, RunImage Image, InvokeLeaf Invoke) Ready(CoreWorld world, int? timeoutSeconds = null)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: timeoutSeconds), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(timeoutSeconds: timeoutSeconds), Start).Image;
         var invoke = (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(invoke.Node), Start).Image;
         return (world, image, invoke);
@@ -67,12 +67,12 @@ public sealed class MachineCoreReviewTests
     {
         var oneX = await MachineOneXRunner.RunAsync(MachineCoreDrivenTests.FanIn().World);
         var world = MachineCoreDrivenTests.FanIn();
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
         foreach (var node in new[] { "a", "b" })
         {
             image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(MachineNodePath.Of(node)), Start).Image;
-            image = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error), Start).Image;
+            image = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error, null), Start).Image;
             image = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
         }
 
@@ -87,15 +87,15 @@ public sealed class MachineCoreReviewTests
     public void The_skipped_set_is_the_sorted_union_of_what_each_skip_adds()
     {
         var world = MachineCoreDrivenTests.FanIn();
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(A), Start).Image;
 
-        var afterA = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error), Start).Image;
+        var afterA = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error, null), Start).Image;
 
         var afterB = MachineCore.Apply(world.Program, world.Policy,
             MachineCore.Apply(world.Program, world.Policy, afterA, new LeafStarted(MachineNodePath.Of("b")), Start).Image,
-            new LeafFailed(error), Start).Image;
+            new LeafFailed(error, null), Start).Image;
 
         afterA.Skipped.Should().Equal(RunImageNodePath.Of(MachineNodePath.Of("c")));
         afterB.Skipped.Should().Equal(RunImageNodePath.Of(MachineNodePath.Of("c")));
@@ -123,7 +123,7 @@ public sealed class MachineCoreReviewTests
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
         MachineHistory.Steps(machine.Events, 1).Should().Equal(MachineHistory.Steps(oneX.Attempts[0]));
-        machine.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "b").Inputs!["In"].Should().Be("a(n)");
+        machine.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "b").Inputs!["In"].GetString().Should().Be("a(n)");
     }
 
     [Fact]
@@ -213,7 +213,7 @@ public sealed class MachineCoreReviewTests
                 .Should().Be((WorkflowFailureCoding.Of(expected).Code, WorkflowFailureCoding.Of(expected).Category, expected.Message,
                     nameof(ExpressionEvaluationException), false, failure is OperationCanceledException));
             error.Message.Should().StartWith("Reading helper values for node 'a' failed: ").And.Contain(failure.GetType().Name);
-            step.Events.OfType<NodeFinished>().Single().Inputs!["In"].Should().Be("n");
+            step.Events.OfType<NodeFinished>().Single().Inputs!["In"].GetString().Should().Be("n");
         }
 
         using var cancelled = new CancellationTokenSource();
@@ -235,7 +235,7 @@ public sealed class MachineCoreReviewTests
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(retry: retry));
 
-        machine.Outcome.Should().BeOfType<Failed>().Which.Failure.ExceptionType.Should().Be(nameof(OperationCanceledException));
+        machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.ExceptionType.Should().Be(nameof(OperationCanceledException));
         machine.Events.OfType<RunStarted>().Should().HaveCount(2);
     }
 
@@ -248,7 +248,7 @@ public sealed class MachineCoreReviewTests
 
         var answer = await world.Runner.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);
 
-        answer.Should().BeOfType<LeafTimedOut>().Which.ObservedInputs!["In"].Should().Be("n");
+        answer.Should().BeOfType<LeafTimedOut>().Which.ObservedInputs!["In"].GetString().Should().Be("n");
         world.State.CallsOf("a").Should().Be(0);
         MachineCore.Apply(world.Program, world.Policy, image, answer, clock.GetUtcNow()).Image.Ending!.Kind.Should().Be(RunImageEndingKind.TimedOut);
     }
@@ -266,7 +266,7 @@ public sealed class MachineCoreReviewTests
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(retry: retry));
 
-        machine.Outcome.Should().BeOfType<Failed>();
+        machine.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         machine.Events.OfType<RunStarted>().Should().ContainSingle();
         world.State.CallsOf("a").Should().Be(1);
     }
@@ -276,7 +276,7 @@ public sealed class MachineCoreReviewTests
     {
         var world = Chain(["a"]);
         var oneX = await MachineOneXRunner.RunAsync(world.World, blocks: LeafWorld.BlocksWith());
-        var bare = new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options);
+        var bare = new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5));
         var (_, image, invoke) = Ready(world);
 
         var failed = await bare.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);
@@ -307,11 +307,11 @@ public sealed class MachineCoreReviewTests
         var (_, image, a) = Ready(world);
         var outputs = RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x", ["Extra"] = "y" });
 
-        var afterA = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(outputs), Start).Image;
+        var afterA = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(outputs.Json, null), Start).Image;
 
         a.Node.Should().Be(A);
         Keys(afterA).Should().BeEquivalentTo(["a.Out"]);
-        Keys(MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image).Should().BeEmpty();
+        Keys(MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image).Should().BeEmpty();
     }
 
     [Fact]
@@ -334,7 +334,7 @@ public sealed class MachineCoreReviewTests
         var (_, image, _) = Ready(world, timeoutSeconds: 10);
         var escapes = new MachineLeafError("block-failed", null, "gone", "InvalidBlockTypeException", null, false, true, true);
 
-        var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(escapes), Start.AddSeconds(10));
+        var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(escapes, null), Start.AddSeconds(10));
 
         step.Image.Ending!.Kind.Should().Be(RunImageEndingKind.TimedOut);
         step.Events.Should().ContainSingle().Which.Should().BeOfType<RunFinished>().Which.Status.Should().Be(WorkflowExecutionStatus.TimedOut);
@@ -353,8 +353,8 @@ public sealed class MachineCoreReviewTests
         var after = MachineCore.Apply(world.Program, world.Policy, image, completed, Start).Image;
 
         world.State.LastInputs["a"]["Other"].Should().Be("hv");
-        completed.ObservedInputs!["Other"].Should().Be("hv");
-        ((IReadOnlyDictionary<string, string>)completed.ObservedInputs["Key"]!)["k"].Should().Be(WorkflowSecretEntries.Masked);
+        completed.ObservedInputs!["Other"].GetString().Should().Be("hv");
+        completed.ObservedInputs["Key"].GetProperty("k").GetString().Should().Be(WorkflowSecretEntries.Masked);
         foreach (var persisted in new[] { image, after })
             System.Text.Encoding.UTF8.GetString(RunImageSerializer.Serialize(persisted).Utf8Json).Should().NotContain("hv").And.NotContain("AAA");
     }

@@ -99,7 +99,7 @@ public class MachineLivenessTests
             LeafOf("x"),
             LeafOf("y", Key("x", "Out")),
             new MachineJumpIf(null, Key("y", "Done"), MachineJumpTest.IsTrue, 1),
-            new MachineEnd([], []),
+            new MachineEnd([], [], new Dictionary<string, ClosedPortType?>()),
         ];
 
         var liveness = MachineLivenessAnalysis.Compute(instructions);
@@ -120,7 +120,7 @@ public class MachineLivenessTests
             LeafOf("x"),
             LeafOf("x"),
             LeafOf("y", Key("x", null)),
-            new MachineEnd([], []),
+            new MachineEnd([], [], new Dictionary<string, ClosedPortType?>()),
         ];
 
         var liveness = MachineLivenessAnalysis.Compute(instructions);

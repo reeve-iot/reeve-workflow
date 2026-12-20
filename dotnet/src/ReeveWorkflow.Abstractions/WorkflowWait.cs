@@ -20,10 +20,11 @@ public sealed record WorkflowWaitTrigger(
 [Experimental("RWMACHINE001")]
 public sealed record WorkflowWaitUntil(DateTimeOffset Time, long DurationMs, string? HostJson = null) : WorkflowWait(HostJson);
 
-/// <summary>A wait whose <paramref name="Check"/> is evaluated every <paramref name="Interval"/> and when a delivery names one of <paramref name="Keys"/>.</summary>
+/// <summary>A wait whose <paramref name="Check"/> is evaluated every <paramref name="Interval"/> and when a delivery names one of <paramref name="Keys"/>.
+/// A null <paramref name="Interval"/> is the host's recheck interval.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record WorkflowWaitRecheck(
-    TimeSpan Interval, WorkflowWaitCheck Check, IReadOnlyCollection<string>? Keys = null, TimeSpan? Timeout = null, string? HostJson = null) : WorkflowWait(HostJson);
+    TimeSpan? Interval, WorkflowWaitCheck Check, IReadOnlyCollection<string>? Keys = null, TimeSpan? Timeout = null, string? HostJson = null) : WorkflowWait(HostJson);
 
 /// <summary>The node's <c>Expression&lt;Boolean&gt;</c> input a wait evaluates.</summary>
 [Experimental("RWMACHINE001")]

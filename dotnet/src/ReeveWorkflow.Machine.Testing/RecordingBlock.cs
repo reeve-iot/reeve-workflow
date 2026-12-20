@@ -42,12 +42,21 @@ public sealed class RecordingBlock(
         };
     }
 
+    internal static IReadOnlyDictionary<string, object?> WithStartChain(IReadOnlyDictionary<string, object?> outputs, WorkflowBlockContext context)
+    {
+        ArgumentNullException.ThrowIfNull(outputs);
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.StartChain is not { Count: > 0 } chain || outputs.GetValueOrDefault("Out") is not string text)
+            return outputs;
+        return new Dictionary<string, object?>(outputs) { ["Out"] = $"{text}@{string.Join(",", chain)}" };
+    }
+
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         var node = context.NodeId!;
         var call = ledger.Record(node, context.ExecutionId, inputs, cancellationToken);
         ledger.Entered(node).Release();
-        return ledger.Behaviours.TryGetValue(node, out var behaviour) ? await behaviour(call).ConfigureAwait(false) : Default(call);
+        return ledger.Behaviours.TryGetValue(node, out var behaviour) ? await behaviour(call).ConfigureAwait(false) : WithStartChain(Default(call), context);
     }
 }

@@ -4,12 +4,13 @@ using ReeveWorkflow.Core.Compilation;
 
 namespace ReeveWorkflow.Core.Execution;
 
+#pragma warning disable RWMACHINE001
 internal static class WorkflowBlockContexts
 {
     internal static WorkflowBlockContext Create(
         Guid executionId, Guid userId, ILogger blockLogger, IServiceProvider services, WorkflowBlockSandbox? sandbox,
         ISubCanvasExecutor? subCanvasExecutor, CompiledNode node, IWorkflowBlockExpressions expressions,
-        IWorkflowBlockSecrets? secrets) =>
+        IWorkflowBlockSecrets? secrets, IReadOnlyList<Guid>? startChain) =>
         new()
         {
             ExecutionId = executionId,
@@ -24,5 +25,7 @@ internal static class WorkflowBlockContexts
             DeclaredOutputs = [.. node.OutputPorts.Select(p => p.Name)],
             Expressions = sandbox is not null ? sandbox.WrapExpressions(expressions) : expressions,
             Secrets = secrets ?? WorkflowBlockContext.Unrevealed,
+            StartChain = startChain,
         };
 }
+#pragma warning restore RWMACHINE001

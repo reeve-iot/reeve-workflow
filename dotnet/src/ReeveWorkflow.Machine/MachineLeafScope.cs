@@ -44,19 +44,16 @@ internal sealed class MachineLeafScope
     public Dictionary<string, IReadOnlyDictionary<string, object?>> Previous { get; }
 
     public static async Task<MachineLeafScope> CreateAsync(
-        MachineProgram program, RunImage image, MachineNodePath leaf, MachineLeafHost host, IServiceProvider services,
+        MachineProgram program, RunImage image, MachineLeaf instruction, MachineLeafHost host, IServiceProvider services,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(image);
-        ArgumentNullException.ThrowIfNull(leaf);
+        ArgumentNullException.ThrowIfNull(instruction);
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(services);
 
-        RunImageValues.Verify(image, program);
-        var instruction = program.LeafOf(leaf) ?? throw new MachineLeafContextException(
-            MachineLeafContextRules.NotALeaf, leaf,
-            $"The program has no leaf at '{leaf}'. Only a node that runs a block has a context; a container or a boundary node does not.");
+        var leaf = instruction.Node;
         var factory = host.Blocks.Find(instruction.BlockTypeId) ?? throw new MachineLeafContextException(
             MachineLeafContextRules.BlockNotRegistered, leaf,
             $"No block is registered under '{instruction.BlockTypeId}', which node '{leaf}' runs. Register the block, or run the workflow where it is.");

@@ -74,7 +74,7 @@ public sealed class MachineHarnessLibraryTests
 
         var run = await new MachineReferenceDriver(world).RunAsync();
 
-        run.Outcome.Should().BeOfType<Cancelled>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Cancelled>();
         run.Events.OfType<NodeStarted>().Select(started => started.Node.NodeId).Should().Equal("a", "b");
         run.Events.OfType<RunFinished>().Single().Message.Should().Be("Workflow execution was cancelled.");
     }
@@ -86,7 +86,7 @@ public sealed class MachineHarnessLibraryTests
 
         var run = await new MachineReferenceDriver(world).RunAsync();
 
-        run.Outcome.Should().BeOfType<Cancelled>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Cancelled>();
         run.Events.OfType<NodeFinished>().Select(step => step.Node.NodeId).Should().Equal("a", "b");
         run.Events.OfType<NodeStarted>().Select(started => started.Node.NodeId).Should().Equal("a", "b");
     }
@@ -98,7 +98,7 @@ public sealed class MachineHarnessLibraryTests
 
         var run = await new MachineReferenceDriver(world).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         run.Events.OfType<NodeFinished>().Should().Contain(step => step.Node.NodeId == "b" && step.Status == WorkflowExecutionStepStatus.Succeeded && step.Error != null);
         run.Events.OfType<RunFinished>().Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded);
     }
@@ -110,7 +110,7 @@ public sealed class MachineHarnessLibraryTests
 
         var run = await new MachineReferenceDriver(world).RunAsync();
 
-        run.Outcome.Should().BeOfType<Cancelled>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Cancelled>();
         run.Events.OfType<NodeFinished>().Select(step => step.Node.NodeId).Should().Equal("a", "b");
         run.Events.OfType<NodeStarted>().Select(started => started.Node.NodeId).Should().Equal("a", "b");
     }

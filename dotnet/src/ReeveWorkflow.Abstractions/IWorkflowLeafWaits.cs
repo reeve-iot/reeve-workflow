@@ -12,19 +12,23 @@ public interface IWorkflowLeafWaits
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken);
 }
 
-/// <summary>What a block that may wait answers.</summary>
+/// <summary>What a block that may wait answers: <see cref="Done"/> with its outputs, or <see cref="Wait"/> for the run to hold.</summary>
 [Experimental("RWMACHINE001")]
 public abstract record WorkflowLeafAnswer
 {
-    private protected WorkflowLeafAnswer()
+    private WorkflowLeafAnswer()
     {
     }
+
+    /// <summary>The block finished and has its outputs.</summary>
+    public static WorkflowLeafAnswer Done(IReadOnlyDictionary<string, object?> outputs) => new DoneAnswer(outputs);
+
+    /// <summary>The block asks the run to wait for <paramref name="request"/>.</summary>
+    public static WorkflowLeafAnswer Wait(WorkflowWait request) => new WaitAnswer(request);
+
+    /// <summary>The block finished and has its outputs.</summary>
+    public sealed record DoneAnswer(IReadOnlyDictionary<string, object?> Outputs) : WorkflowLeafAnswer;
+
+    /// <summary>The block asks the run to wait for <see cref="Request"/>.</summary>
+    public sealed record WaitAnswer(WorkflowWait Request) : WorkflowLeafAnswer;
 }
-
-/// <summary>The block finished and has its outputs.</summary>
-[Experimental("RWMACHINE001")]
-public sealed record WorkflowLeafDone(IReadOnlyDictionary<string, object?> Outputs) : WorkflowLeafAnswer;
-
-/// <summary>The block asks the run to wait for <paramref name="Wait"/>.</summary>
-[Experimental("RWMACHINE001")]
-public sealed record WorkflowLeafWaits(WorkflowWait Wait) : WorkflowLeafAnswer;

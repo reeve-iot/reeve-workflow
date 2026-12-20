@@ -30,7 +30,7 @@ public static class MachineRules
     /// <summary>The run's next attempt was begun before its backoff was over.</summary>
     public const string AttemptNotDue = "machine_attempt_not_due";
 
-    /// <summary>A restart point holds a fault the machine does not write: away from a leaf whose block waits by contract, or with error flags a wake's fault never has.</summary>
+    /// <summary>A restart point holds a fault the machine does not write: away from a leaf whose block waits by contract.</summary>
     public const string RestartFaultInvalid = "machine_restart_fault_invalid";
 
     /// <summary>A wait was reported timed out before its timeout.</summary>
@@ -53,6 +53,9 @@ public static class MachineRules
 
     /// <summary>A call node runs a block that is not the SubWorkflow block of the standard blocks or one derived from it, which the machine links by block type id.</summary>
     public const string CallFactoryNotStandard = "machine_call_factory_not_standard";
+
+    /// <summary>A container or a call node runs a block that declares an input of secret values, which the core cannot mask in the inputs it records.</summary>
+    public const string SecretInputNotMaskable = "machine_secret_input_not_maskable";
 
     /// <summary>A program that calls another workflow was given to a leaf runner built without the host's compilation options, which hold the type vocabulary the call's arguments are read in. The runner refuses it before the run starts.</summary>
     public const string CallVocabularyMissing = "machine_call_vocabulary_missing";
@@ -86,6 +89,9 @@ public static class MachineRules
 
     /// <summary>A delivery names a key the wait does not wait for.</summary>
     public const string WakeKeyUnknown = "machine_wake_key_unknown";
+
+    /// <summary>A leaf runner was asked to run a node that is not a leaf of the program: a container or a boundary node has no context. The driver asked the wrong question; ask <see cref="MachineCore.Decide"/> which leaf to run.</summary>
+    public const string ContextNotALeaf = "machine_context_not_a_leaf";
 
     /// <summary>A host lookup failed while the outputs of a wake that is already answered were prepared; the driver decides what to do.</summary>
     public const string WakeLookupFailed = "machine_wake_lookup_failed";

@@ -75,10 +75,10 @@ public sealed class MachineWakeWindowTests
 
     private static async Task<RunImage> ParkedAsync(WaitWorld world, RunImageWaitSpec spec, WorkflowRetryPolicy? retry = null)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(timeoutSeconds: 60, retry: retry), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(timeoutSeconds: 60, retry: retry), T).Image;
         var (atWait, wait) = await MachineFaultedWakeTests.ToTheWaitIn(world, image, T, "w");
         var started = MachineCore.Apply(world.Program, world.Policy, atWait, new LeafStarted(wait), T).Image;
-        return MachineCore.Apply(world.Program, world.Policy, started, new LeafWaits(spec), T).Image;
+        return MachineCore.Apply(world.Program, world.Policy, started, new LeafWaits(spec, null), T).Image;
     }
 
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(30);
@@ -99,17 +99,17 @@ public sealed class MachineWakeWindowTests
 
     private static async Task<RunImage> ParkedWithoutDeadlinesAsync(WaitWorld world, RunImageWaitSpec spec)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), T).Image;
         var (atWait, wait) = await MachineFaultedWakeTests.ToTheWaitIn(world, image, T, "w");
         var started = MachineCore.Apply(world.Program, world.Policy, atWait, new LeafStarted(wait), T).Image;
-        return MachineCore.Apply(world.Program, world.Policy, started, new LeafWaits(spec), T).Image;
+        return MachineCore.Apply(world.Program, world.Policy, started, new LeafWaits(spec, null), T).Image;
     }
 
-    private static async Task<ParkEngineWorld> ParkedOnOneXAsync(WaitWorld world)
+    private static async Task<MachineOneXEngine> ParkedOnOneXAsync(WaitWorld world)
     {
         var helpers = world.World.World.NewHelpers();
-        var engine = ParkEngineWorld.Create(
-            world.World.Root, world.World.World.NewBlocks(), world.Clock, helpers: helpers,
+        var engine = MachineOneXEngine.Create(
+            world.World.Root, world.World.World.NewBlocks(), world.World.World.Tracking, helpers: helpers,
             compilation: new CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
                 new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") }));
         var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
@@ -181,7 +181,7 @@ public sealed class MachineWakeWindowTests
         var failedAt = woke.AddSeconds(5);
 
         var restarting = MachineCore.Apply(world.Program, world.Policy, woken,
-            new LeafFailed(new MachineLeafError("block-failed", null, "later", "InvalidOperationException", null, false, false, true)), failedAt).Image;
+            new LeafFailed(new MachineLeafError("block-failed", null, "later", "InvalidOperationException", null, false, false, true), null), failedAt).Image;
         var begun = AttemptSteps.Begin(world.Program, world.Policy, restarting);
         var cancelled = MachineCore.Apply(world.Program, world.Policy, restarting, new Cancel(), failedAt.AddSeconds(30)).Image;
 
@@ -215,7 +215,7 @@ public sealed class MachineWakeWindowTests
         var oneX = WaitDifferential.OneXLines(runs);
         runs.Machine.Events.OfType<NodeWoke>().Should().ContainSingle().Which.Should().Match<NodeWoke>(
             woke => woke.Cause == MachineWakeCause.Trigger && woke.At == delivered + ReadTakes && woke.At > T + WaitTimeout);
-        runs.Machine.Outcome.Should().BeOfType<Completed>();
+        runs.Machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, runs.OneX.Describe());
         machine.Steps.Should().Equal(oneX.Steps);
         machine.Log.Should().Equal(oneX.Log);
@@ -267,22 +267,22 @@ public sealed class MachineWakeWindowTests
         var late = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T + WaitTimeout), applied);
         var beforeThePark = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T.AddSeconds(-1)), applied);
         var afterTheApply = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(applied.AddTicks(1)), applied);
-        var faultedWithoutTheAsk = () => MachineCore.Apply(world.Program, world.Policy, waiting,
-            new LeafFailed(new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true)), applied);
+        var faultedAsAnOrdinaryFailure = () => MachineCore.Apply(world.Program, world.Policy, waiting,
+            new LeafFailed(new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true), null), applied);
         var onALeafThatDoesNotWait = () => MachineCore.Apply(world.Program, world.Policy, AtTheFirstLeaf(world),
-            new LeafFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), AskedAt: T), T);
+            new WakeFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), T, null), T);
 
         late.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitAlreadyTimedOut);
         beforeThePark.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
         afterTheApply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
-        onALeafThatDoesNotWait.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
-        faultedWithoutTheAsk.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
+        onALeafThatDoesNotWait.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
+        faultedAsAnOrdinaryFailure.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
         MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T.AddSeconds(29)), applied).Image.Pending.Should().BeOfType<RunImageWaiting>();
     }
 
     private static RunImage AtTheFirstLeaf(WaitWorld world)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), T).Image;
         var invoke = MachineCore.Decide(world.Program, world.Policy, image, T).Should().BeOfType<InvokeLeaf>().Subject;
         return MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(invoke.Node), T).Image;
     }
@@ -309,7 +309,7 @@ public sealed class MachineWakeWindowTests
         var machine = WaitDifferential.MachineLines(runs);
         var oneX = WaitDifferential.OneXLines(runs);
         driven.Events.OfType<NodeWoke>().Should().ContainSingle().Which.Cause.Should().Be(MachineWakeCause.Timeout);
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         engine.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, engine.Describe());
         machine.Steps.Should().Equal(oneX.Steps);
         machine.Log.Should().Equal(oneX.Log);
@@ -332,7 +332,7 @@ public sealed class MachineWakeWindowTests
         var askedBeforeItWasDue = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new WaitRechecked(asked.AddSeconds(9)), answered);
         askedBeforeItWasDue.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
         var polledBeforeItWasDue = () => MachineCore.Apply(world.Program, world.Policy, rechecked,
-            new Woken(RunImageValues.Canonicalize(world.Program, MachineNodePath.Of("w"), new Dictionary<string, object?> { ["Out"] = "x" }), MachineWakeCause.Poll, asked.AddSeconds(9)), answered);
+            new Woken(RunImageValues.Canonicalize(world.Program, MachineNodePath.Of("w"), new Dictionary<string, object?> { ["Out"] = "x" }).Json, MachineWakeCause.Poll, asked.AddSeconds(9)), answered);
         polledBeforeItWasDue.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
     }
 
@@ -349,11 +349,11 @@ public sealed class MachineWakeWindowTests
 
         var recheckTooEarly = () => world.World.Runner.ResumeAsync(world.Program, rechecked, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
         var untilTooEarly = () => world.World.Runner.ResumeAsync(world.Program, until, MachineDue.UntilReached, world.World.Process.Services, CancellationToken.None);
-        var failureOfAnEarlyRecheck = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new LeafFailed(fault, null, MachineDue.RecheckDue, T.AddSeconds(5)), later);
-        var failureOfAnEarlyTime = () => MachineCore.Apply(world.Program, world.Policy, until, new LeafFailed(fault, null, MachineDue.UntilReached, T.AddSeconds(5)), later);
-        var wakeOfAnEarlyTime = () => MachineCore.Apply(world.Program, world.Policy, until, new Woken(outputs, MachineWakeCause.Until, T.AddSeconds(5)), later);
-        var untilDueAsARecheck = () => MachineCore.Apply(world.Program, world.Policy, until, new LeafFailed(fault, null, MachineDue.RecheckDue, T.AddSeconds(11)), later);
-        var recheckDueAsAnUntil = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new LeafFailed(fault, null, MachineDue.UntilReached, T.AddSeconds(11)), later);
+        var failureOfAnEarlyRecheck = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new WakeFailed(fault, T.AddSeconds(5), MachineDue.RecheckDue), later);
+        var failureOfAnEarlyTime = () => MachineCore.Apply(world.Program, world.Policy, until, new WakeFailed(fault, T.AddSeconds(5), MachineDue.UntilReached), later);
+        var wakeOfAnEarlyTime = () => MachineCore.Apply(world.Program, world.Policy, until, new Woken(outputs.Json, MachineWakeCause.Until, T.AddSeconds(5)), later);
+        var untilDueAsARecheck = () => MachineCore.Apply(world.Program, world.Policy, until, new WakeFailed(fault, T.AddSeconds(11), MachineDue.RecheckDue), later);
+        var recheckDueAsAnUntil = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new WakeFailed(fault, T.AddSeconds(11), MachineDue.UntilReached), later);
 
         (await recheckTooEarly.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.WaitNotDue);
         (await untilTooEarly.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.WaitNotDue);
@@ -362,9 +362,9 @@ public sealed class MachineWakeWindowTests
         wakeOfAnEarlyTime.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
         recheckDueAsAnUntil.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
         untilDueAsARecheck.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
-        MachineCore.Apply(world.Program, world.Policy, rechecked, new LeafFailed(fault, null, MachineDue.RecheckDue, T.AddSeconds(10)), later)
+        MachineCore.Apply(world.Program, world.Policy, rechecked, new WakeFailed(fault, T.AddSeconds(10), MachineDue.RecheckDue), later)
             .Events.OfType<NodeFinished>().Should().ContainSingle();
-        MachineCore.Apply(world.Program, world.Policy, until, new LeafFailed(fault, null, MachineDue.UntilReached, T.AddSeconds(10)), later)
+        MachineCore.Apply(world.Program, world.Policy, until, new WakeFailed(fault, T.AddSeconds(10), MachineDue.UntilReached), later)
             .Events.OfType<NodeFinished>().Should().ContainSingle();
     }
 }

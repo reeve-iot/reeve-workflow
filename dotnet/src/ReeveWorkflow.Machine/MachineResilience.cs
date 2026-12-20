@@ -51,6 +51,11 @@ internal readonly record struct MachineResilience(
             throw new MachineStepException(MachineRules.ContainerFactoryNotStandard,
                 $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, holds sub-canvases and is not the container of the standard blocks, which the machine core lowers. Run this workflow with the 1.x executor.");
 
+        if (leaf.Evaluates && BlockSecrets.InputsOf(leaf.Compiled).Count > 0)
+            throw new MachineStepException(MachineRules.SecretInputNotMaskable,
+                $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, declares an input of secret values, and the machine core records the inputs of a container or a call without masking them. "
+                + "Remove that input from the block, or run this workflow with the 1.x executor.");
+
         var resilience = Of(leaf, policy);
         try
         {

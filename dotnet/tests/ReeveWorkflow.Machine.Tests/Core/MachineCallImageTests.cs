@@ -24,8 +24,8 @@ public sealed class MachineCallImageTests
 
         read.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Callee).Should().Equal(A, B, C);
         read.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Node.ToMachine().ToString()).Should().Equal("c", "$wf:" + A.ToString("N") + "/c@callee", "$wf:" + B.ToString("N") + "/c@callee");
-        resumed.Outcome.Should().BeOfType<Completed>();
-        driven.Outcome.Should().BeOfType<Completed>();
+        resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         resumed.Image.Frames.Should().BeEmpty();
     }
 
@@ -68,7 +68,7 @@ public sealed class MachineCallImageTests
         var world = ScenarioOf("call: a callee of one leaf").World();
         var policy = world.Policy with { Blocks = world.Policy.Blocks.Where(entry => entry.Key != CountBlock.Id).ToDictionary() };
 
-        var refused = Record.Exception(() => MachineCore.Start(world.Program, policy, world.Begin(), CoreWorld.Start));
+        var refused = Record.Exception(() => MachineCore.Start(world.Linked, policy, world.Begin(), CoreWorld.Start));
 
         refused.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockNotRegistered);
         await Task.CompletedTask;
@@ -81,7 +81,7 @@ public sealed class MachineCallImageTests
         var facts = world.Policy.Blocks["SubWorkflow"];
 
         var refused = Record.Exception(() => MachineCore.Start(
-            world.Program, world.Policy with { Blocks = world.Policy.Blocks.ToDictionary(entry => entry.Key, entry => entry.Key == "SubWorkflow" ? facts with { IsStandardCall = false } : entry.Value) },
+            world.Linked, world.Policy with { Blocks = world.Policy.Blocks.ToDictionary(entry => entry.Key, entry => entry.Key == "SubWorkflow" ? facts with { IsStandardCall = false } : entry.Value) },
             world.Begin(), CoreWorld.Start));
         var derived = MachineBlockPolicy.For(world.Program, LeafWorld.BlocksWith(new DerivedCall(), new CountBlock(new RecordingLedger())), world.Options);
 
@@ -91,6 +91,25 @@ public sealed class MachineCallImageTests
     }
 
     private sealed class DerivedCall : ReeveWorkflow.Blocks.SubWorkflowBlockFactory;
+
+    private sealed class DerivedCallWithSecretInput : ReeveWorkflow.Blocks.SubWorkflowBlockFactory, IWorkflowBlockFactory
+    {
+        public new IReadOnlyCollection<BlockPortDefinition> Inputs { get; } =
+        [
+            new("WorkflowId", "Workflow ID", PortValueType.String, true),
+            new("Key", "Key", PortValueType.MapOf(PortValueType.String), false) { SecretValues = true },
+        ];
+    }
+
+    [Fact]
+    public void A_call_of_a_standard_derived_block_that_declares_a_secret_input_is_refused_with_the_secret_code_and_not_the_factory_code()
+    {
+        var ledger = new RecordingLedger();
+        var callee = CalleeOf(A, Callee());
+        var link = () => CoreWorld.Custom(Root(Call("call", A)), Sig, ledger, [new SourceBlock(), new CountBlock(ledger), new DerivedCallWithSecretInput()], callees: [callee]);
+
+        link.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.SecretInputNotMaskable);
+    }
 
     private static RunImage Minimal(params RunImageFrame[] frames) => RunImageFixtures.ImageOf(MachineFixtures.FixedProgram()) with { Frames = frames };
 }
