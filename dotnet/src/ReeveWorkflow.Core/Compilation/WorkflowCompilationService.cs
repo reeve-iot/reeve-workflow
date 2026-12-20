@@ -482,8 +482,7 @@ public sealed class WorkflowCompilationService
         try
         {
             var answers = await options.HelperResolver.CheckAsync(paths, cancellationToken).ConfigureAwait(false);
-            return options.WithHelperChecks(paths.ToDictionary(
-                path => path, path => answers.TryGetValue(path, out var answer) ? answer : NamespacePathCheckAnswer.No));
+            return options.WithHelperChecks(WorkflowCompiler.NormalisedChecks(paths, answers));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

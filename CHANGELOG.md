@@ -7,6 +7,27 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-20
+
+The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
+members sees no difference.
+
+### Added
+
+- `MachineCompiledWorkflow.CompileAsync` and `CompileCallingAsync`, experimental (`RWMACHINE001`): they compile a workflow
+  whose expressions read helper paths, checking them with `CompilationOptions.HelperResolver`. The synchronous `Compile`
+  and `CompileCalling` still refuse such a graph.
+
+### Fixed
+
+- The 1.x waker of the differential's engine path in `ReeveWorkflow.Machine.Testing` reads the expression namespaces of the
+  world's executor options, resolved over a scope of the world's services, as a host's waker does. A parked wait that reads
+  a namespace used to be compared against a waker that could not see it.
+
+### Upgrading
+
+- Nothing to do.
+
 ## [1.6.0] - 2026-12-20
 
 The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
@@ -593,7 +614,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.0
 [1.6.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.6.0
 [1.5.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.5.0
 [1.4.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.4.0

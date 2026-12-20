@@ -34,16 +34,28 @@ public static partial class WorkflowCompiler
         CanvasSignature signature,
         CompilationOptions? options = null,
         NodePortEnvironment? environment = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        (await CompileCheckedAsync(definition, shapes, signature, options, environment, cancellationToken).ConfigureAwait(false)).Result;
+
+    internal static async Task<(CompilationResult Result, CompilationOptions Options)> CompileCheckedAsync(
+        WorkflowDefinition definition,
+        IBlockShapeSource shapes,
+        CanvasSignature signature,
+        CompilationOptions? options,
+        NodePortEnvironment? environment,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        options ??= new CompilationOptions();
         var document = StoredWorkflowDocument.ReadModel(definition, out var fault);
         if (document is null)
-            return CompilationResult.Refused([StoredWorkflowDocument.Unreadable(fault!)]);
-        options ??= new CompilationOptions();
+            return (CompilationResult.Refused([StoredWorkflowDocument.Unreadable(fault!)]), options);
         var paths = HelperPathsInDocument.Collect(document.Definition, options.KeyShapes);
         if (paths.Count == 0)
-            return Compile(document, shapes, signature, options.WithHelperChecks(new Dictionary<HelperPath, NamespacePathCheckAnswer>()), environment, cancellationToken: cancellationToken);
+        {
+            var withoutChecks = options.WithHelperChecks(new Dictionary<HelperPath, NamespacePathCheckAnswer>());
+            return (Compile(document, shapes, signature, withoutChecks, environment, cancellationToken: cancellationToken), withoutChecks);
+        }
         IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer> checks;
         try
         {
@@ -54,9 +66,13 @@ public static partial class WorkflowCompiler
             throw new CompilationFaultException(new CompilationDiagnostic(CompilationRules.CompilationFault,
                 $"The compiler could not finish its 'expression resolution' phase: {ex.GetType().Name}: {ex.Message}"), ex);
         }
-        var checkedOptions = options.WithHelperChecks(checks);
-        return Compile(document, shapes, signature, checkedOptions, environment, cancellationToken: cancellationToken);
+        var checkedOptions = options.WithHelperChecks(NormalisedChecks(paths, checks));
+        return (Compile(document, shapes, signature, checkedOptions, environment, cancellationToken: cancellationToken), checkedOptions);
     }
+
+    internal static IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer> NormalisedChecks(
+        IReadOnlyCollection<HelperPath> paths, IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer> answers) =>
+        paths.ToDictionary(path => path, path => answers.TryGetValue(path, out var answer) ? answer : NamespacePathCheckAnswer.No);
 
     internal static CompilationResult Compile(
         WorkflowDefinition definition, IBlockShapeSource shapes, CanvasSignature signature,
