@@ -131,7 +131,7 @@ public sealed partial class MachineLeafRunner
         {
             if (ex is MachineLeafContextException { Code: MachineLeafContextRules.BlockNotRegistered })
                 throw new MachineStepException(MachineRules.WaitBlockChanged, $"The run waits at '{nodePath}', and no block is registered under '{leaf.BlockTypeId}' any more.", ex);
-            return AskedAt(LookupFailed(waiting, delivery, due, nodePath, ex), started, due);
+            return AskedAt(LookupFailed(waiting, delivery, due, nodePath, ex, started), started, due);
         }
 
         var plugin = scope.Factory.Create();
@@ -142,25 +142,20 @@ public sealed partial class MachineLeafRunner
             throw new MachineStepException(MachineRules.WaitBlockChanged,
                 $"The run waits at '{nodePath}' on a predicate, and block '{leaf.BlockTypeId}' no longer implements IWorkflowResumedOutputs.");
 
-        var answer = await WakeAsync(program, image, waiting, scope, plugin, due, delivery, cancellationToken).ConfigureAwait(false);
+        var answer = await WakeAsync(program, image, waiting, scope, plugin, due, delivery, started, cancellationToken).ConfigureAwait(false);
         return AskedAt(answer, started, due);
     }
 
-    private static MachineInput? AskedAt(MachineInput? answer, DateTimeOffset started, MachineDue? due) => answer switch
-    {
-        Woken woken => woken with { AskedAt = started },
-        WaitRechecked rechecked => rechecked with { AskedAt = started },
-        LeafFailed failed => failed with { AskedAt = started, AnswersTimeout = due == MachineDue.TimedOut },
-        _ => answer,
-    };
+    private static MachineInput? AskedAt(MachineInput? answer, DateTimeOffset started, MachineDue? due) =>
+        answer is LeafFailed failed ? failed with { AskedAt = started, AnswersTimeout = due == MachineDue.TimedOut } : answer;
 
-    private static MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, MachineDue? due, MachineNodePath node, Exception ex)
+    private static MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, MachineDue? due, MachineNodePath node, Exception ex, DateTimeOffset started)
     {
         var checks = waiting.Spec is RunImageWaitRecheck || waiting.Spec is RunImageWaitTrigger { Check: not null };
         if (checks && delivery is not null)
             return null;
         if (due == MachineDue.RecheckDue && waiting.Spec is RunImageWaitRecheck)
-            return new WaitRechecked();
+            return new WaitRechecked(started);
         throw new MachineStepException(MachineRules.WakeLookupFailed, $"A host lookup failed while the wake of the wait at '{node}' was prepared: {ex.Message}", ex);
     }
 
@@ -169,7 +164,7 @@ public sealed partial class MachineLeafRunner
 
     private async Task<MachineInput?> WakeAsync(
         MachineProgram program, RunImage image, RunImageWaiting waiting, MachineLeafScope scope, IWorkflowBlockPlugin plugin, MachineDue? due,
-        MachineWakeDelivery? delivery, CancellationToken cancellationToken)
+        MachineWakeDelivery? delivery, DateTimeOffset started, CancellationToken cancellationToken)
     {
         var node = scope.Node;
         string outcome;
@@ -211,9 +206,9 @@ public sealed partial class MachineLeafRunner
             {
                 var answer = await CheckAsync(scope, waiting, recheck.Check.Input, new Dictionary<string, object?>(), cancellationToken).ConfigureAwait(false);
                 if (answer.Result is not { } result)
-                    return answer.Failed ?? (due == MachineDue.RecheckDue ? new WaitRechecked() : null);
+                    return answer.Failed ?? (due == MachineDue.RecheckDue ? new WaitRechecked(started) : null);
                 if (!result.Satisfied)
-                    return due == MachineDue.RecheckDue ? new WaitRechecked() : null;
+                    return due == MachineDue.RecheckDue ? new WaitRechecked(started) : null;
                 var byKey = delivery is not null;
                 outcome = WorkflowWaitOutcomeJson.Build(
                     WorkflowWaitOutcomes.Satisfied, byKey ? WorkflowResumeDecisions.HelperChangeReason : WorkflowResumeDecisions.PollReason, null, true, null);
@@ -248,7 +243,7 @@ public sealed partial class MachineLeafRunner
             return new LeafFailed(ErrorOf(ex, retryable: false));
         }
 
-        return cause == MachineWakeCause.Timeout ? new WaitTimedOut(canonical) : new Woken(canonical, cause);
+        return cause == MachineWakeCause.Timeout ? new WaitTimedOut(canonical) : new Woken(canonical, cause, started);
     }
 
     private static WorkflowSuspensionKind KindOf(RunImageWaitSpec spec) => spec switch

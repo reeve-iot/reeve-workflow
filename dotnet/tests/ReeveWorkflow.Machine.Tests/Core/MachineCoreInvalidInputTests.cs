@@ -17,14 +17,14 @@ public sealed class MachineCoreInvalidInputTests
 
     private static readonly MachineLeafError Error = new("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
 
-    private static MachineInput Input(string name, CoreWorld world) => name switch
+    private static MachineInput Input(string name, CoreWorld world, Pending pending) => name switch
     {
         nameof(LeafStarted) => new LeafStarted(A),
         nameof(LeafCompleted) => new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" })),
-        nameof(LeafFailed) => new LeafFailed(Error),
+        nameof(LeafFailed) => new LeafFailed(Error, AskedAt: pending == Pending.Waiting ? Start : null),
         nameof(LeafTimedOut) => new LeafTimedOut(),
         nameof(LeafWaits) => new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(10))),
-        nameof(Woken) => new Woken(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" }), MachineWakeCause.Trigger),
+        nameof(Woken) => new Woken(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" }), MachineWakeCause.Trigger, Start),
         nameof(WaitTimedOut) => new WaitTimedOut(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" })),
         nameof(RunDeadlineReached) => new RunDeadlineReached(),
         _ => new Cancel(),
@@ -74,7 +74,7 @@ public sealed class MachineCoreInvalidInputTests
     {
         var world = WaitWorlds.Trigger(TimeSpan.FromSeconds(10)).World;
         var image = ImageIn(world, pending);
-        var apply = () => MachineCore.Apply(world.Program, world.Policy, image, Input(input, world), Start);
+        var apply = () => MachineCore.Apply(world.Program, world.Policy, image, Input(input, world, pending), Start);
 
         if (refusal is null)
             apply.Should().NotThrow();

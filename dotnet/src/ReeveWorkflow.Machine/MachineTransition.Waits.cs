@@ -50,7 +50,7 @@ internal sealed partial class MachineTransition
             case (MachineWakeCause.HelperChange, RunImageWaitRecheck):
                 break;
             case (MachineWakeCause.Poll, RunImageWaitRecheck):
-                if (waiting.NextCheck is not { } check || now < check)
+                if (waiting.NextCheck is not { } check || woken.AskedAt < check)
                     throw NotDue(waiting);
                 break;
             case (MachineWakeCause.Until, RunImageWaitUntil until):
@@ -82,7 +82,8 @@ internal sealed partial class MachineTransition
     private DateTimeOffset AskedWithin(RunImageWaiting waiting, DateTimeOffset? askedAt)
     {
         if (askedAt is not { } asked)
-            return now;
+            throw new MachineStepException(MachineRules.WakeAskedOutsideTheWait,
+                $"The failure that answers the wait that began at {waiting.Since:O} does not say when the call that built it began. Pass the instant the call began.");
         if (asked < waiting.Since || asked > now)
             throw new MachineStepException(MachineRules.WakeAskedOutsideTheWait,
                 $"The answer to the wait that began at {waiting.Since:O} says it was asked at {asked:O}, and the core applies it at {now:O}. Pass the instant the call that built it began.");
@@ -134,9 +135,9 @@ internal sealed partial class MachineTransition
         var asked = AskedWithin(waiting, rechecked.AskedAt);
         if (TimeoutDue(waiting, asked))
             throw new MachineStepException(MachineRules.WaitAlreadyTimedOut, $"The wait ran out, so a check asked at {asked:O} is too late. Apply its timeout.");
-        if (waiting.NextCheck is not { } next || now < next)
+        if (waiting.NextCheck is not { } next || asked < next)
             throw NotDue(waiting);
-        Image = Image with { Pending = waiting with { NextCheck = now + recheck.Interval } };
+        Image = Image with { Pending = waiting with { NextCheck = asked + recheck.Interval } };
     }
 
     private void Woke(MachineLeaf leaf, RunImageWaiting waiting, RunImageCanonicalValues outputs, MachineWakeCause cause)

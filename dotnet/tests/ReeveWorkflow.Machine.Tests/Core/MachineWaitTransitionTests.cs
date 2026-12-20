@@ -92,7 +92,7 @@ public sealed class MachineWaitTransitionTests
         var waiting = Waiting(world, spec);
 
         var first = MachineCore.Decide(world.Program, world.Policy, waiting, Start);
-        var rechecked = MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(), Start).Image;
+        var rechecked = MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(Start), Start).Image;
         var held = MachineCore.Decide(world.Program, world.Policy, rechecked, Start.AddSeconds(3));
         var both = MachineCore.Decide(world.Program, world.Policy, rechecked with { Pending = ((RunImageWaiting)rechecked.Pending) with { NextCheck = Start.AddSeconds(25) } }, Start.AddSeconds(25));
 
@@ -132,7 +132,7 @@ public sealed class MachineWaitTransitionTests
         var chain = WaitWorlds.Chain(["w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
         var image = MachineCore.Apply(chain.Program, chain.Policy, Running(chain, chain.World.Begin(timeoutSeconds: 60)), new LeafWaits(Keys), Start).Image;
 
-        var after = MachineCore.Apply(chain.Program, chain.Policy, image, new Woken(Out(chain, "w(satisfied)"), MachineWakeCause.Trigger), wakes);
+        var after = MachineCore.Apply(chain.Program, chain.Policy, image, new Woken(Out(chain, "w(satisfied)"), MachineWakeCause.Trigger, wakes), wakes);
 
         after.Image.Clock.Deadline.Should().Be(wakes.AddSeconds(60));
     }
@@ -159,9 +159,9 @@ public sealed class MachineWaitTransitionTests
         var wakes = Start.AddHours(1);
 
         MachineCore.Decide(world.Program, world.Policy, image, wakes).Should().BeOfType<Wait>();
-        var failed = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true)), wakes).Image;
+        var failed = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), AskedAt: wakes), wakes).Image;
         failed.Ending.Should().NotBeNull("a faulted wake ends the wait, and the node fails under its policy");
-        var woken = MachineCore.Apply(world.Program, world.Policy, image, new Woken(RunImageValues.Canonicalize(world.Program, path, new Dictionary<string, object?> { ["Out"] = "x" }), MachineWakeCause.Trigger), wakes);
+        var woken = MachineCore.Apply(world.Program, world.Policy, image, new Woken(RunImageValues.Canonicalize(world.Program, path, new Dictionary<string, object?> { ["Out"] = "x" }), MachineWakeCause.Trigger, wakes), wakes);
         woken.Image.Frames.Should().BeEmpty("the loop has run its one iteration and left");
     }
 
@@ -184,7 +184,7 @@ public sealed class MachineWaitTransitionTests
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(Keys), Start).Image;
         var wakes = Start.AddMinutes(1);
-        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)"), MachineWakeCause.Trigger), wakes).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)"), MachineWakeCause.Trigger, wakes), wakes).Image;
         image.Restart.Should().NotBeNull();
         image.Clock.SegmentFirstAttempt.Should().Be(2);
 
@@ -211,7 +211,7 @@ public sealed class MachineWaitTransitionTests
         var world = WaitWorlds.Chain(["w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
         var image = MachineCore.Apply(world.Program, world.Policy, Running(world), new LeafWaits(Keys), Start).Image;
 
-        var woken = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)"), MachineWakeCause.Trigger), Start.AddMinutes(1)).Image;
+        var woken = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)"), MachineWakeCause.Trigger, Start.AddMinutes(1)), Start.AddMinutes(1)).Image;
 
         woken.Restart.Should().BeNull();
         woken.Clock.SegmentFirstAttempt.Should().Be(1);
@@ -224,7 +224,7 @@ public sealed class MachineWaitTransitionTests
         var waiting = Waiting(world, Keys, observed: new Dictionary<string, object?> { ["In"] = "seen" });
 
         var step = MachineCore.Apply(world.Program, world.Policy, waiting, new LeafFailed(new MachineLeafError(
-            "expression-runtime-error", null, "boom", "WorkflowResumedFaultException", null, false, false, true)), Start.AddMinutes(1));
+            "expression-runtime-error", null, "boom", "WorkflowResumedFaultException", null, false, false, true), AskedAt: Start.AddMinutes(1)), Start.AddMinutes(1));
 
         var finished = step.Events.OfType<NodeFinished>().Single();
         finished.Status.Should().Be(WorkflowExecutionStepStatus.Failed);
@@ -321,7 +321,7 @@ public sealed class MachineWaitTransitionTests
         var (world, image) = await WaitingInTryAsync();
         var wakes = Start.AddHours(1);
         var out1 = RunImageValues.Canonicalize(world.Program, InTry1, new Dictionary<string, object?> { ["Out"] = "x" });
-        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(out1, MachineWakeCause.Trigger), wakes).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(out1, MachineWakeCause.Trigger, wakes), wakes).Image;
         image.Restart.Should().NotBeNull();
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(InTry2), wakes).Image;
 
@@ -354,7 +354,7 @@ public sealed class MachineWaitTransitionTests
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), resumed).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(Keys), resumed).Image;
         var wakes = resumed.AddHours(1);
-        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)"), MachineWakeCause.Trigger), wakes).Image;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new Woken(Out(world, "w(satisfied)"), MachineWakeCause.Trigger, wakes), wakes).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(b), wakes).Image;
 
         var second = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes), wakes);

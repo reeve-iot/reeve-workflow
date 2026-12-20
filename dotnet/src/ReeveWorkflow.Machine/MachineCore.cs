@@ -119,7 +119,7 @@ public static class MachineCore
         switch (waiting.Spec)
         {
             case RunImageWaitSleep sleep when now >= sleep.Time:
-                return new Advance(new Woken(RunImageWaitRules.SleepOutputs(sleep), MachineWakeCause.Until));
+                return new Advance(new Woken(RunImageWaitRules.SleepOutputs(sleep), MachineWakeCause.Until, now));
             case RunImageWaitUntil until when now >= until.Time:
                 return new ResumeLeaf(node, block, MachineDue.UntilReached);
             case RunImageWaitRecheck when waiting.NextCheck is { } check && now >= check:

@@ -219,6 +219,18 @@ internal static class M4Programs
             table[$"a caller cancel and then a failure {caught} catches, with a node after it"] = Plain(() => CancelledThenFailing(["a", "b", "c"], caught));
         }
 
+        table["a caller cancel and then a failure the node retries"] = Plain(() =>
+        {
+            var cancelling = new CancellationTokenSource();
+            var world = Chain(["a", "b", "c"], Node("b", NodeErrorPolicy.FailWorkflow, ("retryCount", 2), ("retryBackoffSeconds", 0)), cancellation: cancelling.Token);
+            world.State.Behaviours["b"] = _ =>
+            {
+                cancelling.Cancel();
+                throw new HttpRequestException("net");
+            };
+            return world;
+        });
+
         LibraryPrograms.AddTo(table);
         ContainerPrograms.AddTo(table);
         TryPrograms.AddTo(table);

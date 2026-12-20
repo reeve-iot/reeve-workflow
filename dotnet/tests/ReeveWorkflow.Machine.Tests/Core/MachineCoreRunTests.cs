@@ -198,8 +198,8 @@ public sealed class MachineCoreRunTests
         var wait = MachineCore.Decide(world.Program, world.Policy, waiting, Start.AddSeconds(5)).Should().BeOfType<Wait>().Subject;
         var due = MachineCore.Decide(world.Program, world.Policy, waiting, Start.AddSeconds(30));
         var timedOut = MachineCore.Apply(world.Program, world.Policy, waiting, new WaitTimedOut(outputs), Start.AddSeconds(30));
-        var woken = MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(outputs, MachineWakeCause.Trigger), Start.AddSeconds(5));
-        var late = () => MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(outputs, MachineWakeCause.Trigger), Start.AddSeconds(30));
+        var woken = MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(outputs, MachineWakeCause.Trigger, Start.AddSeconds(5)), Start.AddSeconds(5));
+        var late = () => MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(outputs, MachineWakeCause.Trigger, Start.AddSeconds(30)), Start.AddSeconds(30));
 
         wait.Kind.Should().Be(MachineWaitKind.Leaf);
         wait.WakeAt.Should().Be(Start.AddSeconds(30));

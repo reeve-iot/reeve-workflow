@@ -58,7 +58,7 @@ internal static class TryPrograms
 
     public const string RunDeadline = "try-swallows-run-cancellation";
 
-    private const string RunDeadlineReason = "A run deadline (or a run cancel) that fires while Try runs ends the run at once in the machine, with no Catch, no Finally and no step for the TryCatch node; 1.x catches the cancellation at the Try call, runs Catch and Finally under the cancelled token, and records the TryCatch node as failed with an AggregateException (Failed step, Error log) when Catch or Finally hold a leaf, or lets an empty Catch and Finally succeed so that a run whose last node is the TryCatch ends Succeeded.";
+    private const string RunDeadlineReason = "A run deadline (or a run cancel) that fires while Try runs ends the run at once in the machine, with no Catch, no Finally and no step for the TryCatch node; 1.x catches the cancellation at the Try call, runs Catch and Finally under the cancelled token, and records the TryCatch node as failed with an AggregateException (Failed step, Error log) when Catch or Finally hold a leaf, or lets an empty Catch and Finally succeed so that a run whose last node is the TryCatch ends Succeeded. A caller cancel while a Try leaf runs, after which the leaf throws, ends the run cancelled in the machine once the failure is taken by the handler, before the first Catch leaf; 1.x takes the throw as the Try error, hands each Catch and Finally leaf a cancellation before its block runs, and leaves the aggregate to the TryCatch node's own policy: FailWorkflow fails the node (Failed step, Error log) and the run ends cancelled, while ContinueWithDefault, EmitError and Skip let the node succeed, so a run whose last node is the TryCatch ends Succeeded.";
 
     private static readonly Dictionary<string, IReadOnlyList<MachineIntendedDifference>> Differences = new()
     {
@@ -66,6 +66,18 @@ internal static class TryPrograms
         [
             new(RunDeadline, MachineDifferenceFacet.Steps, RunDeadlineReason, [], ["attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"type\":\"AggregateException\"}|-|-"], "tc"),
             new(RunDeadline, MachineDifferenceFacet.Log, RunDeadlineReason, [], ["attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)"], "tc"),
+        ],
+        [CallerCancelInTry + " under FailWorkflow"] =
+        [
+            new(RunDeadline, MachineDifferenceFacet.Steps, RunDeadlineReason, [], ["attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (thrown after the cancel) (The operation was canceled.) (The operation was canceled.)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (thrown after the cancel) (The operation was canceled.) (The operation was canceled.)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"type\":\"AggregateException\"}|-|-"], "tc"),
+            new(RunDeadline, MachineDifferenceFacet.Log, RunDeadlineReason, [], ["attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (thrown after the cancel) (The operation was canceled.) (The operation was canceled.)"], "tc"),
+        ],
+        [CallerCancelInTry + " under ContinueWithDefault"] =
+        [
+            new(RunDeadline, MachineDifferenceFacet.Outcome, RunDeadlineReason, ["cancelled in 1 attempt(s)"], ["completed:{\"Caught\":false,\"Msg\":\"\",\"V\":\"fallback\"} in 1 attempt(s)"]),
+            new(RunDeadline, MachineDifferenceFacet.Message, RunDeadlineReason, ["attempt 1: Workflow execution was cancelled."], ["attempt 1: <none>"]),
+            new(RunDeadline, MachineDifferenceFacet.Steps, RunDeadlineReason, [], ["attempt 1: tc|TryCatch|Succeeded||{\"blockTypeId\":\"TryCatch\",\"caughtBy\":\"errorPolicy\",\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (thrown after the cancel) (The operation was canceled.) (The operation was canceled.)\",\"nodeId\":\"tc\",\"policy\":\"ContinueWithDefault\",\"type\":\"AggregateException\"}|-|-"], "tc"),
+            new(RunDeadline, MachineDifferenceFacet.Log, RunDeadlineReason, [], ["attempt 1: tc|Warning|Block 'Try / Catch' failed with error (ContinueWithDefault policy): TryCatch block completed with unhandled sub-canvas errors. (thrown after the cancel) (The operation was canceled.) (The operation was canceled.). Using default output."], "tc"),
         ],
         ["try: a block's own cancellation in Try reaches Catch as a failure of the leaf"] =
         [
@@ -202,10 +214,25 @@ internal static class TryPrograms
             new Dictionary<string, WorkflowDefinition>(StringComparer.Ordinal) { ["Try"] = tryBody, ["Catch"] = catchBody, ["Finally"] = finallyBody },
             policy, "v", PortValueType.String);
 
-    internal static CoreWorld Root(WorkflowNodeDefinition tryCatch, Action<CoreWorld>? script = null, bool idempotent = true) =>
+    internal static CoreWorld Root(WorkflowNodeDefinition tryCatch, Action<CoreWorld>? script = null, bool idempotent = true, CancellationToken cancellation = default) =>
         ContainerPrograms.Of([tryCatch, Output()],
             [Edge("e0", "start", tryCatch.Id), Edge("o1", tryCatch.Id, "out", ("v", "V"), ("CaughtError", "Caught"), ("ErrorMessage", "Msg"))],
-            Out(("V", PortValueType.String), ("Caught", PortValueType.Boolean), ("Msg", PortValueType.String)), idempotent, script);
+            Out(("V", PortValueType.String), ("Caught", PortValueType.Boolean), ("Msg", PortValueType.String)), idempotent, script, cancellation: cancellation);
+
+    public const string CallerCancelInTry = "try: a caller cancel and then a failure in Try with a leaf in Catch";
+
+    private static CoreWorld CancelledInTry(NodeErrorConfig? policy)
+    {
+        var cancelling = new CancellationTokenSource();
+        return Root(Try("tc", Part("t"), Part("k"), Part("f"), policy), world =>
+        {
+            world.State.Behaviours["t"] = _ =>
+            {
+                cancelling.Cancel();
+                throw new InvalidOperationException("thrown after the cancel");
+            };
+        }, cancellation: cancelling.Token);
+    }
 
     public const string StaleResult = "try: a retried TryCatch node does not merge the Catch result of its first attempt";
 
@@ -390,6 +417,9 @@ internal static class TryPrograms
         table["try: the run deadline during Try with an empty Catch"] = new(
             () => Simple(Part("t"), Canvas([], Edge("o", "bin", "bout", ("Message", "v"))), Canvas([]), script: world => world.State.Hang("t")),
             world => world.Begin(timeoutSeconds: 5));
+        table[CallerCancelInTry + " under FailWorkflow"] = Run(() => CancelledInTry(null));
+        table[CallerCancelInTry + " under ContinueWithDefault"] = Run(() =>
+            CancelledInTry(Policy(NodeErrorPolicy.ContinueWithDefault, """{"v":"fallback","CaughtError":false,"ErrorMessage":""}""")));
         table["try: the run deadline during Try with a leaf in Catch"] = new(
             () => Simple(Part("t"), Fields(), Part("f"), script: world => world.State.Hang("t")),
             world => world.Begin(timeoutSeconds: 5));

@@ -108,11 +108,11 @@ internal static class ContainerPrograms
 
     internal static CoreWorld Of(
         WorkflowNodeDefinition[] nodes, WorkflowConnectionDefinition[] edges, CanvasSignature signature, bool idempotent = true,
-        Action<CoreWorld>? script = null, FakeTimeProvider? clock = null)
+        Action<CoreWorld>? script = null, FakeTimeProvider? clock = null, CancellationToken cancellation = default)
     {
         var ledger = new RecordingLedger();
         var world = CoreWorld.Custom(
-            Graph([StartNode(), .. nodes], edges), signature, ledger, [new SourceBlock(), new CountBlock(ledger, idempotent)], clock: clock);
+            Graph([StartNode(), .. nodes], edges), signature, ledger, [new SourceBlock(), new CountBlock(ledger, idempotent)], clock: clock, cancellation: cancellation);
         script?.Invoke(world);
         return world;
     }
