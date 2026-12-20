@@ -91,7 +91,7 @@ internal static class CallPrograms
         return new MachineScenario(name, () =>
         {
             var world = scenario.World();
-            return world.World.WithStart(scenario.Begin(world));
+            return world.World.WithStart(scenario.Begin(world) with { UserId = world.Root.OwnerId });
         });
     }
 
@@ -107,9 +107,7 @@ internal static class CallPrograms
 
     public const string ExecutionIdReason = "A callee leaf sees the run's execution id, not the id of a child run, so a block that counts by (execution id, node id) keeps one count across the calls of a callee, and across the root and a call of the root, where 1.x counts from one in every child run.";
 
-    internal sealed record Intended(string Scope, IReadOnlyList<string> Machine, IReadOnlyList<string> OneX, string Name = ExecutionId);
-
-    public static IReadOnlyList<Intended> IntendedOf(string name) => CallDifferences.Of(name);
+    public static IReadOnlyList<MachineIntendedDifference> IntendedOf(string name) => CallDifferences.Of(name);
 
     public static readonly TimeSpan FirstBackoffOfOneSecond = TimeSpan.FromMilliseconds(897);
 

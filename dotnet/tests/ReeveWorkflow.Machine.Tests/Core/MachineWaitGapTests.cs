@@ -92,7 +92,7 @@ public sealed class MachineWaitGapTests
     public async Task On_the_real_engine_a_cancellation_while_a_wake_builds_its_outputs_leaves_the_row_taken_and_the_run_stranded()
     {
         var world = WaitWorlds.Trigger(null, "w");
-        var engine = ParkEngineWorld.Create(world.World.Root, world.World.World.NewBlocks(), world.Clock);
+        var engine = MachineOneXEngine.Create(world.World.Root, world.World.World.NewBlocks(), world.World.World.Tracking);
         var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
         await engine.PumpAsync(started);
         await started;
@@ -111,7 +111,7 @@ public sealed class MachineWaitGapTests
         await pass;
 
         taken.Should().Be(0, "the waker reports the wake as not taken");
-        engine.Suspensions.Rows.Should().ContainSingle().Which.Should().Match<ParkSuspensions.Row>(
+        engine.Suspensions.Rows.Should().ContainSingle().Which.Should().Match<MachineOneXSuspensions.Row>(
             row => row.Status != ReeveWorkflow.Core.Model.WorkflowSuspensionStatus.Suspended && row.TakeCount == 1, "the row stays taken");
         engine.Journal.Opened.Single().Status.Should().Be(ReeveWorkflow.Core.Model.WorkflowExecutionStatus.Running, engine.Describe());
         engine.Journal.DetailsOf(run.Id).SelectMany(segment => segment.Steps).Should().ContainSingle("only the park was recorded; the node never finished");

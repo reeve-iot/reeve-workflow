@@ -15,8 +15,14 @@ public static class MachineDriverRules
     /// <summary>A wait's wake time is earlier than the clock, which only moves forward.</summary>
     public const string WakeInThePast = "machine_driver_wake_in_the_past";
 
-    /// <summary>The 1.x executor waits and no timer is due.</summary>
+    /// <summary>The 1.x executor waits and no timer is due; or the 1.x engine is parked with nothing left to wake it, or has neither finished nor changed a timer for 30 s of real time. A block that waits on its own cancellation token needs the world's <see cref="RecordingLedger"/>, because without one the harness cannot see it hang.</summary>
     public const string OneXStuck = "machine_driver_one_x_stuck";
+
+    /// <summary>More than one block hangs on its own cancellation token at once on the 1.x engine, which the harness can read as the engine parking on one block only.</summary>
+    public const string OneXMoreThanOneHang = "machine_driver_one_x_more_than_one_hang";
+
+    /// <summary>A block of the 1.x engine created a second live timer of the world's clock while one was live, which the harness cannot tell from the first.</summary>
+    public const string OneXSecondWorldTimer = "machine_driver_one_x_second_world_timer";
 
     /// <summary>A leaf waits and no timer is due.</summary>
     public const string LeafStuck = "machine_driver_leaf_stuck";

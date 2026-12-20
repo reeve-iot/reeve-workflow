@@ -37,6 +37,11 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
     /// <summary>Whether the workflow calls itself, which links it as a callee of itself.</summary>
     public bool CallsItself { get; init; }
 
+    internal IReadOnlyList<Guid> AlsoCalls { get; init; } = [];
+
+    internal bool Calls(Guid workflowId) =>
+        (CallsItself && WorkflowId == workflowId) || AlsoCalls.Contains(workflowId) || Callees.ContainsKey(workflowId) || Callees.Values.Any(callee => callee.Calls(workflowId));
+
     /// <summary>The run policy the workflow sets for itself.</summary>
     public MachineCalleeRunPolicy RunPolicy { get; init; } = new(null, null);
 
@@ -100,7 +105,7 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
             }
         }
 
-        return Compile(graph, blocks, signature, options, digest, workflowId, versionId, builder.Build()).WithCallees([.. callees]) with { CallsItself = callsItself };
+        return Compile(graph, blocks, signature, options, digest, workflowId, versionId, builder.Build()).WithCallees([.. callees]) with { CallsItself = callsItself, AlsoCalls = alsoCalls ?? [] };
     }
 
     /// <summary>Compiles <paramref name="graph"/> against <paramref name="blocks"/> and pins it to a verdict.</summary>

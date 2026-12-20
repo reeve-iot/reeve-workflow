@@ -14,7 +14,10 @@ internal enum TimerOrigin
     Other,
     Runner,
     Executor,
+    OneXEngine,
 }
+
+internal sealed record TimerPicture(DateTimeOffset? Earliest, TimerKind? EarliestKind, bool EngineWaitPending, bool BlockWaitPending, int BlockTimersLive);
 
 internal sealed record TrackedTimerInfo(TimerKind Kind, DateTimeOffset? DueAt);
 
@@ -144,9 +147,12 @@ internal static class MachineAwaited
                 $"{what} waited until {parked.At:O} on a delay of the 1.x executor, and the delay was cancelled from another thread before the clock reached it, so the clock moved past the instant the walk went on from. Awaited leaf mode refuses it because the walk's timestamps would depend on thread timing; cancel the run from inside a block, or run this program in pumped mode.");
     }
 
-    public static void RefuseToFireOtherTimers(MachineWorld world, string what, DateTimeOffset target)
+    public static void RefuseToFireOtherTimers(MachineWorld world, string what, DateTimeOffset target) =>
+        RefuseToFireOtherTimers(world.Tracking, what, target);
+
+    public static void RefuseToFireOtherTimers(TrackingTimeProvider tracking, string what, DateTimeOffset target)
     {
-        if (world.Tracking.LiveOtherDueAtOrBefore(target) is { } timer)
+        if (tracking.LiveOtherDueAtOrBefore(target) is { } timer)
         {
             throw new MachineDriverException(
                 MachineDriverRules.AwaitedAdvanceFiresATimer,

@@ -3,9 +3,9 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
-namespace ReeveWorkflow.Machine.Tests.Core;
+namespace ReeveWorkflow.Machine.Testing;
 
-internal sealed class ParkRunState : IWorkflowRunStateStore
+internal sealed class MachineOneXRunState(Func<DateTimeOffset> now) : IWorkflowRunStateStore
 {
     private readonly object gate = new();
 
@@ -45,7 +45,7 @@ internal sealed class ParkRunState : IWorkflowRunStateStore
             {
                 Status = request.ToStatus, CurrentBlockPath = request.CurrentBlockPath, VariablesJson = request.VariablesJson, WaitUntilUtc = request.WaitUntilUtc,
                 WaitForEventKey = request.WaitForEventKey, OwnedByReplicaId = request.OwnedByReplicaId, Version = row.Version + 1,
-                LastTransitionUtc = DateTimeOffset.UtcNow,
+                LastTransitionUtc = now(),
             };
             return Task.FromResult(true);
         }
@@ -63,7 +63,7 @@ internal sealed class ParkRunState : IWorkflowRunStateStore
     }
 }
 
-internal sealed class ParkJournal : IWorkflowRunJournal
+internal sealed class MachineOneXJournal : IWorkflowRunJournal
 {
     private readonly object gate = new();
     private readonly List<WorkflowExecutionLog> opened = [];
@@ -82,6 +82,24 @@ internal sealed class ParkJournal : IWorkflowRunJournal
     {
         lock (gate)
             return details.TryGetValue(executionId, out var found) ? [.. found] : [];
+    }
+
+    public IReadOnlyList<WorkflowExecutionLog> Admitted()
+    {
+        lock (gate)
+            return [.. opened.Where(log => log.Status != WorkflowExecutionStatus.Failed || details.ContainsKey(log.Id))];
+    }
+
+    public IReadOnlyList<MachineOneXAttempt> Attempts()
+    {
+        lock (gate)
+        {
+            return [.. opened.Where(log => log.Status != WorkflowExecutionStatus.Failed || details.ContainsKey(log.Id)).Select((log, index) =>
+            {
+                var saves = details.GetValueOrDefault(log.Id) ?? [];
+                return new MachineOneXAttempt(index + 1, [.. saves.SelectMany(save => save.Steps)], [.. saves.SelectMany(save => save.Log)], null, null);
+            })];
+        }
     }
 
     public Task OpenRunAsync(WorkflowExecutionLog log, CancellationToken cancellationToken)
@@ -127,7 +145,7 @@ internal sealed class ParkJournal : IWorkflowRunJournal
     }
 }
 
-internal sealed class ParkSuspensions(ParkJournal journal, Func<DateTimeOffset> now) : IWorkflowSuspensionStore, IWorkflowSuspensionResumeStore
+internal sealed class MachineOneXSuspensions(MachineOneXJournal journal, Func<DateTimeOffset> now) : IWorkflowSuspensionStore, IWorkflowSuspensionResumeStore
 {
     private readonly object gate = new();
 
@@ -138,6 +156,12 @@ internal sealed class ParkSuspensions(ParkJournal journal, Func<DateTimeOffset> 
     public List<Row> Rows { get; } = [];
 
     public List<ResumeContext> Resolved { get; } = [];
+
+    public IReadOnlyList<Row> Snapshot()
+    {
+        lock (gate)
+            return [.. Rows];
+    }
 
     public Task<WorkflowSuspension> SuspendAsync(SuspendRequest request, CancellationToken cancellationToken)
     {
