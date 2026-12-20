@@ -585,6 +585,31 @@ public class RunImageValuesTests
         refused.Should().Throw<RunImageException>().Which.Should()
             .Match<RunImageException>(e => e.Code == RunImageRules.TermUnresolvable && e.Port == "Ghost");
     }
+    [Theory]
+    [InlineData("""{"triggerId":"not a guid"}""")]
+    [InlineData("""{"triggerId":"cccccccc-3333-3333-3333-333333333333","firedAt":"yesterday","payload":{}}""")]
+    public void A_trigger_envelope_that_does_not_read_is_refused_when_the_trigger_id_is_asked_for(string envelope)
+    {
+        var image = ImageOf(FixedProgram()) with
+        {
+            Trigger = new RunImageTrigger(Json(envelope), new Dictionary<string, string>()),
+        };
+
+        var refused = () => RunImageValues.TriggerIdOf(image);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.ValueUnreadable);
+    }
+
+    [Fact]
+    public void The_trigger_id_is_read_from_the_envelope_without_the_vocabulary_and_a_run_with_no_trigger_has_none()
+    {
+        var id = Guid.Parse("cccccccc-3333-3333-3333-333333333333");
+        var started = RunImageValues.CanonicalizeTrigger(id, new TriggerEnvelope(StartedAt, new Dictionary<string, object?>())).Trigger;
+        var image = ImageOf(FixedProgram());
+
+        RunImageValues.TriggerIdOf(image with { Trigger = started }).Should().Be(id);
+        RunImageValues.TriggerIdOf(image).Should().BeNull();
+    }
 }
 
 internal sealed class HostBoom;

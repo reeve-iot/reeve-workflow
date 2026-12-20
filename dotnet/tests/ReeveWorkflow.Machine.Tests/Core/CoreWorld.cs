@@ -139,8 +139,8 @@ internal sealed class CoreWorld
 
     public MachineRunStart BeginWith(
         IReadOnlyDictionary<string, object?> parameters, Guid? triggerId = null, TriggerEnvelope? envelope = null, int? timeoutSeconds = null,
-        WorkflowRetryPolicy? retry = null) =>
-        new(ExecutionId, UserId, parameters, triggerId, envelope, timeoutSeconds, retry);
+        WorkflowRetryPolicy? retry = null, IReadOnlyList<Guid>? startChain = null) =>
+        new(ExecutionId, UserId, parameters, triggerId, envelope, startChain ?? [], timeoutSeconds, retry);
 
     public static CoreWorld FanInOfSkips()
     {
@@ -158,8 +158,8 @@ internal sealed class CoreWorld
     }
 
     public MachineRunStart Begin(
-        string name = "n", int? timeoutSeconds = null, WorkflowRetryPolicy? retry = null) =>
-        new(ExecutionId, UserId, new Dictionary<string, object?> { ["Name"] = name }, null, null, timeoutSeconds, retry);
+        string name = "n", int? timeoutSeconds = null, WorkflowRetryPolicy? retry = null, IReadOnlyList<Guid>? startChain = null) =>
+        new(ExecutionId, UserId, new Dictionary<string, object?> { ["Name"] = name }, null, null, startChain ?? [], timeoutSeconds, retry);
 
     public static void Configure(WorkflowNodeDefinition node, params (string Key, object Value)[] config)
     {

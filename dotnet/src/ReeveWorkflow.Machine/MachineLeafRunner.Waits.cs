@@ -284,7 +284,7 @@ public sealed partial class MachineLeafRunner
 
         var context = WorkflowBlockContexts.Create(
             scope.Image.ExecutionId, scope.Leaf.Canvas.Callee?.OwnerId ?? scope.Image.UserId, scope.Host.BlockLogger, scope.Services, scope.Sandbox,
-            subCanvasExecutor: null, node, scope.Expressions.For(node, helperValues, scope.Previous), secrets: null, startChain: null);
+            subCanvasExecutor: null, node, scope.Expressions.For(node, helperValues, scope.Previous), secrets: null, startChain: scope.Image.StartChain);
         return WorkflowGraphExecutor.MapResumedOutputs(mapping, outcome, context, node.Shape.BlockTypeId);
     }
 

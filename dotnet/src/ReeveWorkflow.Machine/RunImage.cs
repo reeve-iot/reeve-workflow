@@ -38,6 +38,9 @@ public sealed record RunImage
     /// <summary>The trigger that started the run, or null for a run no trigger started.</summary>
     public RunImageTrigger? Trigger { get; init; }
 
+    /// <summary>The ids of the workflows whose starts led to this run, oldest first, as the host gave them to <see cref="MachineRunStart"/>.</summary>
+    public required IReadOnlyList<Guid> StartChain { get; init; }
+
     public required RunImageClock Clock { get; init; }
 
     /// <summary>The index of the instruction the run is at.</summary>

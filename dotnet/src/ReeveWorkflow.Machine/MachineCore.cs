@@ -23,6 +23,7 @@ public static class MachineCore
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(start);
+        ArgumentNullException.ThrowIfNull(start.StartChain);
         return MachineTransition.Start(program, policy, start, now);
     }
 

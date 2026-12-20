@@ -99,7 +99,7 @@ public sealed class WaitBlock(
         var (call, wait) = Planned(inputs, context, cancellationToken);
         if (plan.Silent.Contains(context.NodeId!))
             return Task.FromResult<WorkflowLeafAnswer>(null!);
-        WorkflowLeafAnswer answer = wait is null ? WorkflowLeafAnswer.Done(RecordingBlock.Default(call)) : WorkflowLeafAnswer.Wait(wait);
+        WorkflowLeafAnswer answer = wait is null ? WorkflowLeafAnswer.Done(RecordingBlock.WithStartChain(RecordingBlock.Default(call), context)) : WorkflowLeafAnswer.Wait(wait);
         return Task.FromResult(answer);
     }
 
@@ -107,7 +107,7 @@ public sealed class WaitBlock(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         var (call, wait) = Planned(inputs, context, cancellationToken);
-        return wait is null ? Task.FromResult(RecordingBlock.Default(call)) : throw Suspension(wait);
+        return wait is null ? Task.FromResult(RecordingBlock.WithStartChain(RecordingBlock.Default(call), context)) : throw Suspension(wait);
     }
 
     private WorkflowSuspendException Suspension(WorkflowWait wait)
@@ -172,6 +172,6 @@ public sealed class WaitBlock(
         if (data == "\"doc\"")
             outputs["Doc"] = JsonDocument.Parse("{\"a\":[1]}").RootElement.Clone();
 
-        return outputs;
+        return RecordingBlock.WithStartChain(outputs, context);
     }
 }

@@ -14,8 +14,8 @@ public abstract record MachineEvent(DateTimeOffset At, int Attempt);
 /// <summary>An attempt began, at <paramref name="At"/>. <paramref name="NotBefore"/> is the time it might begin at, when it follows a failed attempt.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunStarted(
-    DateTimeOffset At, int Attempt, Guid ExecutionId, Guid WorkflowId, Guid VersionId, DateTimeOffset StartedAt,
-    DateTimeOffset? Deadline, DateTimeOffset? NotBefore) : MachineEvent(At, Attempt);
+    DateTimeOffset At, int Attempt, Guid ExecutionId, Guid WorkflowId, Guid VersionId, Guid? TriggerId, IReadOnlyList<Guid> StartChain,
+    DateTimeOffset StartedAt, DateTimeOffset? Deadline, DateTimeOffset? NotBefore) : MachineEvent(At, Attempt);
 
 /// <summary>A leaf started; <paramref name="Recovered"/> when its run was resumed and the leaf ran again.</summary>
 [Experimental("RWMACHINE001")]

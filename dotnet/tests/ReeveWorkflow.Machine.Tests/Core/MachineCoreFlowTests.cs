@@ -34,7 +34,7 @@ public sealed class MachineCoreFlowTests
         step.Image.Pending.Should().BeOfType<RunImageNotPending>();
         step.Image.Ending.Should().BeNull();
         step.Events.Should().ContainSingle().Which.Should().Be(
-            new RunStarted(Start, 1, ExecutionId, world.Compiled.WorkflowId, world.Program.Versions[0].VersionId, Start, Start.AddSeconds(100), null));
+            new RunStarted(Start, 1, ExecutionId, world.Compiled.WorkflowId, world.Program.Versions[0].VersionId, null, [], Start, Start.AddSeconds(100), null));
         MachineCore.Decide(world.Program, world.Policy, step.Image, Start)
             .Should().Be(new InvokeLeaf(MachineNodePath.Of("a"), ScriptBlock.Id, TimeSpan.FromSeconds(30), 0, false));
     }

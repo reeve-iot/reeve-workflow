@@ -224,7 +224,7 @@ public sealed class MachineAttemptBackoffTests
         var begun = AttemptSteps.Begin(world.Program, world.Policy, failed.Image);
         begun.Image.Clock.Deadline.Should().Be(begins.AddSeconds(10));
         begun.Events.OfType<RunStarted>().Should().ContainSingle().Which.Should().Be(
-            new RunStarted(begins, 2, begun.Image.ExecutionId, begun.Image.WorkflowId, begun.Image.RootVersionId, begun.Image.Clock.StartedAt, begins.AddSeconds(10), begins));
+            new RunStarted(begins, 2, begun.Image.ExecutionId, begun.Image.WorkflowId, begun.Image.RootVersionId, null, [], begun.Image.Clock.StartedAt, begins.AddSeconds(10), begins));
     }
 
     [Fact]

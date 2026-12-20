@@ -42,12 +42,23 @@ public sealed class RecordingBlock(
         };
     }
 
+    /// <summary>The outputs with the start chain of <paramref name="context"/> appended to <c>Out</c> as <c>@</c> and the chain's ids, when the context carries a chain that is not empty. A block of the harness uses it so that the chain a leaf saw
+    /// is part of the run's values; a context with no chain, as 1.x builds, leaves the outputs as they are.</summary>
+    public static IReadOnlyDictionary<string, object?> WithStartChain(IReadOnlyDictionary<string, object?> outputs, WorkflowBlockContext context)
+    {
+        ArgumentNullException.ThrowIfNull(outputs);
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.StartChain is not { Count: > 0 } chain || outputs.GetValueOrDefault("Out") is not string text)
+            return outputs;
+        return new Dictionary<string, object?>(outputs) { ["Out"] = $"{text}@{string.Join(",", chain)}" };
+    }
+
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         var node = context.NodeId!;
         var call = ledger.Record(node, context.ExecutionId, inputs, cancellationToken);
         ledger.Entered(node).Release();
-        return ledger.Behaviours.TryGetValue(node, out var behaviour) ? await behaviour(call).ConfigureAwait(false) : Default(call);
+        return ledger.Behaviours.TryGetValue(node, out var behaviour) ? await behaviour(call).ConfigureAwait(false) : WithStartChain(Default(call), context);
     }
 }

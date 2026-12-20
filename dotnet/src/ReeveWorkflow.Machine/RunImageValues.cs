@@ -88,6 +88,23 @@ public static class RunImageValues
         }
     }
 
+    /// <summary>The id of the trigger that started the run, or null for a run no trigger started or one the trigger had no id for.</summary>
+    /// <exception cref="RunImageException">The trigger envelope does not read (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
+    internal static Guid? TriggerIdOf(RunImage image)
+    {
+        if (image.Trigger is not { } trigger)
+            return null;
+        try
+        {
+            return PersistedValueCodec.ReadTriggerEnvelope(trigger.Envelope.GetRawText(), _ => null).TriggerId;
+        }
+        catch (Exception ex) when (ex is PersistedPayloadException or JsonException)
+        {
+            throw new RunImageException(RunImageRules.ValueUnreadable,
+                "The run image's trigger envelope has no readable trigger id. Discard the image.", ex);
+        }
+    }
+
     /// <summary>Checks that <paramref name="image"/> was written for <paramref name="program"/>.</summary>
     /// <exception cref="RunImageException">The fingerprints differ (<see cref="RunImageRules.ProgramMismatch"/>).</exception>
     public static void Verify(RunImage image, MachineProgram program)
