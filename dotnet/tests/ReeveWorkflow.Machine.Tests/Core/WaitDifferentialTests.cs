@@ -86,6 +86,8 @@ public sealed class WaitDifferentialTests
             new(TimeoutArrivesWithTheDelivery, MachineDifferenceFacet.Steps, "1.x resolves a trigger that arrives with the timeout as timed out and keeps the payload; the machine reads it as timed out without it.", 
                 ["""b|script|Succeeded||-|{"In":"w(timed_out)"}|{"Extra":"x","Out":"b(w(timed_out))"}"""],
                 ["""b|script|Succeeded||-|{"In":"w(timed_out:\u0022payload\u0022)"}|{"Extra":"x","Out":"b(w(timed_out:\u0022payload\u0022))"}"""], "b"),
+            new(TimeoutArrivesWithTheDelivery, MachineDifferenceFacet.Outcome, "The node's output reaches the run's outputs, so the same difference shows there.",
+                ["""succeeded:{"Result":"b(w(timed_out))"}"""], ["""succeeded:{"Result":"b(w(timed_out:\u0022payload\u0022))"}"""]),
         ],
         "a contract until" =>
         [
@@ -168,7 +170,7 @@ public sealed class WaitDifferentialTests
         var report = await MachineHarness.DifferentialAsync(ScenarioOf(name), intended);
 
         report.OneXParks.Should().BePositive("a parked row of 1.x was resolved and compared");
-        report.AppliedDifferences.Should().BeEquivalentTo(intended.Select(difference => difference.Name).Distinct());
+        report.AppliedDifferences.Distinct().Should().BeEquivalentTo(intended.Select(difference => difference.Name).Distinct());
     }
 
     public static MachineScenario ScenarioOf(string name)

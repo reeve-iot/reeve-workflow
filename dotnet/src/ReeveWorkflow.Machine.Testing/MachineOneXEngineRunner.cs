@@ -190,15 +190,22 @@ internal static class MachineOneXEngineRunner
         }
 
         var admitted = engine.Journal.Admitted();
-        var root = admitted.Where(log => log.WorkflowId == world.Compiled.WorkflowId).ToList();
-        for (var index = 0; index < root.Count; index++)
+        var root = new List<WorkflowExecutionLog>();
+        var calls = new List<WorkflowExecutionLog>();
+        foreach (var log in admitted)
         {
-            if (root[index].AttemptNumber != index + 1)
+            var ofTheRoot = log.WorkflowId == world.Compiled.WorkflowId;
+            if (root.Count == 0 || (ofTheRoot && log.AttemptNumber == root.Count + 1))
+                root.Add(log);
+            else if (ofTheRoot && log.AttemptNumber != 1)
+            {
                 throw new ArgumentException(
-                    $"A call to the root workflow was admitted, so its runs cannot be told from the root's attempts. Remove the call to the root workflow {world.Compiled.WorkflowId} from the scenario.", nameof(world));
+                    $"A run of the root workflow {world.Compiled.WorkflowId} was admitted as attempt {log.AttemptNumber} when attempt {root.Count + 1} was next, so it cannot be told from an attempt of the root. Remove the retry of the called root workflow from the scenario.", nameof(world));
+            }
+            else
+                calls.Add(log);
         }
 
-        var calls = admitted.Where(log => log.WorkflowId != world.Compiled.WorkflowId).ToList();
         var rows = engine.Suspensions.Snapshot();
         var resumed = root.Count > 0 && rows.Any(row => row.ExecutionLogId == root[^1].Id);
         return new MachineOneXEngineRun(engine, outputs, failure, root, calls, resumed);

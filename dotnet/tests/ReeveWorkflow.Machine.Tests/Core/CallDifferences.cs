@@ -10,9 +10,10 @@ internal static class CallDifferences
 
     private static IEnumerable<MachineIntendedDifference> Entries(Intended scope)
     {
-        if (scope.Scope == "outcome")
+        if (scope.Scope is "outcome" or "message")
         {
-            yield return new MachineIntendedDifference(scope.Name, MachineDifferenceFacet.Outcome, scope.Name, scope.Machine, scope.OneX);
+            var facet = scope.Scope == "outcome" ? MachineDifferenceFacet.Outcome : MachineDifferenceFacet.Message;
+            yield return new MachineIntendedDifference(scope.Name, facet, scope.Name, scope.Machine, scope.OneX);
             yield break;
         }
 
@@ -60,6 +61,7 @@ internal static class CallDifferences
         "call: a Rethrow in a callee reaches the Catch of the caller" =>
         [
             new("outcome", ["completed:{\"Caught\":true,\"Msg\":\"from the callee\",\"V\":\"ff#1\"}"], ["failed:block-failed|*|from the callee"], Rethrow),
+            new("message", ["<none>"], ["from the callee"], Rethrow),
             new("root", ["step cc|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"cc#1\"}", "step ff|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"ff#1\"}", "step tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"from the callee\",\"v\":\"ff#1\"}"], [], Rethrow),
         ],
         "call: the call node times out and is retried" =>
@@ -71,6 +73,7 @@ internal static class CallDifferences
         "call: the call node times out while the run is inside a Try of the callee" =>
         [
             new("outcome", ["completed:{\"Result\":\"f2#1\"}"], ["failed:block-failed|call|TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)"], AroundTry),
+            new("message", ["<none>"], ["TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)"], AroundTry),
             new("root", ["step call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"f2#1\"}", "log call|Warning|Retrying block 'Run Sub-Workflow' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:04'."], ["step call|SubWorkflow|Failed|TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)|{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)\",\"nodeId\":\"call\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|-", "log call|Error|Block 'Run Sub-Workflow' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)"], AroundTry),
             new("call 0", [], ["step tc2|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)\",\"nodeId\":\"tc2\",\"policy\":\"FailWorkflow\",\"type\":\"AggregateException\"}|-|-", "log tc2|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (A task was canceled.) (The operation was canceled.) (The operation was canceled.)"], AroundTry),
             new("call 1", ["step t2|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"t2#2\"}", "step f2|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f2#1\"}", "step tc2|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f2#1\"}"], [], AroundTry),

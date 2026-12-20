@@ -202,7 +202,7 @@ public sealed class MachineHarnessEnginePathTests
     [Fact]
     public async Task A_delivery_whose_key_the_parked_wait_does_not_have_is_refused()
     {
-        var scenario = Waiting("a wrong key", () => TriggerWait(), [new MachineDelivery(T.AddMinutes(1), "other")]);
+        var scenario = Waiting("a wrong key", () => TriggerWait(TimeSpan.FromMinutes(5)), [new MachineDelivery(T.AddMinutes(1), "other")]);
 
         var refused = await Record.ExceptionAsync(() => MachineHarness.DifferentialAsync(scenario));
 
