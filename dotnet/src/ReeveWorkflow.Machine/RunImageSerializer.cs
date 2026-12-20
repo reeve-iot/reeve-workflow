@@ -35,6 +35,7 @@ public static class RunImageSerializer
     /// <exception cref="RunImageException">The image is not in this format (<see cref="RunImageRules.FormatUnknown"/>).</exception>
     /// <exception cref="RunImageException">The image names a live value, a skipped node, a leaf state or a pinned version twice
     /// (<see cref="RunImageRules.EntryRepeated"/>), holds a null entry or a malformed node path.</exception>
+    /// <exception cref="RunImageException">The trigger envelope does not read (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
     public static SerializedRunImage Serialize(RunImage image)
     {
         ArgumentNullException.ThrowIfNull(image);
@@ -48,6 +49,7 @@ public static class RunImageSerializer
     /// <summary>Reads an image from UTF-8 JSON.</summary>
     /// <exception cref="RunImageException">The bytes are not JSON, the format tag is missing or unknown, or the image does not read
     /// (<see cref="RunImageRules.FormatUnknown"/>), or it names an entry twice (<see cref="RunImageRules.EntryRepeated"/>).</exception>
+    /// <exception cref="RunImageException">The trigger envelope does not read (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
     public static RunImage Deserialize(ReadOnlySpan<byte> utf8Json)
     {
         JsonDocument document;

@@ -100,7 +100,7 @@ public static class RunImageValues
         catch (Exception ex) when (ex is PersistedPayloadException or JsonException)
         {
             throw new RunImageException(RunImageRules.ValueUnreadable,
-                "The run image's trigger envelope has no readable trigger id. Discard the image.", ex);
+                "The run image's trigger envelope does not read. Discard the image.", ex);
         }
     }
 

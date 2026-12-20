@@ -388,18 +388,18 @@ public class RunImageSerializerTests
     public void An_image_with_no_start_chain_or_a_note_with_no_ids_or_an_unreadable_trigger_id_is_refused_when_it_is_written()
     {
         var image = ImageOf(FixedProgram());
-        var bad = new[]
+        var bad = new (RunImage Image, string Code)[]
         {
-            image with { StartChain = null! },
-            image with { Noted = [new RunImageNote(null, null!, RunImageNoteRule.RetryCountIgnored, "block", 1)] },
-            image with { Noted = [new RunImageNote(null, "node", RunImageNoteRule.RetryCountIgnored, null!, 1)] },
-            image with { Trigger = new RunImageTrigger(Json("""{"triggerId":"not a guid"}"""), new Dictionary<string, string>()) },
+            (image with { StartChain = null! }, RunImageRules.FormatUnknown),
+            (image with { Noted = [new RunImageNote(null, null!, RunImageNoteRule.RetryCountIgnored, "block", 1)] }, RunImageRules.FormatUnknown),
+            (image with { Noted = [new RunImageNote(null, "node", RunImageNoteRule.RetryCountIgnored, null!, 1)] }, RunImageRules.FormatUnknown),
+            (image with { Trigger = new RunImageTrigger(Json("""{"triggerId":"not a guid"}"""), new Dictionary<string, string>()) }, RunImageRules.ValueUnreadable),
         };
 
-        foreach (var broken in bad)
+        foreach (var (broken, code) in bad)
         {
             var refused = () => RunImageSerializer.Serialize(broken);
-            refused.Should().Throw<RunImageException>();
+            refused.Should().Throw<RunImageException>().Which.Code.Should().Be(code);
         }
     }
 
