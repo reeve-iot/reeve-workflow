@@ -1,0 +1,246 @@
+# The machine core
+
+`ReeveWorkflow.Machine` runs a compiled workflow as data. It lowers the workflow to a flat list of instructions and
+describes a run by a plain-JSON image that holds everything the run is. A step function takes the program, the image
+and the time and answers what to do next; applying an input to the image gives the next image and the events. The
+package is not wired into the 1.x executor, and every public type of it is marked `[Experimental("RWMACHINE001")]`.
+A project that uses it suppresses `RWMACHINE001` in the files that do. What a host has to provide to run it is in
+[machine-drivers.md](machine-drivers.md), and how to prove a program shape in
+[machine-testing.md](machine-testing.md).
+
+## The model
+
+- A **program** (`MachineProgram`) is an immutable list of instructions with a liveness table for each instruction,
+  the versions it was built from and a fingerprint over them.
+- A **run image** (`RunImage`) is the whole state of a run between two instructions: identity, program fingerprint,
+  parameters, trigger envelope, clock, instruction pointer, frames, handlers, live values, skipped nodes, the pending
+  start or wait and the per-leaf retry state. It holds no resolved leaf inputs.
+- `MachineCore.Start`, `Decide` and `Apply` are pure functions. They do no I/O, read no clock and keep no state; the
+  time is an argument. `Decide` answers an action and `Apply` takes an input and returns a `MachineStep`: the new
+  image and the events it produced.
+- A **driver** is whatever loops Decide, runs the leaf the action names, and applies the answer. The machine says
+  what to do; it never waits, persists or owns a run.
+
+## The instruction set
+
+The instructions are internal, and the list is described here rather than named:
+
+- a **leaf** runs one block, and an **evaluation leaf** binds the inputs of a container or call node and runs nothing;
+- a **jump** and a **conditional jump** move the instruction pointer;
+- a **branch enter** and **branch exit** open and close the arm of an `IfElse` or `IfPresent`;
+- a **loop enter** and **loop next** run a `WhileLoop`, `ForLoop` or `IterateOver` body, with a loop frame in the image
+  that holds the index, the running value of a `ForLoop` and the outputs collected so far;
+- a **region enter** and **region exit** wrap a container, a call or a leaf's retry with the node's error policy,
+  retry and timeout, and a region frame holds the start, the deadline, the retry attempt and the backoff;
+- a **try enter** and **try exit** open and close the parts of a `TryCatch` (try, catch and finally), with a handler
+  table in the program and the active handlers in the image;
+- a **call** and a **return** run another workflow: the call pushes a call frame (`RunImageCallFrame`) and the callee's
+  single return pops it;
+- an **end** builds the run's outputs.
+
+Each node is addressed by a **node path** (`MachineNodePath`): the node's id, with the sub-canvas it sits in when it is
+inside a container or a callee. **Liveness** says, for every instruction, which values the run state holds before and
+after it, so an image keeps only values that a later instruction reads. The **fingerprint** covers the program's
+versions (workflow, version, definition digest and dependency hash), its instructions and bindings, and its liveness. An
+image written for one program is refused by another (`run_image_program_mismatch`).
+
+## Regions and Try
+
+A container node becomes an evaluation leaf, a region carrying the node's error policy, retry and timeout, the control
+instructions of its kind and its bodies. A region that is retried restarts its body; its deadline is in the image. A
+container that repeats an ancestor's id, or nests more than ten deep, fails its region when its body is entered.
+
+A `TryCatch` node is lowered to its three parts. The image holds the active handlers, with the six fields the error
+Catch reads and how Catch ended, which is what Finally concludes from. A failure that leaves a node under `FailWorkflow`
+goes to the nearest enclosing handler or region. A handler is dropped when a region around it restarts. A Rethrow that
+reaches a Try is caught by that TryCatch's Catch, and its Finally runs. A run deadline or a cancel inside Try ends the
+run without Catch or Finally.
+
+## Linking and its refusals
+
+`MachineLinker` builds a program. `LinkStartAsync` links a run that starts and returns the `MachineLinkedStart` that
+`MachineCore.Start` takes; `LinkResumeAsync` links a run that is resumed, from the versions of the run's manifest, and
+returns a program that cannot start a run. Each distinct callee is lowered once. A SubWorkflow node is a region around a
+call instruction, and every callee ends in one return. At start the linker applies the start refusals of the core to the
+linked program, then asks the host's `ILinkGate` once per distinct callee, last. A resume asks no gate.
+
+| Code | Refused |
+|---|---|
+| `machine-container-not-lowered` | A node with sub-canvases that is not an `IfElse`, `IfPresent`, `WhileLoop`, `ForLoop`, `IterateOver` or `TryCatch`. |
+| `machine-subworkflow-not-linked` | A node that calls another workflow, where the program was lowered without linking. |
+| `machine-read-of-unwritten-value` | A node reads an output of a node that no earlier instruction writes. |
+| `machine-value-not-fingerprintable` | A configuration value has no JSON form. |
+| `machine-container-shape-unexpected` | A lowered container's block type declares other sub-canvases than the machine lowers. |
+| `machine-node-id-reserved` | A node id starts with the character reserved for the inputs of a container. |
+| `machine-try-layout-malformed` | The try instructions do not form handlers. |
+| `machine-call-layout-malformed` | The call instructions do not form calls. |
+| `subworkflow-callee-run-policy` | A callee sets its own execution timeout or run retry; refused at start. |
+| `machine-link-gate-refused` | The `ILinkGate` refused a callee. |
+| `machine-link-gate-unanswered` | The gate answered nothing for a callee. |
+| `machine-link-callee-unavailable` | A callee is not available, or its declared outputs differ from the ports its call node was compiled against. |
+
+A lowering refusal is a `MachineLoweringException`, and a link refusal a `MachineLinkException`; both carry the code.
+
+## The run image
+
+`RunImageSerializer` writes an image deterministically as JSON tagged `reeve.run-image/1` and reports its size in bytes;
+the machine sets no cap. A value in the image is the canonical form of the 1.x persisted-value codec, so a value in
+memory equals the one a resumed run reads. The reader refuses an unknown or repeated member, a null list entry and a
+repeated entry.
+
+| Code | Refused |
+|---|---|
+| `output_not_canonical` | A leaf's output has no canonical JSON form; the node fails under its policy. |
+| `run_image_constant_not_canonical` | A parameter or the trigger envelope has no canonical JSON form. |
+| `run_image_program_mismatch` | The image's fingerprint is not the program's. |
+| `run_image_format_unknown` | The bytes are not JSON, the format tag is missing or unknown, or the image does not read. |
+| `run_image_live_value_unknown` | A live value names a node that is not a leaf of the program, or an output the node does not write. |
+| `run_image_value_unreadable` | A stored value does not read as a value of its port term. |
+| `run_image_parameter_unknown` | A parameter is not one the program's input node declares. |
+| `run_image_term_unresolvable` | A payload key of the stored trigger has no term, or its spelling does not resolve. |
+| `run_image_entry_repeated` | A live value, a skipped node, a leaf state or a pinned version appears twice. |
+| `run_image_ip_outside_program` | The instruction pointer is outside the program. |
+
+## Decide and Apply
+
+`Decide(program, policy, image, now)` answers one of five actions:
+
+- `InvokeLeaf`: run this node's block, with its timeout, retry attempt and whether this is a recovery;
+- `Wait`: nothing runs until `WakeAt` (a retry backoff, the start of a run attempt, or a leaf's own wait);
+- `ResumeLeaf`: a leaf that waits is due, because its time came, its timeout came or a recheck is due;
+- `Advance`: an input that the image and the time already determine, such as a timeout, the run deadline, or the refusal
+  to replay a leaf that is not idempotent, which the driver passes to `Apply`;
+- `Finished`: the run's outcome, which is `Completed` with outputs, `Failed`, `Cancelled` or `TimedOut`.
+
+`Apply(program, policy, image, input, now)` takes one input: `LeafStarted`, `LeafCompleted`, `LeafFailed`,
+`LeafTimedOut`, `LeafWaits`, `Woken`, `WaitTimedOut`, `WaitRechecked`, `WakeFailed`, `RegionDeadlineReached`,
+`RegionRestarted`, `RunRestarted`, `RunDeadlineReached` or `Cancel`. It returns the new image and the events: `RunStarted`,
+`NodeStarted`, `NodeLogged`, `NodeWaiting`, `NodeWoke`, `CallEntered`, `NodeFinished` and `RunFinished`, which carry what
+`WorkflowExecutionStep` and `WorkflowExecutionLogEntry` record.
+
+The image is **settled at rest**: after `Start` and after every `Apply`, it rests on a leaf that can run, on a wait, or on
+the run's end, so a driver can persist it at any point. The core applies the four node error policies, node retry with
+a doubling backoff and no jitter that waits as data, the node timeout, the absolute run deadline and the run retry policy
+with the 1.x backoff. It refuses to replay a started leaf whose block is not idempotent
+(`block_not_idempotent_during_recovery`). Inputs, events and the outcome are plain data; outputs are canonical JSON
+that `RunImageValues.ReadRunOutputs` reads back as typed values.
+
+## The leaf runner
+
+`MachineLeafRunner` runs one leaf. It binds the inputs from the image and the program through the binding the 1.x walk
+uses, builds the block's context, runs the block, enforces the node timeout on its `TimeProvider`, canonicalizes the
+outputs and maps a failure to its 1.x code.
+
+- **Cancellation.** A cancellation raised anywhere in one leaf's run while the caller has not cancelled, in the block,
+  a helper read, a namespace lookup or the sandbox, is a retryable failure under the node's error policy. The caller
+  cancelling is rethrown, and the driver ends the run as cancelled.
+- **`PolicyFor`.** `PolicyFor(program)` builds the `MachineBlockPolicy` from the host's block registry: for each block
+  its idempotence, whether it is a durable sleep, whether it is a standard container or call, and whether it waits by
+  contract (`MachineBlockFacts`). `Decide` and `Apply` read nothing else from the host.
+- **One clock.** The runner requires a `TimeProvider` in its options and stamps wake instants with it. The driver
+  applies them with its own clock, which must be the same one (`machine_wake_asked_outside_the_wait`).
+- **Driver defects are thrown before the leaf runs.** A node that is no leaf of the program is
+  `machine_context_not_a_leaf`, and an image of another program is `run_image_program_mismatch`. Neither is answered as
+  a failed leaf.
+
+## The pending-leaf rule
+
+A leaf that has started is recorded in the image (`Pending` is started) before its block runs. If the process stops
+there, the resumed run finds a started leaf. If the block is idempotent, the leaf starts again and its `NodeStarted`
+is marked recovered. If it is not, the run ends `Failed` with `block_not_idempotent_during_recovery` and the leaf does
+not run again.
+
+## Waits as data
+
+A block whose plugin implements `IWorkflowLeafWaits` answers with a result or a request to wait. There are four kinds
+of wait spec in the image (`RunImageWaiting` holds the node, the spec, the start, the next check and the masked inputs
+the step will record):
+
+- a **trigger** wait names keys and an optional timeout; with a check it is a predicate wait;
+- an **until** wait names a time and a duration, the 1.x sleep kind;
+- a **recheck** wait names an interval, a check, keys and an optional timeout, where no interval means the interval the
+  host gives the runner;
+- a **sleep** is a block the host lists as a durable sleep, lowered to a wait with the outputs 1.x computes when it parks.
+
+A wait's timeout and a recheck's `NextCheck` are judged at the instant the wake call began (`AskedAt`), not at the
+instant the driver applies it. A recheck is asked again an interval after the last check began, at once when that has
+passed, as 1.x passes run at a fixed rate. `Since` is when the wait began; a wake asked before it is refused
+(`machine_wake_asked_outside_the_wait`).
+
+A wake takes one of four forms: `Woken`, `WaitTimedOut`, `WaitRechecked` (the check was false) or `WakeFailed`.
+`MachineLeafRunner.ResumeAsync` answers a time, a timeout or a recheck that is due, and `DeliverAsync` a delivery by
+key. Both build the wake's outputs through the block's `IWorkflowResumedOutputs` and evaluate a template or predicate
+check as the waker does. Nothing but the caller's token bounds that call.
+
+- **Deadlines.** While a leaf waits no deadline is enforced. At the wake, the run deadline and every open region's
+  deadline start again at the instant the core applies the answer.
+- **`WakeFailed`.** A wake whose outputs cannot be built is built once. The restart point carries the fault, and every
+  attempt of the resumed segment applies it again under the node's error policy, without running the block and without
+  parking it again.
+- **Run retry.** A run retry after a wake restarts from that wake with a fresh attempt budget.
+
+## Intended differences from the 1.x executor
+
+The differential harness names each of these; the entry says what each side shows.
+
+| Name | The machine differs from 1.x in that |
+|---|---|
+| `call-link-time-callee-state` | A callee's state is read at link time, so safe mode, a deleted or unpublished callee and import warnings no longer stop a later call. |
+| `call-host-argument-validator` | The host's argument validator is not bounded by the call's timeout and runs once per call execution, not once per retry. |
+| `call-debug-lines` | The callee's two forced Debug lines are not written. |
+| `call-execution-id` | A callee leaf sees the run's execution id, so a block that counts by execution id and node keeps one count across calls. |
+| `call-block-not-found-at-start` | A callee block type that is not registered refuses the start where 1.x fails the call when it runs. |
+| `container-around-a-try-fails-with-its-own-timeout` | A container around a Try fails with its own timeout and is retried. |
+| `nested-rethrow-reaches-the-outer-catch` | A Rethrow reaching a Try is caught by that TryCatch's Catch and its Finally runs; 1.x ends the run there. |
+| `contract-until-records-the-node-once` | A contract `Until` records the woken node once; 1.x records it a second time with `{"DurationMs":null}` and a log line. |
+| `timeout-ignores-the-delivery-that-arrives-with-it` | A delivery that arrives at the instant of the timeout is read as timed out without its payload. |
+| `cancelled-resume-read-fails-the-node` | A cancellation that is not the run's own, raised while a wake's outputs are built, fails the node under its policy. |
+| `callee-replay-records-the-callee-step` | A callee replayed after a wake records its step. |
+| `failure-after-caller-cancel-records-no-step` | A failure after the caller cancelled records no step and no error log for the leaf and the containers it escapes. |
+| `parked-run-refused-after-program-change` | A parked run whose program changed (a block's shape, a callee's owner, the lowering) is refused with `run_image_program_mismatch` where 1.x resumes it. |
+| `cancel-while-waiting-leaves-no-step` | A cancel while a leaf waits leaves no step for it. |
+| `wait-deadlines-restart-at-the-wake` | A call gets its deadline again at the wake where 1.x leaves none after a park. |
+| `segment-attempts-numbered-run-wide` | Attempts are numbered across the run, not within a resumed segment. |
+| `unreadable-resume-value-fails-the-run` | A resume value that does not read fails the run. |
+| `sleep-outputs-checked-at-the-park` | A sleep's outputs are checked when it parks. |
+| `suspend-config-invalid` | A trigger wait with no key, or a timeout that is not positive, is refused. |
+
+The failure texts, limits and note of a node's error policy, the walk's texts and the TryCatch verdict are shared with
+`ReeveWorkflow.Core`, which the 1.x walk and blocks call too.
+
+## The `MachineRules` codes
+
+A step refusal is a `MachineStepException`; its code is one of these.
+
+| Code | Refused |
+|---|---|
+| `machine_instruction_not_executable` | The instruction pointer is on an instruction the machine does not execute. |
+| `machine_image_not_settled` | The image rests on the end instruction or on a skipped leaf. |
+| `machine_image_pending_mismatch` | The node an input or the pending state names is not the leaf the instruction pointer is at. |
+| `machine_input_not_expected` | The input does not fit the image's pending state. |
+| `machine_leaf_not_due` | A leaf was started before its backoff or its attempt's start time. |
+| `machine_timeout_not_due` | A leaf was reported timed out before its deadline. |
+| `machine_deadline_not_due` | The run was reported past its deadline before it. |
+| `machine_attempt_not_due` | The run's next attempt was begun before its backoff was over. |
+| `machine_restart_fault_invalid` | A restart point holds a fault the machine does not write. |
+| `machine_wait_not_due` | A wait was reported timed out before its timeout. |
+| `machine_recovery_not_idempotent` | A leaf started before its run was resumed is not idempotent, so it cannot start again. |
+| `machine_resilience_not_applicable` | A node's timeout or retry delay is longer than a day or cannot be applied; refused when the run starts. |
+| `machine_block_not_registered` | A block type the program runs is not registered. |
+| `machine_block_suspends` | A block asked to suspend the run with the 1.x suspend exception and does not implement the leaf wait contract. |
+| `machine_container_factory_not_standard` | A container's factory is not the one of the standard blocks. |
+| `machine_call_factory_not_standard` | A call node's block is not the standard SubWorkflow block or derived from it. |
+| `machine_secret_input_not_maskable` | A container or call node runs a block that declares an input of secret values. |
+| `machine_call_vocabulary_missing` | A program that calls another workflow was given to a runner built without the host's compilation options. |
+| `machine_image_frame_mismatch` | The frames of the image are not the containers the instruction pointer is inside. |
+| `machine_image_handler_mismatch` | The image's active handlers are not the TryCatch nodes around the instruction pointer. |
+| `machine_region_deadline_not_due` | A region was reported past its deadline before it. |
+| `machine_region_not_due` | A region was restarted before its retry backoff was over, or when it is not in backoff. |
+| `machine_wait_already_timed_out` | The wait has already timed out, so a later wake is refused. |
+| `machine_wake_asked_outside_the_wait` | An answer to a wait says its call began before the wait began or after the instant the core applies it. |
+| `machine_wait_spec_invalid` | A wait the leaf asked for is not canonical: a blank or repeated key, a timeout or interval that is not positive. |
+| `machine_block_cannot_wait` | A leaf asked to wait and its block is neither a durable sleep nor a block with the leaf wait contract. |
+| `machine_wait_block_changed` | The block a run waits at lost the leaf wait contract or its place among the durable sleeps. |
+| `machine_wake_key_unknown` | A delivery names a key the wait does not wait for. |
+| `machine_context_not_a_leaf` | A leaf runner was asked to run a node that is not a leaf of the program. |
+| `machine_wake_lookup_failed` | A host lookup failed while the outputs of a wake that is already answered were prepared. |
