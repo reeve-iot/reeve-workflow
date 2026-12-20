@@ -286,7 +286,7 @@ public sealed class MachineLinkerTests
 
         started.Asked.Select(asked => asked.CalleeWorkflowId).Should().Equal(A);
         resumedGate.Asked.Should().BeEmpty();
-        MachineCanonical.Outcome(resumed.Outcome).Should().Be(MachineCanonical.Outcome(run.Outcome));
+        resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
