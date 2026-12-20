@@ -164,7 +164,7 @@ public sealed class MachineAttemptBackoffTests
     private const string FailedAfterTheCancelLog = "b|Error|Block 'Script' failed with error (FailWorkflow policy): thrown after the cancel";
 
     [Fact]
-    public async Task A_caller_cancel_while_a_leaf_runs_and_the_block_then_throws_ends_the_run_cancelled_as_1x_does_and_records_no_failed_step_where_1x_records_one()
+    public async Task A_caller_cancel_while_a_leaf_runs_and_the_block_then_throws_a_failure_its_policy_leaves_to_the_run_ends_the_run_cancelled_as_1x_does_and_records_no_failed_step_where_1x_records_one()
     {
         using var oneXCaller = new CancellationTokenSource();
         var seen = ThrowingAfterTheCancel(oneXCaller);

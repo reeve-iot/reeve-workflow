@@ -73,9 +73,10 @@ public sealed record LeafStarted(MachineNodePath Node) : MachineInput;
 [Experimental("RWMACHINE001")]
 public sealed record LeafCompleted(RunImageCanonicalValues Outputs, IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
 
-/// <summary>The leaf failed. <paramref name="AnswersTimeout"/> says the failure answers the resume of a wait that ran out, the only answer a wait that has run out still takes.</summary>
+/// <summary>The leaf failed. <paramref name="AnswersTimeout"/> says the failure answers the resume of a wait that ran out, the only answer a wait that has run out still takes.
+/// <paramref name="AskedAt"/> is, for the wake of a wait, the instant the call that built it began, at which the wait's own timeout is judged; null judges it when the core applies the failure. A leaf that does not wait takes none.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, object?>? ObservedInputs = null, bool AnswersTimeout = false) : MachineInput;
+public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, object?>? ObservedInputs = null, bool AnswersTimeout = false, DateTimeOffset? AskedAt = null) : MachineInput;
 
 /// <summary>The leaf did not finish within the timeout it was given. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
 [Experimental("RWMACHINE001")]
@@ -96,17 +97,19 @@ public enum MachineWakeCause
     Timeout,
 }
 
-/// <summary>The wait the leaf asked for is over, and the leaf's outputs are canonical.</summary>
+/// <summary>The wait the leaf asked for is over, and the leaf's outputs are canonical. <paramref name="AskedAt"/> is the instant the call that built the wake began, at which the wait's own timeout is judged,
+/// as the 1.x waker decides a wake from the time it read before the outputs were built; null judges it when the core applies the wake. It may not be before the wait began or after the core applies it.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record Woken(RunImageCanonicalValues Outputs, MachineWakeCause Cause) : MachineInput;
+public sealed record Woken(RunImageCanonicalValues Outputs, MachineWakeCause Cause, DateTimeOffset? AskedAt = null) : MachineInput;
 
 /// <summary>The wait ran past its timeout; the leaf's outputs for a timed-out wait are canonical. A wait that times out is not a failure.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record WaitTimedOut(RunImageCanonicalValues Outputs) : MachineInput;
 
-/// <summary>A recheck wait was asked again and did not hold yet.</summary>
+/// <summary>A recheck wait was asked again and did not hold yet. <paramref name="AskedAt"/> is the instant the check began, at which the wait's own timeout is judged; null judges it when the core applies the answer.
+/// It may not be before the wait began or after the core applies it.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record WaitRechecked : MachineInput;
+public sealed record WaitRechecked(DateTimeOffset? AskedAt = null) : MachineInput;
 
 /// <summary>The deadline of the region of the container at <paramref name="Node"/> has come.</summary>
 [Experimental("RWMACHINE001")]

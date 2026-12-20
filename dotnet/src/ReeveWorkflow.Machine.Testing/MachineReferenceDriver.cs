@@ -248,9 +248,15 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                             result = new Cancel();
                         }
 
-                        if (token.IsCancellationRequested && result is LeafFailed or LeafTimedOut)
+                        var answered = world.Clock.GetUtcNow();
+                        var applied = core.Apply(process.Program, process.Policy, Image, result, answered);
+                        if (token.IsCancellationRequested && (result is LeafTimedOut || result is LeafFailed && EndsOrRestartsTheRun(applied.Image)))
+                        {
                             result = new Cancel();
-                        Persist(result, core.Apply(process.Program, process.Policy, Image, result, world.Clock.GetUtcNow()));
+                            applied = core.Apply(process.Program, process.Policy, Image, result, answered);
+                        }
+
+                        Persist(result, applied);
                         break;
                     case var unknown:
                         throw new MachineDriverException(
@@ -280,6 +286,9 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
             core = coreFactory();
             Image = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(step.Image).Utf8Json);
         }
+
+        private static bool EndsOrRestartsTheRun(RunImage image) =>
+            image.Pending is RunImageRestarting || image.Ending is { Kind: not RunImageEndingKind.Completed };
 
         private async Task<MachineInput?> RunWakeAsync(string what, Func<Task<MachineInput?>> start, CancellationToken token)
         {

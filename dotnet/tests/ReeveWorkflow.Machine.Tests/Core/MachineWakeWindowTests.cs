@@ -26,7 +26,16 @@ public sealed class MachineWakeWindowTests
         public ValueTask<IReadOnlyDictionary<HelperPath, object?>> ReadAsync(IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
             ValueTask.FromResult(Read(cancellationToken));
 
-        public static IReadOnlyDictionary<HelperPath, object?> Value() => new Dictionary<HelperPath, object?> { [new HelperPath(["k"])] = "hv" };
+        public static IReadOnlyDictionary<HelperPath, object?> Value(string value = "hv") => new Dictionary<HelperPath, object?> { [new HelperPath(["k"])] = value };
+
+        public static Func<CancellationToken, IReadOnlyDictionary<HelperPath, object?>> SlowFrom(FakeTimeProvider clock, DateTimeOffset from, string before = "hv", string after = "hv") => token =>
+        {
+            if (clock.GetUtcNow() < from)
+                return Value(before);
+            clock.Advance(ReadTakes);
+            token.ThrowIfCancellationRequested();
+            return Value(after);
+        };
 
         public static Func<CancellationToken, IReadOnlyDictionary<HelperPath, object?>> Slow(FakeTimeProvider clock) => token =>
         {
@@ -61,6 +70,32 @@ public sealed class MachineWakeWindowTests
         var started = MachineCore.Apply(world.Program, world.Policy, atWait, new LeafStarted(wait), T).Image;
         return MachineCore.Apply(world.Program, world.Policy, started, new LeafWaits(spec), T).Image;
     }
+
+    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(30);
+
+    private static WaitWorld TimedOutAt30(Action<WaitPlan> plan, Func<FakeTimeProvider, Func<CancellationToken, IReadOnlyDictionary<HelperPath, object?>>> read)
+    {
+        var clock = new FakeTimeProvider(T);
+        var helpers = new Helpers { Read = read(clock) };
+        return WaitWorlds.Chain(
+            ["a", "w", "b"], id => id == "w", (waits, _) => plan(waits),
+            node =>
+            {
+                if (node.Id == "w")
+                    CoreWorld.Configure(node, ("Condition", "expr:${helper.k} == \"hv\""));
+            },
+            clock: clock, helpers: helpers);
+    }
+
+    private static async Task<RunImage> ParkedWithoutDeadlinesAsync(WaitWorld world, RunImageWaitSpec spec)
+    {
+        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var (atWait, wait) = await MachineFaultedWakeTests.ToTheWaitIn(world, image, T, "w");
+        var started = MachineCore.Apply(world.Program, world.Policy, atWait, new LeafStarted(wait), T).Image;
+        return MachineCore.Apply(world.Program, world.Policy, started, new LeafWaits(spec), T).Image;
+    }
+
+    private static RunImageWaitRecheck RecheckTimedOutAt30 => new(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], WaitTimeout);
 
     private static void TheWindowsStartAt(WaitWorld world, RunImage woken, DateTimeOffset applied)
     {
@@ -132,5 +167,102 @@ public sealed class MachineWakeWindowTests
         restarting.Ip.Should().Be(restarting.Restart!.Ip).And.NotBe(0);
         MachineCore.Decide(world.Program, world.Policy, begun.Image, AttemptSteps.NotBeforeOf(restarting)).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(c);
         cancelled.Ending!.Kind.Should().Be(RunImageEndingKind.Cancelled);
+    }
+
+    [Fact]
+    public async Task A_delivery_before_the_wait_times_out_whose_outputs_are_built_past_it_wakes_the_run_as_1x_does()
+    {
+        var delivered = T.AddSeconds(25);
+        WaitWorld Create() => TimedOutAt30(plan => plan.Trigger("w", ["k"], WaitTimeout), clock => Helpers.SlowFrom(clock, delivered));
+        var machineWorld = Create();
+        var driven = await new MachineReferenceDriver(
+            machineWorld.World.World.WithStart(machineWorld.World.Begin()).WithDeliveries([new MachineDelivery(delivered, "k")])).RunAsync();
+        var oneXWorld = Create();
+        var engine = ParkEngineWorld.Create(
+            oneXWorld.World.Root, oneXWorld.World.World.NewBlocks(), oneXWorld.Clock,
+            helpers: oneXWorld.World.World.NewHelpers(), compilation: oneXWorld.World.World.Compiled.Compilation);
+        var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
+        await engine.PumpAsync(started);
+        await started;
+        oneXWorld.Clock.Advance(delivered - T);
+        var waking = engine.WakeAsync(new ReeveWorkflow.Core.Hosting.WorkflowSuspensionWake
+        {
+            ExecutionLogId = engine.Journal.Opened.Single().Id, Reason = ReeveWorkflow.Core.Hosting.WorkflowSuspensionWakeReasons.Trigger,
+        });
+        await engine.PumpAsync(waking);
+        await waking;
+        var runs = new WaitRuns(driven, engine, machineWorld);
+
+        var machine = WaitDifferential.MachineLines(runs);
+        var oneX = WaitDifferential.OneXLines(runs);
+        runs.Machine.Events.OfType<NodeWoke>().Should().ContainSingle().Which.Should().Match<NodeWoke>(
+            woke => woke.Cause == MachineWakeCause.Trigger && woke.At == delivered + ReadTakes && woke.At > T + WaitTimeout);
+        runs.Machine.Outcome.Should().BeOfType<Completed>();
+        runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, runs.OneX.Describe());
+        machine.Steps.Should().Equal(oneX.Steps);
+        machine.Log.Should().Equal(oneX.Log);
+    }
+
+    [Fact]
+    public async Task A_recheck_asked_before_the_wait_times_out_that_holds_after_it_wakes_the_run()
+    {
+        var asked = T.AddSeconds(20);
+        var world = TimedOutAt30(plan => plan.Recheck("w", TimeSpan.FromSeconds(10), timeout: WaitTimeout), clock => Helpers.SlowFrom(clock, asked, before: "no"));
+        var waiting = await ParkedWithoutDeadlinesAsync(world, RecheckTimedOutAt30);
+        world.Clock.Advance(asked - T);
+
+        var answer = await world.World.Runner.ResumeAsync(world.Program, waiting, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
+        var applied = world.Clock.GetUtcNow();
+        var woken = MachineCore.Apply(world.Program, world.Policy, waiting, answer!, applied).Image;
+
+        answer.Should().BeOfType<Woken>().Which.Should().Match<Woken>(wake => wake.Cause == MachineWakeCause.Poll && wake.AskedAt == asked);
+        applied.Should().BeAfter(T + WaitTimeout);
+        woken.Pending.Should().NotBeOfType<RunImageWaiting>();
+        MachineCore.Decide(world.Program, world.Policy, woken, applied).Should().BeOfType<InvokeLeaf>().Which.Node.NodeId.Should().Be("b");
+    }
+
+    [Fact]
+    public async Task A_recheck_asked_before_the_wait_times_out_that_does_not_hold_is_taken_and_the_timeout_is_due_after_it()
+    {
+        var asked = T.AddSeconds(20);
+        var world = TimedOutAt30(plan => plan.Recheck("w", TimeSpan.FromSeconds(10), timeout: WaitTimeout), clock => Helpers.SlowFrom(clock, asked, before: "no", after: "no"));
+        var waiting = await ParkedWithoutDeadlinesAsync(world, RecheckTimedOutAt30);
+        world.Clock.Advance(asked - T);
+
+        var answer = await world.World.Runner.ResumeAsync(world.Program, waiting, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
+        var applied = world.Clock.GetUtcNow();
+        var rechecked = MachineCore.Apply(world.Program, world.Policy, waiting, answer!, applied).Image;
+
+        answer.Should().Be(new WaitRechecked(asked));
+        applied.Should().BeAfter(T + WaitTimeout);
+        rechecked.Pending.Should().BeOfType<RunImageWaiting>();
+        MachineCore.Decide(world.Program, world.Policy, rechecked, applied).Should().BeOfType<ResumeLeaf>().Which.Due.Should().Be(MachineDue.TimedOut);
+    }
+
+    [Fact]
+    public async Task An_answer_asked_after_the_wait_timed_out_is_refused_and_one_asked_outside_the_wait_is_refused_by_name()
+    {
+        var world = TimedOutAt30(plan => plan.Recheck("w", TimeSpan.FromSeconds(10), timeout: WaitTimeout), clock => _ => Helpers.Value("no"));
+        var waiting = await ParkedWithoutDeadlinesAsync(world, RecheckTimedOutAt30);
+        var applied = T.AddSeconds(40);
+
+        var late = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T + WaitTimeout), applied);
+        var beforeThePark = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T.AddSeconds(-1)), applied);
+        var afterTheApply = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(applied.AddTicks(1)), applied);
+        var onALeafThatDoesNotWait = () => MachineCore.Apply(world.Program, world.Policy, AtTheFirstLeaf(world),
+            new LeafFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), AskedAt: T), T);
+
+        late.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitAlreadyTimedOut);
+        beforeThePark.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
+        afterTheApply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
+        onALeafThatDoesNotWait.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
+        MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T.AddSeconds(29)), applied).Image.Pending.Should().BeOfType<RunImageWaiting>();
+    }
+
+    private static RunImage AtTheFirstLeaf(WaitWorld world)
+    {
+        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var invoke = MachineCore.Decide(world.Program, world.Policy, image, T).Should().BeOfType<InvokeLeaf>().Subject;
+        return MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(invoke.Node), T).Image;
     }
 }

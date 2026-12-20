@@ -126,6 +126,8 @@ internal sealed partial class MachineTransition
                     break;
                 }
 
+                if (failed.AskedAt is not null)
+                    throw new MachineStepException(MachineRules.WakeAskedOutsideTheWait, $"The leaf '{leaf.Node}' does not wait, and its failure says when a wake was asked. Apply the failure without it.");
                 RequireStarted(leaf);
                 Fail(leaf, failed.Error, failed.ObservedInputs);
                 break;
@@ -143,8 +145,8 @@ internal sealed partial class MachineTransition
             case WaitTimedOut timedOut:
                 WaitTimeOut(leaf, timedOut);
                 break;
-            case WaitRechecked:
-                WaitRecheck();
+            case WaitRechecked rechecked:
+                WaitRecheck(rechecked);
                 break;
             default:
                 throw NotExpected(input);

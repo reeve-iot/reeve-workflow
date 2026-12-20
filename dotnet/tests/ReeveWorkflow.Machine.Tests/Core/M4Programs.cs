@@ -212,9 +212,28 @@ internal static class M4Programs
             var clock = new FakeTimeProvider(Start);
             return Chain(["a"], node => Configure(node, ("Other", "expr:${helper.k}")), helpers: new MachineCoreReviewTests.Helpers(clock, TimeSpan.Zero), clock: clock);
         });
+        foreach (var policy in new[] { NodeErrorPolicy.ContinueWithDefault, NodeErrorPolicy.EmitError, NodeErrorPolicy.Skip })
+        {
+            var caught = policy;
+            table[$"a caller cancel and then a failure {caught} catches, at the last node"] = Plain(() => CancelledThenFailing(["a", "b"], caught));
+            table[$"a caller cancel and then a failure {caught} catches, with a node after it"] = Plain(() => CancelledThenFailing(["a", "b", "c"], caught));
+        }
+
         LibraryPrograms.AddTo(table);
         ContainerPrograms.AddTo(table);
         TryPrograms.AddTo(table);
         return table;
+    }
+
+    internal static CoreWorld CancelledThenFailing(string[] nodes, NodeErrorPolicy policy)
+    {
+        var cancelling = new CancellationTokenSource();
+        var world = Chain(nodes, Node("b", policy), cancellation: cancelling.Token);
+        world.State.Behaviours["b"] = _ =>
+        {
+            cancelling.Cancel();
+            throw new InvalidOperationException("thrown after the cancel");
+        };
+        return world;
     }
 }

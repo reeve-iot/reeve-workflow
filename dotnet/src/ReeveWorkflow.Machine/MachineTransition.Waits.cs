@@ -42,7 +42,7 @@ internal sealed partial class MachineTransition
     {
         if (Image.Pending is not RunImageWaiting waiting)
             throw NotExpected(woken);
-        RefuseLate(leaf, waiting);
+        RefuseLate(leaf, waiting, woken.AskedAt);
         switch (woken.Cause, waiting.Spec)
         {
             case (MachineWakeCause.Trigger, RunImageWaitTrigger { Check: null }):
@@ -71,11 +71,22 @@ internal sealed partial class MachineTransition
         Woke(leaf, waiting, woken.Outputs, woken.Cause);
     }
 
-    private void RefuseLate(MachineLeaf leaf, RunImageWaiting waiting)
+    private void RefuseLate(MachineLeaf leaf, RunImageWaiting waiting, DateTimeOffset? askedAt)
     {
-        if (TimeoutDue(waiting))
+        var asked = AskedWithin(waiting, askedAt);
+        if (TimeoutDue(waiting, asked))
             throw new MachineStepException(MachineRules.WaitAlreadyTimedOut,
-                $"The wait at '{leaf.Node}' ran out at {waiting.Since + RunImageWaitRules.TimeoutOf(waiting.Spec)!.Value:O}, so an answer at {now:O} is too late. Apply its timeout.");
+                $"The wait at '{leaf.Node}' ran out at {waiting.Since + RunImageWaitRules.TimeoutOf(waiting.Spec)!.Value:O}, so an answer asked at {asked:O} is too late. Apply its timeout.");
+    }
+
+    private DateTimeOffset AskedWithin(RunImageWaiting waiting, DateTimeOffset? askedAt)
+    {
+        if (askedAt is not { } asked)
+            return now;
+        if (asked < waiting.Since || asked > now)
+            throw new MachineStepException(MachineRules.WakeAskedOutsideTheWait,
+                $"The answer to the wait that began at {waiting.Since:O} says it was asked at {asked:O}, and the core applies it at {now:O}. Pass the instant the call that built it began.");
+        return asked;
     }
 
     private void WaitTimeOut(MachineLeaf leaf, WaitTimedOut timedOut)
@@ -102,9 +113,12 @@ internal sealed partial class MachineTransition
             throw new MachineStepException(MachineRules.InputNotExpected,
                 $"The wake of '{leaf.Node}' failed with an error the node would retry or that escapes its policy while the run may retry, which a wake's fault never is. Apply what the leaf runner answers.");
         if (failed.AnswersTimeout)
+        {
+            AskedWithin(waiting, failed.AskedAt);
             RequireTimeoutDue(waiting, failed);
+        }
         else
-            RefuseLate(leaf, waiting);
+            RefuseLate(leaf, waiting, failed.AskedAt);
         EndWait(waiting);
         var observed = failed.ObservedInputs ?? ObservedOf(waiting.ObservedJson);
         if (RestartsAtWake(waiting) && RunImageWaitRules.IsReplayedFault(failed.Error))
@@ -113,12 +127,13 @@ internal sealed partial class MachineTransition
         Fail(leaf, failed.Error, observed);
     }
 
-    private void WaitRecheck()
+    private void WaitRecheck(WaitRechecked rechecked)
     {
         if (Image.Pending is not RunImageWaiting { Spec: RunImageWaitRecheck recheck } waiting)
-            throw NotExpected(new WaitRechecked());
-        if (TimeoutDue(waiting))
-            throw new MachineStepException(MachineRules.WaitAlreadyTimedOut, $"The wait ran out, so it is not asked again at {now:O}. Apply its timeout.");
+            throw NotExpected(rechecked);
+        var asked = AskedWithin(waiting, rechecked.AskedAt);
+        if (TimeoutDue(waiting, asked))
+            throw new MachineStepException(MachineRules.WaitAlreadyTimedOut, $"The wait ran out, so a check asked at {asked:O} is too late. Apply its timeout.");
         if (waiting.NextCheck is not { } next || now < next)
             throw NotDue(waiting);
         Image = Image with { Pending = waiting with { NextCheck = now + recheck.Interval } };
@@ -138,8 +153,8 @@ internal sealed partial class MachineTransition
             Image = MachineWaitDeadlines.Rebase(program, policy, Image, now) with { Noted = [] };
     }
 
-    private bool TimeoutDue(RunImageWaiting waiting) =>
-        RunImageWaitRules.TimeoutOf(waiting.Spec) is { } timeout && now >= waiting.Since + timeout;
+    private static bool TimeoutDue(RunImageWaiting waiting, DateTimeOffset at) =>
+        RunImageWaitRules.TimeoutOf(waiting.Spec) is { } timeout && at >= waiting.Since + timeout;
 
     private static MachineStepException NotDue(RunImageWaiting waiting) => new(MachineRules.WaitNotDue,
         $"The wait that began at {waiting.Since:O} is not due yet.");

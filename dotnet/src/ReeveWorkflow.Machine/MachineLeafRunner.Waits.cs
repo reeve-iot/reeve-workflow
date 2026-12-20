@@ -75,13 +75,13 @@ public sealed partial class MachineLeafRunner
 
     private static List<string> SortedKeys(IEnumerable<string> keys) => [.. keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
-    /// <summary>Answers the input to apply for a wait that is due.</summary>
+    /// <summary>Answers the input to apply for a wait that is due. A wake, a recheck and a failure carry the instant the call began as <c>AskedAt</c>.</summary>
     /// <exception cref="MachineStepException">The run is not waiting, waits on a durable sleep (which the core completes itself), the block is no longer what the wait says, or <paramref name="due"/> is <see cref="MachineDue.TimedOut"/> for a wait that has no timeout or whose timeout has not come.</exception>
     public Task<MachineInput?> ResumeAsync(
         MachineProgram program, RunImage image, MachineDue due, IServiceProvider services, CancellationToken cancellationToken) =>
         ResumeCoreAsync(program, image, due, null, services, cancellationToken);
 
-    /// <summary>Answers the input to apply for a delivery to a waiting leaf, or null when the wait stays as it is.</summary>
+    /// <summary>Answers the input to apply for a delivery to a waiting leaf, or null when the wait stays as it is. A wake and a failure carry the instant the call began as <c>AskedAt</c>.</summary>
     /// <exception cref="MachineStepException">The run is not waiting, waits on a durable sleep, the delivery names a key the wait does not wait for, or the block is no longer what the wait says.</exception>
     public Task<MachineInput?> DeliverAsync(
         MachineProgram program, RunImage image, MachineWakeDelivery delivery, IServiceProvider services, CancellationToken cancellationToken)
@@ -131,7 +131,7 @@ public sealed partial class MachineLeafRunner
         {
             if (ex is MachineLeafContextException { Code: MachineLeafContextRules.BlockNotRegistered })
                 throw new MachineStepException(MachineRules.WaitBlockChanged, $"The run waits at '{nodePath}', and no block is registered under '{leaf.BlockTypeId}' any more.", ex);
-            return LookupFailed(waiting, delivery, due, nodePath, ex);
+            return AskedAt(LookupFailed(waiting, delivery, due, nodePath, ex), started, due);
         }
 
         var plugin = scope.Factory.Create();
@@ -143,8 +143,16 @@ public sealed partial class MachineLeafRunner
                 $"The run waits at '{nodePath}' on a predicate, and block '{leaf.BlockTypeId}' no longer implements IWorkflowResumedOutputs.");
 
         var answer = await WakeAsync(program, image, waiting, scope, plugin, due, delivery, cancellationToken).ConfigureAwait(false);
-        return due == MachineDue.TimedOut && answer is LeafFailed failed ? failed with { AnswersTimeout = true } : answer;
+        return AskedAt(answer, started, due);
     }
+
+    private static MachineInput? AskedAt(MachineInput? answer, DateTimeOffset started, MachineDue? due) => answer switch
+    {
+        Woken woken => woken with { AskedAt = started },
+        WaitRechecked rechecked => rechecked with { AskedAt = started },
+        LeafFailed failed => failed with { AskedAt = started, AnswersTimeout = due == MachineDue.TimedOut },
+        _ => answer,
+    };
 
     private static MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, MachineDue? due, MachineNodePath node, Exception ex)
     {

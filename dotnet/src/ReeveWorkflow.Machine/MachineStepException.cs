@@ -72,6 +72,9 @@ public static class MachineRules
     /// <summary>The wait has already timed out, so a wake that arrives after it is refused; the timeout is applied instead.</summary>
     public const string WaitAlreadyTimedOut = "machine_wait_already_timed_out";
 
+    /// <summary>An answer to a wait says the call that built it began before the wait began or after the instant the core applies it, or a leaf that does not wait carries such an instant.</summary>
+    public const string WakeAskedOutsideTheWait = "machine_wake_asked_outside_the_wait";
+
     /// <summary>A wait the leaf asked for is not canonical: a blank or repeated key, a timeout or interval that is not positive, host data that is not canonical JSON.</summary>
     public const string WaitSpecInvalid = "machine_wait_spec_invalid";
 
