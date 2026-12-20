@@ -178,9 +178,11 @@ public sealed class MachineWakeWindowTests
         var driven = await new MachineReferenceDriver(
             machineWorld.World.World.WithStart(machineWorld.World.Begin()).WithDeliveries([new MachineDelivery(delivered, "k")])).RunAsync();
         var oneXWorld = Create();
+        var oneXHelpers = oneXWorld.World.World.NewHelpers();
         var engine = ParkEngineWorld.Create(
-            oneXWorld.World.Root, oneXWorld.World.World.NewBlocks(), oneXWorld.Clock,
-            helpers: oneXWorld.World.World.NewHelpers(), compilation: oneXWorld.World.World.Compiled.Compilation);
+            oneXWorld.World.Root, oneXWorld.World.World.NewBlocks(), oneXWorld.Clock, helpers: oneXHelpers,
+            compilation: new CompilationOptions { HelperResolver = oneXHelpers }.WithHelperChecks(
+                new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") }));
         var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
         await engine.PumpAsync(started);
         await started;
