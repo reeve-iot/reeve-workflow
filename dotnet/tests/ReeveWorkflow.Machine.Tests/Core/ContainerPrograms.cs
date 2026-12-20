@@ -343,6 +343,9 @@ internal static class ContainerPrograms
         table["container: a caller cancel and then a body failure the container's ContinueWithDefault takes"] = Run(() =>
             CancelledInTheBody(Config(("To", 2)), Policy(NodeErrorPolicy.ContinueWithDefault, """{"Iterations":7}""")));
 
+        table["container: a caller cancel and then a body failure in a container with retryEnabled"] = Run(() =>
+            CancelledInTheBody(Config(("To", 2), ("retryEnabled", true), ("retryCount", 1), ("retryBackoffSeconds", 0)), null));
+
         table["container: a container input that cannot be evaluated"] = Run(() => Of(
             [Node("src2", "src"),
              Box("f", "ForLoop", Config(("To", "expr:${previous.src2.Whole} / (${previous.src2.Whole} - 7)")), Body(Quiet("c")), Policy(NodeErrorPolicy.EmitError)),
