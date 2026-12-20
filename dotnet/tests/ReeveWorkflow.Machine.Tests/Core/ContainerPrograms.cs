@@ -16,6 +16,24 @@ internal static class ContainerPrograms
 
     public const string CancelsItself = "container: a body block that cancels itself under a retried container";
 
+    public const string CancelledEscaping = "container: a caller cancel and then a body failure that a retry-enabled container does not retry and that escapes it";
+
+    public const string FailureAfterCallerCancel = "failure-after-caller-cancel-records-no-step";
+
+    public const string FailureAfterCallerCancelReason = "When the caller cancels while a leaf runs and the block then throws an error that is not a cancellation and that no policy on the way takes, so it would end or restart the run, both end the run cancelled with the same attempt count; 1.x first records a Failed step and an error log for the leaf and the containers the failure escapes, the machine records none of them.";
+
+    public static IReadOnlyList<MachineIntendedDifference> CancelledEscapingDifferences() =>
+    [
+        new(FailureAfterCallerCancel, MachineDifferenceFacet.Steps, FailureAfterCallerCancelReason, [],
+            ["""attempt 1: c|count|Failed|thrown after the cancel|{"blockTypeId":"count","caughtBy":null,"message":"thrown after the cancel","nodeId":"c","policy":"FailWorkflow","type":"InvalidOperationException"}|-|-"""], "c"),
+        new(FailureAfterCallerCancel, MachineDifferenceFacet.Steps, FailureAfterCallerCancelReason, [],
+            ["""attempt 1: f|ForLoop|Failed|thrown after the cancel|{"blockTypeId":"ForLoop","caughtBy":null,"message":"thrown after the cancel","nodeId":"f","policy":"FailWorkflow","type":"WorkflowNodeExecutionException"}|{"To":2}|-"""], "f"),
+        new(FailureAfterCallerCancel, MachineDifferenceFacet.Log, FailureAfterCallerCancelReason, [],
+            ["attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): thrown after the cancel"], "c"),
+        new(FailureAfterCallerCancel, MachineDifferenceFacet.Log, FailureAfterCallerCancelReason, [],
+            ["attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): thrown after the cancel"], "f"),
+    ];
+
     public static IReadOnlyList<MachineIntendedDifference> CancelDifferences() =>
     [
         new(M4Programs.CancelName, MachineDifferenceFacet.Outcome, M4Programs.CancelReason,
@@ -343,7 +361,7 @@ internal static class ContainerPrograms
         table["container: a caller cancel and then a body failure the container's ContinueWithDefault takes"] = Run(() =>
             CancelledInTheBody(Config(("To", 2)), Policy(NodeErrorPolicy.ContinueWithDefault, """{"Iterations":7}""")));
 
-        table["container: a caller cancel and then a body failure in a container with retryEnabled"] = Run(() =>
+        table[CancelledEscaping] = Run(() =>
             CancelledInTheBody(Config(("To", 2), ("retryEnabled", true), ("retryCount", 1), ("retryBackoffSeconds", 0)), null));
 
         table["container: a container input that cannot be evaluated"] = Run(() => Of(

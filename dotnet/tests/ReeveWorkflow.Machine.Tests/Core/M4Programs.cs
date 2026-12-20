@@ -43,6 +43,7 @@ internal static class M4Programs
         ],
         ContainerPrograms.CancelsItself => ContainerPrograms.CancelDifferences(),
         ContainerPrograms.CancelsItselfWithoutRetry => ContainerPrograms.CancelWithoutRetryDifferences(),
+        ContainerPrograms.CancelledEscaping => ContainerPrograms.CancelledEscapingDifferences(),
         _ => TryPrograms.Intended(name),
     };
 

@@ -156,7 +156,7 @@ public sealed class MachineAttemptBackoffTests
         world.State.CallsOf("c").Should().Be(0);
     }
 
-    private const string FailureAfterCallerCancel = "failure-after-caller-cancel-records-no-step";
+    private const string FailureAfterCallerCancel = ContainerPrograms.FailureAfterCallerCancel;
 
     private const string FailedAfterTheCancelStep =
         """b|script|Failed|thrown after the cancel|{"blockTypeId":"script","caughtBy":null,"message":"thrown after the cancel","nodeId":"b","policy":"FailWorkflow","type":"InvalidOperationException"}|{"In":"a(n)"}|-""";
