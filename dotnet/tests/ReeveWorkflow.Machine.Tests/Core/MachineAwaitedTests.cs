@@ -1131,8 +1131,8 @@ public sealed class MachineAwaitedTests
     {
         public bool Accepted { get; private set; }
 
-        public MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
-            MachineCoreAdapter.Instance.Start(program, policy, start, now);
+        public MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
+            MachineCoreAdapter.Instance.Start(linked, policy, start, now);
 
         public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
             MachineCoreAdapter.Instance.Decide(program, policy, image, now);
@@ -1151,8 +1151,8 @@ public sealed class MachineAwaitedTests
 
     private sealed class ReleasesBeforeFinishing(ManualResetEventSlim released, ManualResetEventSlim created) : IMachineCore
     {
-        public MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
-            MachineCoreAdapter.Instance.Start(program, policy, start, now);
+        public MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
+            MachineCoreAdapter.Instance.Start(linked, policy, start, now);
 
         public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now)
         {
@@ -1172,8 +1172,8 @@ public sealed class MachineAwaitedTests
 
     private sealed class ReleasesAfter(string node, ManualResetEventSlim released, ManualResetEventSlim created) : IMachineCore
     {
-        public MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
-            MachineCoreAdapter.Instance.Start(program, policy, start, now);
+        public MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
+            MachineCoreAdapter.Instance.Start(linked, policy, start, now);
 
         public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
             MachineCoreAdapter.Instance.Decide(program, policy, image, now);

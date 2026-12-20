@@ -49,7 +49,7 @@ public sealed class MachineCoreReviewTests
 
     private static (CoreWorld World, RunImage Image, InvokeLeaf Invoke) Ready(CoreWorld world, int? timeoutSeconds = null)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: timeoutSeconds), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(timeoutSeconds: timeoutSeconds), Start).Image;
         var invoke = (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(invoke.Node), Start).Image;
         return (world, image, invoke);
@@ -67,7 +67,7 @@ public sealed class MachineCoreReviewTests
     {
         var oneX = await MachineOneXRunner.RunAsync(MachineCoreDrivenTests.FanIn().World);
         var world = MachineCoreDrivenTests.FanIn();
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
         foreach (var node in new[] { "a", "b" })
         {
@@ -87,7 +87,7 @@ public sealed class MachineCoreReviewTests
     public void The_skipped_set_is_the_sorted_union_of_what_each_skip_adds()
     {
         var world = MachineCoreDrivenTests.FanIn();
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(A), Start).Image;
 
@@ -311,7 +311,7 @@ public sealed class MachineCoreReviewTests
 
         a.Node.Should().Be(A);
         Keys(afterA).Should().BeEquivalentTo(["a.Out"]);
-        Keys(MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image).Should().BeEmpty();
+        Keys(MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image).Should().BeEmpty();
     }
 
     [Fact]

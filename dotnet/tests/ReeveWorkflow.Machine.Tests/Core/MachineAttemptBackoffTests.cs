@@ -34,7 +34,7 @@ public sealed class MachineAttemptBackoffTests
 
     private static async Task<MachineStep> FailedFirstAttemptAsync(WaitWorld world, int? timeoutSeconds = null)
     {
-        var begun = MachineCore.Start(world.Program, world.Policy, world.World.Begin(timeoutSeconds: timeoutSeconds, retry: LongBackoff), T);
+        var begun = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(timeoutSeconds: timeoutSeconds, retry: LongBackoff), T);
         var image = begun.Image;
         var invoke = MachineCore.Decide(world.Program, world.Policy, image, T).Should().BeOfType<InvokeLeaf>().Subject;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(A), T).Image;
@@ -51,7 +51,7 @@ public sealed class MachineAttemptBackoffTests
     {
         var world = Failing();
         var retry = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1000, BackoffStrategy = strategy };
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: retry), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: retry), T).Image;
         image = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
         var invoke = MachineCore.Decide(world.Program, world.Policy, image, T).Should().BeOfType<InvokeLeaf>().Subject;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(A), T).Image;
@@ -101,7 +101,7 @@ public sealed class MachineAttemptBackoffTests
     public async Task A_cancel_during_the_backoff_after_a_faulted_wake_ends_the_resumed_segment_cancelled_as_the_real_engine_does()
     {
         var machineWorld = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow);
-        var image = MachineCore.Start(machineWorld.Program, machineWorld.Policy, machineWorld.World.Begin(timeoutSeconds: 600, retry: LongBackoff), T).Image;
+        var image = MachineCore.Start(machineWorld.Linked, machineWorld.Policy, machineWorld.World.Begin(timeoutSeconds: 600, retry: LongBackoff), T).Image;
         image = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image, new LeafStarted(A), T).Image;
         image = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image,
             new LeafCompleted(RunImageValues.Canonicalize(machineWorld.Program, A, new Dictionary<string, object?> { ["Out"] = "a(n)" }).Json, null), T).Image;
@@ -268,7 +268,7 @@ public sealed class MachineAttemptBackoffTests
         var world = new WaitWorld(CoreWorld.Custom(
             Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
             Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, plan, clock)], clock: clock), plan, clock);
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(timeoutSeconds: 600, retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1000 }), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(timeoutSeconds: 600, retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1000 }), T).Image;
         var (waiting, wait) = await MachineFaultedWakeTests.ToTheWaitIn(world, image, T, "w");
         waiting = MachineCore.Apply(world.Program, world.Policy, waiting, new LeafStarted(wait), T).Image;
         waiting = MachineCore.Apply(world.Program, world.Policy, waiting, new LeafWaits(new RunImageWaitTrigger(["k"], null, null), null), T).Image;

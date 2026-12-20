@@ -10,6 +10,8 @@ internal sealed record WaitWorld(CoreWorld World, WaitPlan Plan, FakeTimeProvide
 {
     public MachineProgram Program => World.Program;
 
+    public MachineLinkedStart Linked => World.Linked;
+
     public MachineBlockPolicy Policy => World.Policy;
 
     public RecordingLedger State => World.State;

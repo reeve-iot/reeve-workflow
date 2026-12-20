@@ -42,7 +42,7 @@ public sealed class MachineFaultedWakeTests
 
     private static RunImage WaitingAt(WaitWorld world, WorkflowRetryPolicy retry, int? timeoutSeconds = null)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(timeoutSeconds: timeoutSeconds, retry: retry), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(timeoutSeconds: timeoutSeconds, retry: retry), T).Image;
         image = Apply(world, image, new LeafStarted(A), T);
         image = Apply(world, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "a(n)" }).Json, null), T);
         image = Apply(world, image, new LeafStarted(W), T);
@@ -230,7 +230,7 @@ public sealed class MachineFaultedWakeTests
         var world = new WaitWorld(CoreWorld.Custom(
             Graph([StartNode(), wait, loop, Output()], [Edge("e0", "start", "w", ("Name", "In")), Edge("e1", "w", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
             Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, plan, clock)], clock: clock), plan, clock);
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 5000 }), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 5000 }), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(Keys, null), T);
         image = Apply(world, image, new WakeFailed(Fault(), Woke, null), Woke);
@@ -253,11 +253,11 @@ public sealed class MachineFaultedWakeTests
     public void A_failure_that_answers_the_timeout_is_refused_before_the_timeout_and_on_a_wait_without_one()
     {
         var timed = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(30)));
-        var image = MachineCore.Start(timed.Program, timed.Policy, timed.World.Begin(), T).Image;
+        var image = MachineCore.Start(timed.Linked, timed.Policy, timed.World.Begin(), T).Image;
         image = Apply(timed, image, new LeafStarted(W), T);
         image = Apply(timed, image, new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(30)), null), T);
         var untimed = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"]));
-        var open = MachineCore.Start(untimed.Program, untimed.Policy, untimed.World.Begin(), T).Image;
+        var open = MachineCore.Start(untimed.Linked, untimed.Policy, untimed.World.Begin(), T).Image;
         open = Apply(untimed, open, new LeafStarted(W), T);
         open = Apply(untimed, open, new LeafWaits(Keys, null), T);
 
@@ -272,7 +272,7 @@ public sealed class MachineFaultedWakeTests
     public void A_failure_a_wake_never_answers_with_is_refused_on_a_waiting_leaf()
     {
         var world = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"]));
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(Keys, null), T);
 
@@ -284,11 +284,11 @@ public sealed class MachineFaultedWakeTests
     public async Task The_runner_refuses_to_answer_a_timeout_that_is_not_due_or_that_the_wait_does_not_have()
     {
         var timed = WaitWorlds.Trigger(TimeSpan.FromSeconds(60), "w");
-        var image = MachineCore.Start(timed.Program, timed.Policy, timed.World.Begin(), T).Image;
+        var image = MachineCore.Start(timed.Linked, timed.Policy, timed.World.Begin(), T).Image;
         image = Apply(timed, image, new LeafStarted(W), T);
         image = Apply(timed, image, new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(60)), null), T);
         var untimed = WaitWorlds.Trigger(null, "w");
-        var open = MachineCore.Start(untimed.Program, untimed.Policy, untimed.World.Begin(), T).Image;
+        var open = MachineCore.Start(untimed.Linked, untimed.Policy, untimed.World.Begin(), T).Image;
         open = Apply(untimed, open, new LeafStarted(W), T);
         open = Apply(untimed, open, new LeafWaits(Keys, null), T);
         timed.Clock.Advance(TimeSpan.FromSeconds(59));

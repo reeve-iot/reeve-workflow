@@ -2,7 +2,7 @@ namespace ReeveWorkflow.Machine.Testing;
 
 internal interface IMachineCore
 {
-    MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now);
+    MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now);
 
     MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now);
 
@@ -15,8 +15,8 @@ internal sealed class MachineCoreAdapter : IMachineCore
 
     public static Func<IMachineCore> Factory { get; } = () => Instance;
 
-    public MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
-        MachineCore.Start(program, policy, start, now);
+    public MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
+        MachineCore.Start(linked, policy, start, now);
 
     public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
         MachineCore.Decide(program, policy, image, now);

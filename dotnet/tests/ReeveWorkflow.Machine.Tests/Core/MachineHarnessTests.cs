@@ -19,8 +19,8 @@ public sealed class MachineHarnessTests
     {
         protected IMachineCore Inner { get; } = MachineCoreAdapter.Instance;
 
-        public virtual MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
-            Inner.Start(program, policy, start, now);
+        public virtual MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
+            Inner.Start(linked, policy, start, now);
 
         public virtual MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
             Inner.Decide(program, policy, image, now);
@@ -46,8 +46,8 @@ public sealed class MachineHarnessTests
         private RunImage Restore(RunImage image) =>
             held.Count == 0 || image.LiveValues.Any(HoldsTheResult) ? image : image with { LiveValues = [.. image.LiveValues, .. held] };
 
-        public override MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
-            Strip(base.Start(program, policy, start, now));
+        public override MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
+            Strip(base.Start(linked, policy, start, now));
 
         public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
             base.Decide(program, policy, Restore(image), now);

@@ -9,7 +9,7 @@ public sealed class MachineCoreRecoveryTests
     private static async Task<(CoreWorld World, RunImage Crashed)> CrashedInsideAsync(bool idempotent)
     {
         var world = Chain(["a", "b", "c"], idempotent: idempotent);
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var a = (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a.Node), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, await MachineReferenceDriver.RunLeafAsync(world.World, world.Process, image, a), Start).Image;

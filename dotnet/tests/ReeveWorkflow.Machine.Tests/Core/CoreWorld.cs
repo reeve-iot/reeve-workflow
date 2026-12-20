@@ -75,7 +75,7 @@ internal sealed class CoreWorld
             },
             helpers is null ? null : () => helpers, services ?? NewServices, state, cancellation: cancellation);
         Options = World.Options;
-        Process = World.Boot();
+        Process = World.BootForStart();
         Program = Process.Program;
         Runner = Process.Runner;
         Policy = Process.Policy;
@@ -102,6 +102,8 @@ internal sealed class CoreWorld
     public Support.CompiledFixture Compiled { get; }
 
     public MachineProgram Program { get; }
+
+    public MachineLinkedStart Linked => Process.Linked!;
 
     public MachineLeafRunner Runner { get; }
 

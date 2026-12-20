@@ -133,7 +133,7 @@ public sealed class MachineCoreTryTests
     {
         var name = "try: Catch fails, Finally still runs, the node fails with the aggregate";
         var (run, world) = await Drive(name);
-        var process = world.Boot();
+        var process = world.BootForStart();
         var cut = InPhase(run, phase).First();
 
         var step = MachineCore.Apply(process.Program, process.Policy, cut.Image, new Cancel(), cut.At);
@@ -205,7 +205,7 @@ public sealed class MachineCoreTryTests
     public async Task A_hand_built_image_whose_handlers_do_not_fit_its_instruction_pointer_is_refused_by_name()
     {
         var (run, world) = await Drive(Fields);
-        var process = world.Boot();
+        var process = world.BootForStart();
         var cut = InPhase(run, RunImageHandlerPhase.Catch).First();
         var handler = cut.Image.Handlers.Single();
         var broken = new[]
@@ -228,7 +228,7 @@ public sealed class MachineCoreTryTests
     [Fact]
     public void A_try_is_lowered_to_nine_instructions_with_its_handler_table_in_the_program()
     {
-        var program = World("try: Try completes, Catch is skipped and Finally runs").Boot().Program;
+        var program = World("try: Try completes, Catch is skipped and Finally runs").BootForStart().Program;
 
         program.Instructions.Select(instruction => instruction.Kind).Should().Equal(
             "evaluate", "region-enter", "try-enter", "leaf", "try-exit", "jump", "try-enter", "leaf", "try-exit", "try-enter", "leaf", "try-exit", "region-exit", "end");
@@ -244,7 +244,7 @@ public sealed class MachineCoreTryTests
     [Fact]
     public void The_results_of_an_earlier_attempt_are_dead_from_the_region_entry_and_live_at_the_end_of_Finally()
     {
-        var program = World("try: Try completes, Catch is skipped and Finally runs").Boot().Program;
+        var program = World("try: Try completes, Catch is skipped and Finally runs").BootForStart().Program;
         var node = MachineNodePath.Of("tc");
 
         program.Liveness[1].LiveIn.Select(key => key.Node).Should().NotContain(node.ResultOf(MachineTryPart.Try)).And.NotContain(node.ResultOf(MachineTryPart.Catch));
@@ -257,12 +257,12 @@ public sealed class MachineCoreTryTests
     [Fact]
     public void Changing_a_part_changes_the_fingerprint()
     {
-        var baseline = World("try: Try completes, Catch is skipped and Finally runs").Boot().Program.Fingerprint;
+        var baseline = World("try: Try completes, Catch is skipped and Finally runs").BootForStart().Program.Fingerprint;
 
-        World("try: Try completes, Catch is skipped and Finally runs").Boot().Program.Fingerprint.Should().Be(baseline);
-        World(Fields).Boot().Program.Fingerprint.Should().NotBe(baseline);
-        World("try: Finally fails after Try completed").Boot().Program.Fingerprint.Should().Be(baseline, "only a script differs");
-        World("try: Finally's result mapping fails after Try completed").Boot().Program.Fingerprint.Should().NotBe(baseline);
+        World("try: Try completes, Catch is skipped and Finally runs").BootForStart().Program.Fingerprint.Should().Be(baseline);
+        World(Fields).BootForStart().Program.Fingerprint.Should().NotBe(baseline);
+        World("try: Finally fails after Try completed").BootForStart().Program.Fingerprint.Should().Be(baseline, "only a script differs");
+        World("try: Finally's result mapping fails after Try completed").BootForStart().Program.Fingerprint.Should().NotBe(baseline);
     }
 
     [Fact]
@@ -280,7 +280,7 @@ public sealed class MachineCoreTryTests
     public async Task A_run_that_starts_another_attempt_after_an_escape_inside_a_Try_starts_it_with_no_handler()
     {
         var (run, world) = await Drive(Fields);
-        var process = world.Boot();
+        var process = world.BootForStart();
         var cut = InPhase(run, RunImageHandlerPhase.Body).First(step => step.Image.Pending is RunImageStarted);
         var running = new MachineStep(cut.Image with { Run = new RunImageRunPolicy(null, 2, 0, RunImageBackoff.Fixed) }, []);
         running.Image.Handlers.Should().ContainSingle();
@@ -300,7 +300,7 @@ public sealed class MachineCoreTryTests
     public async Task An_escape_that_is_not_a_Rethrow_in_Catch_or_Finally_ends_the_run_at_once_and_no_Finally_follows(RunImageHandlerPhase phase)
     {
         var (run, world) = await Drive(Fields);
-        var process = world.Boot();
+        var process = world.BootForStart();
         var cut = InPhase(run, phase).First(step => step.Image.Pending is RunImageStarted);
 
         var step = MachineCore.Apply(
@@ -316,7 +316,7 @@ public sealed class MachineCoreTryTests
     [Fact]
     public void Two_tries_for_the_same_node_are_refused_by_name()
     {
-        var program = World("try: Try completes, Catch is skipped and Finally runs").Boot().Program;
+        var program = World("try: Try completes, Catch is skipped and Finally runs").BootForStart().Program;
         var instructions = program.Instructions.ToList();
         var offset = instructions.Count;
         foreach (var instruction in program.Instructions.Skip(2).Take(10))

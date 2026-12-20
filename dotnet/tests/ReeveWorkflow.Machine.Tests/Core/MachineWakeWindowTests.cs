@@ -75,7 +75,7 @@ public sealed class MachineWakeWindowTests
 
     private static async Task<RunImage> ParkedAsync(WaitWorld world, RunImageWaitSpec spec, WorkflowRetryPolicy? retry = null)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(timeoutSeconds: 60, retry: retry), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(timeoutSeconds: 60, retry: retry), T).Image;
         var (atWait, wait) = await MachineFaultedWakeTests.ToTheWaitIn(world, image, T, "w");
         var started = MachineCore.Apply(world.Program, world.Policy, atWait, new LeafStarted(wait), T).Image;
         return MachineCore.Apply(world.Program, world.Policy, started, new LeafWaits(spec, null), T).Image;
@@ -99,7 +99,7 @@ public sealed class MachineWakeWindowTests
 
     private static async Task<RunImage> ParkedWithoutDeadlinesAsync(WaitWorld world, RunImageWaitSpec spec)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), T).Image;
         var (atWait, wait) = await MachineFaultedWakeTests.ToTheWaitIn(world, image, T, "w");
         var started = MachineCore.Apply(world.Program, world.Policy, atWait, new LeafStarted(wait), T).Image;
         return MachineCore.Apply(world.Program, world.Policy, started, new LeafWaits(spec, null), T).Image;
@@ -282,7 +282,7 @@ public sealed class MachineWakeWindowTests
 
     private static RunImage AtTheFirstLeaf(WaitWorld world)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), T).Image;
         var invoke = MachineCore.Decide(world.Program, world.Policy, image, T).Should().BeOfType<InvokeLeaf>().Subject;
         return MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(invoke.Node), T).Image;
     }

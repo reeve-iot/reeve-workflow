@@ -7,7 +7,7 @@ using ReeveWorkflow.Core.Hosting.Defaults;
 
 namespace ReeveWorkflow.Machine.Testing;
 
-internal sealed record MachineProcess(MachineProgram Program, MachineBlockPolicy Policy, MachineLeafRunner Runner, IServiceProvider Services);
+internal sealed record MachineProcess(MachineProgram Program, MachineBlockPolicy Policy, MachineLeafRunner Runner, IServiceProvider Services, MachineLinkedStart? Linked = null);
 
 /// <summary>How the reference driver and the 1.x walk run the blocks of a world.</summary>
 /// <summary>An event from outside the run, at the instant <paramref name="At"/> of the world's clock: a trigger or a changed dependency naming <paramref name="Key"/>, with the data it carries and, for a predicate wait, the scope variables.</summary>
@@ -90,6 +90,7 @@ public sealed class MachineWorld
         Ledger = source.Ledger;
         Sandbox = source.Sandbox;
         RecheckInterval = source.RecheckInterval;
+        Gate = source.Gate;
         Cancellation = source.Cancellation;
         Deliveries = source.Deliveries;
         Start = start;
@@ -103,6 +104,9 @@ public sealed class MachineWorld
 
     /// <summary>The interval a recheck wait without one of its own is checked at; five seconds unless set.</summary>
     public TimeSpan RecheckInterval { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>The gate asked once per callee when a new run is linked at start, and never when a run is resumed; <see cref="MachineLinkGates.AllowAll"/> unless set.</summary>
+    public ILinkGate Gate { get; init; } = MachineLinkGates.AllowAll;
 
     /// <summary>The fake clock.</summary>
     public FakeTimeProvider Clock { get; }
@@ -127,8 +131,15 @@ public sealed class MachineWorld
 
     internal TrackingTimeProvider Tracking { get; }
 
-    /// <summary>The same world with another start.</summary>
+    /// <summary>The events from outside the run that the world delivers.</summary>
     public IReadOnlyList<MachineDelivery> Deliveries { get; private init; } = [];
+
+    /// <summary>The same world asking <paramref name="gate"/> when a new run is linked at start.</summary>
+    public MachineWorld WithGate(ILinkGate gate)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        return new MachineWorld(this, Start, LeafMode) { Gate = gate, Deliveries = Deliveries };
+    }
 
     public MachineWorld WithDeliveries(IReadOnlyList<MachineDelivery> deliveries)
     {
@@ -158,14 +169,22 @@ public sealed class MachineWorld
 
     internal IServiceProvider NewServices() => services();
 
-    internal MachineProcess Boot()
+    internal MachineProcess BootForStart()
     {
-        var program = Compiled.Lower();
         var blocks = NewBlocks();
+        var checks = new MachineLinkStartChecks(blocks, RunnerOptions(), Clock.GetUtcNow());
+        var linked = Compiled.LinkStartAsync(Gate, checks, CancellationToken.None).GetAwaiter().GetResult();
+        return Boot(blocks, linked.Program, linked);
+    }
+
+    internal MachineProcess BootForResume() => Boot(NewBlocks(), Compiled.Lower(), null);
+
+    private MachineProcess Boot(IWorkflowBlocks blocks, MachineProgram program, MachineLinkedStart? linked)
+    {
         if (LeafMode == MachineLeafMode.Awaited)
             MachineAwaited.RefuseSuspendingBlocks(blocks, program, contractWaitsAllowed: true);
         var runner = new MachineLeafRunner(blocks, NullLoggerFactory.Instance, NewHelpers(), RunnerOptions(), RecheckInterval, Sandbox, Compiled.Compilation);
-        return new MachineProcess(program, runner.PolicyFor(program), runner, NewServices());
+        return new MachineProcess(program, runner.PolicyFor(program), runner, NewServices(), linked);
     }
 
     internal WorkflowGraphExecutorOptions ExecutorOptions() => OptionsReading(Tracking.ExecutorView, "executor");

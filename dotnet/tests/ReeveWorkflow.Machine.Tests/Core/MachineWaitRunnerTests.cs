@@ -21,7 +21,7 @@ public sealed class MachineWaitRunnerTests
 
     private static RunImage Waiting(WaitWorld world, RunImageWaitSpec spec, DateTimeOffset? nextCheck = null)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), Start).Image;
         return MachineCore.Apply(world.Program, world.Policy, image, new LeafWaits(spec, null), Start).Image;
     }
@@ -40,7 +40,7 @@ public sealed class MachineWaitRunnerTests
 
     private static RunImage Started(WaitWorld world)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), Start).Image;
         return MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), Start).Image;
     }
 

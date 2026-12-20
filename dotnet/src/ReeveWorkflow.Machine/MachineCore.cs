@@ -18,13 +18,13 @@ public static class MachineCore
     /// node's timeout or retry delay cannot be applied (<see cref="MachineRules.ResilienceNotApplicable"/>).</exception>
     /// <exception cref="MachineStepException">A container's factory is not the one of the standard blocks (<see cref="MachineRules.ContainerFactoryNotStandard"/>).</exception>
     /// <exception cref="RunImageException">A parameter or the trigger has no canonical form.</exception>
-    public static MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
+    public static MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
     {
-        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(linked);
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(start);
         ArgumentNullException.ThrowIfNull(start.StartChain);
-        return MachineTransition.Start(program, policy, start, now);
+        return MachineTransition.Start(linked.Program, policy, start, now);
     }
 
     /// <summary>What the driver does next with <paramref name="image"/> at <paramref name="now"/>.</summary>

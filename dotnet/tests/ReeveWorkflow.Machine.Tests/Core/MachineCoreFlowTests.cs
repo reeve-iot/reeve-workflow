@@ -26,7 +26,7 @@ public sealed class MachineCoreFlowTests
     {
         var world = Chain(["a", "b"]);
 
-        var step = MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 100), Start);
+        var step = MachineCore.Start(world.Linked, world.Policy, world.Begin(timeoutSeconds: 100), Start);
 
         step.Image.Ip.Should().Be(0);
         step.Image.Clock.Should().Be(new RunImageClock(Start, Start.AddSeconds(100), 1, 1));
@@ -44,13 +44,13 @@ public sealed class MachineCoreFlowTests
     {
         var world = Chain(["a"], node => Configure(node, ("timeoutSeconds", 50)));
 
-        var untimed = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
-        var timed = MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 20), Start).Image;
+        var untimed = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
+        var timed = MachineCore.Start(world.Linked, world.Policy, world.Begin(timeoutSeconds: 20), Start).Image;
 
         untimed.Clock.Deadline.Should().BeNull();
         ((InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, untimed, Start)).Timeout.Should().Be(TimeSpan.FromSeconds(50));
         ((InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, timed, Start.AddSeconds(5))).Timeout.Should().Be(TimeSpan.FromSeconds(15));
-        MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 0), Start).Image.Clock.Deadline.Should().BeNull();
+        MachineCore.Start(world.Linked, world.Policy, world.Begin(timeoutSeconds: 0), Start).Image.Clock.Deadline.Should().BeNull();
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class MachineCoreFlowTests
     {
         var world = Chain(["a"], node => Configure(node, ("retryBackoffSeconds", 90000)));
 
-        var refusal = () => MachineCore.Start(world.Program, world.Policy, world.Begin(), Start);
+        var refusal = () => MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start);
 
         var thrown = refusal.Should().Throw<MachineStepException>().Which;
         thrown.Code.Should().Be(MachineRules.ResilienceNotApplicable);
@@ -70,7 +70,7 @@ public sealed class MachineCoreFlowTests
     {
         var world = Chain(["a"], node => Configure(node, ("retryBackoffSeconds", 80000), ("retryCount", int.MaxValue)));
 
-        var refusal = () => MachineCore.Start(world.Program, world.Policy, world.Begin(), Start);
+        var refusal = () => MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start);
 
         refusal.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.ResilienceNotApplicable);
     }
@@ -81,7 +81,7 @@ public sealed class MachineCoreFlowTests
         var world = Chain(["a"]);
 
         var refusal = () => MachineCore.Start(
-            world.Program, new MachineBlockPolicy(true, new Dictionary<string, MachineBlockFacts>(), null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, new WorkflowGraphExecutorOptions().MaxPayloadValueBytes), world.Begin(), Start);
+            world.Linked, new MachineBlockPolicy(true, new Dictionary<string, MachineBlockFacts>(), null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, new WorkflowGraphExecutorOptions().MaxPayloadValueBytes), world.Begin(), Start);
 
         refusal.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockNotRegistered);
     }
@@ -116,7 +116,7 @@ public sealed class MachineCoreFlowTests
             if (node.Id == "a")
                 node.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.Skip);
         });
-        var started = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var started = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var running = MachineCore.Apply(world.Program, world.Policy, started, new LeafStarted(MachineNodePath.Of("a")), Start).Image;
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
 

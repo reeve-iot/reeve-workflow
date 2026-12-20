@@ -33,7 +33,7 @@ public sealed class MachineCoreInvalidInputTests
 
     private static RunImage ImageIn(CoreWorld world, Pending pending)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         if (pending == Pending.None)
             return image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(A), Start).Image;

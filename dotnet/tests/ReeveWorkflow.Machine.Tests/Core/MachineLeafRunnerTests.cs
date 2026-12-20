@@ -15,7 +15,7 @@ public sealed class MachineLeafRunnerTests
 
     private static async Task<(CoreWorld World, RunImage Image, InvokeLeaf Invoke)> ReadyAsync(CoreWorld world)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var invoke = (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start);
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(invoke.Node), Start).Image;
         return await Task.FromResult((world, image, invoke));

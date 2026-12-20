@@ -22,7 +22,7 @@ public sealed class MachineWaitTransitionTests
 
     private static RunImage Running(WaitWorld world, MachineRunStart? start = null, DateTimeOffset? at = null)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, start ?? world.World.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, start ?? world.World.Begin(), Start).Image;
         return MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), at ?? Start).Image;
     }
 
@@ -173,7 +173,7 @@ public sealed class MachineWaitTransitionTests
         var retry = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 };
         var a = MachineNodePath.Of("a");
         var b = MachineNodePath.Of("b");
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: retry), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: retry), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "x", "InvalidOperationException", null, false, false, true), null), Start).Image;
         image.Pending.Should().BeOfType<RunImageRestarting>();
@@ -344,7 +344,7 @@ public sealed class MachineWaitTransitionTests
         var retry = new WorkflowRetryPolicy { MaxAttempts = 4, InitialDelayMs = 1000, BackoffStrategy = "exponential" };
         var a = MachineNodePath.Of("a");
         var b = MachineNodePath.Of("b");
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: retry), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: retry), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(a), Start).Image;
         var first = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(Escapes, null), Start);
         var delayOfFirst = first.Events.OfType<RunFinished>().Single().NextAttemptNotBefore!.Value - Start;

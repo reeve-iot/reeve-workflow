@@ -14,8 +14,6 @@ public static class MachineLinkRules
     public const string GateUnanswered = "machine-link-gate-unanswered";
 
     public const string CalleeUnavailable = "machine-link-callee-unavailable";
-
-    public const string StartChecksMissing = "machine-link-start-checks-missing";
 }
 
 [Experimental("RWMACHINE001")]
@@ -26,13 +24,6 @@ public sealed class MachineLinkException(string code, string message, MachineNod
     public MachineNodePath? Node { get; } = node;
 
     public Guid? Callee { get; } = callee;
-}
-
-[Experimental("RWMACHINE001")]
-public enum MachineLinkPhase
-{
-    Start,
-    Resume,
 }
 
 [Experimental("RWMACHINE001")]
@@ -83,10 +74,19 @@ public interface ILinkGate
 [Experimental("RWMACHINE001")]
 public sealed record MachineLinkStartChecks(IWorkflowBlocks Blocks, WorkflowGraphExecutorOptions Options, DateTimeOffset Now);
 
-/// <summary>Asks the linker to link <see cref="WorkflowId"/> with what it calls. A <see cref="MachineLinkPhase.Start"/> request that carries a <see cref="Gate"/> must carry <see cref="StartChecks"/> too, so that the gate is asked last, only about a
-/// program that passes the start refusals; the linker refuses the request with <see cref="MachineLinkRules.StartChecksMissing"/> otherwise.</summary>
+/// <summary>The root workflow a link starts from: its compiled program and verdict, its identity and owner, its own run policy, the versions the run pins and where the callees come from.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineLinkRequest(
+public sealed record MachineLinkRoot(
     WorkflowProgram Program, CompilationVerdict Verdict, Guid WorkflowId, Guid OwnerId, MachineCalleeRunPolicy RunPolicy,
-    IReadOnlyDictionary<Guid, Guid> PinnedVersions, IMachineCalleeSource Callees, MachineLinkPhase Phase, ILinkGate? Gate = null,
-    MachineLinkStartChecks? StartChecks = null);
+    IReadOnlyDictionary<Guid, Guid> PinnedVersions, IMachineCalleeSource Callees);
+
+/// <summary>A program that passed the start refusals and every callee's link gate, which is all <see cref="MachineCore.Start"/> takes. Only <see cref="MachineLinker.LinkStartAsync"/> makes one.</summary>
+[Experimental("RWMACHINE001")]
+public sealed class MachineLinkedStart
+{
+    internal MachineLinkedStart(MachineProgram program) => Program = program;
+
+    public MachineProgram Program { get; }
+}
+
+internal sealed record MachineLinkStartGate(ILinkGate Gate, MachineLinkStartChecks Checks);

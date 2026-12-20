@@ -44,7 +44,7 @@ public sealed class MachineWaitDriverTests
 
     private sealed class LeavesALeafWaitAtItsWakeTime : IMachineCore
     {
-        public MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) => MachineCoreAdapter.Instance.Start(program, policy, start, now);
+        public MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) => MachineCoreAdapter.Instance.Start(linked, policy, start, now);
 
         public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
             image.Pending is RunImageWaiting waiting ? new Wait(waiting.Spec, MachineWaitKind.Leaf, now) : MachineCoreAdapter.Instance.Decide(program, policy, image, now);

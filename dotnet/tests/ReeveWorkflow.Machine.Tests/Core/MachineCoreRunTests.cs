@@ -18,7 +18,7 @@ public sealed class MachineCoreRunTests
     {
         var world = Chain(["a", "b"]);
         var retry = new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 10 };
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 10, retry: retry), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(timeoutSeconds: 10, retry: retry), Start).Image;
         image = Running(world, image, A, Start);
         var completed = await MachineReferenceDriver.RunLeafAsync(world.World, world.Process, image, (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, Start));
         image = MachineCore.Apply(world.Program, world.Policy, image, completed, Start).Image;
@@ -76,7 +76,7 @@ public sealed class MachineCoreRunTests
     public void A_leaf_that_finishes_the_run_after_the_deadline_still_completes_it()
     {
         var world = Chain(["a"]);
-        var image = Running(world, MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 10), Start).Image, A, Start);
+        var image = Running(world, MachineCore.Start(world.Linked, world.Policy, world.Begin(timeoutSeconds: 10), Start).Image, A, Start);
         var outputs = RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "done" });
 
         var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(outputs.Json, null), Start.AddSeconds(11));
@@ -89,7 +89,7 @@ public sealed class MachineCoreRunTests
     public void A_failure_after_the_deadline_is_a_timeout_not_a_node_failure()
     {
         var world = Chain(["a"]);
-        var image = Running(world, MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 10), Start).Image, A, Start);
+        var image = Running(world, MachineCore.Start(world.Linked, world.Policy, world.Begin(timeoutSeconds: 10), Start).Image, A, Start);
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
 
         var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(error, null), Start.AddSeconds(10));
@@ -126,7 +126,7 @@ public sealed class MachineCoreRunTests
     {
         var retry = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 500 };
         var world = Chain(["a", "b"]);
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(retry: retry), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(retry: retry), Start).Image;
         image = Running(world, image, A, Start);
         image = MachineCore.Apply(world.Program, world.Policy, image,
             new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" }).Json, null), Start).Image;
@@ -170,7 +170,7 @@ public sealed class MachineCoreRunTests
     public void Cancel_ends_a_run_from_every_state_and_is_idempotent_once_it_has_ended()
     {
         var world = WaitWorlds.Trigger(TimeSpan.FromSeconds(30));
-        var between = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image;
+        var between = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), Start).Image;
         var running = Running(world.World, between, A, Start);
         var waiting = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(new RunImageWaitTrigger(["k"], null, null), null), Start).Image;
 
@@ -190,7 +190,7 @@ public sealed class MachineCoreRunTests
     public void A_leaf_wait_is_held_until_woken_and_a_timeout_completes_the_node_with_the_outputs_of_a_timed_out_wait()
     {
         var world = WaitWorlds.Trigger(TimeSpan.FromSeconds(30));
-        var running = Running(world.World, MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image, A, Start);
+        var running = Running(world.World, MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), Start).Image, A, Start);
         var waiting = MachineCore.Apply(world.Program, world.Policy, running,
             new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(30)), null), Start).Image;
         var outputs = RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "late", ["Outcome"] = "timed_out" });

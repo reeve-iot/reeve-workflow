@@ -64,7 +64,7 @@ public sealed class MachineStartChainTests
         var world = CoreWorld.Chain(["a"]);
 
         var run = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
-        var refused = () => MachineCore.Start(world.Program, world.Policy, world.Begin() with { StartChain = null! }, CoreWorld.Start);
+        var refused = () => MachineCore.Start(world.Linked, world.Policy, world.Begin() with { StartChain = null! }, CoreWorld.Start);
 
         run.Image.StartChain.Should().BeEmpty();
         refused.Should().Throw<ArgumentNullException>();

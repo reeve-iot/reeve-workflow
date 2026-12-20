@@ -141,7 +141,7 @@ public sealed class MachineCoreRetryTests
     public void A_retry_waits_for_its_backoff_which_doubles_and_decide_answers_a_wait_until_it_is_due()
     {
         var world = Chain(["a"], Node("a", NodeErrorPolicy.FailWorkflow, ("retryCount", 3), ("retryBackoffSeconds", 2)));
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var failure = new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true), null);
         var path = MachineNodePath.Of("a");
 
@@ -185,7 +185,7 @@ public sealed class MachineCoreRetryTests
         }).Build();
         await pipeline.ExecuteAsync<int>(_ => throw new HttpRequestException("net")).AsTask().ContinueWith(_ => { });
         var world = Chain(["a"], Node("a", NodeErrorPolicy.FailWorkflow, ("retryCount", 4), ("retryBackoffSeconds", baseSeconds)));
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var failure = new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true), null);
         var path = MachineNodePath.Of("a");
 

@@ -187,7 +187,7 @@ public sealed class MachineCoreCallTests
     }
 
     [Fact]
-    public void An_argument_that_cannot_be_written_to_the_callee_fails_the_call_region_with_no_frame_and_no_callee_value_left()
+    public async Task An_argument_that_cannot_be_written_to_the_callee_fails_the_call_region_with_no_frame_and_no_callee_value_left()
     {
         var noName = Graph([StartNode(), Lib("c", CountBlock.Id), Output()], [Edge("e0", "start", "c"), Edge("o", "c", "out", ("Out", "Result"))]);
         CanvasSignature Taking(PortValueType type) => Signature(inputs: [("Name", type, false)], outputs: [("Result", PortValueType.String, false)]);
@@ -196,9 +196,11 @@ public sealed class MachineCoreCallTests
             Graph([StartNode(), Call("call", A, Policy(NodeErrorPolicy.EmitError)), Output()], [Edge("e0", "start", "call", ("Name", "Name")), Edge("o", "call", "out", ("Result", "Result"))]),
             Taking(PortValueType.Number), ledger, [new SourceBlock(), new CountBlock(ledger)], callees: [CalleeOf(A, noName, signature: Taking(PortValueType.Number))]);
         var intInput = CalleeOf(A, noName, signature: Taking(PortValueType.Boolean));
-        var program = (world.Root with { Callees = new Dictionary<Guid, MachineCompiledWorkflow> { [A] = intInput } }).Lower();
+        var linked = await (world.Root with { Callees = new Dictionary<Guid, MachineCompiledWorkflow> { [A] = intInput } })
+            .LinkStartAsync(MachineLinkGates.AllowAll, new MachineLinkStartChecks(world.Blocks, world.Options, CoreWorld.Start), CancellationToken.None);
+        var program = linked.Program;
         var policy = MachineBlockPolicy.For(program, world.Blocks, world.Options);
-        var started = MachineCore.Start(program, policy, world.BeginWith(new Dictionary<string, object?> { ["Name"] = 1.5 }), CoreWorld.Start).Image;
+        var started = MachineCore.Start(linked, policy, world.BeginWith(new Dictionary<string, object?> { ["Name"] = 1.5 }), CoreWorld.Start).Image;
         var invoke = MachineCore.Decide(program, policy, started, CoreWorld.Start).Should().BeOfType<InvokeLeaf>().Subject;
         var running = MachineCore.Apply(program, policy, started, new LeafStarted(invoke.Node), CoreWorld.Start).Image;
         var evaluated = RunImageValues.Canonicalize(program, invoke.Node.InputsOf(), new Dictionary<string, object?> { ["Name"] = 1.5 });

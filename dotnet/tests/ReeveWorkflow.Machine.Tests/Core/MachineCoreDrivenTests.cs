@@ -105,7 +105,7 @@ public sealed class MachineCoreDrivenTests
         var program = world.Program;
         var policy = world.Policy;
         var now = Start;
-        var image = MachineCore.Start(program, policy, world.Begin(), now).Image;
+        var image = MachineCore.Start(world.Linked, policy, world.Begin(), now).Image;
         var scripted = new Queue<Func<InvokeLeaf, MachineInput>>(
         [
             invoke => new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, new Dictionary<string, object?> { ["Out"] = "first" }).Json, null),

@@ -68,7 +68,7 @@ public sealed class MachineCallImageTests
         var world = ScenarioOf("call: a callee of one leaf").World();
         var policy = world.Policy with { Blocks = world.Policy.Blocks.Where(entry => entry.Key != CountBlock.Id).ToDictionary() };
 
-        var refused = Record.Exception(() => MachineCore.Start(world.Program, policy, world.Begin(), CoreWorld.Start));
+        var refused = Record.Exception(() => MachineCore.Start(world.Linked, policy, world.Begin(), CoreWorld.Start));
 
         refused.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockNotRegistered);
         await Task.CompletedTask;
@@ -81,7 +81,7 @@ public sealed class MachineCallImageTests
         var facts = world.Policy.Blocks["SubWorkflow"];
 
         var refused = Record.Exception(() => MachineCore.Start(
-            world.Program, world.Policy with { Blocks = world.Policy.Blocks.ToDictionary(entry => entry.Key, entry => entry.Key == "SubWorkflow" ? facts with { IsStandardCall = false } : entry.Value) },
+            world.Linked, world.Policy with { Blocks = world.Policy.Blocks.ToDictionary(entry => entry.Key, entry => entry.Key == "SubWorkflow" ? facts with { IsStandardCall = false } : entry.Value) },
             world.Begin(), CoreWorld.Start));
         var derived = MachineBlockPolicy.For(world.Program, LeafWorld.BlocksWith(new DerivedCall(), new CountBlock(new RecordingLedger())), world.Options);
 

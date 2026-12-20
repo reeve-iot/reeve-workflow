@@ -26,7 +26,7 @@ public sealed class MachineWaitReviewTests
 
     private static RunImage WaitingAt(WaitWorld world, WorkflowRetryPolicy retry)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: retry), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: retry), T).Image;
         image = Apply(world, image, new LeafStarted(A), T);
         image = Apply(world, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "a" }).Json, null), T);
         image = Apply(world, image, new LeafStarted(W), T);
@@ -81,7 +81,7 @@ public sealed class MachineWaitReviewTests
     public void A_wake_that_faults_every_time_is_retried_only_as_often_as_the_run_retry_allows()
     {
         var world = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"]));
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 }), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 }), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(Keys, null), T);
         image = Apply(world, image, new WakeFailed(Error("the wake faults"), T.AddHours(1), null), T.AddHours(1));
@@ -98,7 +98,7 @@ public sealed class MachineWaitReviewTests
     {
         var world = WaitPrograms.Sleep(1000);
         var s = MachineNodePath.Of("s");
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), T).Image;
         image = Apply(world, image, new LeafStarted(A), T);
         image = Apply(world, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "a" }).Json, null), T);
         image = Apply(world, image, new LeafStarted(s), T);
@@ -118,7 +118,7 @@ public sealed class MachineWaitReviewTests
     public void A_failure_answered_after_the_wait_ran_out_is_applied_only_when_it_answers_the_timeout()
     {
         var world = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(30)));
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(30)), null), T);
 
@@ -135,7 +135,7 @@ public sealed class MachineWaitReviewTests
     public async Task A_block_that_answers_nothing_fails_the_leaf_instead_of_completing_it()
     {
         var world = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Silent.Add("w"));
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         var invoke = (InvokeLeaf)MachineCore.Decide(world.Program, world.Policy, image, T);
 
@@ -178,7 +178,7 @@ public sealed class MachineWaitReviewTests
 
     private static RunImage WaitingAtW(WaitWorld world, RunImageWaitSpec spec)
     {
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         return Apply(world, image, new LeafWaits(spec, null), T);
     }
@@ -254,7 +254,7 @@ public sealed class MachineWaitReviewTests
     public void A_restart_point_that_holds_a_value_the_program_does_not_write_is_refused_by_name_before_the_run_goes_on()
     {
         var world = WaitWorlds.Chain(["a", "w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 }), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 }), T).Image;
         image = Apply(world, image, new LeafStarted(A), T);
         image = Apply(world, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "a" }).Json, null), T);
         image = Apply(world, image, new LeafStarted(W), T);
@@ -273,7 +273,7 @@ public sealed class MachineWaitReviewTests
     public void The_restart_point_holds_only_the_values_live_at_its_own_instruction()
     {
         var world = WaitWorlds.Chain(["a", "w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 }), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 }), T).Image;
         image = Apply(world, image, new LeafStarted(A), T);
         image = Apply(world, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "a" }).Json, null), T);
         image = Apply(world, image, new LeafStarted(W), T);
@@ -422,7 +422,7 @@ public sealed class MachineWaitReviewTests
     {
         var world = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"], TimeSpan.FromSeconds(30)));
         var spec = new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(30));
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 1 }), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 1 }), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(spec, null), T);
 
@@ -444,7 +444,7 @@ public sealed class MachineWaitReviewTests
     public void A_restart_point_with_a_fault_away_from_a_leaf_that_waits_by_contract_or_with_flags_a_wake_never_writes_is_refused_by_name()
     {
         var world = WaitWorlds.Chain(["a", "w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
-        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 }), T).Image;
+        var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 }), T).Image;
         image = Apply(world, image, new LeafStarted(A), T);
         image = Apply(world, image, new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "a" }).Json, null), T);
         image = Apply(world, image, new LeafStarted(W), T);

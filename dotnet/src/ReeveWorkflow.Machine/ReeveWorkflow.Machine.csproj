@@ -18,6 +18,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="ReeveWorkflow.Machine.Testing" />
     <InternalsVisibleTo Include="ReeveWorkflow.Machine.Tests" />
+    <InternalsVisibleTo Include="ReeveWorkflow.Machine.Probe" />
   </ItemGroup>
 
 </Project>

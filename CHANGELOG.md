@@ -9,7 +9,7 @@ version number. Removing or renaming a public member is a major change.
 
 ### Added
 
-- `ReeveWorkflow.Machine`, an experimental package (`RWMACHINE001`) that is not wired into execution. `MachineLowering`
+- `ReeveWorkflow.Machine`, an experimental package (`RWMACHINE001`) that is not wired into execution. The linker (`MachineLinker.LinkStartAsync` for a run that starts, `LinkResumeAsync` for one that is resumed)
   lowers a compiled workflow without containers to a `MachineProgram`: one leaf per node the 1.x walk runs, in its
   order, then an end that builds the run's outputs. Each leaf carries its node as compiled, so wires, literal mappings and
   expressions stay unresolved. Every instruction has the values the run state holds before and after it. A node path
@@ -19,7 +19,7 @@ version number. Removing or renaming a public member is a major change.
   `machine-container-not-lowered` for a node with sub-canvases, `machine-subworkflow-not-linked` for a SubWorkflow node or
   a block that runs a workflow from a reference, `machine-read-of-unwritten-value`, `machine-value-not-fingerprintable` for
   a configuration value with no JSON form.
-- `MachineLowering` also lowers `IfElse`, `IfPresent`, `WhileLoop`, `ForLoop` and `IterateOver`, at any depth. A container node becomes an evaluation leaf that binds the node's inputs
+- The linker also lowers `IfElse`, `IfPresent`, `WhileLoop`, `ForLoop` and `IterateOver`, at any depth. A container node becomes an evaluation leaf that binds the node's inputs
   (a condition or a bound is read from live values by the jump or loop instruction that follows), a region carrying the node's
   error policy, retry and timeout (a retried region restarts its body, and its deadline is in the run image), the control
   of its kind (`MachineJumpIf`, `MachineBranchEnter`/`MachineBranchExit`, `MachineLoopEnter`/`MachineLoopNext`) and its
@@ -35,7 +35,7 @@ version number. Removing or renaming a public member is a major change.
   `IsStandard` as a required parameter. A container that repeats an ancestor's id, or is nested more than ten deep, fails
   its region when its body is entered, with the 1.x message. `MachineBlockPolicy` carries the host's container timeout ceiling and
   node output cap. The rules of the five containers live in one place in `ReeveWorkflow.Core`, which the 1.x blocks call too.
-- `MachineLowering` also lowers `TryCatch`, at any depth and in both directions with the other containers: try, catch and finally parts
+- The linker also lowers `TryCatch`, at any depth and in both directions with the other containers: try, catch and finally parts
   (`MachineTryEnter`/`MachineTryExit`), a handler table in the program, and in the run image the active handlers with the six
   fields of the error Catch reads and how Catch ended, which are what Finally concludes from. Catch reads the same fields as on 1.x, and the node's outputs, aggregates and
   rethrows equal the 1.x ones, with eight differences, each named in the harness: a Rethrow reaching a Try is caught by that
@@ -60,8 +60,7 @@ version number. Removing or renaming a public member is a major change.
   sees the callee's workflow id and owner and no trigger; `NodeLogged.CallStackJson` names the call chain of a callee node, and
   `NodeLogged.IterationIndex` is the innermost loop of the stack, which for a callee leaf outside a loop of its own is the caller's loop
   (1.x gives null for both). `CallEntered` opens each call. A Rethrow raised in a callee reaches the Catch of a Try around the call.
-  `MachineLinkRequest` carries `MachineLinkStartChecks` (the block registry, the executor options and the start instant), and a start
-  request that carries a gate must carry them too (`machine-link-start-checks-missing` otherwise). At start the linker applies the
+  `MachineLinker.LinkStartAsync` takes the `ILinkGate` and the `MachineLinkStartChecks` (the block registry, the executor options and the start instant), neither of which may be null, and returns a `MachineLinkedStart`, which is the only thing `MachineCore.Start` takes; `LinkResumeAsync` takes neither and returns a program that cannot start a run. `MachineLowering` is internal. At start the linker applies the
   start refusals of the machine core to the linked program (a block that is not registered, a durable sleep, a call factory that is not
   the standard one, a timeout or retry delay that cannot be applied), then asks `ILinkGate` once per distinct callee, last. The refusal
   `subworkflow-callee-run-policy` (a callee that sets its own execution timeout or run retry) and the gate apply at start only, and a

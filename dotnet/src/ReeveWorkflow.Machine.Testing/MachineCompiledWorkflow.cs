@@ -51,18 +51,20 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
         return this with { Callees = callees.ToDictionary(entry => entry.WorkflowId) };
     }
 
-    /// <summary>Lowers the workflow to a machine program, linked with its callees when it has any (as a resume: no gate, no run-policy check). Each call returns a new, equal program.</summary>
-    public MachineProgram Lower() => Callees.Count == 0 && !CallsItself
-        ? MachineLowering.Lower(Program, WorkflowId, Verdict)
-        : LinkAsync(MachineLinkPhase.Resume, null, CancellationToken.None).GetAwaiter().GetResult();
+    /// <summary>Links the workflow with its callees for a run that is resumed: no gate and no run-policy check, and the result cannot start a run. Each call returns a new, equal program.</summary>
+    public MachineProgram Lower() => LinkResumeAsync(CancellationToken.None).GetAwaiter().GetResult();
 
-    /// <summary>Links the workflow with its callees at <paramref name="phase"/>, asking <paramref name="gate"/> at <see cref="MachineLinkPhase.Start"/>.</summary>
-    public Task<MachineProgram> LinkAsync(MachineLinkPhase phase, ILinkGate? gate, CancellationToken cancellationToken, MachineLinkStartChecks? startChecks = null) =>
-        MachineLinker.LinkAsync(
-            new MachineLinkRequest(
-                Program, Verdict, WorkflowId, OwnerId, RunPolicy,
-                Callees.Values.ToDictionary(entry => entry.WorkflowId, entry => entry.Verdict.WorkflowVersionId).Append(new KeyValuePair<Guid, Guid>(WorkflowId, Verdict.WorkflowVersionId)).ToDictionary(),
-                new CalleeTable(Callees), phase, gate, startChecks), cancellationToken);
+    /// <summary>Links the workflow with its callees for a run that is resumed.</summary>
+    public Task<MachineProgram> LinkResumeAsync(CancellationToken cancellationToken) => MachineLinker.LinkResumeAsync(Root(), cancellationToken);
+
+    /// <summary>Links the workflow with its callees for a run that starts, applying the start refusals of <paramref name="checks"/> and asking <paramref name="gate"/> last.</summary>
+    public Task<MachineLinkedStart> LinkStartAsync(ILinkGate gate, MachineLinkStartChecks checks, CancellationToken cancellationToken) =>
+        MachineLinker.LinkStartAsync(Root(), gate, checks, cancellationToken);
+
+    private MachineLinkRoot Root() => new(
+        Program, Verdict, WorkflowId, OwnerId, RunPolicy,
+        Callees.Values.ToDictionary(entry => entry.WorkflowId, entry => entry.Verdict.WorkflowVersionId).Append(new KeyValuePair<Guid, Guid>(WorkflowId, Verdict.WorkflowVersionId)).ToDictionary(),
+        new CalleeTable(Callees));
 
     private sealed class CalleeTable(IReadOnlyDictionary<Guid, MachineCompiledWorkflow> callees) : IMachineCalleeSource
     {
