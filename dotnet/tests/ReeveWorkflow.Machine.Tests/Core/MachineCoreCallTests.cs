@@ -6,7 +6,6 @@ using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
 using ReeveWorkflow.Machine.Tests.Leaf;
-using ReeveWorkflow.Machine.Tests.Support;
 using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 using static ReeveWorkflow.Machine.Tests.Core.CallPrograms;
 using static ReeveWorkflow.Machine.Tests.Core.ContainerPrograms;
@@ -95,7 +94,7 @@ public sealed class MachineCoreCallTests
 
         driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         driven.Events.OfType<NodeFinished>().Where(finished => finished.Node.ToString() == "call/t@callee")
-            .Should().ContainSingle().Which.Inputs.Should().BeEquivalentTo(Observed.Of(new Dictionary<string, object?> { ["In"] = "n" }));
+            .Should().ContainSingle().Which.Inputs.Should().NotBeNull().And.Subject.Should().Match(inputs => MachineCanonical.Json(inputs) == """{"In":"n"}""");
     }
 
     [Fact]

@@ -31,13 +31,25 @@ internal static class MachineCanonical
         var last = run.Last;
         return last.Failure switch
         {
-            null => ("completed:" + Json(RunImageValues.WriteRunOutputs(run.Outputs!, compiled.OutputTypes)), true),
+            null => ("completed:" + OneXOutputs(run.Outputs!, compiled), true),
             SuspendedWorkflowException suspended => ($"suspended:{suspended.SuspendResult.Kind}", true),
             _ when last.Ending?.Outcome == WorkflowAttemptOutcome.TimedOut => ("timed_out", true),
             _ when last.Ending?.Outcome == WorkflowAttemptOutcome.Cancelled => ("cancelled", true),
             WorkflowNodeExecutionException node => ($"failed:{WorkflowFailureCoding.OfNode(node).Code}|{node.NodeId}|{node.Message}", true),
             var other => ($"failed:{WorkflowFailureCoding.Of(other).Code}|*|{other.Message}", false),
         };
+    }
+
+    private static string OneXOutputs(IReadOnlyDictionary<string, object?> outputs, MachineCompiledWorkflow compiled)
+    {
+        try
+        {
+            return Json(RunImageValues.WriteRunOutputs(outputs, compiled.OutputTypes));
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            return Json(outputs);
+        }
     }
 
     private static JsonNode? Node(object? value)

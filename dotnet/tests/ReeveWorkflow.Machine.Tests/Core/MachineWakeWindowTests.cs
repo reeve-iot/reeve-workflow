@@ -267,7 +267,7 @@ public sealed class MachineWakeWindowTests
         var late = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T + WaitTimeout), applied);
         var beforeThePark = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T.AddSeconds(-1)), applied);
         var afterTheApply = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(applied.AddTicks(1)), applied);
-        var faultedWithoutTheAsk = () => MachineCore.Apply(world.Program, world.Policy, waiting,
+        var faultedAsAnOrdinaryFailure = () => MachineCore.Apply(world.Program, world.Policy, waiting,
             new LeafFailed(new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true), null), applied);
         var onALeafThatDoesNotWait = () => MachineCore.Apply(world.Program, world.Policy, AtTheFirstLeaf(world),
             new WakeFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), T, null), T);
@@ -275,8 +275,8 @@ public sealed class MachineWakeWindowTests
         late.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitAlreadyTimedOut);
         beforeThePark.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
         afterTheApply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
-        onALeafThatDoesNotWait.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
-        faultedWithoutTheAsk.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
+        onALeafThatDoesNotWait.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
+        faultedAsAnOrdinaryFailure.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
         MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T.AddSeconds(29)), applied).Image.Pending.Should().BeOfType<RunImageWaiting>();
     }
 

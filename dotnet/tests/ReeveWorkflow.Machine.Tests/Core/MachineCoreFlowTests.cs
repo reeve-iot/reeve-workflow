@@ -56,9 +56,7 @@ public sealed class MachineCoreFlowTests
     [Fact]
     public void Start_refuses_a_retry_delay_longer_than_one_day_in_the_words_of_1x()
     {
-        var world = Chain(["a"], node => Configure(node, ("retryBackoffSeconds", 90000)));
-
-        var refusal = () => MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start);
+        var refusal = () => Chain(["a"], node => Configure(node, ("retryBackoffSeconds", 90000)));
 
         var thrown = refusal.Should().Throw<MachineStepException>().Which;
         thrown.Code.Should().Be(MachineRules.ResilienceNotApplicable);
@@ -68,9 +66,7 @@ public sealed class MachineCoreFlowTests
     [Fact]
     public void Start_refuses_a_retry_delay_no_instant_can_hold()
     {
-        var world = Chain(["a"], node => Configure(node, ("retryBackoffSeconds", 80000), ("retryCount", int.MaxValue)));
-
-        var refusal = () => MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start);
+        var refusal = () => Chain(["a"], node => Configure(node, ("retryBackoffSeconds", 80000), ("retryCount", int.MaxValue)));
 
         refusal.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.ResilienceNotApplicable);
     }

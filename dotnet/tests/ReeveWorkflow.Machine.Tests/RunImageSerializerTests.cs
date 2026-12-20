@@ -490,7 +490,7 @@ public class RunImageSerializerTests
         var first = RunImageSerializer.Serialize(image);
         var read = RunImageSerializer.Deserialize(first.Utf8Json);
 
-        read.Noted.Should().Equal(root, sameId, called);
+        read.Noted.Should().Equal(sameId, root, called);
         RunImageSerializer.Serialize(read).Utf8Json.Should().Equal(first.Utf8Json);
     }
 

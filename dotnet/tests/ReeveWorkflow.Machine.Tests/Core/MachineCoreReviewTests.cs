@@ -248,7 +248,7 @@ public sealed class MachineCoreReviewTests
 
         var answer = await world.Runner.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);
 
-        answer.Should().BeOfType<LeafTimedOut>().Which.ObservedInputs!["In"].Should().Be("n");
+        answer.Should().BeOfType<LeafTimedOut>().Which.ObservedInputs!["In"].GetString().Should().Be("n");
         world.State.CallsOf("a").Should().Be(0);
         MachineCore.Apply(world.Program, world.Policy, image, answer, clock.GetUtcNow()).Image.Ending!.Kind.Should().Be(RunImageEndingKind.TimedOut);
     }

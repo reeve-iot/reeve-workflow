@@ -73,11 +73,23 @@ public sealed record LeafStarted(MachineNodePath Node) : MachineInput;
 /// <summary>The leaf finished; <paramref name="Outputs"/> are its outputs as canonical JSON by port. <paramref name="ObservedInputs"/> are the inputs it ran with for the history, secrets masked and cut per value as the
 /// runner cuts them, null when it ran with none.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafCompleted(IReadOnlyDictionary<string, JsonElement> Outputs, IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput;
+public sealed record LeafCompleted(IReadOnlyDictionary<string, JsonElement> Outputs, IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput
+{
+    public bool Equals(LeafCompleted? other) =>
+        other is not null && MachineEquality.Same(Outputs, other.Outputs) && MachineEquality.Same(ObservedInputs, other.ObservedInputs);
+
+    public override int GetHashCode() => HashCode.Combine(Outputs.Count, ObservedInputs?.Count);
+}
 
 /// <summary>The leaf failed. <paramref name="ObservedInputs"/> are the inputs it ran with for the history, masked and cut as the runner cuts them, null when it ran with none. A leaf that waits is answered by <see cref="WakeFailed"/> instead.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput;
+public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput
+{
+    public bool Equals(LeafFailed? other) =>
+        other is not null && Equals(Error, other.Error) && MachineEquality.Same(ObservedInputs, other.ObservedInputs);
+
+    public override int GetHashCode() => HashCode.Combine(Error, ObservedInputs?.Count);
+}
 
 /// <summary>The wake of the wait the leaf holds failed with <paramref name="Error"/>; the step of the wake records the inputs the park observed. <paramref name="AskedAt"/> is the instant the call that built the failure began,
 /// at which the wait's own timeout is judged; it may not be before the wait began or after the core applies it. <paramref name="Due"/> is what was due when the leaf runner was asked, null for a delivery: a failure that answers a wait
@@ -87,11 +99,23 @@ public sealed record WakeFailed(MachineLeafError Error, DateTimeOffset AskedAt, 
 
 /// <summary>The leaf did not finish within the timeout it was given. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafTimedOut(IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput;
+public sealed record LeafTimedOut(IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput
+{
+    public bool Equals(LeafTimedOut? other) =>
+        other is not null && MachineEquality.Same(ObservedInputs, other.ObservedInputs);
+
+    public override int GetHashCode() => ObservedInputs?.Count ?? -1;
+}
 
 /// <summary>The leaf asks the run to wait for <paramref name="Spec"/>. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafWaits(RunImageWaitSpec Spec, IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput;
+public sealed record LeafWaits(RunImageWaitSpec Spec, IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput
+{
+    public bool Equals(LeafWaits? other) =>
+        other is not null && Equals(Spec, other.Spec) && MachineEquality.Same(ObservedInputs, other.ObservedInputs);
+
+    public override int GetHashCode() => HashCode.Combine(Spec, ObservedInputs?.Count);
+}
 
 /// <summary>Why a wait ended.</summary>
 [Experimental("RWMACHINE001")]
@@ -107,11 +131,23 @@ public enum MachineWakeCause
 /// <summary>The wait the leaf asked for is over, and <paramref name="Outputs"/> are the leaf's outputs as canonical JSON by port. <paramref name="AskedAt"/> is the instant the call that built the wake began, at which the wait's own timeout is judged,
 /// as the 1.x waker decides a wake from the time it read before the outputs were built. It may not be before the wait began or after the core applies it.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record Woken(IReadOnlyDictionary<string, JsonElement> Outputs, MachineWakeCause Cause, DateTimeOffset AskedAt) : MachineInput;
+public sealed record Woken(IReadOnlyDictionary<string, JsonElement> Outputs, MachineWakeCause Cause, DateTimeOffset AskedAt) : MachineInput
+{
+    public bool Equals(Woken? other) =>
+        other is not null && MachineEquality.Same(Outputs, other.Outputs) && Cause == other.Cause && AskedAt == other.AskedAt;
+
+    public override int GetHashCode() => HashCode.Combine(Outputs.Count, Cause, AskedAt);
+}
 
 /// <summary>The wait ran past its timeout; <paramref name="Outputs"/> are the leaf's outputs for a timed-out wait as canonical JSON by port. A wait that times out is not a failure.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record WaitTimedOut(IReadOnlyDictionary<string, JsonElement> Outputs) : MachineInput;
+public sealed record WaitTimedOut(IReadOnlyDictionary<string, JsonElement> Outputs) : MachineInput
+{
+    public bool Equals(WaitTimedOut? other) =>
+        other is not null && MachineEquality.Same(Outputs, other.Outputs);
+
+    public override int GetHashCode() => Outputs.Count;
+}
 
 /// <summary>A recheck wait was asked again and did not hold yet. <paramref name="AskedAt"/> is the instant the check began, at which the wait's own timeout is judged and from which the next check is counted,
 /// as 1.x starts its next pass a poll interval after the last one began. It may not be before the wait began or after the core applies it.</summary>
@@ -166,7 +202,12 @@ public abstract record MachineOutcome
 
     /// <summary>The run finished; <paramref name="Outputs"/> are its result outputs as the canonical JSON of their port terms, which <see cref="RunImageValues.ReadRunOutputs"/> reads back as typed values.</summary>
     [Experimental("RWMACHINE001")]
-    public sealed record Completed(IReadOnlyDictionary<string, JsonElement> Outputs) : MachineOutcome;
+    public sealed record Completed(IReadOnlyDictionary<string, JsonElement> Outputs) : MachineOutcome
+    {
+        public bool Equals(Completed? other) => other is not null && MachineEquality.Same(Outputs, other.Outputs);
+
+        public override int GetHashCode() => Outputs.Count;
+    }
 
     /// <summary>The run failed with <paramref name="Failure"/>.</summary>
     [Experimental("RWMACHINE001")]

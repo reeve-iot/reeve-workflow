@@ -73,6 +73,25 @@ public sealed record RunImage
     public RunImageEnding? Ending { get; init; }
 
     public RunImageRestartPoint? Restart { get; init; }
+
+    /// <summary>Two images are equal when they serialize to the same JSON; an image that cannot be written is equal only to itself.</summary>
+    public bool Equals(RunImage? other)
+    {
+        if (ReferenceEquals(this, other))
+            return true;
+        if (other is null)
+            return false;
+        try
+        {
+            return RunImageSerializer.Serialize(this).Utf8Json.AsSpan().SequenceEqual(RunImageSerializer.Serialize(other).Utf8Json);
+        }
+        catch (RunImageException)
+        {
+            return false;
+        }
+    }
+
+    public override int GetHashCode() => HashCode.Combine(ExecutionId, Ip, Clock?.Attempt);
 }
 
 /// <summary>What the run was started with: the seconds an attempt may take, and how often and how long apart a failed attempt is
@@ -310,7 +329,13 @@ public abstract record RunImageWaitSpec
 /// <summary>A wait for a delivery that names one of <paramref name="Keys"/>: ordinal-sorted, distinct, not blank. With a <paramref name="Check"/> it is a predicate wait, which stays parked while the check is false.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageWaitTrigger(
-    IReadOnlyList<string> Keys, RunImageWaitCheck? Check, TimeSpan? Timeout, string? HostJson = null) : RunImageWaitSpec(HostJson);
+    IReadOnlyList<string> Keys, RunImageWaitCheck? Check, TimeSpan? Timeout, string? HostJson = null) : RunImageWaitSpec(HostJson)
+{
+    public bool Equals(RunImageWaitTrigger? other) =>
+        other is not null && MachineEquality.Same(Keys, other.Keys) && Equals(Check, other.Check) && Timeout == other.Timeout && HostJson == other.HostJson;
+
+    public override int GetHashCode() => HashCode.Combine(MachineEquality.Count(Keys), Check, Timeout, HostJson);
+}
 
 /// <summary>A wait for the time <paramref name="Time"/> that a block asked for (the 1.x Sleep kind); <paramref name="DurationMs"/> is the length it asked for. It has no timeout.</summary>
 [Experimental("RWMACHINE001")]
@@ -319,7 +344,14 @@ public sealed record RunImageWaitUntil(DateTimeOffset Time, long DurationMs, str
 /// <summary>A wait that evaluates <paramref name="Check"/> every <paramref name="Interval"/>, and when a delivery names one of <paramref name="Keys"/>, until it holds or <paramref name="Timeout"/> passes.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunImageWaitRecheck(
-    TimeSpan Interval, RunImageWaitCheck Check, IReadOnlyList<string> Keys, TimeSpan? Timeout, string? HostJson = null) : RunImageWaitSpec(HostJson);
+    TimeSpan Interval, RunImageWaitCheck Check, IReadOnlyList<string> Keys, TimeSpan? Timeout, string? HostJson = null) : RunImageWaitSpec(HostJson)
+{
+    public bool Equals(RunImageWaitRecheck? other) =>
+        other is not null && Interval == other.Interval && Equals(Check, other.Check) && MachineEquality.Same(Keys, other.Keys)
+        && Timeout == other.Timeout && HostJson == other.HostJson;
+
+    public override int GetHashCode() => HashCode.Combine(Interval, Check, MachineEquality.Count(Keys), Timeout, HostJson);
+}
 
 /// <summary>A durable sleep. Its final outputs, canonical, are known when it parks, so nothing but the clock wakes it. Every deadline of the run stays live while it waits.</summary>
 [Experimental("RWMACHINE001")]
