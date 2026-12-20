@@ -289,7 +289,7 @@ public sealed class MachineCoreTryTests
             process.Program, process.Policy, running.Image,
             new LeafFailed(new MachineLeafError("block-failed", null, "owner lost", "WorkflowRunOwnershipLostException", null, false, true, true)), cut.At);
 
-        escaped.Image.Clock.Attempt.Should().Be(2);
+        escaped.Image.Pending.Should().BeOfType<RunImageRestarting>();
         escaped.Image.Handlers.Should().BeEmpty();
         escaped.Image.Frames.Should().BeEmpty();
     }

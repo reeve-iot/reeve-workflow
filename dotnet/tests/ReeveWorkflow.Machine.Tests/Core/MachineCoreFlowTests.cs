@@ -28,7 +28,7 @@ public sealed class MachineCoreFlowTests
         var step = MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 100), Start);
 
         step.Image.Ip.Should().Be(0);
-        step.Image.Clock.Should().Be(new RunImageClock(Start, Start.AddSeconds(100), 1, null));
+        step.Image.Clock.Should().Be(new RunImageClock(Start, Start.AddSeconds(100), 1));
         step.Image.Run.Should().Be(new RunImageRunPolicy(100, 1, 0, false));
         step.Image.Pending.Should().BeOfType<RunImageNotPending>();
         step.Image.Ending.Should().BeNull();

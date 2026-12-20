@@ -1686,24 +1686,8 @@ public sealed class WorkflowSuspensionWaker(
     }
 
     private static string OutcomeJson(
-        string outcome, WorkflowSuspensionWake? wake = null, bool? lastEvaluation = null, Dictionary<string, object?>? extra = null)
-    {
-        var payload = wake?.Data is { } sent
-            ? new Dictionary<string, object?>(sent, StringComparer.Ordinal)
-            : new Dictionary<string, object?>(StringComparer.Ordinal);
-
-        payload[WorkflowResumeDecisions.OutcomeKey] = outcome;
-        payload[WorkflowResumeDecisions.ResumeReasonKey] = outcome == WorkflowWaitOutcomes.TimedOut
-            ? WorkflowResumeDecisions.TimeoutReason
-            : wake?.Reason ?? WorkflowResumeDecisions.PollReason;
-
-        if (lastEvaluation is { } evaluated)
-            payload[WorkflowResumeDecisions.LastEvaluationKey] = evaluated;
-        foreach (var (key, value) in extra ?? [])
-            payload[key] = value;
-
-        return JsonSerializer.Serialize(payload, CoreJson.Info<Dictionary<string, object?>>());
-    }
+        string outcome, WorkflowSuspensionWake? wake = null, bool? lastEvaluation = null, Dictionary<string, object?>? extra = null) =>
+        WorkflowWaitOutcomeJson.Build(outcome, wake?.Reason, wake?.Data, lastEvaluation, extra);
 }
 
 /// <summary>How hard the waker looks, and what a local wall-clock field means while it is looking.</summary>

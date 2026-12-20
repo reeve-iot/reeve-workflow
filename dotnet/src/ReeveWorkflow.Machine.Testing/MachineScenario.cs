@@ -74,7 +74,7 @@ public sealed class MachineHarnessException(MachineHarnessFailure kind, string s
 /// <param name="CrashCuts">How many of them were a crash in the middle of a leaf.</param>
 /// <param name="Events">The events of the continuous run.</param>
 /// <param name="Resumes">The resumes made: one at the cut instant for every cut, one strictly inside the wait that follows a cut, and one at a later instant for a crash in the middle of a leaf.</param>
-/// <param name="SkippedLaterResumes">The crash cuts that were not resumed later, because the continuous run ended at its deadline or the deadline leaves no later instant to resume at; what a run resumed past its deadline does is pinned by its own test.</param>
+/// <param name="SkippedLaterResumes">The crash cuts that were not resumed later, because the continuous run ended at its deadline or the deadline leaves no later instant to resume at, or because the world has deliveries, which sit on the world's absolute timeline and do not move with a later resume; what a run resumed past its deadline does is pinned by its own test.</param>
 [Experimental("RWMACHINE001")]
 public sealed record MachineCutReport(string Scenario, int Cuts, int CrashCuts, int Events, int Resumes, int SkippedLaterResumes);
 

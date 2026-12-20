@@ -176,16 +176,16 @@ public sealed class MachineContainerTests
     }
 
     [Fact]
-    public async Task A_leaf_in_a_container_that_asks_to_wait_is_refused_by_name()
+    public async Task A_leaf_in_a_container_that_asks_to_wait_is_refused_when_its_block_cannot_wait()
     {
         var world = World("container: ForLoop collecting a declared output");
         var run = await Drive(world);
         var started = run.Steps.First(step => step.Image.Pending is RunImageStarted && step.Image.Frames.Count > 0).Image;
         var process = world.Boot();
 
-        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafWaits(new RunImageWaitUntil(CoreWorld.Start.AddHours(1))), CoreWorld.Start);
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafWaits(new RunImageWaitUntil(CoreWorld.Start.AddHours(1), 3_600_000)), CoreWorld.Start);
 
-        apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitInRegion);
+        apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockCannotWait);
     }
 
     [Fact]

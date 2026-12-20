@@ -12,7 +12,7 @@ internal static class MachineErrors
         if (ex is WorkflowSuspendException)
         {
             return new MachineLeafError(MachineRules.BlockSuspends, null,
-                "The block asked to suspend the run, which the machine cannot hold yet. Run this workflow with the 1.x executor.",
+                "The block asked to suspend the run with the 1.x suspend exception and does not implement IWorkflowLeafWaits, which the machine needs to hold a wait. Implement the contract, or run this workflow with the 1.x executor.",
                 ex.GetType().Name, ex.StackTrace, false, true, false);
         }
 

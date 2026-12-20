@@ -54,16 +54,18 @@ internal sealed record WalkParked(DateTimeOffset At, TrackingTimeProvider.Tracke
 
 internal static class MachineAwaited
 {
-    public static async Task<MachineInput> RunLeafAsync(
-        MachineWorld world, MachineProcess process, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken)
+    public static Task<MachineInput> RunLeafAsync(
+        MachineWorld world, MachineProcess process, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken) =>
+        RunAsync(world, $"The leaf '{invoke.Node}'", () => process.Runner.RunAsync(process.Program, image, invoke, process.Services, cancellationToken));
+
+    public static async Task<T> RunAsync<T>(MachineWorld world, string what, Func<Task<T>> start)
     {
         var tracking = world.Tracking;
         var before = world.Clock.GetUtcNow();
-        var what = $"The leaf '{invoke.Node}'";
-        Task<MachineInput> leaf;
+        Task<T> leaf;
         using (var window = tracking.OpenWindow())
         {
-            leaf = OffTheContext(() => process.Runner.RunAsync(process.Program, image, invoke, process.Services, cancellationToken));
+            leaf = OffTheContext(start);
             await SettleAsync(tracking, leaf, window, what).ConfigureAwait(false);
             tracking.BetweenSettleAndClose?.Invoke();
         }
@@ -170,11 +172,13 @@ internal static class MachineAwaited
         }
     }
 
-    public static void RefuseSuspendingBlocks(IWorkflowBlocks blocks, MachineProgram program)
+    public static void RefuseSuspendingBlocks(IWorkflowBlocks blocks, MachineProgram program, bool contractWaitsAllowed = false)
     {
         foreach (var leaf in program.Instructions.OfType<MachineLeaf>())
         {
-            if (blocks.Find(leaf.BlockTypeId) is { CanSuspend: true })
+            if (contractWaitsAllowed && leaf.IsCall)
+                continue;
+            if (blocks.Find(leaf.BlockTypeId) is { CanSuspend: true } factory && !(contractWaitsAllowed && factory.Create() is Abstractions.IWorkflowLeafWaits))
             {
                 throw new MachineDriverException(
                     MachineDriverRules.AwaitedBlockCanSuspend,

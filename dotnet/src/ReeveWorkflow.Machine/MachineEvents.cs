@@ -11,7 +11,7 @@ namespace ReeveWorkflow.Machine;
 [Experimental("RWMACHINE001")]
 public abstract record MachineEvent(DateTimeOffset At, int Attempt);
 
-/// <summary>An attempt began. <paramref name="NotBefore"/> is the time it may not start before, when it follows a failed attempt.</summary>
+/// <summary>An attempt began, at <paramref name="At"/>. <paramref name="NotBefore"/> is the time it might begin at, when it follows a failed attempt.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunStarted(
     DateTimeOffset At, int Attempt, Guid ExecutionId, Guid WorkflowId, Guid VersionId, DateTimeOffset StartedAt,
@@ -39,7 +39,7 @@ public sealed record CallEntered(
 public sealed record NodeWaiting(DateTimeOffset At, int Attempt, MachineNodePath Node, RunImageWaitSpec Spec) : MachineEvent(At, Attempt);
 
 [Experimental("RWMACHINE001")]
-public sealed record NodeWoke(DateTimeOffset At, int Attempt, MachineNodePath Node) : MachineEvent(At, Attempt);
+public sealed record NodeWoke(DateTimeOffset At, int Attempt, MachineNodePath Node, MachineWakeCause Cause) : MachineEvent(At, Attempt);
 
 /// <summary>What a failed node's step records: the message and stack cut as 1.x cuts them, and the error note as JSON.</summary>
 [Experimental("RWMACHINE001")]
@@ -52,7 +52,8 @@ public sealed record NodeFinished(
     DateTimeOffset StartedAt, DateTimeOffset EndedAt, long DurationMs, IReadOnlyDictionary<string, object?>? Inputs,
     IReadOnlyDictionary<string, JsonElement>? Outputs, MachineNodeError? Error) : MachineEvent(At, Attempt);
 
-/// <summary>An attempt ended; the last event of a run when <paramref name="WillRetry"/> is false.</summary>
+/// <summary>An attempt ended; the last event of a run when <paramref name="WillRetry"/> is false. A cancel before the next attempt of a run that never parked
+/// begins ends the run as this attempt ended, with no further event.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunFinished(
     DateTimeOffset At, int Attempt, WorkflowExecutionStatus Status, string? Message, MachineFailure? Failure,

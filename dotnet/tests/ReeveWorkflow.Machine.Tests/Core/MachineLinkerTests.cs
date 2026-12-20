@@ -260,7 +260,6 @@ public sealed class MachineLinkerTests
         var cases = new (string Label, MachineCompiledWorkflow Root, MachineLinkStartChecks Checks, string Code)[]
         {
             ("a callee block that is not registered", Single(), Checks(withoutCount), MachineRules.BlockNotRegistered),
-            ("a durable sleep in a callee", Single(), Checks(options: new WorkflowGraphExecutorOptions { DurableSleepBlockTypeIds = [CountBlock.Id] }), MachineRules.DurableSleepNotLowered),
             ("a call factory that is not the standard one", Single(), Checks(notStandard), MachineRules.CallFactoryNotStandard),
             ("a retry delay that cannot be applied in a callee", unappliable, Checks(), MachineRules.ResilienceNotApplicable),
         };

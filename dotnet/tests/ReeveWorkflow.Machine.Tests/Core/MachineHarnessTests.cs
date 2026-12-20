@@ -218,19 +218,19 @@ public sealed class MachineHarnessTests
     private sealed class WaitsForSomethingThatNeverComes : DelegatingCore
     {
         public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            new Wait(new RunImageWaitTrigger("k"), MachineWaitKind.Leaf, null);
+            new Wait(new RunImageWaitTrigger(["k"], null, null), MachineWaitKind.Leaf, null);
     }
 
     private sealed class WaitsUntilBeforeNow : DelegatingCore
     {
         public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            new Wait(new RunImageWaitUntil(now), MachineWaitKind.Backoff, now - TimeSpan.FromSeconds(1));
+            new Wait(new RunImageWaitUntil(now, 0), MachineWaitKind.Backoff, now - TimeSpan.FromSeconds(1));
     }
 
     private sealed class NeverDecidesToStop : DelegatingCore
     {
         public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            new Wait(new RunImageWaitUntil(now), MachineWaitKind.Backoff, now);
+            new Wait(new RunImageWaitUntil(now, 0), MachineWaitKind.Backoff, now);
     }
 
     [Fact]
@@ -386,10 +386,10 @@ public sealed class MachineHarnessTests
     }
 
     [Fact]
-    public async Task A_different_number_of_attempts_is_a_mismatch_unless_a_difference_covers_it()
+    public async Task A_difference_the_caller_does_not_name_is_a_mismatch_even_when_the_outcome_and_message_are_covered()
     {
-        var scenario = M4Programs.Of("a suspend failure is not attempted again");
-        var onlyTheOutcome = M4Programs.IntendedDifferences("a suspend failure is not attempted again").Where(difference => difference.Facet is MachineDifferenceFacet.Outcome or MachineDifferenceFacet.Message).ToList();
+        var scenario = M4Programs.Of("a block that cancels itself");
+        var onlyTheOutcome = M4Programs.IntendedDifferences("a block that cancels itself").Where(difference => difference.Facet is MachineDifferenceFacet.Outcome or MachineDifferenceFacet.Message).ToList();
 
         var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, onlyTheOutcome))
             .Should().ThrowAsync<MachineHarnessException>();

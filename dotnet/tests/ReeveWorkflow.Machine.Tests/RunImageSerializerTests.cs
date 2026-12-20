@@ -19,7 +19,7 @@ public class RunImageSerializerTests
             Trigger = new RunImageTrigger(
                 Json("""{"triggerId":"44444444-4444-4444-4444-444444444444","firedAt":"2026-12-17T09:15:00+00:00","payload":{"Topic":"door"}}"""),
                 new Dictionary<string, string> { ["Topic"] = "String" }),
-            Clock = new RunImageClock(StartedAt, StartedAt.AddHours(1), 2, StartedAt.AddMinutes(5)),
+            Clock = new RunImageClock(StartedAt, StartedAt.AddHours(1), 2),
             Frames =
             [
                 new RunImageLoopFrame(path, 3, Json("0.30000000000000004"),
@@ -72,13 +72,19 @@ public class RunImageSerializerTests
     {
         new RunImageNotPending(),
         new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("b")), StartedAt),
-        new RunImageWaiting(new RunImageWaitTrigger("door"), StartedAt),
-        new RunImageWaiting(new RunImageWaitTrigger("door", TimeSpan.FromMinutes(5)), StartedAt),
-        new RunImageWaiting(new RunImageWaitUntil(StartedAt.AddHours(2)), StartedAt),
-        new RunImageWaiting(new RunImageWaitUntil(StartedAt.AddHours(2), TimeSpan.FromSeconds(90)), StartedAt),
-        new RunImageWaiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10)), StartedAt),
-        new RunImageWaiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), TimeSpan.FromHours(1)), StartedAt),
+        Waiting(new RunImageWaitTrigger(["door"], null, null)),
+        Waiting(new RunImageWaitTrigger(["door", "gate"], null, TimeSpan.FromMinutes(5), """{"a":1}""")),
+        Waiting(new RunImageWaitTrigger(["level"], new RunImageWaitCheck("Condition"), TimeSpan.FromMinutes(5))),
+        Waiting(new RunImageWaitUntil(StartedAt.AddHours(2), 7_200_000)),
+        Waiting(new RunImageWaitUntil(StartedAt.AddHours(2), 7_200_000, """{"host":true}""")),
+        Waiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], null), StartedAt),
+        Waiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), ["a", "b"], TimeSpan.FromHours(1)), StartedAt, """{"In":"x"}"""),
+        Waiting(new RunImageWaitSleep(StartedAt.AddSeconds(5), 5000, """{"Completed":true,"DurationMs":5000}""")),
+        new RunImageRestarting(new RunImageFailure("block-failed", null, "boom", "b", "script", "InvalidOperationException"), StartedAt.AddSeconds(5)),
     };
+
+    private static RunImageWaiting Waiting(RunImageWaitSpec spec, DateTimeOffset? nextCheck = null, string observed = "{}") =>
+        new(RunImageNodePath.Of(MachineNodePath.Of("b")), spec, StartedAt, spec is RunImageWaitRecheck ? nextCheck ?? StartedAt : null, observed);
 
     [Theory]
     [MemberData(nameof(PendingKinds))]
@@ -88,7 +94,8 @@ public class RunImageSerializerTests
 
         var read = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
 
-        read.Pending.Should().Be(pending);
+        Encoding.UTF8.GetString(RunImageSerializer.Serialize(read).Utf8Json).Should().Be(Encoding.UTF8.GetString(RunImageSerializer.Serialize(image).Utf8Json));
+        read.Pending.GetType().Should().Be(pending.GetType());
     }
 
     [Fact]
@@ -258,7 +265,7 @@ public class RunImageSerializerTests
     [Fact]
     public void A_misspelled_wait_timeout_is_refused_instead_of_a_wait_that_never_times_out()
     {
-        var image = ImageOf(FixedProgram()) with { Pending = new RunImageWaiting(new RunImageWaitTrigger("door", TimeSpan.FromMinutes(5)), StartedAt) };
+        var image = ImageOf(FixedProgram()) with { Pending = Waiting(new RunImageWaitTrigger(["door"], null, TimeSpan.FromMinutes(5))) };
         var json = Encoding.UTF8.GetString(RunImageSerializer.Serialize(image).Utf8Json).Replace("\"timeout\"", "\"timout\"");
 
         var refused = () => RunImageSerializer.Deserialize(json);
@@ -389,5 +396,132 @@ public class RunImageSerializerTests
 
         missing.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
         twice.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.EntryRepeated);
+    }
+
+    public static TheoryData<string> MalformedWaits() => new()
+    {
+        "blank key", "repeated key", "interval", "timeout", "host", "next check missing", "next check on a trigger", "observed", "sleep outputs", "restart without a retry", "restarting at no time", "restarting with no failure",
+    };
+
+    [Theory]
+    [MemberData(nameof(MalformedWaits))]
+    public void A_wait_or_restart_point_that_is_not_canonical_is_refused_when_the_image_is_read(string flaw)
+    {
+        var node = RunImageNodePath.Of(MachineNodePath.Of("b"));
+        RunImageWaiting Of(RunImageWaitSpec spec, DateTimeOffset? next = null, string observed = "{}") => new(node, spec, StartedAt, next, observed);
+        var image = ImageOf(FixedProgram());
+        image = flaw switch
+        {
+            "blank key" => image with { Pending = Of(new RunImageWaitTrigger([" "], null, null)) },
+            "repeated key" => image with { Pending = Of(new RunImageWaitTrigger(["a", "a"], null, null)) },
+            "interval" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.Zero, new RunImageWaitCheck("c"), [], null), StartedAt) },
+            "timeout" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, TimeSpan.FromSeconds(-1))) },
+            "host" => image with { Pending = Of(new RunImageWaitUntil(StartedAt, 0, """{ "a": 1 }""")) },
+            "next check missing" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.FromSeconds(1), new RunImageWaitCheck("c"), [], null)) },
+            "next check on a trigger" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), StartedAt) },
+            "observed" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), null, "[1]") },
+            "sleep outputs" => image with { Pending = Of(new RunImageWaitSleep(StartedAt, 0, """{"b": 1}""")) },
+            "restarting at no time" => image with { Pending = new RunImageRestarting(new RunImageFailure("block-failed", null, "boom", null, null, null), default) },
+            "restarting with no failure" => image with { Pending = new RunImageRestarting(null!, StartedAt) },
+            _ => image with { Restart = new RunImageRestartPoint(0, [], [], [], []), Run = RunImageRunPolicy.Once },
+        };
+
+        var refused = () => RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be("run_image_format_unknown");
+    }
+
+    public static TheoryData<string, RunImageRestartPoint> MalformedRestartPoints()
+    {
+        var node = RunImageNodePath.Of(MachineNodePath.Of("b"));
+        var loop = new RunImageLoopFrame(node, 1, Json("0"), new Dictionary<string, IReadOnlyList<JsonElement>>());
+        var handler = new RunImageHandler(node, RunImageHandlerPhase.Body, null, null);
+        var value = RunImageLiveValue.Of(Path("a"), "Out", Json("\"x\""));
+        return new()
+        {
+            { "loop without collected", new RunImageRestartPoint(0, [loop with { Collected = null! }], [], [], []) },
+            { "catch failed without error", new RunImageRestartPoint(0, [], [handler with { CatchResult = new RunImageCatchFailed(null!) }], [], []) },
+            { "live value twice", new RunImageRestartPoint(0, [], [], [value, value], []) },
+            { "skipped twice", new RunImageRestartPoint(0, [], [], [], [node, node]) },
+            { "handler twice", new RunImageRestartPoint(0, [], [handler, handler], [], []) },
+            { "frame twice", new RunImageRestartPoint(0, [loop, loop], [], [], []) },
+            { "null frame", new RunImageRestartPoint(0, [null!], [], [], []) },
+            { "null live value list", new RunImageRestartPoint(0, [], [], null!, []) },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(MalformedRestartPoints))]
+    public void A_restart_point_is_checked_like_the_live_lists_and_refused_with_a_named_error_never_a_null_reference(string flaw, RunImageRestartPoint point)
+    {
+        var image = ImageOf(FixedProgram()) with { Restart = point, Run = RunImageRunPolicy.Once with { MaxAttempts = 2 } };
+
+        var refused = () => RunImageSerializer.Serialize(image);
+
+        refused.Should().Throw<RunImageException>(flaw).Which.Code.Should().BeOneOf(RunImageRules.EntryRepeated, RunImageRules.FormatUnknown);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(3, false)]
+    [InlineData(0, true)]
+    [InlineData(3, true)]
+    public void The_first_attempt_of_a_segment_outside_the_attempts_of_the_run_is_refused_with_or_without_a_restart_point(int first, bool restart)
+    {
+        var image = ImageOf(FixedProgram());
+        if (restart)
+            image = image with { Restart = new RunImageRestartPoint(0, [], [], [], []), Run = RunImageRunPolicy.Once with { MaxAttempts = 2 } };
+        image = image with { Clock = image.Clock with { SegmentFirstAttempt = first, Attempt = 2 } };
+
+        var refused = () => RunImageSerializer.Serialize(image);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
+    }
+
+    private static RunImageRestartFault Fault() => new(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), """{"In":"x"}""");
+
+    [Fact]
+    public void A_restart_point_that_carries_a_fault_round_trips_with_it()
+    {
+        var image = ImageOf(FixedProgram()) with
+        {
+            Restart = new RunImageRestartPoint(0, [], [], [], []) { Fault = Fault() },
+            Run = RunImageRunPolicy.Once with { MaxAttempts = 2 },
+        };
+
+        var read = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
+
+        read.Restart!.Fault.Should().BeEquivalentTo(Fault());
+    }
+
+    [Theory]
+    [InlineData("no code")]
+    [InlineData("no exception type")]
+    [InlineData("observed not an object")]
+    [InlineData("observed not canonical")]
+    [InlineData("retried by the node")]
+    [InlineData("escapes the policy")]
+    [InlineData("not retried by the run")]
+    public void A_fault_of_a_restart_point_that_does_not_hold_together_is_refused_by_name(string flaw)
+    {
+        var fault = flaw switch
+        {
+            "no code" => Fault() with { Error = Fault().Error with { Code = " " } },
+            "no exception type" => Fault() with { Error = Fault().Error with { ExceptionType = "" } },
+            "observed not an object" => Fault() with { ObservedJson = "[1]" },
+            "observed not canonical" => Fault() with { ObservedJson = """{"b":1,"a":2}""" },
+            "retried by the node" => Fault() with { Error = Fault().Error with { Retryable = true } },
+            "escapes the policy" => Fault() with { Error = Fault().Error with { EscapesPolicy = true, RunRetryable = false } },
+            _ => Fault() with { Error = Fault().Error with { RunRetryable = false } },
+        };
+        var image = ImageOf(FixedProgram()) with
+        {
+            Restart = new RunImageRestartPoint(0, [], [], [], []) { Fault = fault },
+            Run = RunImageRunPolicy.Once with { MaxAttempts = 2 },
+        };
+
+        var refused = () => RunImageSerializer.Serialize(image);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
     }
 }

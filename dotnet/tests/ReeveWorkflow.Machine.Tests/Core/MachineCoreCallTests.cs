@@ -269,13 +269,13 @@ public sealed class MachineCoreCallTests
     }
 
     [Fact]
-    public async Task A_wait_inside_a_callee_stays_refused_until_waits_are_built()
+    public async Task A_leaf_inside_a_callee_that_asks_to_wait_is_refused_when_its_block_cannot_wait()
     {
         var (world, driven) = await Drive("call: a callee of one leaf");
         var inside = driven.Steps.First(step => step.Image.Pending is RunImageStarted && step.Image.Frames.OfType<RunImageCallFrame>().Any());
 
-        var refused = Record.Exception(() => MachineCore.Apply(world.Program, world.Policy, inside.Image, new LeafWaits(new RunImageWaitUntil(inside.At.AddSeconds(5))), inside.At));
+        var refused = Record.Exception(() => MachineCore.Apply(world.Program, world.Policy, inside.Image, new LeafWaits(new RunImageWaitUntil(inside.At.AddSeconds(5), 5000)), inside.At));
 
-        refused.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitInRegion);
+        refused.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockCannotWait);
     }
 }
