@@ -21,7 +21,8 @@ public sealed class MachineCoreInvalidInputTests
     {
         nameof(LeafStarted) => new LeafStarted(A),
         nameof(LeafCompleted) => new LeafCompleted(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" }).Json, null),
-        nameof(LeafFailed) => new LeafFailed(Error, null, AskedAt: pending == Pending.Waiting ? Start : null),
+        nameof(LeafFailed) => new LeafFailed(Error, null),
+        nameof(WakeFailed) => new WakeFailed(Error, Start, null),
         nameof(LeafTimedOut) => new LeafTimedOut(null),
         nameof(LeafWaits) => new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(10)), null),
         nameof(Woken) => new Woken(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "x" }).Json, MachineWakeCause.Trigger, Start),
@@ -48,14 +49,14 @@ public sealed class MachineCoreInvalidInputTests
         const string not = MachineRules.InputNotExpected;
         string?[,] table =
         {
-            { null, not, not, not, not, not, not, MachineRules.DeadlineNotDue, null },
-            { null, null, null, MachineRules.TimeoutNotDue, null, not, not, MachineRules.DeadlineNotDue, null },
-            { not, not, null, not, not, null, MachineRules.WaitNotDue, MachineRules.DeadlineNotDue, null },
-            { not, not, not, not, not, not, not, not, null },
+            { null, not, not, not, not, not, not, not, MachineRules.DeadlineNotDue, null },
+            { null, null, null, not, MachineRules.TimeoutNotDue, null, not, not, MachineRules.DeadlineNotDue, null },
+            { not, not, not, null, not, not, null, MachineRules.WaitNotDue, MachineRules.DeadlineNotDue, null },
+            { not, not, not, not, not, not, not, not, not, null },
         };
         string[] inputs =
         [
-            nameof(LeafStarted), nameof(LeafCompleted), nameof(LeafFailed), nameof(LeafTimedOut), nameof(LeafWaits), nameof(Woken),
+            nameof(LeafStarted), nameof(LeafCompleted), nameof(LeafFailed), nameof(WakeFailed), nameof(LeafTimedOut), nameof(LeafWaits), nameof(Woken),
             nameof(WaitTimedOut), nameof(RunDeadlineReached), nameof(Cancel),
         ];
         var data = new TheoryData<Pending, string, string?>();

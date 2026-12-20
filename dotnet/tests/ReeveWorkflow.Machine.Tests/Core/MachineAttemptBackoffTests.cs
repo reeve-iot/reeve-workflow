@@ -109,7 +109,7 @@ public sealed class MachineAttemptBackoffTests
         image = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image, new LeafWaits(new RunImageWaitTrigger(["k"], null, null), null), T).Image;
         var woke = T.AddMinutes(1);
         var faulted = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image,
-            new LeafFailed(new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true), null, AskedAt: woke), woke);
+            new WakeFailed(new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true), woke, null), woke);
         var cancelled = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, faulted.Image, new Cancel(), woke.AddSeconds(30));
         var oneXWorld = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow);
         var engine = ParkEngineWorld.Create(oneXWorld.World.Root, oneXWorld.World.World.NewBlocks(), oneXWorld.Clock, runTimeoutSeconds: 600, runRetryJson: Json(LongBackoff));

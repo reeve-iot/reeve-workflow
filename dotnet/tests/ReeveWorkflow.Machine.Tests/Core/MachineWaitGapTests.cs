@@ -81,7 +81,7 @@ public sealed class MachineWaitGapTests
         Task<MachineInput?> Deliver(string data) => world.World.Runner.DeliverAsync(
             world.Program, image, new MachineWakeDelivery("k", new Dictionary<string, object?> { ["data"] = data }), world.World.Process.Services, CancellationToken.None);
 
-        var answer = (await Deliver(data)).Should().BeOfType<LeafFailed>().Subject;
+        var answer = (await Deliver(data)).Should().BeOfType<WakeFailed>().Subject;
         var applied = MachineCore.Apply(world.Program, world.Policy, image, answer, world.Clock.GetUtcNow());
 
         (answer.Error.ExceptionType, answer.Error.EscapesPolicy).Should().Be((nameof(WorkflowResumedFaultException), false), "1.x wraps what the block's resumed outputs throw as a fault of the node");
@@ -125,8 +125,8 @@ public sealed class MachineWaitGapTests
         MachineInput? Answer(string data) => world.World.Runner.DeliverAsync(
             world.Program, image, new MachineWakeDelivery("k", new Dictionary<string, object?> { ["data"] = data }), world.World.Process.Services, CancellationToken.None).GetAwaiter().GetResult();
 
-        var cancelled = Answer("cancel").Should().BeOfType<LeafFailed>().Subject.Error;
-        var faulted = Answer("fault").Should().BeOfType<LeafFailed>().Subject.Error;
+        var cancelled = Answer("cancel").Should().BeOfType<WakeFailed>().Subject.Error;
+        var faulted = Answer("fault").Should().BeOfType<WakeFailed>().Subject.Error;
         using var stop = new CancellationTokenSource();
         await stop.CancelAsync();
         var obeyed = () => world.World.Runner.DeliverAsync(

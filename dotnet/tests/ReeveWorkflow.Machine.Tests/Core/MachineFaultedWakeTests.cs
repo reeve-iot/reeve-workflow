@@ -123,7 +123,7 @@ public sealed class MachineFaultedWakeTests
     public void After_a_faulted_wake_nothing_of_the_next_attempt_happens_before_its_backoff_is_over()
     {
         var world = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow);
-        var failed = Step(world, WaitingAt(world, new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 60_000 }, 1), new LeafFailed(Fault(), null, AskedAt: Woke), Woke);
+        var failed = Step(world, WaitingAt(world, new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 60_000 }, 1), new WakeFailed(Fault(), Woke, null), Woke);
         var begins = Woke.AddMinutes(1);
 
         failed.Image.Pending.Should().BeOfType<RunImageRestarting>();
@@ -144,7 +144,7 @@ public sealed class MachineFaultedWakeTests
     public void An_image_waiting_for_its_next_attempt_that_has_moved_on_or_holds_leaf_state_is_refused()
     {
         var world = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow);
-        var restarting = Step(world, WaitingAt(world, Retry), new LeafFailed(Fault(), null, AskedAt: Woke), Woke).Image;
+        var restarting = Step(world, WaitingAt(world, Retry), new WakeFailed(Fault(), Woke, null), Woke).Image;
         var begins = AttemptSteps.NotBeforeOf(restarting);
         RunImage[] flawed =
         [
@@ -162,7 +162,7 @@ public sealed class MachineFaultedWakeTests
     public void A_cancel_during_the_backoff_after_a_faulted_wake_ends_the_run_cancelled_without_replaying_the_fault()
     {
         var world = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow);
-        var failed = Step(world, WaitingAt(world, new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 60_000 }), new LeafFailed(Fault(), null, AskedAt: Woke), Woke);
+        var failed = Step(world, WaitingAt(world, new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 60_000 }), new WakeFailed(Fault(), Woke, null), Woke);
 
         var cancelled = Step(world, failed.Image, new Cancel(), Woke.AddSeconds(30));
 
@@ -176,7 +176,7 @@ public sealed class MachineFaultedWakeTests
     public void The_run_deadline_of_a_replayed_attempt_counts_from_the_attempt_start_and_a_cancel_in_it_ends_the_run_cancelled()
     {
         var world = WaitPrograms.Faulting(NodeErrorPolicy.ContinueWithDefault, Defaults, "b");
-        var woken = Apply(world, WaitingAt(world, new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1000 }, 600), new LeafFailed(Fault(), null, AskedAt: Woke), Woke);
+        var woken = Apply(world, WaitingAt(world, new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1000 }, 600), new WakeFailed(Fault(), Woke, null), Woke);
         var first = AtTheNextAttemptOfB(world, woken, Woke);
         first = Apply(world, first, new LeafStarted(B), Woke);
         var failedAt = Woke.AddSeconds(1);
@@ -233,7 +233,7 @@ public sealed class MachineFaultedWakeTests
         var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 5000 }), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(Keys, null), T);
-        image = Apply(world, image, new LeafFailed(Fault(), null, AskedAt: Woke), Woke);
+        image = Apply(world, image, new WakeFailed(Fault(), Woke, null), Woke);
 
         var (first, body) = await ToTheWaitIn(world, image, Woke, "v");
         var firstWindow = first.Frames.OfType<RunImageRegionFrame>().Single();
@@ -261,11 +261,11 @@ public sealed class MachineFaultedWakeTests
         open = Apply(untimed, open, new LeafStarted(W), T);
         open = Apply(untimed, open, new LeafWaits(Keys, null), T);
 
-        ((Action)(() => Step(timed, image, new LeafFailed(Fault(), null, MachineDue.TimedOut, AskedAt: T.AddSeconds(29)), T.AddSeconds(29))))
+        ((Action)(() => Step(timed, image, new WakeFailed(Fault(), T.AddSeconds(29), MachineDue.TimedOut), T.AddSeconds(29))))
             .Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
-        ((Action)(() => Step(untimed, open, new LeafFailed(Fault(), null, MachineDue.TimedOut, AskedAt: T.AddHours(1)), T.AddHours(1))))
+        ((Action)(() => Step(untimed, open, new WakeFailed(Fault(), T.AddHours(1), MachineDue.TimedOut), T.AddHours(1))))
             .Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
-        Step(timed, image, new LeafFailed(Fault(), null, MachineDue.TimedOut, AskedAt: T.AddSeconds(30)), T.AddSeconds(30)).Events.OfType<NodeFinished>().Should().ContainSingle();
+        Step(timed, image, new WakeFailed(Fault(), T.AddSeconds(30), MachineDue.TimedOut), T.AddSeconds(30)).Events.OfType<NodeFinished>().Should().ContainSingle();
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public sealed class MachineFaultedWakeTests
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(Keys, null), T);
 
-        ((Action)(() => Step(world, image, new LeafFailed(Fault(retryable: true), null, AskedAt: Woke), Woke)))
+        ((Action)(() => Step(world, image, new WakeFailed(Fault(retryable: true), Woke, null), Woke)))
             .Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
     }
 

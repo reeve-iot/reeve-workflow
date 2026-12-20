@@ -75,7 +75,7 @@ public sealed partial class MachineLeafRunner
 
     private static List<string> SortedKeys(IEnumerable<string> keys) => [.. keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
-    /// <summary>Answers the input to apply for a wait that is due. A wake, a recheck and a failure carry the instant the call began as <c>AskedAt</c>.</summary>
+    /// <summary>Answers the input to apply for a wait that is due. A wake, a recheck and a wake's failure carry the instant the call began as <c>AskedAt</c>.</summary>
     /// <exception cref="MachineStepException">The run is not waiting, waits on a durable sleep (which the core completes itself), the block is no longer what the wait says, or <paramref name="due"/> is not what the wait can be due as or has not come yet.</exception>
     public Task<MachineInput?> ResumeAsync(
         MachineProgram program, RunImage image, MachineDue due, IServiceProvider services, CancellationToken cancellationToken) =>
@@ -148,7 +148,7 @@ public sealed partial class MachineLeafRunner
     }
 
     private static MachineInput? AskedAt(MachineInput? answer, DateTimeOffset started, MachineDue? due) =>
-        answer is LeafFailed failed ? failed with { AskedAt = started, Answers = due } : answer;
+        answer is LeafFailed failed ? new WakeFailed(failed.Error, started, due) : answer;
 
     private static MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, MachineDue? due, MachineNodePath node, Exception ex, DateTimeOffset started)
     {

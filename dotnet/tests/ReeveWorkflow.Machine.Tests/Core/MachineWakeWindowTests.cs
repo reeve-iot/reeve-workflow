@@ -270,7 +270,7 @@ public sealed class MachineWakeWindowTests
         var faultedWithoutTheAsk = () => MachineCore.Apply(world.Program, world.Policy, waiting,
             new LeafFailed(new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true), null), applied);
         var onALeafThatDoesNotWait = () => MachineCore.Apply(world.Program, world.Policy, AtTheFirstLeaf(world),
-            new LeafFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), null, AskedAt: T), T);
+            new WakeFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), T, null), T);
 
         late.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitAlreadyTimedOut);
         beforeThePark.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
@@ -349,11 +349,11 @@ public sealed class MachineWakeWindowTests
 
         var recheckTooEarly = () => world.World.Runner.ResumeAsync(world.Program, rechecked, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
         var untilTooEarly = () => world.World.Runner.ResumeAsync(world.Program, until, MachineDue.UntilReached, world.World.Process.Services, CancellationToken.None);
-        var failureOfAnEarlyRecheck = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new LeafFailed(fault, null, MachineDue.RecheckDue, T.AddSeconds(5)), later);
-        var failureOfAnEarlyTime = () => MachineCore.Apply(world.Program, world.Policy, until, new LeafFailed(fault, null, MachineDue.UntilReached, T.AddSeconds(5)), later);
+        var failureOfAnEarlyRecheck = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new WakeFailed(fault, T.AddSeconds(5), MachineDue.RecheckDue), later);
+        var failureOfAnEarlyTime = () => MachineCore.Apply(world.Program, world.Policy, until, new WakeFailed(fault, T.AddSeconds(5), MachineDue.UntilReached), later);
         var wakeOfAnEarlyTime = () => MachineCore.Apply(world.Program, world.Policy, until, new Woken(outputs.Json, MachineWakeCause.Until, T.AddSeconds(5)), later);
-        var untilDueAsARecheck = () => MachineCore.Apply(world.Program, world.Policy, until, new LeafFailed(fault, null, MachineDue.RecheckDue, T.AddSeconds(11)), later);
-        var recheckDueAsAnUntil = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new LeafFailed(fault, null, MachineDue.UntilReached, T.AddSeconds(11)), later);
+        var untilDueAsARecheck = () => MachineCore.Apply(world.Program, world.Policy, until, new WakeFailed(fault, T.AddSeconds(11), MachineDue.RecheckDue), later);
+        var recheckDueAsAnUntil = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new WakeFailed(fault, T.AddSeconds(11), MachineDue.UntilReached), later);
 
         (await recheckTooEarly.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.WaitNotDue);
         (await untilTooEarly.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.WaitNotDue);
@@ -362,9 +362,9 @@ public sealed class MachineWakeWindowTests
         wakeOfAnEarlyTime.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
         recheckDueAsAnUntil.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
         untilDueAsARecheck.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
-        MachineCore.Apply(world.Program, world.Policy, rechecked, new LeafFailed(fault, null, MachineDue.RecheckDue, T.AddSeconds(10)), later)
+        MachineCore.Apply(world.Program, world.Policy, rechecked, new WakeFailed(fault, T.AddSeconds(10), MachineDue.RecheckDue), later)
             .Events.OfType<NodeFinished>().Should().ContainSingle();
-        MachineCore.Apply(world.Program, world.Policy, until, new LeafFailed(fault, null, MachineDue.UntilReached, T.AddSeconds(10)), later)
+        MachineCore.Apply(world.Program, world.Policy, until, new WakeFailed(fault, T.AddSeconds(10), MachineDue.UntilReached), later)
             .Events.OfType<NodeFinished>().Should().ContainSingle();
     }
 }

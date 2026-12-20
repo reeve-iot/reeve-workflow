@@ -121,16 +121,16 @@ internal sealed partial class MachineTransition
                 Complete(leaf, completed.Outputs, completed.ObservedInputs);
                 break;
             case LeafFailed failed:
-                if (Image.Pending is RunImageWaiting failedWait)
-                {
-                    FaultWake(leaf, failedWait, failed);
-                    break;
-                }
-
-                if (failed.AskedAt is not null)
-                    throw new MachineStepException(MachineRules.WakeAskedOutsideTheWait, $"The leaf '{leaf.Node}' does not wait, and its failure says when a wake was asked. Apply the failure without it.");
+                if (Image.Pending is RunImageWaiting)
+                    throw new MachineStepException(MachineRules.InputNotExpected,
+                        $"The leaf '{leaf.Node}' waits, and a wait is answered by WakeFailed, which says when the call that built the failure began. Apply a WakeFailed.");
                 RequireStarted(leaf);
                 Fail(leaf, failed.Error, failed.ObservedInputs);
+                break;
+            case WakeFailed wakeFailed:
+                if (Image.Pending is not RunImageWaiting failedWait)
+                    throw NotExpected(wakeFailed);
+                FaultWake(leaf, failedWait, wakeFailed);
                 break;
             case LeafTimedOut:
                 RequireStarted(leaf);

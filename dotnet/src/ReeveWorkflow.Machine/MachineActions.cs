@@ -75,11 +75,15 @@ public sealed record LeafStarted(MachineNodePath Node) : MachineInput;
 [Experimental("RWMACHINE001")]
 public sealed record LeafCompleted(IReadOnlyDictionary<string, JsonElement> Outputs, IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput;
 
-/// <summary>The leaf failed. <paramref name="Answers"/> is, for the wake of a wait, what was due when the leaf runner was asked, null for a delivery: a failure that answers a wait that ran out is the only answer
-/// such a wait still takes, and one that answers a recheck or a time is refused when that was not due at <paramref name="AskedAt"/>.
-/// <paramref name="AskedAt"/> is, for the wake of a wait, the instant the call that built it began, at which the wait's own timeout is judged; the wake of a wait requires it, and a leaf that does not wait takes none.</summary>
+/// <summary>The leaf failed. <paramref name="ObservedInputs"/> are the inputs it ran with for the history, masked and cut as the runner cuts them, null when it ran with none. A leaf that waits is answered by <see cref="WakeFailed"/> instead.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, JsonElement>? ObservedInputs, MachineDue? Answers = null, DateTimeOffset? AskedAt = null) : MachineInput;
+public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, JsonElement>? ObservedInputs) : MachineInput;
+
+/// <summary>The wake of the wait the leaf holds failed with <paramref name="Error"/>; the step of the wake records the inputs the park observed. <paramref name="AskedAt"/> is the instant the call that built the failure began,
+/// at which the wait's own timeout is judged; it may not be before the wait began or after the core applies it. <paramref name="Due"/> is what was due when the leaf runner was asked, null for a delivery: a failure that answers a wait
+/// that ran out is the only answer such a wait still takes, and one that answers a recheck or a time is refused when that was not due at <paramref name="AskedAt"/>.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record WakeFailed(MachineLeafError Error, DateTimeOffset AskedAt, MachineDue? Due) : MachineInput;
 
 /// <summary>The leaf did not finish within the timeout it was given. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
 [Experimental("RWMACHINE001")]

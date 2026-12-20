@@ -160,7 +160,7 @@ public sealed class MachineWaitTransitionTests
         var wakes = Start.AddHours(1);
 
         MachineCore.Decide(world.Program, world.Policy, image, wakes).Should().BeOfType<Wait>();
-        var failed = MachineCore.Apply(world.Program, world.Policy, image, new LeafFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), null, AskedAt: wakes), wakes).Image;
+        var failed = MachineCore.Apply(world.Program, world.Policy, image, new WakeFailed(new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true), wakes, null), wakes).Image;
         failed.Ending.Should().NotBeNull("a faulted wake ends the wait, and the node fails under its policy");
         var woken = MachineCore.Apply(world.Program, world.Policy, image, new Woken(RunImageValues.Canonicalize(world.Program, path, new Dictionary<string, object?> { ["Out"] = "x" }).Json, MachineWakeCause.Trigger, wakes), wakes);
         woken.Image.Frames.Should().BeEmpty("the loop has run its one iteration and left");
@@ -224,8 +224,8 @@ public sealed class MachineWaitTransitionTests
         var world = Single();
         var waiting = Waiting(world, Keys, observed: new Dictionary<string, object?> { ["In"] = "seen" });
 
-        var step = MachineCore.Apply(world.Program, world.Policy, waiting, new LeafFailed(new MachineLeafError(
-            "expression-runtime-error", null, "boom", "WorkflowResumedFaultException", null, false, false, true), null, AskedAt: Start.AddMinutes(1)), Start.AddMinutes(1));
+        var step = MachineCore.Apply(world.Program, world.Policy, waiting, new WakeFailed(new MachineLeafError(
+            "expression-runtime-error", null, "boom", "WorkflowResumedFaultException", null, false, false, true), Start.AddMinutes(1), null), Start.AddMinutes(1));
 
         var finished = step.Events.OfType<NodeFinished>().Single();
         finished.Status.Should().Be(WorkflowExecutionStepStatus.Failed);
