@@ -224,13 +224,13 @@ public sealed class MachineHarnessTests
     private sealed class WaitsUntilBeforeNow : DelegatingCore
     {
         public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            new Wait(new RunImageWaitUntil(now, 0), MachineWaitKind.Backoff, now - TimeSpan.FromSeconds(1));
+            new Wait(null, MachineWaitKind.Backoff, now - TimeSpan.FromSeconds(1));
     }
 
     private sealed class NeverDecidesToStop : DelegatingCore
     {
         public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            new Wait(new RunImageWaitUntil(now, 0), MachineWaitKind.Backoff, now);
+            new Wait(null, MachineWaitKind.Backoff, now);
     }
 
     [Fact]
@@ -448,7 +448,7 @@ public sealed class MachineHarnessTests
         world.State.EffectsOf(ExecutionId, "b").Should().Be(2);
         world.State.EffectCounts().Should().Equal(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2, ["c"] = 2 });
         resumed.Events.OfType<NodeStarted>().Single(started => started.Node.NodeId == "b").Recovered.Should().BeTrue();
-        resumed.Outcome.Should().BeOfType<Completed>();
+        resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     private static MachineScenario Backoff() => new("retry with a backoff", () =>
@@ -495,7 +495,7 @@ public sealed class MachineHarnessTests
 
             var resumed = await new MachineReferenceDriver(world.World).ResumeAsync(image);
 
-            resumed.Outcome.Should().Be(new TimedOut(10));
+            resumed.Outcome.Should().Be(new MachineOutcome.TimedOut(10));
             resumed.Events.Should().ContainSingle().Which.Should().Be(new RunFinished(
                 Start.AddSeconds(11), 1, WorkflowExecutionStatus.TimedOut, "Workflow execution timed out after 10 seconds.", null, null, false, null));
             world.State.CallLog().Count.Should().Be(callsBefore);
@@ -533,7 +533,7 @@ public sealed class MachineHarnessTests
         var machine = await new MachineReferenceDriver(scenario.Create()).RunAsync();
 
         report.Attempts.Should().Be(1);
-        machine.Outcome.Should().BeOfType<Failed>().Which.Failure.NodeId.Should().Be("b");
+        machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.NodeId.Should().Be("b");
     }
 
     [Fact]
@@ -621,7 +621,7 @@ public sealed class MachineHarnessTests
         var machine = await new MachineReferenceDriver(scenario.Create()).RunAsync();
 
         report.Attempts.Should().Be(1);
-        machine.Outcome.Should().BeOfType<Completed>();
+        machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]

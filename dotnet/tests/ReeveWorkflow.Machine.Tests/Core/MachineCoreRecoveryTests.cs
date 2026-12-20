@@ -32,7 +32,7 @@ public sealed class MachineCoreRecoveryTests
         step.Events.OfType<NodeStarted>().Single().Recovered.Should().BeTrue();
         world.Clock.SetUtcNow(later);
         var resumed = await FinishAsync(world, step.Image);
-        resumed.Outcome.Should().BeOfType<Completed>();
+        resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         world.State.CallsOf("a").Should().Be(1);
         world.State.CallsOf("b").Should().Be(2);
         world.State.CallsOf("c").Should().Be(1);

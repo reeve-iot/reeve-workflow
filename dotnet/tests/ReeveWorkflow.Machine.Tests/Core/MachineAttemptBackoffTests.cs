@@ -91,7 +91,7 @@ public sealed class MachineAttemptBackoffTests
         cancelled.Image.Ending.Failure!.Message.Should().Be("boom");
         cancelled.Image.Clock.Attempt.Should().Be(run.AttemptNumber);
         MachineCore.Decide(machineWorld.Program, machineWorld.Policy, cancelled.Image, T.AddSeconds(30)).Should().BeOfType<Finished>()
-            .Which.Outcome.Should().BeOfType<Failed>();
+            .Which.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         events.OfType<RunStarted>().Should().ContainSingle("the attempt the cancel came before never began");
         cancelled.Events.Should().BeEmpty("the failed attempt has already ended");
         MachineHistory.Steps(events, 1).Should().Equal(MachineHistory.Steps(Segment(segments[0])));
@@ -168,7 +168,7 @@ public sealed class MachineAttemptBackoffTests
 
         var driven = await new MachineReferenceDriver(world.World.WithStart(world.Begin(retry: LongBackoff))).RunAsync();
 
-        driven.Outcome.Should().BeOfType<Cancelled>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Cancelled>();
         driven.Image.Clock.Attempt.Should().Be(1);
         driven.Events.OfType<RunFinished>().Should().ContainSingle().Which.Should().Match<RunFinished>(
             finished => finished.Status == WorkflowExecutionStatus.Cancelled && !finished.WillRetry);
@@ -220,7 +220,7 @@ public sealed class MachineAttemptBackoffTests
         failed.Image.Clock.Deadline.Should().BeNull();
         ((Action)(() => MachineCore.Apply(world.Program, world.Policy, failed.Image, new RunDeadlineReached(), T.AddMinutes(5))))
             .Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.DeadlineNotDue);
-        MachineCore.Decide(world.Program, world.Policy, failed.Image, T.AddMinutes(5)).Should().Be(new Wait(new RunImageWaitUntil(begins, 0), MachineWaitKind.Attempt, begins));
+        MachineCore.Decide(world.Program, world.Policy, failed.Image, T.AddMinutes(5)).Should().Be(new Wait(null, MachineWaitKind.Attempt, begins));
         var begun = AttemptSteps.Begin(world.Program, world.Policy, failed.Image);
         begun.Image.Clock.Deadline.Should().Be(begins.AddSeconds(10));
         begun.Events.OfType<RunStarted>().Should().ContainSingle().Which.Should().Be(

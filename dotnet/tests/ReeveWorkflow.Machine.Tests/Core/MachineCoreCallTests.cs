@@ -61,7 +61,7 @@ public sealed class MachineCoreCallTests
             && log.Message.StartsWith("Retrying block 'Run Sub-Workflow' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:04'.", StringComparison.Ordinal));
         driven.Steps.Where(step => step.Image.Frames.OfType<RunImageCallFrame>().Any()).Should().NotBeEmpty();
         driven.Image.Frames.Should().BeEmpty();
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class MachineCoreCallTests
     {
         var (_, driven) = await Drive("call: a callee that calls itself fails the call node under EmitError and goes on");
 
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         driven.Events.OfType<NodeFinished>().Where(finished => finished.Node.ToString() == "call/t@callee")
             .Should().ContainSingle().Which.Inputs.Should().BeEquivalentTo(Observed.Of(new Dictionary<string, object?> { ["In"] = "n" }));
     }
@@ -128,7 +128,7 @@ public sealed class MachineCoreCallTests
         var (_, driven) = await Drive("call: the call node times out while the run is inside a Try of the callee");
 
         driven.Events.OfType<NodeFinished>().Count(finished => finished.Node.ToString().EndsWith("f2@Finally@callee", StringComparison.Ordinal) || finished.Node.ToString().EndsWith("f2@Finally", StringComparison.Ordinal)).Should().Be(1, "the Finally of the aborted attempt does not run");
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         driven.Image.Handlers.Should().BeEmpty();
     }
 
@@ -183,7 +183,7 @@ public sealed class MachineCoreCallTests
         driven.Steps.Should().Contain(step => step.Image.Frames.OfType<RunImageCallFrame>().Any() && step.Image.Frames.OfType<RunImageLoopFrame>().Any());
         var retried = driven.Steps.First(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any(frame => frame.RetryAttempt == 1));
         retried.Image.Frames.Should().AllBeOfType<RunImageRegionFrame>().And.HaveCount(1);
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]

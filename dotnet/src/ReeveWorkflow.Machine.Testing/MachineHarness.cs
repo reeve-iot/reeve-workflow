@@ -97,7 +97,7 @@ public static class MachineHarness
 
     private static TimeSpan? LaterBy(MachineDriveStep step, MachineDriveResult continuous)
     {
-        if (continuous.Outcome is TimedOut)
+        if (continuous.Outcome is MachineOutcome.TimedOut)
             return null;
         var later = TimeSpan.FromSeconds(1);
         foreach (var frame in step.Image.Frames.OfType<RunImageRegionFrame>())
@@ -225,7 +225,7 @@ public static class MachineHarness
         }
 
         var refused = where + $" (crash in the middle of leaf '{pending}', which is not idempotent)";
-        if (result.Outcome is not Failed { Failure: { } failure } || failure.Code != WorkflowRunRecoverySweep.NotIdempotentReason || failure.NodeId != pending.NodeId)
+        if (result.Outcome is not MachineOutcome.Failed { Failure: { } failure } || failure.Code != WorkflowRunRecoverySweep.NotIdempotentReason || failure.NodeId != pending.NodeId)
             throw Fail(scenario, cut, $"{refused}: the run must end Failed with {WorkflowRunRecoverySweep.NotIdempotentReason} at '{pending.NodeId}', and it ended {actualOutcome}.", null);
         if (resumed.Events.OfType<NodeStarted>().Any() || resumed.Events.OfType<NodeFinished>().Any())
             throw Fail(scenario, cut, $"{refused}: the resumed run started or finished a leaf, and a block that is not idempotent must not run again.", null);

@@ -24,8 +24,8 @@ public sealed class MachineCallImageTests
 
         read.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Callee).Should().Equal(A, B, C);
         read.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Node.ToMachine().ToString()).Should().Equal("c", "$wf:" + A.ToString("N") + "/c@callee", "$wf:" + B.ToString("N") + "/c@callee");
-        resumed.Outcome.Should().BeOfType<Completed>();
-        driven.Outcome.Should().BeOfType<Completed>();
+        resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         resumed.Image.Frames.Should().BeEmpty();
     }
 

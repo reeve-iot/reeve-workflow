@@ -38,7 +38,7 @@ public sealed class MachineWaitDriverTests
 
         var run = await Driver(world, new MachineDelivery(T.AddMinutes(1), "other"), new MachineDelivery(T.AddMinutes(2), "k2")).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         run.Events.OfType<NodeWoke>().Single().At.Should().Be(T.AddMinutes(2));
     }
 

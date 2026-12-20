@@ -118,7 +118,7 @@ public sealed class MachineCoreDrivenTests
             switch (MachineCore.Decide(program, policy, image, now))
             {
                 case Finished finished:
-                    RunImageValues.ReadRunOutputs(program, finished.Outcome.Should().BeOfType<Completed>().Which.Outputs)["Result"].Should().Be("second");
+                    RunImageValues.ReadRunOutputs(program, finished.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs)["Result"].Should().Be("second");
                     scripted.Should().BeEmpty();
                     now.Should().Be(Start.AddSeconds(3));
                     return;

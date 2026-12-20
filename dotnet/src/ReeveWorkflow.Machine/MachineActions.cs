@@ -32,9 +32,9 @@ public enum MachineWaitKind
     Leaf,
 }
 
-/// <summary>The run waits for <paramref name="Spec"/>; <paramref name="WakeAt"/> is the earliest instant anything happens on its own.</summary>
+/// <summary>The run waits. <paramref name="Spec"/> is what a leaf waits for, null for a retry backoff and for the wait before a run's next attempt; <paramref name="WakeAt"/> is the earliest instant anything happens on its own.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record Wait(RunImageWaitSpec Spec, MachineWaitKind Kind, DateTimeOffset? WakeAt) : MachineAction;
+public sealed record Wait(RunImageWaitSpec? Spec, MachineWaitKind Kind, DateTimeOffset? WakeAt) : MachineAction;
 
 /// <summary>What is due on a waiting leaf: the time of an <see cref="RunImageWaitUntil"/> has come, the timeout of a wait has come, or a <see cref="RunImageWaitRecheck"/> is due to be asked again.</summary>
 [Experimental("RWMACHINE001")]
@@ -156,25 +156,27 @@ public sealed record MachineLeafError(
 [Experimental("RWMACHINE001")]
 public sealed record MachineFailure(string Code, string? Category, string Message, string? NodeId, string? BlockTypeId, string? ExceptionType);
 
-/// <summary>How a run ended.</summary>
+/// <summary>How a run ended: <see cref="Completed"/>, <see cref="Failed"/>, <see cref="Cancelled"/> or <see cref="TimedOut"/>.</summary>
 [Experimental("RWMACHINE001")]
 public abstract record MachineOutcome
 {
-    private protected MachineOutcome()
+    private MachineOutcome()
     {
     }
+
+    /// <summary>The run finished; <paramref name="Outputs"/> are its result outputs as the canonical JSON of their port terms, which <see cref="RunImageValues.ReadRunOutputs"/> reads back as typed values.</summary>
+    [Experimental("RWMACHINE001")]
+    public sealed record Completed(IReadOnlyDictionary<string, JsonElement> Outputs) : MachineOutcome;
+
+    /// <summary>The run failed with <paramref name="Failure"/>.</summary>
+    [Experimental("RWMACHINE001")]
+    public sealed record Failed(MachineFailure Failure) : MachineOutcome;
+
+    /// <summary>The run was cancelled.</summary>
+    [Experimental("RWMACHINE001")]
+    public sealed record Cancelled : MachineOutcome;
+
+    /// <summary>The run's deadline came before it finished.</summary>
+    [Experimental("RWMACHINE001")]
+    public sealed record TimedOut(int? TimeoutSeconds) : MachineOutcome;
 }
-
-/// <summary>The run finished; <paramref name="Outputs"/> are its result outputs as the canonical JSON of their port terms, which <see cref="RunImageValues.ReadRunOutputs"/> reads back as typed values.</summary>
-[Experimental("RWMACHINE001")]
-public sealed record Completed(IReadOnlyDictionary<string, JsonElement> Outputs) : MachineOutcome;
-
-[Experimental("RWMACHINE001")]
-public sealed record Failed(MachineFailure Failure) : MachineOutcome;
-
-[Experimental("RWMACHINE001")]
-public sealed record Cancelled : MachineOutcome;
-
-/// <summary>The run's deadline came before it finished.</summary>
-[Experimental("RWMACHINE001")]
-public sealed record TimedOut(int? TimeoutSeconds) : MachineOutcome;

@@ -44,7 +44,7 @@ public static class MachineCore
         MachineTransition.CheckFrames(program, policy, image);
         if (image.Pending is RunImageRestarting { NotBefore: var begins })
         {
-            return now < begins ? new Wait(new RunImageWaitUntil(begins, 0), MachineWaitKind.Attempt, begins) : new Advance(new RunRestarted());
+            return now < begins ? new Wait(null, MachineWaitKind.Attempt, begins) : new Advance(new RunRestarted());
         }
 
         var parked = RunImageWaitRules.IsParked(image.Pending);
@@ -61,7 +61,7 @@ public static class MachineCore
             if (image.Frames.Count > 0 && image.Frames[^1] is RunImageRegionFrame { NotBefore: { } backoff } top && top.Node.ToMachine() == enter.Node)
             {
                 return now < backoff
-                    ? new Wait(new RunImageWaitUntil(backoff, 0), MachineWaitKind.Backoff, Earliest(backoff, Deadlines(image)))
+                    ? new Wait(null, MachineWaitKind.Backoff, Earliest(backoff, Deadlines(image)))
                     : new Advance(new RegionRestarted(enter.Node));
             }
 
@@ -91,7 +91,7 @@ public static class MachineCore
         }
 
         if (state?.NotBefore is { } notBefore && now < notBefore)
-            return new Wait(new RunImageWaitUntil(notBefore, 0), MachineWaitKind.Backoff, Earliest(notBefore, Deadlines(image)));
+            return new Wait(null, MachineWaitKind.Backoff, Earliest(notBefore, Deadlines(image)));
         return Invoke(image, leaf, resilience, state, now, recovery: false);
     }
 
@@ -160,12 +160,12 @@ public static class MachineCore
 
     private static MachineOutcome OutcomeOf(MachineProgram program, RunImage image, RunImageEnding ending) => ending.Kind switch
     {
-        RunImageEndingKind.Completed => new Completed(MachineTransition.BuildOutputs(program, image, (MachineEnd)program.Instructions[image.Ip])),
+        RunImageEndingKind.Completed => new MachineOutcome.Completed(MachineTransition.BuildOutputs(program, image, (MachineEnd)program.Instructions[image.Ip])),
         RunImageEndingKind.Failed => ending.Failure is { } failure
-            ? new Failed(new MachineFailure(failure.Code, failure.Category, failure.Message, failure.NodeId, failure.BlockTypeId, failure.ExceptionType))
+            ? new MachineOutcome.Failed(new MachineFailure(failure.Code, failure.Category, failure.Message, failure.NodeId, failure.BlockTypeId, failure.ExceptionType))
             : throw new RunImageException(RunImageRules.FormatUnknown, "The run image says the run failed and names no failure. Discard the image."),
-        RunImageEndingKind.TimedOut => new TimedOut(image.Run.TimeoutSeconds),
-        _ => new Cancelled(),
+        RunImageEndingKind.TimedOut => new MachineOutcome.TimedOut(image.Run.TimeoutSeconds),
+        _ => new MachineOutcome.Cancelled(),
     };
 
     private static MachineStepException NotSettled(MachineNodePath? node) => new(MachineRules.ImageNotSettled,

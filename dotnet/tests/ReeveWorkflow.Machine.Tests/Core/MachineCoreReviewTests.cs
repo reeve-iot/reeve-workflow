@@ -235,7 +235,7 @@ public sealed class MachineCoreReviewTests
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(retry: retry));
 
-        machine.Outcome.Should().BeOfType<Failed>().Which.Failure.ExceptionType.Should().Be(nameof(OperationCanceledException));
+        machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.ExceptionType.Should().Be(nameof(OperationCanceledException));
         machine.Events.OfType<RunStarted>().Should().HaveCount(2);
     }
 
@@ -266,7 +266,7 @@ public sealed class MachineCoreReviewTests
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(retry: retry));
 
-        machine.Outcome.Should().BeOfType<Failed>();
+        machine.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         machine.Events.OfType<RunStarted>().Should().ContainSingle();
         world.State.CallsOf("a").Should().Be(1);
     }

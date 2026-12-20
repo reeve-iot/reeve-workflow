@@ -61,7 +61,7 @@ public static class RunImageValues
     /// <summary>Writes the trigger envelope as canonical JSON through the terms the envelope carries, payload keys in ordinal order, and
     /// reads it straight back. Both are null for a run no trigger started.</summary>
     /// <exception cref="RunImageException">The envelope has no canonical form (<see cref="RunImageRules.ConstantNotCanonical"/>).</exception>
-    public static (RunImageTrigger? Trigger, TriggerEnvelope? Envelope) CanonicalizeTrigger(Guid? triggerId, TriggerEnvelope? envelope)
+    internal static (RunImageTrigger? Trigger, TriggerEnvelope? Envelope) CanonicalizeTrigger(Guid? triggerId, TriggerEnvelope? envelope)
     {
         if (!triggerId.HasValue && envelope is null)
             return (null, null);
@@ -108,7 +108,7 @@ public static class RunImageValues
         IReadOnlyDictionary<string, object?> outputs, IReadOnlyDictionary<string, ClosedPortType?> types) =>
         RunImageWaitRules.ObjectOf(PersistedValueCodec.WriteAnswer(outputs, types));
 
-    /// <summary>Reads the outputs of a finished run, <see cref="Completed.Outputs"/>, back as the values the 1.x run returns: a port the root workflow declares by its closed type, and an output with no declared type as
+    /// <summary>Reads the outputs of a finished run, <see cref="MachineOutcome.Completed.Outputs"/>, back as the values the 1.x run returns: a port the root workflow declares by its closed type, and an output with no declared type as
     /// the plain value 1.x reads an untyped answer as. Every name in <paramref name="outputs"/> is read.</summary>
     /// <exception cref="RunImageException">An output does not read as its type (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
     public static IReadOnlyDictionary<string, object?> ReadRunOutputs(MachineProgram program, IReadOnlyDictionary<string, JsonElement> outputs)
@@ -150,7 +150,7 @@ public static class RunImageValues
     /// <summary>The image with only the live values the program keeps at its instruction pointer: those in the liveness set before that
     /// instruction. A key that names a whole node keeps every output of the node.</summary>
     /// <exception cref="RunImageException">The fingerprints differ, or the instruction pointer is outside the program.</exception>
-    public static RunImage Trim(RunImage image, MachineProgram program)
+    internal static RunImage Trim(RunImage image, MachineProgram program)
     {
         Verify(image, program);
         if (image.Ip < 0 || image.Ip >= program.Instructions.Count)
@@ -174,7 +174,7 @@ public static class RunImageValues
     /// <exception cref="RunImageException">The fingerprints differ; a value names a node that is not a leaf of the program or an output the
     /// node does not write (<see cref="RunImageRules.LiveValueUnknown"/>); or a value does not read as its term
     /// (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
-    public static IReadOnlyDictionary<MachineValueKey, object?> ReadLiveValues(RunImage image, MachineProgram program)
+    internal static IReadOnlyDictionary<MachineValueKey, object?> ReadLiveValues(RunImage image, MachineProgram program)
     {
         Verify(image, program);
         var result = new Dictionary<MachineValueKey, object?>();

@@ -110,7 +110,7 @@ public sealed class MachineCoreRetryTests
 
         CoreComparison.ShouldAgree(oneX, machine);
         world.State.CallsOf("b").Should().Be(1);
-        oneX.Last.Failure!.InnerException!.GetType().Name.Should().Be(machine.Outcome.Should().BeOfType<Failed>().Subject.Failure.ExceptionType);
+        oneX.Last.Failure!.InnerException!.GetType().Name.Should().Be(machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure.ExceptionType);
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class MachineCoreRetryTests
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
         world.State.CallsOf("b").Should().Be(2);
-        machine.Outcome.Should().BeOfType<Completed>();
+        machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         machine.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "b").Error!.ErrorJson.Should().Contain("TaskCanceledException");
     }
 
@@ -152,7 +152,7 @@ public sealed class MachineCoreRetryTests
             image = MachineCore.Apply(world.Program, world.Policy, image, failure, now).Image;
             var wait = MachineCore.Decide(world.Program, world.Policy, image, now).Should().BeOfType<Wait>().Subject;
             wait.Kind.Should().Be(MachineWaitKind.Backoff);
-            wait.Spec.Should().Be(new RunImageWaitUntil(now.AddSeconds(expectedDelay), 0));
+            wait.Spec.Should().BeNull("a retry backoff waits for no leaf");
             wait.WakeAt.Should().Be(now.AddSeconds(expectedDelay));
             var early = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(path), now.AddSeconds(expectedDelay - 1));
             early.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.LeafNotDue);

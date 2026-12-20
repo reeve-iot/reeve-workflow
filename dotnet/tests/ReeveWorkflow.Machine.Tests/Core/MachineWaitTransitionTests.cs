@@ -56,7 +56,7 @@ public sealed class MachineWaitTransitionTests
 
         var step = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(Keys, null), Start.AddSeconds(6));
 
-        MachineCore.Decide(world.Program, world.Policy, step.Image, Start.AddSeconds(6)).Should().Be(new Finished(new TimedOut(5)));
+        MachineCore.Decide(world.Program, world.Policy, step.Image, Start.AddSeconds(6)).Should().Be(new Finished(new MachineOutcome.TimedOut(5)));
         step.Events.OfType<NodeWaiting>().Should().BeEmpty();
     }
 
@@ -246,7 +246,7 @@ public sealed class MachineWaitTransitionTests
         wakes[0].Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline.Should().Be(Start.AddHours(1).AddSeconds(10));
         wakes[1].Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline.Should().Be(Start.AddHours(2).AddSeconds(10));
         wakes[2].Image.Frames.Should().BeEmpty();
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
@@ -259,7 +259,7 @@ public sealed class MachineWaitTransitionTests
 
         var run = await new MachineReferenceDriver(world.World.World.WithStart(world.World.Begin(retry: retry)).WithDeliveries(deliveries)).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         world.State.CallsOf("w1").Should().Be(1);
         world.State.CallsOf("w2").Should().Be(1);
         world.State.CallsOf("b").Should().Be(3);
@@ -276,7 +276,7 @@ public sealed class MachineWaitTransitionTests
 
         var run = await new MachineReferenceDriver(world.World.World.WithStart(world.World.Begin(retry: retry)).WithDeliveries([new MachineDelivery(Start.AddMinutes(1), "k")])).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         world.State.CallsOf("a").Should().Be(2);
         world.State.CallsOf("w").Should().Be(1);
     }
@@ -381,7 +381,7 @@ public sealed class MachineWaitTransitionTests
 
         var run = await new MachineReferenceDriver(world.World.World.WithStart(world.World.Begin(timeoutSeconds: 2))).RunAsync();
 
-        run.Outcome.Should().BeOfType<TimedOut>();
+        run.Outcome.Should().BeOfType<MachineOutcome.TimedOut>();
         run.Events.OfType<RunFinished>().Single().At.Should().Be(Start.AddSeconds(2));
     }
 }

@@ -76,7 +76,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive(TryPrograms.StaleResult);
 
-        var outputs = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), run.Outcome.Should().BeOfType<Completed>().Which.Outputs);
+        var outputs = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), run.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs);
         outputs["V"].Should().Be("t#2", "the second attempt's Try succeeded, and Catch ran only in the first");
         outputs["Caught"].Should().Be(false);
         world.Ledger!.CallsOf("k").Should().Be(1);
@@ -93,7 +93,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive(TryPrograms.HandlerInRetriedRegion);
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         var restarted = run.Steps.Where(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any(frame => frame.RetryAttempt == 1) && step.Image.Pending is RunImageNotPending).ToList();
         restarted.Should().NotBeEmpty();
         restarted.First().Image.Handlers.Should().BeEmpty("the handler of the attempt that timed out is gone");
@@ -107,7 +107,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive("try: the TryCatch node's own timeout during Try with a leaf in Catch");
 
-        run.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].GetBoolean().Should().BeTrue();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs["Caught"].GetBoolean().Should().BeTrue();
         InPhase(run, RunImageHandlerPhase.Catch).Should().OnlyContain(step => step.Image.Frames.OfType<RunImageRegionFrame>().Single().Deadline == null);
         InPhase(run, RunImageHandlerPhase.Catch).First().Image.Handlers[^1].Caught.Should()
             .Be(new RunImageCaughtError("block-failed", null, "A task was canceled.", "OperationCanceledException", null, null));
@@ -119,7 +119,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive("try: the run deadline during Try with a leaf in Catch");
 
-        run.Outcome.Should().BeOfType<TimedOut>();
+        run.Outcome.Should().BeOfType<MachineOutcome.TimedOut>();
         run.Image.Handlers.Should().BeEmpty();
         world.Ledger!.CallsOf("k").Should().Be(0);
         world.Ledger.CallsOf("f").Should().Be(0);
@@ -160,7 +160,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, world) = await Drive("try: a Rethrow from an inner Catch reaches the outer Catch");
 
-        run.Outcome.Should().BeOfType<Completed>().Which.Outputs["Caught"].GetBoolean().Should().BeTrue();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs["Caught"].GetBoolean().Should().BeTrue();
         var order = run.Events.OfType<NodeStarted>().Select(started => started.Node.NodeId).Where(id => id is "t" or "f1" or "k" or "f2").ToList();
         order.Should().Equal("t", "f1", "k", "f2");
         run.Events.OfType<NodeFinished>().Should().NotContain(finished => finished.Node.NodeId == "inner", "a Rethrow passes the node it leaves without a step");
@@ -172,7 +172,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, _) = await Drive("try: Try, Catch and Finally all fail");
 
-        var failure = run.Outcome.Should().BeOfType<Failed>().Which.Failure;
+        var failure = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure;
         failure.Message.Should().StartWith("TryCatch block completed with unhandled sub-canvas errors.");
         Regex.Matches(failure.Message, @"\) \(").Count.Should().Be(2);
         failure.NodeId.Should().Be("tc");
@@ -186,7 +186,7 @@ public sealed class MachineCoreTryTests
     {
         var (run, _) = await Drive(name);
 
-        var failure = run.Outcome.Should().BeOfType<Failed>().Which.Failure;
+        var failure = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure;
         failure.ExceptionType.Should().Be("AggregateException");
         Regex.Matches(failure.Message, @"\) \(").Count.Should().Be(separators);
         run.Events.OfType<NodeFinished>().Should().Contain(finished => finished.Node.NodeId == "tc" && finished.Status == WorkflowExecutionStepStatus.Failed);
@@ -273,7 +273,7 @@ public sealed class MachineCoreTryTests
         var inCatch = InPhase(run, RunImageHandlerPhase.Catch).First();
         inCatch.Image.Handlers.Should().ContainSingle().Which.Node.ToMachine().Should().Be(MachineNodePath.Of("outer"));
         world.Ledger!.CallsOf("k").Should().Be(1);
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
@@ -343,7 +343,7 @@ public sealed class MachineCoreTryTests
 
         var run = await new MachineReferenceDriver(world.World).RunAsync();
 
-        var failure = run.Outcome.Should().BeOfType<Failed>().Which.Failure;
+        var failure = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure;
         failure.NodeId.Should().Be("tc");
         failure.ExceptionType.Should().Be("TimeoutRejectedException");
         failure.Message.Should().Be("The operation didn't complete within the allowed timeout of '00:00:05'.");

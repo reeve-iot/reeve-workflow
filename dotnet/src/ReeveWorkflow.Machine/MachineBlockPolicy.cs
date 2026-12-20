@@ -23,7 +23,7 @@ public sealed record MachineBlockPolicy(
     int MaxPayloadValueBytes)
 {
     /// <summary>Reads the facts of every block type the program runs from <paramref name="blocks"/>. A block type that is not registered has no entry.</summary>
-    public static MachineBlockPolicy For(MachineProgram program, IWorkflowBlocks blocks, WorkflowGraphExecutorOptions options)
+    internal static MachineBlockPolicy For(MachineProgram program, IWorkflowBlocks blocks, WorkflowGraphExecutorOptions options)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(blocks);

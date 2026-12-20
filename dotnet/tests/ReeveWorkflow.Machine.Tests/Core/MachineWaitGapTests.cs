@@ -170,7 +170,7 @@ public sealed class MachineWaitGapTests
         var machineLines = MachineHistory.Steps(driven.Events, 1).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).ToList();
         var oneXLines = MachineHistory.Steps(oneX.Attempts[0]).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).ToList();
 
-        driven.Outcome.Should().BeOfType<Failed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         oneX.Outputs.Should().BeNull();
         machineLines.Should().Equal(oneXLines, "the step lines of the sleep node are the same on both sides");
         machineLines.Should().ContainSingle().Which.Should().StartWith("s|WaitForDuration|Failed|block-output-too-large: the outputs");

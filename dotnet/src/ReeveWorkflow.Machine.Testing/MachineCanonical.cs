@@ -19,10 +19,10 @@ internal static class MachineCanonical
 
     public static string Outcome(MachineOutcome outcome, bool withNode = true) => outcome switch
     {
-        Completed completed => "completed:" + Json(completed.Outputs),
-        Failed failed => $"failed:{failed.Failure.Code}|{(withNode ? failed.Failure.NodeId ?? "-" : "*")}|{failed.Failure.Message}",
-        TimedOut => "timed_out",
-        Cancelled => "cancelled",
+        MachineOutcome.Completed completed => "completed:" + Json(completed.Outputs),
+        MachineOutcome.Failed failed => $"failed:{failed.Failure.Code}|{(withNode ? failed.Failure.NodeId ?? "-" : "*")}|{failed.Failure.Message}",
+        MachineOutcome.TimedOut => "timed_out",
+        MachineOutcome.Cancelled => "cancelled",
         _ => Json(outcome),
     };
 

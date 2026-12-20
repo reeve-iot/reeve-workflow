@@ -215,7 +215,7 @@ public sealed class MachineWakeWindowTests
         var oneX = WaitDifferential.OneXLines(runs);
         runs.Machine.Events.OfType<NodeWoke>().Should().ContainSingle().Which.Should().Match<NodeWoke>(
             woke => woke.Cause == MachineWakeCause.Trigger && woke.At == delivered + ReadTakes && woke.At > T + WaitTimeout);
-        runs.Machine.Outcome.Should().BeOfType<Completed>();
+        runs.Machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, runs.OneX.Describe());
         machine.Steps.Should().Equal(oneX.Steps);
         machine.Log.Should().Equal(oneX.Log);
@@ -309,7 +309,7 @@ public sealed class MachineWakeWindowTests
         var machine = WaitDifferential.MachineLines(runs);
         var oneX = WaitDifferential.OneXLines(runs);
         driven.Events.OfType<NodeWoke>().Should().ContainSingle().Which.Cause.Should().Be(MachineWakeCause.Timeout);
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         engine.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, engine.Describe());
         machine.Steps.Should().Equal(oneX.Steps);
         machine.Log.Should().Equal(oneX.Log);

@@ -40,7 +40,7 @@ public sealed class MachineWaitDifferenceTests
 
         var run = await driver.RunAsync();
 
-        var failed = run.Outcome.Should().BeOfType<Failed>().Subject.Failure;
+        var failed = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure;
         failed.Code.Should().Be("resume_value_invalid");
         failed.NodeId.Should().Be("w");
         run.Events.OfType<RunStarted>().Should().ContainSingle("a resume value that does not read is not retried");
@@ -53,7 +53,7 @@ public sealed class MachineWaitDifferenceTests
 
         var run = await new MachineReferenceDriver(world.World.World).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         var waiting = run.Steps.Select(step => step.Image.Pending).OfType<RunImageWaiting>().First();
         waiting.Spec.Should().BeOfType<RunImageWaitSleep>().Which.OutputsJson.Should().Be("""{"Completed":true,"DurationMs":5000}""");
         run.Events.OfType<NodeWoke>().Single().At.Should().Be(T.AddSeconds(5));
@@ -66,7 +66,7 @@ public sealed class MachineWaitDifferenceTests
 
         var run = await new MachineReferenceDriver(negative.World.World).RunAsync();
 
-        var failure = run.Outcome.Should().BeOfType<Failed>().Subject.Failure;
+        var failure = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure;
         failure.Message.Should().Be("DurationMs must be greater than or equal to 0.");
     }
 }

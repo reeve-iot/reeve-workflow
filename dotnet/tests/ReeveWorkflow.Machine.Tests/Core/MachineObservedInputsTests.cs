@@ -96,7 +96,7 @@ public sealed class MachineObservedInputsTests
         var world = scenario.Create();
         var driven = await new MachineReferenceDriver(world).RunAsync();
 
-        var completed = driven.Outcome.Should().BeOfType<Completed>().Subject;
+        var completed = driven.Outcome.Should().BeOfType<MachineOutcome.Completed>().Subject;
         var program = world.Compiled.Lower();
         var read = RunImageValues.ReadRunOutputs(program, completed.Outputs);
         var undeclared = RunImageValues.ReadRunOutputs(
@@ -113,7 +113,7 @@ public sealed class MachineObservedInputsTests
         var world = scenario.Create();
         var driven = await new MachineReferenceDriver(world).RunAsync();
 
-        var read = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), driven.Outcome.Should().BeOfType<Completed>().Which.Outputs);
+        var read = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), driven.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs);
 
         read.Should().ContainKey("Result").WhoseValue.Should().BeOfType<string>();
     }

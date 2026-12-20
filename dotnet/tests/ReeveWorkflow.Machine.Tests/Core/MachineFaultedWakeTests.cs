@@ -73,7 +73,7 @@ public sealed class MachineFaultedWakeTests
 
         var run = await RunAsync(world);
 
-        run.Outcome.Should().BeOfType<Failed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         world.State.CallsOf("a").Should().Be(1);
         world.State.CallsOf("w").Should().Be(1, "the block never runs again");
         run.Events.OfType<NodeWaiting>().Should().ContainSingle("the wait never parks again");
@@ -97,7 +97,7 @@ public sealed class MachineFaultedWakeTests
 
         var run = await RunAsync(world);
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         world.State.CallsOf("w").Should().Be(1);
         world.State.CallsOf("a").Should().Be(1);
         world.State.CallsOf("b").Should().Be(2);
@@ -114,7 +114,7 @@ public sealed class MachineFaultedWakeTests
 
         var run = await RunAsync(world);
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         world.State.CallsOf("w").Should().Be(1);
         run.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "w").Status.Should().Be(WorkflowExecutionStepStatus.Skipped);
     }
@@ -130,7 +130,7 @@ public sealed class MachineFaultedWakeTests
         AttemptSteps.NotBeforeOf(failed.Image).Should().Be(begins);
         failed.Events.Should().NotContain(machineEvent => machineEvent.Attempt == 2, "the next attempt starts when its backoff is over");
         failed.Image.Clock.Deadline.Should().BeNull("the next attempt has no deadline before it starts");
-        MachineCore.Decide(world.Program, world.Policy, failed.Image, Woke.AddSeconds(30)).Should().Be(new Wait(new RunImageWaitUntil(begins, 0), MachineWaitKind.Attempt, begins));
+        MachineCore.Decide(world.Program, world.Policy, failed.Image, Woke.AddSeconds(30)).Should().Be(new Wait(null, MachineWaitKind.Attempt, begins));
         MachineCore.Decide(world.Program, world.Policy, failed.Image, begins).Should().Be(new Advance(new RunRestarted()));
         ((Action)(() => Step(world, failed.Image, new RunRestarted(), begins.AddTicks(-1))))
             .Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.AttemptNotDue);

@@ -64,7 +64,7 @@ public sealed class MachineWaitCallTests
 
         var run = await new MachineReferenceDriver(world.World.WithStart(world.Begin()).WithDeliveries(After(TimeSpan.FromHours(1)))).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>("a wait of an hour does not fail the call's 30 s, and 20 s of work after the wake fit its new window");
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>("a wait of an hour does not fail the call's 30 s, and 20 s of work after the wake fit its new window");
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class MachineWaitCallTests
 
         var run = await new MachineReferenceDriver(world.World.WithStart(world.Begin()).WithDeliveries(After(TimeSpan.FromHours(1)))).RunAsync();
 
-        var failure = run.Outcome.Should().BeOfType<Failed>().Subject.Failure;
+        var failure = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure;
         failure.Message.Should().Contain("'00:00:30'");
         run.Events.OfType<NodeFinished>().Last().At.Should().Be(T.AddHours(1).AddSeconds(30));
     }
@@ -151,7 +151,7 @@ public sealed class MachineWaitCallTests
             return new MachineOneXAttempt(1, [.. segments.SelectMany(segment => segment.Steps)], [.. segments.SelectMany(segment => segment.Log)], null, null);
         }
 
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         engine.Journal.Opened.Select(run => run.Status).Should().OnlyContain(status => status == WorkflowExecutionStatus.Succeeded, engine.Describe());
         Masked(MachineHistory.Steps(root, 1)).Should().Equal(Masked(OneXParent(MachineHistory.Steps(Of(parentRun)))), "the caller's steps");
         MachineHistory.Log(root, 1).Should().Equal(
@@ -184,7 +184,7 @@ public sealed class MachineWaitCallTests
     {
         var (machineWorld, driven, parentSegments, childSegments) = await FaultedWakeInACalleeAsync();
 
-        driven.Outcome.Should().BeOfType<Failed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         machineWorld.State.CallsOf("w").Should().Be(1, "the callee's block never runs again");
         driven.Events.OfType<NodeWaiting>().Should().ContainSingle("the callee never parks again");
         parentSegments.Should().HaveCount(4, "1.x parks the caller once and runs its resumed segment three times");

@@ -10,7 +10,7 @@ internal static class CoreComparison
         oneX.NodeOutputs is not null && oneX.NodeOutputs.TryGetValue("c", out var outputs) && outputs.TryGetValue("Out", out var value) ? (string?)value : null;
 
     public static string? Result(MachineOutcome outcome) =>
-        outcome is Completed completed && completed.Outputs.TryGetValue("Result", out var value) ? value.GetString() : null;
+        outcome is MachineOutcome.Completed completed && completed.Outputs.TryGetValue("Result", out var value) ? value.GetString() : null;
 
     public static void ShouldAgree(MachineOneXRun oneX, MachineDriveResult machine)
     {
@@ -23,7 +23,7 @@ internal static class CoreComparison
 
         if (oneX.Last.Failure is { } failure)
         {
-            var failed = machine.Outcome.Should().BeOfType<Failed>().Subject;
+            var failed = machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject;
             var node = failure.Should().BeOfType<WorkflowNodeExecutionException>().Subject;
             failed.Failure.Message.Should().Be(node.Message);
             failed.Failure.NodeId.Should().Be(node.NodeId);
@@ -31,7 +31,7 @@ internal static class CoreComparison
         }
         else
         {
-            machine.Outcome.Should().BeOfType<Completed>();
+            machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
             Result(machine.Outcome).Should().Be(Result(oneX));
         }
     }

@@ -92,7 +92,7 @@ public sealed class MachineCallArgumentTests
 
         var (driven, oneX) = await Both(() => HostWorld(validator), () => oneXValidator);
 
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         oneX.Failure.Should().BeNull();
         var asked = validator.Asked.Should().ContainSingle().Subject;
         var oneXAsked = oneXValidator.Asked.Should().ContainSingle().Subject;
@@ -129,7 +129,7 @@ public sealed class MachineCallArgumentTests
         MachineHistory.Log(MachineCallHistory.Project(driven.Events, 1).Root, 1).Should().Equal(MachineHistory.Log(oneX.Runs[0]));
         if (policy == NodeErrorPolicy.FailWorkflow)
         {
-            driven.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().Be(message);
+            driven.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Be(message);
             oneX.Failure!.Message.Should().Be(message);
         }
         else
@@ -147,7 +147,7 @@ public sealed class MachineCallArgumentTests
 
         foreach (var (driven, oneX) in new[] { (nothingDriven, nothingOneX), (thrownDriven, thrownOneX) })
         {
-            var failure = driven.Outcome.Should().BeOfType<Failed>().Subject.Failure;
+            var failure = driven.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure;
             failure.Message.Should().Be("Whether this workflow may start could not be answered.");
             failure.Message.Should().Be(oneX.Failure!.Message);
             Steps(driven).Should().Equal(MachineHistory.Steps(oneX.Runs[0]));
@@ -165,7 +165,7 @@ public sealed class MachineCallArgumentTests
 
         var driven = await new MachineReferenceDriver(world.World.WithStart(world.Begin())).RunAsync();
 
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         validator.Asked.Should().BeEmpty();
     }
 
@@ -198,7 +198,7 @@ public sealed class MachineCallArgumentTests
         var driven = await new MachineReferenceDriver(changed).RunAsync();
 
         var finding = ReeveWorkflow.Core.Execution.WorkflowStartArguments.Check(required, new Dictionary<string, object?> { ["P"] = new Color(1, 2, 3) }, Registry.Current).Findings.Should().ContainSingle().Subject;
-        driven.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().Be(
+        driven.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Be(
             $"The start was refused (start-arguments-invalid): 1 problem(s), the first is {finding.Code}: {finding.Message}");
     }
 
@@ -235,6 +235,6 @@ public sealed class MachineCallArgumentTests
 
         var driven = await new MachineReferenceDriver(bare).RunAsync();
 
-        driven.Outcome.Should().BeOfType<Completed>();
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 }

@@ -132,7 +132,7 @@ public sealed class MachineAwaitedTests
         await PassesBothChecksAsync(scenario);
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         run.Events.OfType<NodeFinished>().Select(finished => finished.Outputs!["Out"].GetString()).Should().Equal("a:5050", "b:5050", "c:5050");
     }
 
@@ -177,7 +177,7 @@ public sealed class MachineAwaitedTests
         var world = scenario.Create();
         var run = await new MachineReferenceDriver(world).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         observed.Should().OnlyContain(entry => entry.Before == entry.After);
         observed.Select(entry => entry.Node).Should().Equal("a", "b", "a", "b");
         observed.Select(entry => entry.Before).Distinct().Should().Equal(Start, Start + TimeSpan.FromSeconds(3));
@@ -201,7 +201,7 @@ public sealed class MachineAwaitedTests
         var world = scenario.Create();
         var run = await new MachineReferenceDriver(world).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         world.Ledger!.CallsOf("b").Should().Be(3);
         world.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(2 + 4));
     }
@@ -220,7 +220,7 @@ public sealed class MachineAwaitedTests
         var onOneX = scenario.Create();
         await MachineOneXRunner.RunAsync(onOneX);
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         onTheMachine.Clock.GetUtcNow().Should().Be(Start);
         onOneX.Clock.GetUtcNow().Should().Be(Start);
     }
@@ -649,7 +649,7 @@ public sealed class MachineAwaitedTests
         var onOneX = scenario.Create();
         var walk = await MachineOneXRunner.RunAsync(onOneX);
 
-        run.Outcome.Should().BeOfType<Cancelled>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Cancelled>();
         onTheMachine.Ledger!.CallsOf("a").Should().Be(2);
         walk.Last.Failure.Should().BeAssignableTo<OperationCanceledException>();
         onOneX.Ledger!.CallsOf("a").Should().Be(2);
@@ -698,7 +698,7 @@ public sealed class MachineAwaitedTests
             creation.Release();
         }
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         world.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(1));
     }
 
@@ -716,7 +716,7 @@ public sealed class MachineAwaitedTests
 
         var run = await new MachineReferenceDriver(world).RunAsync();
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         run.Events.OfType<NodeFinished>().Single().Outputs!["Out"].GetString().Should().Be("a:ArgumentOutOfRangeException");
         world.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(1));
     }
@@ -739,7 +739,7 @@ public sealed class MachineAwaitedTests
         var onOneX = scenario.Create();
         var walk = await MachineOneXRunner.RunAsync(onOneX);
 
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         run.Events.OfType<NodeFinished>().First().Outputs!["Out"].GetString().Should().Be("a:ArgumentOutOfRangeException");
         onTheMachine.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(2));
         walk.Outputs.Should().NotBeNull();
@@ -960,7 +960,7 @@ public sealed class MachineAwaitedTests
         var run = await new MachineReferenceDriver(world).RunAsync();
         var report = await MachineHarness.DifferentialAsync(scenario);
 
-        run.Outcome.Should().BeOfType<Failed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         run.Events.OfType<RunFinished>().Select(finished => finished.Attempt).Should().Equal(1, 2);
         world.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(20));
         report.Attempts.Should().Be(2);
@@ -1020,7 +1020,7 @@ public sealed class MachineAwaitedTests
         var awaited = await new MachineReferenceDriver(pumped.Create()).RunAsync();
 
         codes.Should().OnlyContain(code => code == MachineDriverRules.LeftThePump || code == MachineDriverRules.LeafStuck);
-        awaited.Outcome.Should().BeOfType<Completed>();
+        awaited.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     private sealed class WrappedBlock(RecordingBlock inner, bool canSuspend, Func<Task>? onCreate) : IWorkflowBlockFactory

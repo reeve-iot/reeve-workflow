@@ -38,7 +38,7 @@ public sealed class MachineContainerTests
         var (resumed, world, cut) = await ResumeAt("container: WhileLoop that stops on the third body", image => image.Pending is RunImageNotPending && image.Frames.OfType<RunImageLoopFrame>().Any(frame => frame.Index == 2));
 
         cut.Frames.OfType<RunImageLoopFrame>().Single().Index.Should().Be(2);
-        resumed.Outcome.Should().BeOfType<Completed>().Which.Outputs["Count"].GetInt64().Should().Be(3L);
+        resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs["Count"].GetInt64().Should().Be(3L);
         world.Ledger!.CallsOf("c").Should().Be(3, "iterations 1 and 2 ran before the cut and are not run again");
     }
 
@@ -47,7 +47,7 @@ public sealed class MachineContainerTests
     {
         var (resumed, world, _) = await ResumeAt("container: IterateOver with typed results", image => InLoopAt(image, 3));
 
-        var results = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), resumed.Outcome.Should().BeOfType<Completed>().Which.Outputs)["R"];
+        var results = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs)["R"];
         results.Should().BeAssignableTo<IList<long>>().Which.Should().Equal(1, 3, 2, 5, 4);
         world.Ledger!.CallsOf("c").Should().Be(5);
     }
@@ -66,7 +66,7 @@ public sealed class MachineContainerTests
         backoff.Image.Frames.OfType<RunImageLoopFrame>().Should().BeEmpty();
         backoff.Image.LeafStates.Should().BeEmpty("a retried region leaves nothing of the attempt that failed");
         backoff.Image.LiveValues.Select(value => value.Node.ToMachine()).Should().NotContain(path => path.Segments.Count > 1 && path.NodeId != MachineNodePath.InputsId);
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class MachineContainerTests
 
         var run = await Drive(world);
 
-        var failed = run.Outcome.Should().BeOfType<Failed>().Which.Failure;
+        var failed = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure;
         failed.Code.Should().Be("block-failed");
         failed.NodeId.Should().Be("f");
         failed.Message.Should().Be("The operation didn't complete within the allowed timeout of '00:00:04'.");
@@ -396,7 +396,7 @@ public sealed class MachineContainerTests
 
         var resumed = await new MachineReferenceDriver(fresh).ResumeAsync(RunImageSerializer.Deserialize(RunImageSerializer.Serialize(cut.Image).Utf8Json));
 
-        resumed.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().StartWith("The operation didn't complete within the allowed timeout");
+        resumed.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().StartWith("The operation didn't complete within the allowed timeout");
         resumed.Events.OfType<NodeStarted>().Should().BeEmpty("the leaf is not run again once its region is over");
     }
 
@@ -433,7 +433,7 @@ public sealed class MachineContainerTests
         var world = ContainerPrograms.Big().World().World.WithStart(new MachineRunStart(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, [], null, null));
         var run = await Drive(world);
 
-        var list = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), run.Outcome.Should().BeOfType<Completed>().Which.Outputs)["R"].Should().BeAssignableTo<IList<long>>().Subject;
+        var list = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), run.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs)["R"].Should().BeAssignableTo<IList<long>>().Subject;
         list.Should().HaveCount(10_000);
         list[0].Should().Be(0);
         list[9_999].Should().Be(9_999);

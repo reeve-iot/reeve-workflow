@@ -54,7 +54,7 @@ public sealed record NodeFinished(
     DateTimeOffset StartedAt, DateTimeOffset EndedAt, long DurationMs, IReadOnlyDictionary<string, JsonElement>? Inputs,
     IReadOnlyDictionary<string, JsonElement>? Outputs, MachineNodeError? Error) : MachineEvent(At, Attempt);
 
-/// <summary>An attempt ended; <paramref name="Outputs"/> are the run's result outputs as canonical JSON, the same as <see cref="Completed.Outputs"/>; the last event of a run when <paramref name="WillRetry"/> is false. A cancel before the next attempt of a run that never parked
+/// <summary>An attempt ended; <paramref name="Outputs"/> are the run's result outputs as canonical JSON, the same as <see cref="MachineOutcome.Completed.Outputs"/>; the last event of a run when <paramref name="WillRetry"/> is false. A cancel before the next attempt of a run that never parked
 /// begins ends the run as this attempt ended, with no further event.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunFinished(

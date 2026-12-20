@@ -158,7 +158,7 @@ public sealed class WaitDifferentialTests
     {
         var runs = await WaitDifferential.RunAsync(Table[name]);
 
-        runs.Machine.Outcome.Should().BeOfType<Completed>(runs.Machine.Outcome.ToString());
+        runs.Machine.Outcome.Should().BeOfType<MachineOutcome.Completed>(runs.Machine.Outcome.ToString());
         runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, runs.OneX.Describe());
         var machine = WaitDifferential.MachineLines(runs);
         var oneX = WaitDifferential.OneXLines(runs);
@@ -214,7 +214,7 @@ public sealed class WaitDifferentialTests
         machine.Steps.Should().Equal(oneX.Steps, "the steps");
         machine.Log.Should().Equal(oneX.Log, "the log");
         var status = runs.OneX.Journal.Opened.Single().Status;
-        (runs.Machine.Outcome switch { Completed => WorkflowExecutionStatus.Succeeded, Failed => WorkflowExecutionStatus.Failed, _ => WorkflowExecutionStatus.Cancelled })
+        (runs.Machine.Outcome switch { MachineOutcome.Completed => WorkflowExecutionStatus.Succeeded, MachineOutcome.Failed => WorkflowExecutionStatus.Failed, _ => WorkflowExecutionStatus.Cancelled })
             .Should().Be(status, runs.OneX.Describe());
         runs.Machine.Events.Select(machineEvent => machineEvent.Attempt).Max().Should().BeGreaterThan(1, "a later attempt replays the wake");
         runs.MachineWorld.State.CallsOf("w").Should().Be(scenario.Deliveries.Count, "the block never runs again for a wake");
@@ -252,7 +252,7 @@ public sealed class WaitDifferentialTests
         StepsOf(runs, "w", 1).Should().Contain(line => line.Contains("dflt", StringComparison.Ordinal), "the first wake faulted");
         StepsOf(runs, "w", 2).Should().BeEmpty("the attempt restarts after the second wake, which completed the node");
         StepsOf(runs, "b", 2).Should().ContainSingle().Which.Should().Contain("|Succeeded|");
-        runs.Machine.Outcome.Should().BeOfType<Completed>();
+        runs.Machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
@@ -307,6 +307,6 @@ public sealed class WaitDifferentialTests
         machine.Steps.Should().Equal(oneX.Steps, "the steps");
         machine.Log.Should().Equal(oneX.Log, "the log");
         runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Failed, runs.OneX.Describe());
-        runs.Machine.Outcome.Should().BeOfType<Failed>();
+        runs.Machine.Outcome.Should().BeOfType<MachineOutcome.Failed>();
     }
 }

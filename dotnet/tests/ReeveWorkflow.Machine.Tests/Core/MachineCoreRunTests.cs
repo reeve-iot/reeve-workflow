@@ -30,7 +30,7 @@ public sealed class MachineCoreRunTests
         action.Should().Be(new Advance(new RunDeadlineReached()));
         step.Events.Should().ContainSingle().Which.Should().Be(new RunFinished(
             late, 1, WorkflowExecutionStatus.TimedOut, "Workflow execution timed out after 10 seconds.", null, null, false, null));
-        MachineCore.Decide(world.Program, world.Policy, step.Image, late).Should().Be(new Finished(new TimedOut(10)));
+        MachineCore.Decide(world.Program, world.Policy, step.Image, late).Should().Be(new Finished(new MachineOutcome.TimedOut(10)));
         step.Image.LiveValues.Should().BeEmpty();
     }
 
@@ -42,7 +42,7 @@ public sealed class MachineCoreRunTests
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 10));
 
-        machine.Outcome.Should().Be(new TimedOut(10));
+        machine.Outcome.Should().Be(new MachineOutcome.TimedOut(10));
         machine.Events.OfType<NodeFinished>().Should().BeEmpty();
         machine.Events.OfType<RunStarted>().Should().ContainSingle();
         world.State.CallsOf("b").Should().Be(0);
@@ -56,7 +56,7 @@ public sealed class MachineCoreRunTests
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 100));
 
-        machine.Outcome.Should().BeOfType<Failed>().Which.Failure.NodeId.Should().Be("a");
+        machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.NodeId.Should().Be("a");
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class MachineCoreRunTests
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 10));
 
-        machine.Outcome.Should().Be(new TimedOut(10));
+        machine.Outcome.Should().Be(new MachineOutcome.TimedOut(10));
         world.Clock.GetUtcNow().Should().Be(Start.AddSeconds(10));
         world.State.CallsOf("a").Should().Be(1);
     }
@@ -82,7 +82,7 @@ public sealed class MachineCoreRunTests
         var step = MachineCore.Apply(world.Program, world.Policy, image, new LeafCompleted(outputs.Json, null), Start.AddSeconds(11));
 
         MachineCore.Decide(world.Program, world.Policy, step.Image, Start.AddSeconds(11)).Should().BeOfType<Finished>()
-            .Which.Outcome.Should().BeOfType<Completed>().Which.Outputs["Result"].GetString().Should().Be("done");
+            .Which.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs["Result"].GetString().Should().Be("done");
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class MachineCoreRunTests
 
         var second = TimeSpan.FromMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, 2));
         var third = TimeSpan.FromMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, 3));
-        machine.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().Be("boom");
+        machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Be("boom");
         world.State.CallsOf("a").Should().Be(3);
         world.State.CallsOf("b").Should().Be(3);
         machine.Events.OfType<RunFinished>().Select(finished => (finished.Attempt, finished.WillRetry, finished.NextAttemptNotBefore)).Should().Equal(
@@ -162,7 +162,7 @@ public sealed class MachineCoreRunTests
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(timeoutSeconds: 10, retry: retry));
 
-        machine.Outcome.Should().Be(new TimedOut(10));
+        machine.Outcome.Should().Be(new MachineOutcome.TimedOut(10));
         machine.Events.OfType<RunStarted>().Should().ContainSingle();
     }
 
@@ -179,7 +179,7 @@ public sealed class MachineCoreRunTests
             var step = MachineCore.Apply(world.Program, world.Policy, image, new Cancel(), Start.AddSeconds(1));
             step.Events.Should().ContainSingle().Which.Should().Be(new RunFinished(
                 Start.AddSeconds(1), 1, WorkflowExecutionStatus.Cancelled, "Workflow execution was cancelled.", null, null, false, null));
-            MachineCore.Decide(world.Program, world.Policy, step.Image, Start.AddSeconds(1)).Should().Be(new Finished(new Cancelled()));
+            MachineCore.Decide(world.Program, world.Policy, step.Image, Start.AddSeconds(1)).Should().Be(new Finished(new MachineOutcome.Cancelled()));
             var again = MachineCore.Apply(world.Program, world.Policy, step.Image, new Cancel(), Start.AddSeconds(2));
             again.Image.Should().Be(step.Image);
             again.Events.Should().BeEmpty();
@@ -209,6 +209,6 @@ public sealed class MachineCoreRunTests
         woken.Events.OfType<NodeWoke>().Single().Cause.Should().Be(MachineWakeCause.Trigger);
         late.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitAlreadyTimedOut);
         MachineCore.Decide(world.Program, world.Policy, woken.Image, Start.AddSeconds(5)).Should().BeOfType<Finished>()
-            .Which.Outcome.Should().BeOfType<Completed>();
+            .Which.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 }
