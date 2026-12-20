@@ -1,15 +1,11 @@
-using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using ReeveWorkflow.Machine.Testing;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
-public sealed partial class MachineCallDifferentialTests
+public sealed class MachineCallDifferentialTests
 {
     public static TheoryData<string> Names() => [.. CallPrograms.Comparable];
-
-    [GeneratedRegex(@"^[^|]+\|Debug\|(Executing block '.*'|Block '.*' completed with \d+ outputs\.)$")]
-    private static partial Regex ChildDebugLine();
 
     [Theory]
     [MemberData(nameof(Names))]
@@ -36,18 +32,4 @@ public sealed partial class MachineCallDifferentialTests
 
         oneX.Advances.Should().Equal(CallPrograms.ClockMovesOf(name), "the instants the driver moved the clock of the real engine to");
     }
-
-    [Fact]
-    public void Only_the_two_debug_forms_of_the_child_are_dropped_from_the_1x_side()
-    {
-        IReadOnlyList<string> log =
-        [
-            "c|Debug|Executing block 'Count'", "c|Debug|Block 'Count' completed with 3 outputs.", "c|Debug|Something else", "c|Warning|Executing block 'Count'",
-            "c|Info|Block 'Count' completed with 3 outputs.",
-        ];
-
-        Quiet(log).Should().Equal("c|Debug|Something else", "c|Warning|Executing block 'Count'", "c|Info|Block 'Count' completed with 3 outputs.");
-    }
-
-    private static IReadOnlyList<string> Quiet(IReadOnlyList<string> log) => [.. log.Where(line => !ChildDebugLine().IsMatch(line))];
 }

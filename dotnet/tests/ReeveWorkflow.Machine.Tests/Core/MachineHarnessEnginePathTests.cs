@@ -1,7 +1,14 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using ReeveWorkflow.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
+using ReeveWorkflow.Machine.Tests.Leaf;
+using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
+using static ReeveWorkflow.Machine.Tests.Core.ContainerPrograms;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
@@ -63,6 +70,110 @@ public sealed class MachineHarnessEnginePathTests
         }
     }
 
+    private sealed class ChangesTheLastMessage : DelegatingCore
+    {
+        public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
+        {
+            var step = base.Apply(program, policy, image, input, now);
+            return step with { Events = [.. step.Events.Select(machineEvent => machineEvent is RunFinished { WillRetry: false } finished ? finished with { Message = "another ending" } : machineEvent)] };
+        }
+    }
+
+    private sealed class DropsALineOfTheSecondAttempt : DelegatingCore
+    {
+        public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
+        {
+            var step = base.Apply(program, policy, image, input, now);
+            var dropped = step.Events.FirstOrDefault(machineEvent => machineEvent is NodeLogged { Attempt: 2 });
+            return dropped is null ? step : step with { Events = [.. step.Events.Where(machineEvent => !ReferenceEquals(machineEvent, dropped))] };
+        }
+    }
+
+    private static MachineScenario RetriedAfterAWake() => WaitDifferentialTests.ScenarioOf("a run retry after a wake restarts at the wake and the wait does not run again");
+
+    private static MachineScenario RetriedAtOnce() => new("a failure retried at once", () =>
+    {
+        var core = CoreWorld.Chain(["a", "b"]);
+        core.State.Throw("b", call => call < 2 ? new InvalidOperationException("first attempt") : null);
+        return core.World.WithStart(core.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 }) with { UserId = core.Root.OwnerId });
+    });
+
+    private static MachineScenario LoopCallingACalleeThatWaits() => new("a loop calling a callee that waits", () =>
+    {
+        var clock = new FakeTimeProvider(T);
+        var state = new RecordingLedger();
+        var plan = new WaitPlan().Trigger("w", ["k"]);
+        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, plan, clock));
+        var callee = MachineCompiledWorkflow.Compile(
+            Graph(
+                [StartNode(), Node("w", WaitBlock.DefaultTypeId), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+                [Edge("e0", "start", "w", ("Name", "In")), Edge("o", "w", "out", ("Out", "Result"))]),
+            new CatalogueBlockShapeSource(blocks), CallPrograms.Sig, null, null, CallPrograms.A, CallPrograms.VersionOf(CallPrograms.A));
+        var loop = Box("f", "ForLoop", Config(("To", 2)), Body(Canvas([CallPrograms.Call("k", CallPrograms.A)], Edge("e0", "bin", "k"))), null, null);
+        var world = CoreWorld.Custom(
+            Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
+            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, plan, clock)], clock: clock, callees: [callee]);
+        return world.World.WithStart(world.Begin() with { UserId = world.Root.OwnerId })
+            .WithDeliveries([new MachineDelivery(T.AddHours(1), "k"), new MachineDelivery(T.AddHours(2), "k")]);
+    });
+
+    [Fact]
+    public async Task A_loop_that_calls_a_callee_that_parks_keeps_the_finished_call_steps_of_every_iteration()
+    {
+        var report = await MachineHarness.DifferentialAsync(LoopCallingACalleeThatWaits());
+
+        report.OneXCalls.Should().BeGreaterThanOrEqualTo(2);
+        report.OneXParks.Should().BeGreaterThanOrEqualTo(2);
+    }
+
+    [Fact]
+    public async Task Two_waits_parked_at_once_cannot_be_woken_by_a_delivery_and_are_refused()
+    {
+        var world = Waiting("a trigger wait", () => TriggerWait(TimeSpan.FromMinutes(5)), [new MachineDelivery(T.AddMinutes(1), "k")]).Create();
+
+        var refused = await Record.ExceptionAsync(() => MachineOneXEngineRunner.RunAsync(
+            world, null, engine => engine.Suspensions.Rows.Add(engine.Suspensions.Rows.Single() with { Id = Guid.NewGuid(), BlockId = "other" })));
+
+        refused.Should().BeOfType<ArgumentException>().Which.Message.Should().Contain("2 waits are parked");
+    }
+
+    [Fact]
+    public async Task A_core_that_changes_the_last_message_is_caught_on_the_engine_path()
+    {
+        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(RetriedAfterAWake(), () => new ChangesTheLastMessage(), null))
+            .Should().ThrowAsync<MachineHarnessException>();
+
+        caught.Which.Kind.Should().Be(MachineHarnessFailure.DifferentialMismatch);
+    }
+
+    [Fact]
+    public async Task A_core_that_drops_a_line_of_the_second_attempt_is_caught_on_the_engine_path()
+    {
+        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(RetriedAtOnce(), () => new DropsALineOfTheSecondAttempt(), null, forceTheEngine: true))
+            .Should().ThrowAsync<MachineHarnessException>();
+
+        caught.Which.Kind.Should().Be(MachineHarnessFailure.DifferentialMismatch);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_program_that_calls_its_own_root_is_refused_when_the_start_sets_a_run_timeout_or_a_run_retry(bool timeout)
+    {
+        var scenario = CallPrograms.Of("call: the root calls itself once under EmitError");
+        var limited = new MachineScenario(scenario.Name, () =>
+        {
+            var world = scenario.Create();
+            return world.WithStart(timeout
+                ? world.Start with { ExecutionTimeoutSeconds = 60 }
+                : world.Start with { RunRetryPolicy = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 } });
+        });
+
+        var refused = await Record.ExceptionAsync(() => MachineHarness.DifferentialAsync(limited));
+
+        refused.Should().BeOfType<ArgumentException>().Which.Message.Should().Contain("calls its own root");
+    }
+
     [Fact]
     public async Task A_plain_program_runs_on_the_walk_and_compares_no_child_run_and_no_park()
     {
@@ -115,6 +226,20 @@ public sealed class MachineHarnessEnginePathTests
 
         walk.OneXCalls.Should().Be(0);
         engine.Steps.Should().Be(walk.Steps);
+        await EachFacetOfTheEngineIsTheProjectionOfTheWalk(asOwner);
+    }
+
+    private static async Task EachFacetOfTheEngineIsTheProjectionOfTheWalk(MachineScenario scenario)
+    {
+        var walk = await MachineOneXRunner.RunAsync(scenario.Create());
+        var viaEngine = await MachineOneXEngineRunner.RunAsync(scenario.Create());
+        var world = scenario.Create();
+
+        var (engineSteps, engineLog) = viaEngine.Root();
+        engineSteps.Select(line => line.Text).Should().Equal(walk.Attempts.SelectMany(attempt => MachineHistory.StepLines(attempt)).Select(line => line.Text));
+        engineLog.Select(line => line.Text).Should().Equal(walk.Attempts.SelectMany(attempt => MachineHistory.LogLines(attempt)).Select(line => line.Text));
+        MachineHarness.EngineOutcome(viaEngine, world).Text.Should().Be(MachineCanonical.OneXOutcome(walk, world.Compiled).Text);
+        (viaEngine.RootLogs.Count == 0 ? null : viaEngine.RootLogs[^1].ErrorMessage).Should().Be(walk.Attempts[^1].Ending?.JournalMessage);
     }
 
     [Fact]

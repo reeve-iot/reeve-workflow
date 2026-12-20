@@ -418,7 +418,7 @@ public static class MachineHarness
         return new MachineDifferentialReport(scenario.Name, attemptNumbers.Count, actualSteps.Count, applied, oneX.CallLogs.Count, oneX.Parks);
     }
 
-    private static (string Text, bool NamesNode) EngineOutcome(MachineOneXEngineRun oneX, MachineWorld world)
+    internal static (string Text, bool NamesNode) EngineOutcome(MachineOneXEngineRun oneX, MachineWorld world)
     {
         var last = oneX.RootLogs.Count == 0 ? null : oneX.RootLogs[^1];
         if (oneX.EndedInAResumedSegment)

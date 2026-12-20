@@ -1,7 +1,5 @@
 namespace ReeveWorkflow.Machine.Testing;
 
-internal sealed record ParkingTimers(DateTimeOffset? Earliest, TimerKind? EarliestKind, bool EngineWaitPending, bool BlockWaitPending, int BlockTimersLive);
-
 internal sealed class ParkingClock(TrackingTimeProvider tracking) : TimeProvider
 {
     private readonly Lock gate = new();
@@ -33,11 +31,7 @@ internal sealed class ParkingClock(TrackingTimeProvider tracking) : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
         view.CreateTimer(callback, state, dueTime, period);
 
-    public ParkingTimers Pending()
-    {
-        var picture = tracking.Picture();
-        return new ParkingTimers(picture.Earliest, picture.EarliestKind, picture.EngineWaitPending, picture.BlockWaitPending, picture.BlockTimersLive);
-    }
+    public TimerPicture Pending() => tracking.Picture();
 
     public void AdvanceTo(DateTimeOffset due)
     {

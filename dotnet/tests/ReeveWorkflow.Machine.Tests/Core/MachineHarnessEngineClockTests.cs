@@ -145,6 +145,7 @@ public sealed class MachineHarnessEngineClockTests
         using var cancel = new CancellationTokenSource();
 
         var running = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" }, cancel.Token);
+        await core.State.Entered("a").WaitAsync();
         var refused = await FluentActions.Awaiting(() => engine.PumpAsync(running)).Should().ThrowAsync<MachineDriverException>();
         await cancel.CancelAsync();
         await Task.WhenAny(running).ConfigureAwait(false);

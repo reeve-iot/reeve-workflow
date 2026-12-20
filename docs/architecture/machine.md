@@ -185,7 +185,7 @@ The differential harness names each of these; the entry says what each side show
 
 | Name | The machine differs from 1.x in that |
 |---|---|
-| `call-link-time-callee-state` | A callee's state is read at link time, so safe mode, a deleted or unpublished callee and import warnings no longer stop a later call. |
+| `call-link-time-callee-state` | A callee's state is read at link time, so safe mode, a deleted or unpublished callee and import warnings do not stop a later call. |
 | `call-host-argument-validator` | The host's argument validator is not bounded by the call's timeout and runs once per call execution, not once per retry. |
 | `call-debug-lines` | The callee's two forced Debug lines are not written. |
 | `call-execution-id` | A callee leaf sees the run's execution id, so a block that counts by execution id and node keeps one count across calls. |
@@ -203,6 +203,13 @@ The differential harness names each of these; the entry says what each side show
 | `segment-attempts-numbered-run-wide` | Attempts are numbered across the run, not within a resumed segment. |
 | `unreadable-resume-value-fails-the-run` | A resume value that does not read fails the run. |
 | `sleep-outputs-checked-at-the-park` | A sleep's outputs are checked when it parks. |
+| `durable-sleep-body-is-never-run` | A durable sleep is lowered to a wait with its outputs computed when it parks, and its block body is never run; 1.x runs the body. |
+| `script-chain-survives-a-park` | The start chain survives a park and a recovery; a host that keeps it in an async local loses it in a resumed segment on 1.x. |
+| `try-swallows-run-cancellation` | A run deadline or run cancel that fires while a Try runs ends the run at once, with no Catch, no Finally and no step for the TryCatch node; 1.x catches the cancellation at the Try call and runs Catch and Finally under the cancelled token, so the TryCatch node fails with an aggregate of the cancellations or, with an empty Catch and Finally, succeeds. |
+| `block-cancellation-follows-the-error-policy` | A block's own cancellation, raised while the caller has not cancelled, is a retryable failure under the node's error policy; 1.x lets it escape the policy and ends the run cancelled, and retries only a `TaskCanceledException` the block throws. |
+| `node-timeout-during-try-runs-catch` | The timeout of a TryCatch node that fires while Try runs is the Try error, and Catch and Finally run with the timeout cleared for the rest of the attempt; 1.x runs them under the node's cancelled token, where no leaf can run. |
+| `node-timeout-during-catch-or-finally-is-retried` | The timeout of a TryCatch node that first fires in Catch or Finally fails the node's region with its timeout, which is retried under the node's policy; 1.x gives an aggregate of the cancellations, which retry does not handle. |
+| `own-timeout-inside-a-nested-try` | The timeout of a TryCatch node that fires inside a TryCatch nested in its Try is the node's own Try error, which drops the nested handler and runs the node's Catch and Finally; 1.x lets the nested Try call catch the cancellation first. |
 | `suspend-config-invalid` | A trigger wait with no key, or a timeout that is not positive, is refused. |
 
 The failure texts, limits and note of a node's error policy, the walk's texts and the TryCatch verdict are shared with

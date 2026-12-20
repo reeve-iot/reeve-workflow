@@ -174,7 +174,7 @@ with `machine_driver_left_the_pump`.
   is refused with `machine_driver_awaited_advance_fires_a_timer` when a live timer of a block is due at or before its target.
   The guards of a leaf window apply to the machine side only.
 
-A host wait block takes its row's timeout from the injected `TimeProvider`, which is the world's clock, and not from the
+A host wait block must take its row's timeout from the injected `TimeProvider`, which is the world's clock, and not from the
 wall clock.
 
 ### The record projection
@@ -184,8 +184,9 @@ The engine path compares what 1.x records and the same projection of the machine
 - **Which 1.x logs are whose.** A `Failed` log with no saved details is an admission refusal and is dropped. The **root
   logs** are the remaining logs of the root workflow in the order they were opened: one for each attempt of the first
   segment, and resumed segments write into the last of them. The **call logs** are the rest in open order; the n-th is call
-  n. A call that reaches the root workflow is a cycle, which 1.x refuses at admission, and a root log whose attempt number
-  does not run 1, 2, and so on is refused with an `ArgumentException`.
+  n. 1.x admits one call of the root workflow by itself, and that run's log is a call log. Any other root
+  attempt out of sequence, whose attempt number does not run 1, 2, and so on, is refused with an `ArgumentException`. A
+  program that calls its own root is refused when its start sets a run timeout or a run retry.
 - **Where a run ended.** A run ended in a resumed segment exactly when its last root log has a suspension row.
 - **Outcome.** A run that ended in the first segment is compared by what 1.x returned or threw; a timed-out run and a
   cancelled one read `timed_out` and `cancelled` from the last root log's status. A run that ended in a resumed segment is
