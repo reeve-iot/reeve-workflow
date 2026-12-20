@@ -59,6 +59,18 @@ public sealed class MachineStartChainTests
     }
 
     [Fact]
+    public async Task A_parked_leaf_reads_the_start_chain_of_the_run_in_the_context_that_builds_its_outputs_at_the_wake()
+    {
+        var world = WaitWorlds.Trigger();
+        var start = world.World.BeginWith(Parameters, triggerId: Trigger, timeoutSeconds: 3600, startChain: Lineage);
+        var machine = world.World.World.WithStart(start).WithDeliveries([new MachineDelivery(CoreWorld.Start.AddHours(1), "k")]);
+
+        var run = await new MachineReferenceDriver(machine).RunAsync(start);
+
+        MachineCanonical.Outcome(run.Outcome).Should().Contain($"a(satisfied){Suffix}");
+    }
+
+    [Fact]
     public async Task A_run_with_no_chain_reads_an_empty_chain_and_a_null_chain_is_refused_at_the_start()
     {
         var world = CoreWorld.Chain(["a"]);

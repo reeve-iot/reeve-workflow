@@ -39,6 +39,21 @@ public sealed class MachineObservedInputsTests
         report.Steps.Should().BeGreaterThan(0);
     }
 
+    [Fact]
+    public async Task A_container_that_fails_with_an_input_over_the_payload_cap_is_recorded_as_1x_records_it()
+    {
+        var big = ContainerPrograms.BigRefused(8000);
+        var scenario = new MachineScenario("an IterateOver refused with a collection over four caps", () =>
+        {
+            var world = big.World();
+            return world.World.WithStart(big.Begin(world));
+        });
+
+        var report = await MachineHarness.DifferentialAsync(scenario);
+
+        report.Steps.Should().BeGreaterThan(0);
+    }
+
     private static MachineScenario Waiting() => new("a wait with a delivery and a run retry", () =>
     {
         var world = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow, laterFailure: "b");
