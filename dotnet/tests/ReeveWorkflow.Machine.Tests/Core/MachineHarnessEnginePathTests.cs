@@ -26,7 +26,7 @@ public sealed class MachineHarnessEnginePathTests
         return world.World.WithStart(world.Begin() with { UserId = world.Root.OwnerId }).WithDeliveries(deliveries);
     });
 
-    private class DelegatingCore : IMachineCore
+    internal class DelegatingCore : IMachineCore
     {
         protected IMachineCore Inner { get; } = MachineCoreAdapter.Instance;
 

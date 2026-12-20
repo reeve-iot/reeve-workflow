@@ -39,12 +39,13 @@ internal sealed record MachineOneXWiring
     public RecordingLedger? Ledger { get; init; }
 
     public bool Awaited { get; init; }
+
+    public TimeSpan Watchdog { get; init; } = TimeSpan.FromSeconds(30);
 }
 
 internal sealed class MachineOneXEngine : IWorkflowBlocks, IWorkflowRunScopeFactory
 {
     private static readonly DateTimeOffset T0 = new(2026, 9, 24, 12, 0, 0, TimeSpan.Zero);
-    private static readonly TimeSpan Watchdog = TimeSpan.FromSeconds(30);
 
     private readonly IWorkflowBlocks blocks;
     private readonly ConcurrentDictionary<Guid, Workflow> workflows = new();
@@ -279,12 +280,12 @@ internal sealed class MachineOneXEngine : IWorkflowBlocks, IWorkflowRunScopeFact
             }
 
             using var give = new CancellationTokenSource();
-            var guard = Task.Delay(Watchdog, give.Token);
+            var guard = Task.Delay(wiring.Watchdog, give.Token);
             var woken = await Task.WhenAny(running, timersChanged, hangingChanged, guard).ConfigureAwait(false);
             if (ReferenceEquals(woken, guard))
                 throw new MachineDriverException(
                     MachineDriverRules.OneXStuck,
-                    $"The 1.x engine neither finished nor changed a timer for {Watchdog.TotalSeconds:0} s of real time: no block hangs and no wait is due, so no move of the clock can be made without the risk of firing a deadline while the engine runs. A block that waits on its own cancellation token needs the world's Ledger, because without one the harness cannot see it hang.");
+                    $"The 1.x engine neither finished nor changed a timer for {wiring.Watchdog.TotalSeconds:0.###} s of real time: no block hangs and no wait is due, so no move of the clock can be made without the risk of firing a deadline while the engine runs. A block that waits on its own cancellation token needs the world's Ledger, because without one the harness cannot see it hang.");
             await give.CancelAsync().ConfigureAwait(false);
         }
     }

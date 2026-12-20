@@ -137,7 +137,7 @@ internal static class MachineOneXEngineRunner
             runTimeoutSeconds: start.ExecutionTimeoutSeconds, runRetryJson: MachineOneXEngine.RetryJsonOf(start.RunRetryPolicy),
             wiring: new MachineOneXWiring
             {
-                Services = world.NewServices, Sandbox = world.Sandbox, Options = provider => world.OptionsFor(provider, "1.x engine"),
+                Services = world.NewServices, Sandbox = world.Sandbox, Options = provider => world.OptionsFor(world.Options.DurableSleepBlockTypeIds.Count == 0 ? provider : new DriftingClock(provider), "1.x engine"),
                 Ledger = awaited ? null : world.Ledger, Awaited = awaited,
             });
         var fire = start.Envelope is { } envelope
