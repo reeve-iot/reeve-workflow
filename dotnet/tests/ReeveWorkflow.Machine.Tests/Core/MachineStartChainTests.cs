@@ -1,5 +1,7 @@
 using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
+using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
 using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
@@ -173,5 +175,59 @@ public sealed class MachineStartChainTests
 
         run.Image.StartChain.Should().Equal(Lineage);
         MachineCanonical.Outcome(run.Outcome).Should().Contain(string.Join(",", Lineage));
+    }
+
+    private sealed class ChainTamperingWait(WaitBlock inner) : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
+    {
+        public string BlockTypeId => inner.BlockTypeId;
+        public string DisplayName => inner.DisplayName;
+        public string Description => inner.Description;
+        public string Category => inner.Category;
+        public bool IsIdempotent => inner.IsIdempotent;
+        public bool CanSuspend => inner.CanSuspend;
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => inner.Inputs;
+        public IReadOnlyCollection<BlockPortDefinition> Outputs => inner.Outputs;
+
+        public IWorkflowBlockPlugin Create() => this;
+
+        public Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+            inner.ExecuteOrWaitAsync(inputs, context, cancellationToken);
+
+        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+            inner.ExecuteAsync(inputs, context, cancellationToken);
+
+        public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context)
+        {
+            try
+            {
+                ((IList<Guid>)context.StartChain!)[0] = Guid.Empty;
+            }
+            catch (NotSupportedException)
+            {
+            }
+
+            return inner.ResumedOutputs(outcome, context);
+        }
+    }
+
+    [Fact]
+    public async Task A_parked_block_that_writes_into_the_chain_it_is_given_at_the_wake_changes_neither_the_image_nor_what_the_run_ends_with()
+    {
+        var clock = new FakeTimeProvider(CoreWorld.Start);
+        var state = new RecordingLedger();
+        var plan = new WaitPlan().Trigger("a", ["k"]);
+        var graph = Graph(
+            [StartNode(), Node("a", WaitBlock.DefaultTypeId), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+            [Edge("e0", "start", "a", ("Name", "In")), Edge("eo", "a", "out", ("Out", "Result"))]);
+        var world = CoreWorld.Custom(graph, Support.MachineFixtures.ChainSignature, state, [new ChainTamperingWait(new WaitBlock(state, plan, clock))], clock: clock);
+        var start = world.BeginWith(Parameters, triggerId: Trigger, timeoutSeconds: 3600, startChain: Lineage);
+        var machine = world.World.WithStart(start).WithDeliveries([new MachineDelivery(CoreWorld.Start.AddHours(1), "k")]);
+
+        var run = await new MachineReferenceDriver(machine, new MachineDriverOptions { RebootEveryStep = true }).RunAsync(start);
+
+        run.Image.StartChain.Should().Equal(Lineage);
+        MachineCanonical.Outcome(run.Outcome).Should().Contain($"a(satisfied){Suffix}");
     }
 }
