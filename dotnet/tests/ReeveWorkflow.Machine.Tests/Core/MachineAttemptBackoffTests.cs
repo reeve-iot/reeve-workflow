@@ -156,8 +156,15 @@ public sealed class MachineAttemptBackoffTests
         world.State.CallsOf("c").Should().Be(0);
     }
 
+    private const string FailureAfterCallerCancel = "failure-after-caller-cancel-records-no-step";
+
+    private const string FailedAfterTheCancelStep =
+        """b|script|Failed|thrown after the cancel|{"blockTypeId":"script","caughtBy":null,"message":"thrown after the cancel","nodeId":"b","policy":"FailWorkflow","type":"InvalidOperationException"}|{"In":"a(n)"}|-""";
+
+    private const string FailedAfterTheCancelLog = "b|Error|Block 'Script' failed with error (FailWorkflow policy): thrown after the cancel";
+
     [Fact]
-    public async Task A_caller_cancel_while_a_leaf_runs_and_the_block_then_throws_records_and_ends_the_run_as_1x_does()
+    public async Task A_caller_cancel_while_a_leaf_runs_and_the_block_then_throws_ends_the_run_cancelled_as_1x_does_and_records_no_failed_step_where_1x_records_one()
     {
         using var oneXCaller = new CancellationTokenSource();
         var seen = ThrowingAfterTheCancel(oneXCaller);
@@ -167,12 +174,21 @@ public sealed class MachineAttemptBackoffTests
 
         var driven = await new MachineReferenceDriver(world.World.WithStart(world.Begin(retry: LongBackoff))).RunAsync();
 
+        static bool OfB(string line) => line.StartsWith("b|", StringComparison.Ordinal);
         var finished = driven.Events.OfType<RunFinished>().Should().ContainSingle().Subject;
         oneX.Attempts.Should().HaveCount(driven.Image.Clock.Attempt);
         finished.Status.Should().Be(oneX.Last.Ending!.JournalStatus);
         finished.Message.Should().Be(oneX.Last.Ending.JournalMessage);
-        MachineHistory.Steps(driven.Events, 1).Should().Equal(MachineHistory.Steps(oneX.Attempts[0]));
-        MachineHistory.Log(driven.Events, 1).Should().Equal(MachineHistory.Log(oneX.Attempts[0]));
+        var machineSteps = MachineHistory.Steps(driven.Events, 1);
+        var machineLog = MachineHistory.Log(driven.Events, 1);
+        var oneXSteps = MachineHistory.Steps(oneX.Attempts[0]);
+        var oneXLog = MachineHistory.Log(oneX.Attempts[0]);
+        machineSteps.Where(OfB).Should().BeEmpty($"{FailureAfterCallerCancel}: the machine records no step for 'b'");
+        machineLog.Where(OfB).Should().BeEmpty($"{FailureAfterCallerCancel}: the machine logs nothing for 'b'");
+        oneXSteps.Where(OfB).Should().Equal([FailedAfterTheCancelStep], $"{FailureAfterCallerCancel}: the 1.x step for 'b'");
+        oneXLog.Where(OfB).Should().Equal([FailedAfterTheCancelLog], $"{FailureAfterCallerCancel}: the 1.x log for 'b'");
+        machineSteps.Where(line => !OfB(line)).Should().Equal(oneXSteps.Where(line => !OfB(line)));
+        machineLog.Where(line => !OfB(line)).Should().Equal(oneXLog.Where(line => !OfB(line)));
     }
 
     [Fact]
