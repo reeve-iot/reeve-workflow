@@ -66,9 +66,13 @@ public static partial class WorkflowCompiler
             throw new CompilationFaultException(new CompilationDiagnostic(CompilationRules.CompilationFault,
                 $"The compiler could not finish its 'expression resolution' phase: {ex.GetType().Name}: {ex.Message}"), ex);
         }
-        var checkedOptions = options.WithHelperChecks(checks);
+        var checkedOptions = options.WithHelperChecks(NormalisedChecks(paths, checks));
         return (Compile(document, shapes, signature, checkedOptions, environment, cancellationToken: cancellationToken), checkedOptions);
     }
+
+    internal static IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer> NormalisedChecks(
+        IReadOnlyCollection<HelperPath> paths, IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer> answers) =>
+        paths.ToDictionary(path => path, path => answers.TryGetValue(path, out var answer) ? answer : NamespacePathCheckAnswer.No);
 
     internal static CompilationResult Compile(
         WorkflowDefinition definition, IBlockShapeSource shapes, CanvasSignature signature,

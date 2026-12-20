@@ -18,7 +18,7 @@ members sees no difference.
   whose expressions read helper paths, checking them with `CompilationOptions.HelperResolver`. The synchronous `Compile`
   and `CompileCalling` still refuse such a graph.
 
-### Changed
+### Fixed
 
 - The 1.x waker of the differential's engine path in `ReeveWorkflow.Machine.Testing` reads the expression namespaces of the
   world's executor options, resolved over a scope of the world's services, as a host's waker does. A parked wait that reads

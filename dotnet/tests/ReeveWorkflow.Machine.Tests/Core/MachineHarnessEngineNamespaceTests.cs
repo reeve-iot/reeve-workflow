@@ -96,12 +96,7 @@ public sealed class MachineHarnessEngineNamespaceTests
             var space = new WorkflowExpressionNamespace(
                 "ctx", 1, new Typed("Boolean"),
                 (_, _) => Task.FromResult<IExpressionNamespaceResolver>(new Answer(clock.GetUtcNow() >= T + TimeSpan.FromSeconds(12))));
-            var state = new RecordingLedger();
-            state.Output("b", RecordsTime(clock, seen));
-            var plan = new WaitPlan().Recheck("w", Interval, null, WaitTimeout);
-            return Started(CoreWorld.Custom(
-                WaitGraph("expr:${ctx.on}"), MachineFixtures.ChainSignature, state, [new WaitBlock(state, plan, clock)], null,
-                new CompilationOptions { NamespaceRegistrations = [space] }, [space], clock: clock));
+            return NamespaceWorld(clock, space, "expr:${ctx.on}", seen);
         });
 
         var report = await MachineHarness.DifferentialAsync(scenario);
@@ -150,7 +145,7 @@ public sealed class MachineHarnessEngineNamespaceTests
         var refused = () => MachineCompiledWorkflow.Compile(graph, new CatalogueBlockShapeSource(blocks), MachineFixtures.ChainSignature, options);
         var compiled = await MachineCompiledWorkflow.CompileAsync(graph, new CatalogueBlockShapeSource(blocks), MachineFixtures.ChainSignature, options);
 
-        refused.Should().Throw<InvalidOperationException>();
+        refused.Should().Throw<InvalidOperationException>().WithMessage("*checked asynchronously*");
         compiled.Compilation.Should().BeSameAs(options);
     }
 
@@ -172,5 +167,32 @@ public sealed class MachineHarnessEngineNamespaceTests
 
         report.OneXParks.Should().Be(1);
         seen.Should().HaveCount(2).And.AllSatisfy(at => at.Should().Be(T + TimeSpan.FromSeconds(15)));
+    }
+
+    private sealed class AnswersWith(string typeName) : IHelperResolver
+    {
+        public ValueTask<IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer>> CheckAsync(
+            IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyDictionary<HelperPath, NamespacePathCheckAnswer>>(
+                paths.ToDictionary(path => path, _ => new NamespacePathCheckAnswer(NamespacePathCheck.Yes, typeName)));
+
+        public ValueTask<IReadOnlyDictionary<HelperPath, object?>> ReadAsync(IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyDictionary<HelperPath, object?>>(paths.ToDictionary(path => path, _ => (object?)"hv"));
+    }
+
+    [Fact]
+    public async Task Resolvers_that_answer_a_helper_path_differently_pin_the_workflow_to_different_dependency_hashes()
+    {
+        var clock = new FakeTimeProvider(T);
+        var state = new RecordingLedger();
+        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, new WaitPlan(), clock));
+        var graph = WaitGraph("expr:${helper.k} == ${helper.k}");
+
+        var asText = await MachineCompiledWorkflow.CompileAsync(
+            graph, new CatalogueBlockShapeSource(blocks), MachineFixtures.ChainSignature, new CompilationOptions { HelperResolver = new AnswersWith("String") });
+        var other = await MachineCompiledWorkflow.CompileAsync(
+            graph, new CatalogueBlockShapeSource(blocks), MachineFixtures.ChainSignature, new CompilationOptions { HelperResolver = new AnswersWith("Int") });
+
+        asText.Verdict.DependencyHash.Should().NotBe(other.Verdict.DependencyHash);
     }
 }
