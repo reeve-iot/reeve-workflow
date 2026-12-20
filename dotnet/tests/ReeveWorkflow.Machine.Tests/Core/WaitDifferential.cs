@@ -1,4 +1,5 @@
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
@@ -14,13 +15,14 @@ internal static class WaitDifferential
 {
     private static readonly IReadOnlyDictionary<string, object?> Parameters = new Dictionary<string, object?> { ["Name"] = "n" };
 
-    public static async Task<WaitRuns> RunAsync(WaitScenario scenario)
+    public static async Task<WaitRuns> RunAsync(
+        WaitScenario scenario, Func<IWorkflowBlocks, IWorkflowBlocks>? wrapBlocks = null, Action<ParkEngineWorld>? beforeTheFirstWake = null)
     {
         var machineWorld = scenario.Create();
         var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin(retry: scenario.Retry)).WithDeliveries(scenario.Deliveries)).RunAsync();
         var oneXWorld = scenario.Create();
         var engine = ParkEngineWorld.Create(
-            oneXWorld.World.Root, oneXWorld.World.World.NewBlocks(), oneXWorld.Clock, scenario.DurableSleeps,
+            oneXWorld.World.Root, wrapBlocks is null ? oneXWorld.World.World.NewBlocks() : wrapBlocks(oneXWorld.World.World.NewBlocks()), oneXWorld.Clock, scenario.DurableSleeps,
             runRetryJson: scenario.Retry is null ? null : System.Text.Json.JsonSerializer.Serialize(scenario.Retry, ReeveWorkflow.Core.Model.CoreJson.Info<ReeveWorkflow.Core.Model.WorkflowRetryPolicy>(ReeveWorkflow.Core.Model.WorkflowGraphHelpers.JsonOptions)));
         var started = engine.StartAsync(Parameters);
         await engine.PumpAsync(started);
@@ -28,8 +30,15 @@ internal static class WaitDifferential
         var instants = scenario.Deliveries.Select(delivery => delivery.At)
             .Concat(driven.Events.OfType<NodeWoke>().Select(woke => woke.At))
             .Distinct().Order().ToList();
+        var changed = beforeTheFirstWake is null;
         foreach (var instant in instants)
         {
+            if (!changed)
+            {
+                beforeTheFirstWake!(engine);
+                changed = true;
+            }
+
             if (instant > oneXWorld.Clock.GetUtcNow())
                 oneXWorld.Clock.Advance(instant - oneXWorld.Clock.GetUtcNow());
             if (engine.Journal.Opened.SingleOrDefault() is not { } run)

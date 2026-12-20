@@ -309,4 +309,57 @@ public sealed class WaitDifferentialTests
         runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Failed, runs.OneX.Describe());
         runs.Machine.Outcome.Should().BeOfType<MachineOutcome.Failed>();
     }
+
+    internal const string ParkedRunRefused = "parked-run-refused-after-program-change";
+
+    private const string ProgramMismatchEnding = "The workflow or one of its blocks changed since the run began; resume the run on the program that wrote it, or end it.";
+
+    private static void ShouldBeRefusedAsAnotherProgram(Exception? refused) =>
+        refused.Should().BeOfType<RunImageException>().Which.Should().Match<RunImageException>(ex =>
+            ex.Code == RunImageRules.ProgramMismatch
+            && ex.Message.StartsWith("The run image belongs to the program ", StringComparison.Ordinal)
+            && ex.Message.EndsWith(ProgramMismatchEnding, StringComparison.Ordinal));
+
+    [Fact]
+    public async Task A_run_parked_before_a_block_changed_its_shape_is_resumed_by_1x_and_refused_by_the_machine_as_parked_run_refused_after_program_change()
+    {
+        var scenario = Table["a trigger wait delivered by the second of two keys"];
+        ShapeShiftingBlocks? shifting = null;
+
+        var runs = await WaitDifferential.RunAsync(scenario, blocks => shifting = new ShapeShiftingBlocks(blocks), _ => shifting!.Shift());
+        var parked = runs.Machine.Steps.First(step => step.Image.Pending is RunImageWaiting).Image;
+        var changed = runs.MachineWorld.World.World.WithCompiled(ProgramChange.WithAnotherWaitShape(runs.MachineWorld));
+        var refused = await Record.ExceptionAsync(() => new MachineReferenceDriver(changed).ResumeAsync(parked));
+
+        ShouldBeRefusedAsAnotherProgram(refused);
+        runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, $"{ParkedRunRefused}: {runs.OneX.Describe()}");
+        WaitDifferential.OneXLines(runs).Steps.Should().Equal(
+            [
+                """a|script|Succeeded||-|{"In":"n"}|{"Extra":"x","Out":"a(n)"}""",
+                """w|wait|Succeeded||-|{"In":"a(n)"}|<woken>""",
+                """b|script|Succeeded||-|{"In":"w(satisfied:\u0022payload\u0022)"}|{"Extra":"x","Out":"b(w(satisfied:\u0022payload\u0022))"}""",
+            ], $"{ParkedRunRefused}: the 1.x lines of the resumed run");
+    }
+
+    [Fact]
+    public async Task A_run_parked_before_a_callee_changed_its_owner_is_resumed_by_1x_and_refused_by_the_machine_as_parked_run_refused_after_program_change()
+    {
+        var scenario = new WaitScenario("a call after a trigger wait", ProgramChange.CallingAfterAWait, [new MachineDelivery(T.AddMinutes(5), "k")]);
+        var transferred = ProgramChange.WithAnotherCalleeOwner(scenario.Create().World.Root);
+
+        var runs = await WaitDifferential.RunAsync(scenario, null, engine =>
+        {
+            foreach (var callee in transferred.Callees.Values)
+                engine.Republish(callee);
+        });
+        var parked = runs.Machine.Steps.First(step => step.Image.Pending is RunImageWaiting).Image;
+        var changed = runs.MachineWorld.World.World.WithCompiled(transferred);
+        var refused = await Record.ExceptionAsync(() => new MachineReferenceDriver(changed).ResumeAsync(parked));
+
+        ShouldBeRefusedAsAnotherProgram(refused);
+        var rootRun = runs.OneX.Journal.Opened.Single(run => run.WorkflowId == transferred.WorkflowId);
+        rootRun.Status.Should().Be(WorkflowExecutionStatus.Succeeded, $"{ParkedRunRefused}: {runs.OneX.Describe()}");
+        runs.OneX.Journal.DetailsOf(rootRun.Id).SelectMany(segment => segment.Steps).Select(step => $"{step.NodeId}|{step.Status}")
+            .Should().Contain("call|Succeeded", $"{ParkedRunRefused}: 1.x resumes the run and calls the callee of its new owner");
+    }
 }

@@ -9,12 +9,12 @@ namespace ReeveWorkflow.Machine.Testing;
 
 internal sealed record MachineProcess(MachineProgram Program, MachineBlockPolicy Policy, MachineLeafRunner Runner, IServiceProvider Services, MachineLinkedStart? Linked = null);
 
-/// <summary>How the reference driver and the 1.x walk run the blocks of a world.</summary>
 /// <summary>An event from outside the run, at the instant <paramref name="At"/> of the world's clock: a trigger or a changed dependency naming <paramref name="Key"/>, with the data it carries and, for a predicate wait, the scope variables.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record MachineDelivery(
     DateTimeOffset At, string Key, IReadOnlyDictionary<string, object?>? Data = null, IReadOnlyDictionary<string, object?>? Variables = null);
 
+/// <summary>How the reference driver and the 1.x walk run the blocks of a world.</summary>
 [Experimental("RWMACHINE001")]
 public enum MachineLeafMode
 {
@@ -141,12 +141,14 @@ public sealed class MachineWorld
         return new MachineWorld(this, Start, LeafMode) { Gate = gate, Deliveries = Deliveries };
     }
 
+    /// <summary>The same world delivering <paramref name="deliveries"/>.</summary>
     public MachineWorld WithDeliveries(IReadOnlyList<MachineDelivery> deliveries)
     {
         ArgumentNullException.ThrowIfNull(deliveries);
         return new MachineWorld(this, Start, LeafMode) { Deliveries = deliveries };
     }
 
+    /// <summary>The same world with another start.</summary>
     public MachineWorld WithStart(MachineRunStart start)
     {
         ArgumentNullException.ThrowIfNull(start);
