@@ -8,9 +8,8 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
-using ReeveWorkflow.Machine.Testing;
 
-namespace ReeveWorkflow.Machine.Tests.Core;
+namespace ReeveWorkflow.Machine.Testing;
 
 internal sealed record RealEngineOptions
 {

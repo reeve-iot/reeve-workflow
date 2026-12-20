@@ -3,7 +3,7 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
-namespace ReeveWorkflow.Machine.Tests.Core;
+namespace ReeveWorkflow.Machine.Testing;
 
 internal sealed class ParkRunState : IWorkflowRunStateStore
 {

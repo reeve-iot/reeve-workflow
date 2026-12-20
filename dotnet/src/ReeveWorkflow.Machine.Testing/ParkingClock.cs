@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
-using ReeveWorkflow.Machine.Testing;
 
-namespace ReeveWorkflow.Machine.Tests.Core;
+namespace ReeveWorkflow.Machine.Testing;
 
 internal sealed record ParkingTimers(DateTimeOffset? Earliest, bool WaitPending);
 
