@@ -7,6 +7,24 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-21
+
+The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
+members sees no difference.
+
+### Fixed
+
+- `MachineCore.Start` admits the payload of a trigger envelope through the `CompilationOptions` of the leaf runner that
+  built the policy, as the 1.x start does: a key is read as the term the `trigger` namespace gives it, a key with no term
+  is dropped, and a value that does not read as its term refuses the start with a `WorkflowStartFindingsException` and
+  the text 1.x gives. A host using only the public API could not start a machine run whose trigger carried a payload;
+  it was refused as having no term.
+
+### Upgrading
+
+- Nothing to do. Build the leaf runner with the `CompilationOptions` the workflow is compiled with, as a program that
+  calls another workflow already requires.
+
 ## [1.7.0] - 2026-12-20
 
 The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
@@ -614,7 +632,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.1
 [1.7.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.0
 [1.6.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.6.0
 [1.5.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.5.0
