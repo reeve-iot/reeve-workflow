@@ -137,6 +137,12 @@ outputs and maps a failure to its 1.x code.
 - **`PolicyFor`.** `PolicyFor(program)` builds the `MachineBlockPolicy` from the host's block registry: for each block
   its idempotence, whether it is a durable sleep, whether it is a standard container or call, and whether it waits by
   contract (`MachineBlockFacts`). `Decide` and `Apply` read nothing else from the host.
+- **Trigger payload at start.** The policy also carries the runner's `CompilationOptions`, and `MachineCore.Start`
+  admits the payload of a trigger envelope through them as the 1.x start does: each key is read as the term the
+  `trigger` namespace gives it, and the terms are stored with the image. A key the namespace gives no term is dropped.
+  A value that does not read as its term refuses the start with a `WorkflowStartFindingsException` holding the
+  `start-argument-type-mismatch` finding and the text 1.x gives. A runner built without compilation options cannot read a payload, and
+  a start with one is refused as `run_image_constant_not_canonical`.
 - **One clock.** The runner requires a `TimeProvider` in its options and stamps wake instants with it. The driver
   applies them with its own clock, which must be the same one (`machine_wake_asked_outside_the_wait`).
 - **Driver defects are thrown before the leaf runs.** A node that is no leaf of the program is

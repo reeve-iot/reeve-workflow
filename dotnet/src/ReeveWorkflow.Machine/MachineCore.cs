@@ -17,7 +17,9 @@ public static class MachineCore
     /// <exception cref="MachineStepException">A leaf's block is not in <paramref name="policy"/> (<see cref="MachineRules.BlockNotRegistered"/>), or a
     /// node's timeout or retry delay cannot be applied (<see cref="MachineRules.ResilienceNotApplicable"/>).</exception>
     /// <exception cref="MachineStepException">A container's factory is not the one of the standard blocks (<see cref="MachineRules.ContainerFactoryNotStandard"/>).</exception>
-    /// <exception cref="RunImageException">A parameter or the trigger has no canonical form.</exception>
+    /// <exception cref="WorkflowStartFindingsException">A payload field of the trigger envelope does not read as the term the trigger namespace of the policy's compilation options gives its key (<see cref="WorkflowStartArgumentCodes.TypeMismatch"/>), as the 1.x start refuses it. A payload key the namespace gives no term is dropped.</exception>
+    /// <exception cref="WorkflowStartRefusedException">The trigger namespace's check threw while the payload was read (<see cref="WorkflowStartRefusalCodes.AdmissionFaulted"/>).</exception>
+    /// <exception cref="RunImageException">A parameter or the trigger has no canonical form, or the envelope carries a payload and the policy comes from a leaf runner built without compilation options, so that no term reads it.</exception>
     public static MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(linked);

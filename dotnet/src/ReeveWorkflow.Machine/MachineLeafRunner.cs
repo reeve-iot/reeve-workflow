@@ -52,7 +52,7 @@ public sealed partial class MachineLeafRunner
         ArgumentNullException.ThrowIfNull(program);
         if (program.HasCalls && host.Compilation is null)
             throw VocabularyMissing(program.Instructions.OfType<MachineCall>().First());
-        return MachineBlockPolicy.For(program, blocks, options);
+        return MachineBlockPolicy.For(program, blocks, options) with { Compilation = host.Compilation };
     }
 
     private static MachineStepException VocabularyMissing(MachineCall call) => new(MachineRules.CallVocabularyMissing,

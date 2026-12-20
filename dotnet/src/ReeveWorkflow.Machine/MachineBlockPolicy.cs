@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 
 namespace ReeveWorkflow.Machine;
@@ -22,6 +23,8 @@ public sealed record MachineBlockPolicy(
     bool RetryOnlyIdempotentBlocks, IReadOnlyDictionary<string, MachineBlockFacts> Blocks, int? DefaultContainerTimeoutSeconds, long MaxNodeOutputBytes,
     int MaxPayloadValueBytes)
 {
+    internal CompilationOptions? Compilation { get; init; }
+
     /// <summary>Reads the facts of every block type the program runs from <paramref name="blocks"/>. A block type that is not registered has no entry.</summary>
     internal static MachineBlockPolicy For(MachineProgram program, IWorkflowBlocks blocks, WorkflowGraphExecutorOptions options)
     {
