@@ -506,7 +506,7 @@ internal sealed partial class MachineTransition
                 if (index > plan.MaxIterations)
                     throw BadFrame(container.ToString(), "is past its limit");
                 var reached = CurrentValue(body, frame.Current!.Value);
-                if (!double.IsFinite(reached) || !plan.Holds(reached) || (plan.Step > 0 ? reached < plan.From : reached > plan.From) || (frame.Index == 0 && reached != plan.From))
+                if (!double.IsFinite(reached) || !plan.Holds(reached) || (plan.Step > 0 ? reached < plan.From : reached > plan.From) || (frame.Index == 0 && !reached.Equals(plan.From)))
                     throw BadFrame(container.ToString(), "does not hold a value its iterations could have reached");
                 foreach (var name in plan.Collected)
                     Append(collected, name, ItemJson(body, name, result.GetValueOrDefault(name)));
