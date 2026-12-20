@@ -331,7 +331,7 @@ public static class MachineHarness
     };
 
     internal static async Task<MachineDifferentialReport> DifferentialAsync(
-        MachineScenario scenario, Func<IMachineCore> core, IReadOnlyList<MachineIntendedDifference>? intended)
+        MachineScenario scenario, Func<IMachineCore> core, IReadOnlyList<MachineIntendedDifference>? intended, bool forceTheEngine = false)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         intended ??= [];
@@ -348,7 +348,7 @@ public static class MachineHarness
         if (machineWorld.Start.StartChain is { Count: > 0 })
             throw new ArgumentException(
                 $"The scenario '{scenario.Name}' starts its run with a start chain. 1.x has no start chain, so every output a block derives from it would differ; compare such a run with the cut harness instead.", nameof(scenario));
-        var viaEngine = MachineOneXEngineRunner.Applies(machineWorld);
+        var viaEngine = forceTheEngine || MachineOneXEngineRunner.Applies(machineWorld);
         if (viaEngine)
             MachineOneXEngineRunner.Refuse(machineWorld, scenario.Name);
         var run = Begin(machineWorld, new MachineDriverOptions(), core, null, 0);

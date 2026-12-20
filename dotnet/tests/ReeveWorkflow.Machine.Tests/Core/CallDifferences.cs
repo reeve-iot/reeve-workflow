@@ -1,12 +1,43 @@
+using ReeveWorkflow.Machine.Testing;
+
 namespace ReeveWorkflow.Machine.Tests.Core;
 
 internal static class CallDifferences
 {
+    private sealed record Intended(string Scope, IReadOnlyList<string> Machine, IReadOnlyList<string> OneX, string Name);
+
+    public static IReadOnlyList<MachineIntendedDifference> Of(string name) => [.. Scopes(name).SelectMany(Entries)];
+
+    private static IEnumerable<MachineIntendedDifference> Entries(Intended scope)
+    {
+        if (scope.Scope == "outcome")
+        {
+            yield return new MachineIntendedDifference(scope.Name, MachineDifferenceFacet.Outcome, scope.Name, scope.Machine, scope.OneX);
+            yield break;
+        }
+
+        int? call = scope.Scope == "root" ? null : int.Parse(scope.Scope["call ".Length..], System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var (facet, prefix) in new[] { (MachineDifferenceFacet.Steps, "step "), (MachineDifferenceFacet.Log, "log ") })
+        {
+            var machine = scope.Machine.Where(line => line.StartsWith(prefix, StringComparison.Ordinal)).Select(line => line[prefix.Length..]).ToList();
+            var oneX = scope.OneX.Where(line => line.StartsWith(prefix, StringComparison.Ordinal)).Select(line => line[prefix.Length..]).ToList();
+            foreach (var node in machine.Concat(oneX).Select(NodeOf).Distinct(StringComparer.Ordinal))
+            {
+                var shownByMachine = machine.Where(line => NodeOf(line) == node).ToList();
+                var shownByOneX = oneX.Where(line => NodeOf(line) == node).ToList();
+                if (!shownByMachine.SequenceEqual(shownByOneX))
+                    yield return new MachineIntendedDifference(scope.Name, facet, scope.Name, shownByMachine, shownByOneX, node, call);
+            }
+        }
+    }
+
+    private static string NodeOf(string line) => line[..line.IndexOf('|', StringComparison.Ordinal)];
+
     public const string AroundTry = "container-around-a-try-fails-with-its-own-timeout";
 
     public const string Rethrow = "nested-rethrow-reaches-the-outer-catch";
 
-    public static IReadOnlyList<CallPrograms.Intended> Of(string name) => name switch
+    private static IReadOnlyList<Intended> Scopes(string name) => name switch
     {
         "call: the unused-retry warning repeats for each iteration of a loop that calls a callee" =>
         [

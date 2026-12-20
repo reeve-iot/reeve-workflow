@@ -13,71 +13,29 @@ internal sealed record WaitRuns(MachineDriveResult Machine, MachineOneXEngine On
 
 internal static class WaitDifferential
 {
-    private static readonly IReadOnlyDictionary<string, object?> Parameters = new Dictionary<string, object?> { ["Name"] = "n" };
-
     public static async Task<WaitRuns> RunAsync(
         WaitScenario scenario, Func<IWorkflowBlocks, IWorkflowBlocks>? wrapBlocks = null, Action<MachineOneXEngine>? beforeTheFirstWake = null)
     {
         var machineWorld = scenario.Create();
-        var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin(retry: scenario.Retry) with { UserId = machineWorld.World.Root.OwnerId }).WithDeliveries(scenario.Deliveries)).RunAsync();
+        var driven = await new MachineReferenceDriver(
+            machineWorld.World.World.WithStart(Started(machineWorld, scenario)).WithDeliveries(scenario.Deliveries)).RunAsync();
         var oneXWorld = scenario.Create();
-        var engine = MachineOneXEngine.Create(
-            oneXWorld.World.Root, wrapBlocks is null ? oneXWorld.World.World.NewBlocks() : wrapBlocks(oneXWorld.World.World.NewBlocks()), oneXWorld.World.World.Tracking, scenario.DurableSleeps,
-            runRetryJson: MachineOneXEngine.RetryJsonOf(scenario.Retry));
-        var started = engine.StartAsync(Parameters);
-        await engine.PumpAsync(started);
-        await started;
-        var instants = scenario.Deliveries.Select(delivery => delivery.At)
-            .Concat(driven.Events.OfType<NodeWoke>().Select(woke => woke.At))
-            .Distinct().Order().ToList();
-        var changed = beforeTheFirstWake is null;
-        foreach (var instant in instants)
-        {
-            if (!changed)
-            {
-                beforeTheFirstWake!(engine);
-                changed = true;
-            }
-
-            if (instant > oneXWorld.Clock.GetUtcNow())
-                oneXWorld.Clock.Advance(instant - oneXWorld.Clock.GetUtcNow());
-            if (engine.Journal.Opened.SingleOrDefault() is not { } run)
-                break;
-            foreach (var delivery in scenario.Deliveries.Where(delivery => delivery.At == instant))
-                await WakeAsync(engine, run.Id, delivery);
-            var passes = driven.Events.OfType<NodeWoke>().Any(woke => woke.At == instant
-                && woke.Cause is MachineWakeCause.Timeout or MachineWakeCause.Until
-                || woke.At == instant && woke.Cause == MachineWakeCause.Poll && !scenario.Deliveries.Any(delivery => delivery.At == instant));
-            if (passes)
-            {
-                var pass = engine.PassAsync();
-                await engine.PumpAsync(pass);
-                await pass;
-            }
-        }
-
-        return new WaitRuns(driven, engine, machineWorld);
+        var oneX = await MachineOneXEngineRunner.RunAsync(
+            oneXWorld.World.World.WithStart(Started(oneXWorld, scenario)).WithDeliveries(scenario.Deliveries), wrapBlocks, beforeTheFirstWake);
+        return new WaitRuns(driven, oneX.Engine, machineWorld);
     }
 
-    private static async Task WakeAsync(MachineOneXEngine engine, Guid run, MachineDelivery delivery)
-    {
-        var wake = new WorkflowSuspensionWake
-        {
-            ExecutionLogId = run,
-            Reason = delivery.Variables is not null ? WorkflowSuspensionWakeReasons.Poll : WorkflowSuspensionWakeReasons.Trigger,
-            Data = delivery.Data,
-            Variables = delivery.Variables,
-        };
-        var waking = engine.WakeAsync(wake);
-        await engine.PumpAsync(waking);
-        await waking;
-    }
+    private static MachineRunStart Started(WaitWorld world, WaitScenario scenario) =>
+        world.World.Begin(retry: scenario.Retry) with { UserId = world.World.Root.OwnerId };
 
-    public static (IReadOnlyList<string> Steps, IReadOnlyList<string> Log) OneXLines(WaitRuns runs) => OneXLines(runs, runs.OneX.Journal.Opened.Single().Id);
+    public static (IReadOnlyList<string> Steps, IReadOnlyList<string> Log) OneXLines(WaitRuns runs) =>
+        OneXLines(runs, [.. runs.OneX.Journal.Opened.Where(log => log.WorkflowId == runs.MachineWorld.World.Root.WorkflowId).Select(log => log.Id)]);
 
-    public static (IReadOnlyList<string> Steps, IReadOnlyList<string> Log) OneXLines(WaitRuns runs, Guid runId)
+    public static (IReadOnlyList<string> Steps, IReadOnlyList<string> Log) OneXLines(WaitRuns runs, Guid runId) => OneXLines(runs, [runId]);
+
+    private static (IReadOnlyList<string> Steps, IReadOnlyList<string> Log) OneXLines(WaitRuns runs, IReadOnlyList<Guid> runIds)
     {
-        var segments = runs.OneX.Journal.DetailsOf(runId);
+        var segments = runIds.SelectMany(runs.OneX.Journal.DetailsOf).ToList();
         var attempt = new MachineOneXAttempt(
             1, [.. segments.SelectMany(segment => segment.Steps)], [.. segments.SelectMany(segment => segment.Log)], null, null);
         var steps = MachineHistory.Steps(attempt).ToList();
