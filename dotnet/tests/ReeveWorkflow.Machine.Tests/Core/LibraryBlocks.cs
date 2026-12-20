@@ -28,6 +28,9 @@ internal static class LibraryNamespaces
     public static IReadOnlyList<WorkflowExpressionNamespace> Host() =>
         [new("ctx", 1, new ContextCheck(), (scope, _) => Task.FromResult<IExpressionNamespaceResolver>(new ContextResolver(scope)))];
 
+    public static IReadOnlyList<WorkflowExpressionNamespace> HostWithTrigger() =>
+        [.. Host(), new("trigger", 1, new TopicCheck(), (_, _) => Task.FromResult<IExpressionNamespaceResolver>(new NoResolver()))];
+
     public static IReadOnlyList<WorkflowExpressionNamespace> Cancelling() =>
         [new("ctx", 1, new ContextCheck(), (_, _) => throw new OperationCanceledException("the lookup gave up"))];
 
@@ -37,6 +40,21 @@ internal static class LibraryNamespaces
 
         public NamespacePathCheckAnswer CheckWithKeyType(IReadOnlyList<string> segments) =>
             segments is ["topic" or "exec"] ? new(NamespacePathCheck.Yes, "String") : NamespacePathCheckAnswer.No;
+    }
+
+    private sealed class TopicCheck : IExpressionNamespaceStaticCheck
+    {
+        public string Namespace => "trigger";
+
+        public NamespacePathCheckAnswer CheckWithKeyType(IReadOnlyList<string> segments) =>
+            segments is ["Topic"] ? new(NamespacePathCheck.Yes, "String") : NamespacePathCheckAnswer.No;
+    }
+
+    private sealed class NoResolver : IExpressionNamespaceResolver
+    {
+        public string Namespace => "trigger";
+
+        public ResolveResult Resolve(string[] segments) => ResolveResult.Failed();
     }
 
     private sealed class ContextResolver(ExpressionNamespaceScope scope) : IExpressionNamespaceResolver

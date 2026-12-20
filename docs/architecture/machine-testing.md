@@ -125,8 +125,6 @@ Each of these is an `ArgumentException` that names the cause and the remedy, rai
 
 - a `Cancellation` token that can be cancelled, because resumed 1.x segments never see it;
 - a start as a user other than the owner;
-- an envelope with an empty payload and no trigger id, which 1.x turns into no envelope;
-- a trigger id with no envelope, for which 1.x builds an envelope with an empty payload;
 - executor options with `ParkSleepWhenAtLeast` set, because a parked 1.x sleep reads the wall clock;
 - a start the stored workflow would refuse: a written `MaxAttempts` below 1, a backoff strategy other than `fixed` or
   `exponential`, or a run timeout of 0 or less;

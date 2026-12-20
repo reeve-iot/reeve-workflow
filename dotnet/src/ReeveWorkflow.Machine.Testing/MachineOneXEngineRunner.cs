@@ -108,10 +108,6 @@ internal static class MachineOneXEngineRunner
             throw Refused(scenario, "the world has a cancellation token that can be cancelled, which a resumed 1.x segment never sees", "give the world no cancellation token, or compare the cancel with a direct test");
         if (start.UserId != world.Compiled.OwnerId)
             throw Refused(scenario, "the run starts as a user other than the workflow's owner, and 1.x always runs as the owner", "start the run as the compiled workflow's OwnerId");
-        if (start.Envelope is { Payload.Count: 0 } && start.TriggerId is null)
-            throw Refused(scenario, "the start has an envelope with an empty payload and no trigger id, which 1.x turns into no envelope", "give the envelope a payload or a trigger id, or leave it out");
-        if (start.TriggerId is not null && start.Envelope is null)
-            throw Refused(scenario, "the start has a trigger id and no envelope, and 1.x builds an envelope with an empty payload for every trigger id", "give the envelope the start means, with its payload");
         if (world.Options.ParkSleepWhenAtLeast is not null)
             throw Refused(scenario, "the executor options park a sleep, and a parked 1.x sleep reads the wall clock", "leave ParkSleepWhenAtLeast unset");
         if (WorkflowRowSettings.TimeoutFault(start.ExecutionTimeoutSeconds) is { } timeout)
@@ -147,7 +143,7 @@ internal static class MachineOneXEngineRunner
             });
         var fire = start.Envelope is { } envelope
             ? new WorkflowFire { TriggerId = start.TriggerId, FiredAtUtc = envelope.FiredAtUtc, Payload = envelope.Payload }
-            : null;
+            : start.TriggerId is { } triggerId ? new WorkflowFire { TriggerId = triggerId, FiredAtUtc = world.Clock.GetUtcNow() } : null;
         var first = ExecuteAsync(engine, start.Parameters, fire);
         await engine.PumpAsync(first).ConfigureAwait(false);
         var (outputs, failure) = await first.ConfigureAwait(false);

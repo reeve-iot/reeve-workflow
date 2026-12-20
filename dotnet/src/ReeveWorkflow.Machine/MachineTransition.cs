@@ -34,8 +34,9 @@ internal sealed partial class MachineTransition
         foreach (var leaf in program.Instructions.OfType<MachineLeaf>())
             MachineResilience.Refuse(leaf, policy, now);
 
+        var admitted = MachineTriggerAdmission.Admit(program, policy, start, now);
         var parameters = RunImageValues.CanonicalizeParameters(program, start.Parameters);
-        var (trigger, _) = RunImageValues.CanonicalizeTrigger(start.TriggerId, MachineTriggerAdmission.Admit(program, policy, start));
+        var (trigger, _) = RunImageValues.CanonicalizeTrigger(start.TriggerId, admitted);
         var retry = start.RunRetryPolicy;
         var timeout = start.ExecutionTimeoutSeconds is > 0 ? start.ExecutionTimeoutSeconds : null;
         var root = program.Versions[0];

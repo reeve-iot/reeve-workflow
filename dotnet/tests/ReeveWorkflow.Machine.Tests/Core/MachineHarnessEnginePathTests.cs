@@ -320,7 +320,7 @@ public sealed class MachineHarnessEnginePathTests
 
     public static TheoryData<string> RefusedStarts() =>
     [
-        "a start as another user", "an empty envelope", "a trigger id with no envelope", "a run backoff of 1 ms", "a max attempts of 0", "the strategy Exponential",
+        "a start as another user", "a run backoff of 1 ms", "a max attempts of 0", "the strategy Exponential",
         "a run timeout of 0", "a cancellable world", "executor options that park a sleep",
     ];
 
@@ -331,8 +331,6 @@ public sealed class MachineHarnessEnginePathTests
         var scenario = Chained(core => cause switch
         {
             "a start as another user" => core.World.WithStart(core.Begin()),
-            "an empty envelope" => Started(core, start => start with { Envelope = new ReeveWorkflow.Core.Execution.TriggerEnvelope(T, new Dictionary<string, object?>()) }),
-            "a trigger id with no envelope" => Started(core, start => start with { TriggerId = Guid.NewGuid() }),
             "a run backoff of 1 ms" => Started(core, start => start with { RunRetryPolicy = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1 } }),
             "a max attempts of 0" => Started(core, start => start with { RunRetryPolicy = new WorkflowRetryPolicy { MaxAttempts = 0 } }),
             "the strategy Exponential" => Started(core, start => start with { RunRetryPolicy = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0, BackoffStrategy = "Exponential" } }),
@@ -347,6 +345,20 @@ public sealed class MachineHarnessEnginePathTests
         var refused = await Record.ExceptionAsync(() => MachineHarness.DifferentialAsync(scenario));
 
         refused.Should().BeOfType<ArgumentException>(cause).Which.Message.Should().Contain("cannot be compared with the 1.x engine");
+    }
+
+    [Theory]
+    [InlineData("an empty envelope")]
+    [InlineData("a trigger id with no envelope")]
+    public async Task A_start_whose_envelope_1x_reshapes_agrees_with_the_engine(string shape)
+    {
+        var scenario = Chained(core => shape == "an empty envelope"
+            ? Started(core, start => start with { Envelope = new ReeveWorkflow.Core.Execution.TriggerEnvelope(T, new Dictionary<string, object?>()) })
+            : Started(core, start => start with { TriggerId = Guid.NewGuid() }));
+
+        var report = await MachineHarness.DifferentialAsync(scenario);
+
+        report.Attempts.Should().BeGreaterThan(0);
     }
 
     [Fact]
