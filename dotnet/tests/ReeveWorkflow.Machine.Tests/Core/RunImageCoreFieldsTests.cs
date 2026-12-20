@@ -21,7 +21,7 @@ public sealed class RunImageCoreFieldsTests
         midway.Pending.Should().Be(new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("a")), Start));
         midway.LeafStates.Should().ContainSingle().Which.Should().Be(
             new RunImageLeafState(RunImageNodePath.Of(MachineNodePath.Of("a")), 0, null, Start.AddSeconds(30), Start));
-        midway.Run.Should().Be(new RunImageRunPolicy(30, 1, 0, false));
+        midway.Run.Should().Be(new RunImageRunPolicy(30, 1, 0, RunImageBackoff.Fixed));
         endedAgain.Ending.Should().Be(new RunImageEnding(
             RunImageEndingKind.Failed, new RunImageFailure("block-failed", null, "boom", "b", ScriptBlock.Id, "InvalidOperationException")));
     }

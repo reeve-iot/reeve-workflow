@@ -30,7 +30,7 @@ public static class MachineRules
     /// <summary>The run's next attempt was begun before its backoff was over.</summary>
     public const string AttemptNotDue = "machine_attempt_not_due";
 
-    /// <summary>A restart point holds a fault the machine does not write: away from a leaf whose block waits by contract, or with error flags a wake's fault never has.</summary>
+    /// <summary>A restart point holds a fault the machine does not write: away from a leaf whose block waits by contract.</summary>
     public const string RestartFaultInvalid = "machine_restart_fault_invalid";
 
     /// <summary>A wait was reported timed out before its timeout.</summary>

@@ -63,8 +63,8 @@ public sealed record RunImage
     /// <summary>The run's own timeout and retry policy, which a retried attempt and a resumed run read again.</summary>
     public required RunImageRunPolicy Run { get; init; }
 
-    /// <summary>The log lines written once per run attempt, as <c>node id</c>, a NUL and the message.</summary>
-    public required IReadOnlyList<string> Noted { get; init; }
+    /// <summary>The log lines written once per run attempt, each as the facts its message is made of and the node and callee scope it belongs to.</summary>
+    public required IReadOnlyList<RunImageNote> Noted { get; init; }
 
     /// <summary>How the run ended, or null while it runs.</summary>
     public RunImageEnding? Ending { get; init; }
@@ -75,11 +75,33 @@ public sealed record RunImage
 /// <summary>What the run was started with: the seconds an attempt may take, and how often and how long apart a failed attempt is
 /// made again.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageRunPolicy(int? TimeoutSeconds, int MaxAttempts, int InitialDelayMs, bool Exponential)
+public sealed record RunImageRunPolicy(int? TimeoutSeconds, int MaxAttempts, int InitialDelayMs, RunImageBackoff Backoff)
 {
     /// <summary>No timeout and one attempt.</summary>
-    public static RunImageRunPolicy Once { get; } = new(null, 1, 0, false);
+    public static RunImageRunPolicy Once { get; } = new(null, 1, 0, RunImageBackoff.Fixed);
 }
+
+/// <summary>How the delay before a run's next attempt grows.</summary>
+[Experimental("RWMACHINE001")]
+[JsonConverter(typeof(RunImageBackoffConverter))]
+public enum RunImageBackoff
+{
+    Fixed,
+    Exponential,
+}
+
+/// <summary>The kinds of line a run notes once per attempt.</summary>
+[Experimental("RWMACHINE001")]
+[JsonConverter(typeof(RunImageNoteRuleConverter))]
+public enum RunImageNoteRule
+{
+    RetryCountIgnored,
+}
+
+/// <summary>A line the run wrote once and does not write again in the attempt, or in the callee scope <paramref name="Callee"/> (null for the root workflow). It keeps what the line's
+/// message is made of, <paramref name="BlockTypeId"/> and <paramref name="Count"/>, and not its text, so rewording the line does not change the image.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunImageNote(Guid? Callee, string NodeId, RunImageNoteRule Rule, string BlockTypeId, int Count);
 
 [Experimental("RWMACHINE001")]
 [JsonConverter(typeof(RunImageEndingKindConverter))]
@@ -108,12 +130,9 @@ public sealed record RunImageTrigger(JsonElement Envelope, IReadOnlyDictionary<s
 [Experimental("RWMACHINE001")]
 public sealed record RunImagePinnedVersion(Guid WorkflowId, Guid VersionId);
 
-/// <summary>The times a run keeps: when it started, the absolute time it must end by, and its run attempt.</summary>
+/// <summary>The times a run keeps: when it started, the absolute time it must end by, its run attempt and the first attempt of the segment since its last wake.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageClock(DateTimeOffset StartedAt, DateTimeOffset? Deadline, int Attempt)
-{
-    public int SegmentFirstAttempt { get; init; } = 1;
-}
+public sealed record RunImageClock(DateTimeOffset StartedAt, DateTimeOffset? Deadline, int Attempt, int SegmentFirstAttempt);
 
 /// <summary>One step of a node path: a node id and the sub-canvas it sits in, null for the root canvas.</summary>
 [Experimental("RWMACHINE001")]
@@ -312,15 +331,23 @@ public sealed record RunImageWaitCheck(string Input);
 [Experimental("RWMACHINE001")]
 public sealed record RunImageRestartPoint(
     int Ip, IReadOnlyList<RunImageFrame> Frames, IReadOnlyList<RunImageHandler> Handlers, IReadOnlyList<RunImageLiveValue> LiveValues,
-    IReadOnlyList<RunImageNodePath> Skipped)
-{
-    public RunImageRestartFault? Fault { get; init; }
-}
+    IReadOnlyList<RunImageNodePath> Skipped, RunImageRestartFault? Fault);
 
 /// <summary>The fault a wake built once, and the leaf's masked bound inputs as a canonical JSON object ("{}" when it had none). Every attempt of the segment applies it
-/// again under the node's error policy and records the node's step with those inputs; the block does not run and the wait does not park again.</summary>
+/// again under the node's error policy and records the node's step with those inputs; the block does not run and the wait does not park again. It holds no error flags: a replayed fault
+/// is never retried by the node, never escapes its policy and may be attempted again by the run.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record RunImageRestartFault(MachineLeafError Error, string ObservedJson);
+public sealed record RunImageRestartFault(string Code, string? Category, string Message, string ExceptionType, string? StackTrace, string ObservedJson)
+{
+    /// <summary>The fault of <paramref name="error"/> with the inputs the wake observed.</summary>
+    public static RunImageRestartFault Of(MachineLeafError error, string observedJson)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return new RunImageRestartFault(error.Code, error.Category, error.Message, error.ExceptionType, error.StackTrace, observedJson);
+    }
+
+    internal MachineLeafError ToError() => new(Code, Category, Message, ExceptionType, StackTrace, false, false, true);
+}
 
 /// <summary>What one leaf carries between its attempts: its retry attempt, the time it may not start before, its deadline, and when it first started.</summary>
 [Experimental("RWMACHINE001")]
@@ -330,6 +357,10 @@ public sealed record RunImageLeafState(
 internal sealed class RunImageHandlerPhaseConverter() : JsonStringEnumConverter<RunImageHandlerPhase>(null, false);
 
 internal sealed class RunImageEndingKindConverter() : JsonStringEnumConverter<RunImageEndingKind>(null, false);
+
+internal sealed class RunImageBackoffConverter() : JsonStringEnumConverter<RunImageBackoff>(null, false);
+
+internal sealed class RunImageNoteRuleConverter() : JsonStringEnumConverter<RunImageNoteRule>(null, false);
 
 internal sealed class RunImageNodePathConverter : JsonConverter<RunImageNodePath>
 {

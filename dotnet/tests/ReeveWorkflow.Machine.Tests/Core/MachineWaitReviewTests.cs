@@ -450,14 +450,12 @@ public sealed class MachineWaitReviewTests
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(Keys), T);
         var woken = Apply(world, image, new Woken(RunImageValues.Canonicalize(world.Program, W, new Dictionary<string, object?> { ["Out"] = "w" }), MachineWakeCause.Trigger, T.AddMinutes(1)), T.AddMinutes(1));
-        var fault = new RunImageRestartFault(Error("the wake faults"), "{}");
+        var fault = RunImageRestartFault.Of(Error("the wake faults"), "{}");
         var atW = world.Program.Instructions.ToList().FindIndex(instruction => instruction is MachineLeaf leaf && leaf.Node == W);
         var images = new[]
         {
             woken with { Restart = woken.Restart! with { Ip = world.Program.Instructions.Count - 1, Fault = fault } },
             woken with { Restart = woken.Restart! with { Fault = fault } },
-            woken with { Restart = woken.Restart! with { Ip = atW, Fault = fault with { Error = fault.Error with { Retryable = true } } } },
-            woken with { Restart = woken.Restart! with { Ip = atW, Fault = fault with { Error = fault.Error with { EscapesPolicy = true } } } },
         };
         var placed = woken with { Restart = woken.Restart! with { Ip = atW, Fault = fault } };
 

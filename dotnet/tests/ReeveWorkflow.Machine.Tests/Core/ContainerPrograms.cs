@@ -511,6 +511,10 @@ internal static class ContainerPrograms
         table["container: an unused retry count in a body is noted once per run"] = Run(() => ForLoop(
             Canvas([Lib("c", CountBlock.Id, ("retryCount", 2))], Edge("e0", "bin", "c"), Edge("o", "c", "bout", ("N", "Squares"))), Config(("To", 3)), idempotent: false));
 
+        table["container: the same node id on two canvases notes each unused retry count with its own block"] = Run(() => Of(
+            [Box("c", "ForLoop", Config(("To", 2), ("retryCount", 2)), Body(Canvas([Lib("c", CountBlock.Id, ("retryCount", 2))], Edge("e0", "bin", "c"))), null, null, null), Output()],
+            [Edge("e0", "start", "c"), Edge("o1", "c", "out", ("Iterations", "Count"))], Out(("Count", PortValueType.Int)), idempotent: false));
+
         table["container: a body that is not idempotent"] = Run(() => ForLoop(CountingBody(), Config(("To", 3)), idempotent: false));
 
         table["container: a container whose id repeats an ancestor's fails its body call"] = Run(() => Of(

@@ -49,7 +49,7 @@ internal sealed partial class MachineTransition
             ProgramFingerprint = program.Fingerprint,
             Parameters = parameters.Json,
             Trigger = trigger,
-            Clock = new RunImageClock(now, timeout is { } seconds ? now + TimeSpan.FromSeconds(seconds) : null, 1),
+            Clock = new RunImageClock(now, timeout is { } seconds ? now + TimeSpan.FromSeconds(seconds) : null, 1, 1),
             Ip = 0,
             Frames = [],
             Handlers = [],
@@ -60,7 +60,7 @@ internal sealed partial class MachineTransition
             Noted = [],
             Run = new RunImageRunPolicy(
                 timeout, WorkflowRunAttempt.AttemptsAllowed(retry), retry?.InitialDelayMs ?? 0,
-                retry?.BackoffStrategy is "exponential" or "Exponential"),
+                retry?.BackoffStrategy is "exponential" or "Exponential" ? RunImageBackoff.Exponential : RunImageBackoff.Fixed),
         };
         var transition = new MachineTransition(program, policy, image, now);
         transition.events.Add(new RunStarted(now, 1, start.ExecutionId, root.WorkflowId, root.VersionId, now, image.Clock.Deadline, null));
@@ -213,9 +213,6 @@ internal sealed partial class MachineTransition
                 if (program.Instructions[restart.Ip] is not MachineLeaf { Evaluates: false } faulted
                     || policy.Blocks.GetValueOrDefault(faulted.BlockTypeId) is not { WaitsByContract: true })
                     throw new MachineStepException(MachineRules.RestartFaultInvalid, $"The restart point holds a fault, and its instruction pointer {restart.Ip} is not at a leaf whose block waits by contract.");
-                if (!RunImageWaitRules.IsReplayedFault(fault.Error))
-                    throw new MachineStepException(MachineRules.RestartFaultInvalid,
-                        "The restart point holds a fault that is retried by the node or escapes its error policy, which a wake's fault never does. Apply inputs only to images the machine wrote.");
             }
         }
     }
@@ -359,11 +356,11 @@ internal sealed partial class MachineTransition
         if (MachineResilience.Of(leaf, policy).RetryCountIgnored is not { } ignored)
             return;
         var unused = WorkflowWalkTexts.RetryCountIgnored(leaf.BlockTypeId, ignored);
-        var key = NotedKey(leaf, unused);
-        if (Image.Noted.Contains(key))
+        var note = new RunImageNote(leaf.Canvas.Callee?.WorkflowId, leaf.Node.NodeId, RunImageNoteRule.RetryCountIgnored, leaf.BlockTypeId, ignored);
+        if (Image.Noted.Contains(note))
             return;
         Log(leaf, LogEntryLevel.Warning, unused);
-        Image = Image with { Noted = [.. Image.Noted, key] };
+        Image = Image with { Noted = [.. Image.Noted, note] };
     }
 
     private DateTimeOffset StartedAtOf(MachineLeaf leaf) =>
@@ -376,7 +373,7 @@ internal sealed partial class MachineTransition
     {
         Image = Image with
         {
-            Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, RunImageValues.Trim(Image, program).LiveValues, Image.Skipped) { Fault = fault },
+            Restart = new RunImageRestartPoint(Image.Ip, Image.Frames, Image.Handlers, RunImageValues.Trim(Image, program).LiveValues, Image.Skipped, fault),
             Clock = Image.Clock with { SegmentFirstAttempt = Attempt },
         };
     }
@@ -669,7 +666,12 @@ internal sealed partial class MachineTransition
         {
             MaxAttempts = Image.Run.MaxAttempts,
             InitialDelayMs = Image.Run.InitialDelayMs,
-            BackoffStrategy = Image.Run.Exponential ? "exponential" : "fixed",
+            BackoffStrategy = Image.Run.Backoff switch
+            {
+                RunImageBackoff.Exponential => "exponential",
+                RunImageBackoff.Fixed => "fixed",
+                var other => throw new InvalidOperationException($"The run image names the backoff '{other}', which this library does not know."),
+            },
         };
         var notBefore = now.AddMilliseconds(WorkflowRunAttempt.BackoffDelayMs(policyOfRun, Attempt - Image.Clock.SegmentFirstAttempt + 2));
         events.Add(new RunFinished(now, Attempt, WorkflowExecutionStatus.Failed, WorkflowNodeFailureRules.CutMessage(failure.Message), failure, null, true, notBefore));
@@ -725,7 +727,7 @@ internal sealed partial class MachineTransition
         {
             var leaf = CurrentLeaf();
             NoteRetryCountIgnored(leaf);
-            Fail(leaf, fault.Error, ObservedOf(fault.ObservedJson));
+            Fail(leaf, fault.ToError(), ObservedOf(fault.ObservedJson));
             return;
         }
 

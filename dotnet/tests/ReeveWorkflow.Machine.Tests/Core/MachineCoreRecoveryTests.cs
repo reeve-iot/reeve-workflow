@@ -64,7 +64,7 @@ public sealed class MachineCoreRecoveryTests
     public async Task A_resumed_leaf_that_is_not_idempotent_ends_the_run_and_nothing_runs_twice()
     {
         var (world, crashed) = await CrashedInsideAsync(idempotent: false);
-        crashed = crashed with { Run = new RunImageRunPolicy(null, 3, 10, false) };
+        crashed = crashed with { Run = new RunImageRunPolicy(null, 3, 10, RunImageBackoff.Fixed) };
 
         var action = MachineCore.Decide(world.Program, world.Policy, crashed, Start);
         var step = MachineCore.Apply(world.Program, world.Policy, crashed, ((Advance)action).Input, Start);

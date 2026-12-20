@@ -8,8 +8,6 @@ namespace ReeveWorkflow.Machine;
 
 internal sealed partial class MachineTransition
 {
-    private const char NotedScopeSeparator = '\u0001';
-
     private int HandlerBase() => Image.Frames.OfType<RunImageCallFrame>().Sum(frame => program.HandlersAt(frame.Return - 1).Count);
 
     private IEnumerable<RunImageRegionFrame> LocalRegions()
@@ -44,14 +42,8 @@ internal sealed partial class MachineTransition
     private void DiscardScope(Guid callee)
     {
         ClearBodyScope(MachineNodePath.OfWorkflow(callee));
-        var prefix = NotedScope(callee);
-        Image = Image with { Noted = [.. Image.Noted.Where(key => !key.StartsWith(prefix, StringComparison.Ordinal))] };
+        Image = Image with { Noted = [.. Image.Noted.Where(note => note.Callee != callee)] };
     }
-
-    private static string NotedScope(Guid callee) => MachineNodePath.WorkflowPrefix + callee.ToString("N") + NotedScopeSeparator;
-
-    private static string NotedKey(MachineLeaf leaf, string message) =>
-        (leaf.Canvas.Callee is { } callee ? NotedScope(callee.WorkflowId) : string.Empty) + $"{leaf.Node.NodeId}\0{message}";
 
     private MachineNodePath Dyn(MachineNodePath path) => MachineInstancePaths.Of(Image.Frames, path);
 

@@ -132,7 +132,7 @@ internal sealed partial class MachineTransition
         EndWait(waiting);
         var observed = failed.ObservedInputs ?? ObservedOf(waiting.ObservedJson);
         if (RestartsAtWake(waiting) && RunImageWaitRules.IsReplayedFault(failed.Error))
-            TakeRestartPoint(new RunImageRestartFault(failed.Error, ObservedJsonOf(observed)));
+            TakeRestartPoint(RunImageRestartFault.Of(failed.Error, ObservedJsonOf(observed)));
         NoteRetryCountIgnored(leaf);
         Fail(leaf, failed.Error, observed);
     }

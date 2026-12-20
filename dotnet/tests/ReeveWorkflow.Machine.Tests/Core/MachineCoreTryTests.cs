@@ -282,7 +282,7 @@ public sealed class MachineCoreTryTests
         var (run, world) = await Drive(Fields);
         var process = world.Boot();
         var cut = InPhase(run, RunImageHandlerPhase.Body).First(step => step.Image.Pending is RunImageStarted);
-        var running = new MachineStep(cut.Image with { Run = new RunImageRunPolicy(null, 2, 0, false) }, []);
+        var running = new MachineStep(cut.Image with { Run = new RunImageRunPolicy(null, 2, 0, RunImageBackoff.Fixed) }, []);
         running.Image.Handlers.Should().ContainSingle();
 
         var escaped = MachineCore.Apply(

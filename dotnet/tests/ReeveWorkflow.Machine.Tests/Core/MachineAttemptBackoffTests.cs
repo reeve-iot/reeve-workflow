@@ -43,6 +43,25 @@ public sealed class MachineAttemptBackoffTests
         return failed with { Events = [.. begun.Events, .. failed.Events] };
     }
 
+    [Theory]
+    [InlineData("exponential", 2000)]
+    [InlineData("Exponential", 2000)]
+    [InlineData("fixed", 1000)]
+    public async Task The_backoff_strategy_of_the_run_retry_survives_the_image_and_sets_when_the_next_attempt_may_begin(string strategy, int delayMs)
+    {
+        var world = Failing();
+        var retry = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1000, BackoffStrategy = strategy };
+        var image = MachineCore.Start(world.Program, world.Policy, world.World.Begin(retry: retry), T).Image;
+        image = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(image).Utf8Json);
+        var invoke = MachineCore.Decide(world.Program, world.Policy, image, T).Should().BeOfType<InvokeLeaf>().Subject;
+        image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(A), T).Image;
+        var answer = await MachineReferenceDriver.RunLeafAsync(world.World.World, world.World.Process, image, invoke);
+
+        var failed = MachineCore.Apply(world.Program, world.Policy, image, answer, T);
+
+        failed.Image.Pending.Should().BeOfType<RunImageRestarting>().Which.NotBefore.Should().Be(T.AddMilliseconds(delayMs));
+    }
+
     [Fact]
     public async Task A_cancel_during_the_backoff_of_a_run_that_never_parked_ends_it_as_its_failed_attempt_ended_as_the_real_engine_does()
     {
