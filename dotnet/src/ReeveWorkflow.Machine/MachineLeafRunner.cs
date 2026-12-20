@@ -23,17 +23,20 @@ public sealed partial class MachineLeafRunner
     private readonly MachineLeafHost host;
     private readonly IWorkflowBlocks blocks;
     private readonly WorkflowGraphExecutorOptions options;
+    private readonly TimeSpan recheckInterval;
 
     public MachineLeafRunner(
         IWorkflowBlocks blocks, ILoggerFactory loggers, IHelperResolver helpers, WorkflowGraphExecutorOptions options,
-        IWorkflowBlockSandbox? sandbox = null, CompilationOptions? compilation = null)
+        TimeSpan recheckInterval, IWorkflowBlockSandbox? sandbox = null, CompilationOptions? compilation = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(loggers);
         ArgumentNullException.ThrowIfNull(helpers);
         ArgumentNullException.ThrowIfNull(options);
         this.blocks = blocks;
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(recheckInterval, TimeSpan.Zero);
         this.options = options;
+        this.recheckInterval = recheckInterval;
         host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers, compilation);
     }
 
@@ -147,12 +150,12 @@ public sealed partial class MachineLeafRunner
                 var answer = await waits.ExecuteOrWaitAsync(inputs.Bound, context, linked.Token).ConfigureAwait(false);
                 switch (answer)
                 {
-                    case WorkflowLeafDone done:
+                    case WorkflowLeafAnswer.DoneAnswer done:
                         outputs = done.Outputs ?? throw new InvalidOperationException($"Block '{node.Shape.BlockTypeId}' answered done without outputs.");
                         break;
-                    case WorkflowLeafWaits { Wait: not null } parks:
+                    case WorkflowLeafAnswer.WaitAnswer { Request: not null } parks:
                         outputs = new Dictionary<string, object?>();
-                        wait = parks.Wait;
+                        wait = parks.Request;
                         break;
                     default:
                         throw new InvalidOperationException($"Block '{node.Shape.BlockTypeId}' answered ExecuteOrWaitAsync with {(answer is null ? "nothing" : "an answer that neither completes nor waits")}.");

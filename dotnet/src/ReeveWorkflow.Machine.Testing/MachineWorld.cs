@@ -89,6 +89,7 @@ public sealed class MachineWorld
         services = source.services;
         Ledger = source.Ledger;
         Sandbox = source.Sandbox;
+        RecheckInterval = source.RecheckInterval;
         Cancellation = source.Cancellation;
         Deliveries = source.Deliveries;
         Start = start;
@@ -99,6 +100,9 @@ public sealed class MachineWorld
 
     /// <summary>How leaves run.</summary>
     public MachineLeafMode LeafMode { get; }
+
+    /// <summary>The interval a recheck wait without one of its own is checked at; five seconds unless set.</summary>
+    public TimeSpan RecheckInterval { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>The fake clock.</summary>
     public FakeTimeProvider Clock { get; }
@@ -160,7 +164,7 @@ public sealed class MachineWorld
         var blocks = NewBlocks();
         if (LeafMode == MachineLeafMode.Awaited)
             MachineAwaited.RefuseSuspendingBlocks(blocks, program, contractWaitsAllowed: true);
-        var runner = new MachineLeafRunner(blocks, NullLoggerFactory.Instance, NewHelpers(), RunnerOptions(), Sandbox, Compiled.Compilation);
+        var runner = new MachineLeafRunner(blocks, NullLoggerFactory.Instance, NewHelpers(), RunnerOptions(), RecheckInterval, Sandbox, Compiled.Compilation);
         return new MachineProcess(program, runner.PolicyFor(program), runner, NewServices());
     }
 

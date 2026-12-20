@@ -108,7 +108,7 @@ public sealed class MachineLeafRunnerTests
         var world = Chain(["a"]);
         var (_, image, a) = await ReadyAsync(world);
         var without = new MachineLeafRunner(
-            LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options);
+            LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5));
 
         var answer = await without.RunAsync(world.Program, image, a, world.NewServices(), CancellationToken.None);
 
@@ -128,7 +128,7 @@ public sealed class MachineLeafRunnerTests
         {
             [ScriptBlock.Id] = new("Script", false, false, false),
         }));
-        new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options)
+        new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5))
             .PolicyFor(world.Program).Blocks.Should().BeEmpty();
     }
 }

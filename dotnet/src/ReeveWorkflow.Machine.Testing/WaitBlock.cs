@@ -32,7 +32,7 @@ public sealed class WaitPlan
         return this;
     }
 
-    public WaitPlan Recheck(string node, TimeSpan interval, IReadOnlyCollection<string>? keys = null, TimeSpan? timeout = null)
+    public WaitPlan Recheck(string node, TimeSpan? interval, IReadOnlyCollection<string>? keys = null, TimeSpan? timeout = null)
     {
         Nodes[node] = _ => new WorkflowWaitRecheck(interval, new WorkflowWaitCheck(WaitBlock.ConditionPort.Name), keys, timeout);
         return this;
@@ -99,7 +99,7 @@ public sealed class WaitBlock(
         var (call, wait) = Planned(inputs, context, cancellationToken);
         if (plan.Silent.Contains(context.NodeId!))
             return Task.FromResult<WorkflowLeafAnswer>(null!);
-        WorkflowLeafAnswer answer = wait is null ? new WorkflowLeafDone(RecordingBlock.Default(call)) : new WorkflowLeafWaits(wait);
+        WorkflowLeafAnswer answer = wait is null ? WorkflowLeafAnswer.Done(RecordingBlock.Default(call)) : WorkflowLeafAnswer.Wait(wait);
         return Task.FromResult(answer);
     }
 

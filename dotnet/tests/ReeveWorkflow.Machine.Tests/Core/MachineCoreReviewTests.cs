@@ -276,7 +276,7 @@ public sealed class MachineCoreReviewTests
     {
         var world = Chain(["a"]);
         var oneX = await MachineOneXRunner.RunAsync(world.World, blocks: LeafWorld.BlocksWith());
-        var bare = new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options);
+        var bare = new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5));
         var (_, image, invoke) = Ready(world);
 
         var failed = await bare.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);

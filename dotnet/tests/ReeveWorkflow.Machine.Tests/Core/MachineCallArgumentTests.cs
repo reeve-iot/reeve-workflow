@@ -213,7 +213,7 @@ public sealed class MachineCallArgumentTests
         var world = HostWorld(new Validator(_ => []), new NodeErrorConfig(policy, policy == NodeErrorPolicy.ContinueWithDefault ? "{\"Result\":\"fallback\"}" : null));
         var bare = world.World.WithCompiled(world.Root with { Compilation = null });
 
-        var runner = new MachineLeafRunner(world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options);
+        var runner = new MachineLeafRunner(world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5));
 
         var refusedAtPolicy = Record.Exception(() => runner.PolicyFor(world.Program));
         var refused = await Record.ExceptionAsync(() => new MachineReferenceDriver(bare).RunAsync());

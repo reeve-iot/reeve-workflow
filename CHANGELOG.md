@@ -212,8 +212,8 @@ version number. Removing or renaming a public member is a major change.
   the caller cancelling still ends the run cancelled. The helper read keeps the 1.x refusal shape and the inputs bound so far. 1.x lets such a cancellation escape the node's error policy and end the run cancelled, and
   retries only a `TaskCanceledException` a block throws, besides `TimeoutRejectedException` and `HttpRequestException`; the machine retries all of them.
 - Waits in the machine core, and the additive leaf wait contract in `ReeveWorkflow.Abstractions` (`RWMACHINE001`). A block whose plugin implements
-  `IWorkflowLeafWaits` answers `ExecuteOrWaitAsync` with `WorkflowLeafDone` or `WorkflowLeafWaits(WorkflowWait)`: `WorkflowWaitTrigger` (keys, with a `WorkflowWaitCheck`
-  it is a predicate wait), `WorkflowWaitUntil` (the 1.x Sleep kind, time and duration) or `WorkflowWaitRecheck` (interval, check, keys), each with the block's own
+  `IWorkflowLeafWaits` answers `ExecuteOrWaitAsync` with `WorkflowLeafAnswer.Done(outputs)` or `WorkflowLeafAnswer.Wait(request)`: `WorkflowWaitTrigger` (keys, with a `WorkflowWaitCheck`
+  it is a predicate wait), `WorkflowWaitUntil` (the 1.x Sleep kind, time and duration) or `WorkflowWaitRecheck` (an interval, where null means the recheck interval the host gives `MachineLeafRunner`, which the host takes from the waker's poll interval; check; keys), each with the block's own
   data as canonical JSON text and, on a trigger and a recheck, a timeout. The 1.x `ExecuteAsync`, `WorkflowSuspendException`, the suspension rows, the waker and the resumer are
   untouched. The run image holds the wait (`RunImageWaiting`: node, spec, start, next check, the masked inputs the step will record); the step core answers `ResumeLeaf` when a time, a
   timeout or a recheck is due, `MachineLeafRunner.ResumeAsync` (which refuses a time, a timeout or a recheck that is not due yet, `machine_wait_not_due`) and `DeliverAsync` build the wake's outputs through the block's `IWorkflowResumedOutputs` (or the 1.x fallback

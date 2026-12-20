@@ -278,7 +278,7 @@ public sealed class WorkflowGraphExecutor
 
         var context = WorkflowBlockContexts.Create(
             executionId, userId, _loggers.Block, services, sandbox, subCanvasExecutor: null, node,
-            walkExpressions.For(node, helperValues, outputs), secrets: null);
+            walkExpressions.For(node, helperValues, outputs), secrets: null, startChain: null);
 
         return MapResumedOutputs(block, outcomeJson, context, node.Shape.BlockTypeId);
     }

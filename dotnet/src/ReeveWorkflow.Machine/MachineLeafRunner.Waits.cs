@@ -28,7 +28,7 @@ public sealed partial class MachineLeafRunner
         return new LeafWaits(new RunImageWaitSleep(time, durationMs, RunImageWaitRules.CanonicalObject(canonical.Json)), observed);
     }
 
-    private static RunImageWaitSpec SpecOf(CompiledNode node, IWorkflowBlockPlugin plugin, WorkflowWait wait)
+    private RunImageWaitSpec SpecOf(CompiledNode node, IWorkflowBlockPlugin plugin, WorkflowWait wait)
     {
         RunImageWaitSpec spec;
         switch (wait)
@@ -48,7 +48,7 @@ public sealed partial class MachineLeafRunner
                 break;
             case WorkflowWaitRecheck recheck:
                 WorkflowParkCheck.ConditionOf(node, recheck.Check.Input);
-                spec = new RunImageWaitRecheck(recheck.Interval, new RunImageWaitCheck(recheck.Check.Input), SortedKeys(recheck.Keys ?? []), recheck.Timeout, HostOf(recheck.HostJson));
+                spec = new RunImageWaitRecheck(recheck.Interval ?? recheckInterval, new RunImageWaitCheck(recheck.Check.Input), SortedKeys(recheck.Keys ?? []), recheck.Timeout, HostOf(recheck.HostJson));
                 break;
             default:
                 throw new WorkflowSuspendConfigInvalidException(node.NodeId, "the block asked for a wait of a kind the machine does not know");
@@ -283,7 +283,7 @@ public sealed partial class MachineLeafRunner
 
         var context = WorkflowBlockContexts.Create(
             scope.Image.ExecutionId, scope.Leaf.Canvas.Callee?.OwnerId ?? scope.Image.UserId, scope.Host.BlockLogger, scope.Services, scope.Sandbox,
-            subCanvasExecutor: null, node, scope.Expressions.For(node, helperValues, scope.Previous), secrets: null);
+            subCanvasExecutor: null, node, scope.Expressions.For(node, helperValues, scope.Previous), secrets: null, startChain: null);
         return WorkflowGraphExecutor.MapResumedOutputs(mapping, outcome, context, node.Shape.BlockTypeId);
     }
 
