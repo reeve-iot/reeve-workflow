@@ -18,8 +18,8 @@ public readonly record struct MachineNodeSegment(string NodeId, string? Branch) 
 }
 
 /// <summary>The stable name of an instruction's node: the segments of the nodes it sits inside, outermost first, ending in its
-/// own, each with the sub-canvas it sits in. A node of the root canvas is a path of one segment, and inlining a callee puts the
-/// caller's segments in front. Two paths with the same segments are equal, and paths order ordinally segment by segment, so a
+/// own, each with the sub-canvas it sits in. A node of the root canvas is a path of one segment, and a node of a callee starts with the segments
+/// of the call site that called it when it is named in an event. Two paths with the same segments are equal, and paths order ordinally segment by segment, so a
 /// sort over them is the same in every process.</summary>
 [Experimental("RWMACHINE001")]
 public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<MachineNodePath>
@@ -78,6 +78,41 @@ public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<M
         }
 
         return segments.Length.CompareTo(other.segments.Length);
+    }
+
+    internal const string InputsId = "$inputs";
+
+    internal const string CalleeBranch = "callee";
+
+    internal const string WorkflowPrefix = "$wf:";
+
+    internal static MachineNodePath OfWorkflow(Guid workflowId) =>
+        new([new MachineNodeSegment(WorkflowPrefix + workflowId.ToString("N"), null)]);
+
+    internal Guid? CalleeId => segments[0].Branch is null && segments[0].NodeId.StartsWith(WorkflowPrefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(segments[0].NodeId.AsSpan(WorkflowPrefix.Length), "N", out var id)
+            ? id
+            : null;
+
+    internal MachineNodePath WithSite(MachineNodePath site) => new([.. site.segments, .. segments.Skip(1)]);
+
+    internal MachineNodePath InputsOf() => new([.. segments, new MachineNodeSegment(InputsId, null)]);
+
+    internal MachineNodePath ResultOf(MachineTryPart part) => new([.. segments, new MachineNodeSegment("$result." + part, null)]);
+
+    internal MachineNodePath Child(string nodeId, string branch) => new([.. segments, new MachineNodeSegment(nodeId, branch)]);
+
+    internal bool IsInBodyOf(MachineNodePath container)
+    {
+        if (segments.Length <= container.segments.Length || segments[container.segments.Length].Branch is null)
+            return false;
+        for (var index = 0; index < container.segments.Length; index++)
+        {
+            if (segments[index] != container.segments[index])
+                return false;
+        }
+
+        return true;
     }
 
     public override string ToString() => string.Join('/', segments);

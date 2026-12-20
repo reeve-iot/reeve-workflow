@@ -22,7 +22,7 @@ public abstract record MachineAction
 public sealed record InvokeLeaf(MachineNodePath Node, string BlockTypeId, TimeSpan Timeout, int RetryAttempt, bool Recovery) : MachineAction;
 
 /// <summary>What a wait is for. <see cref="Backoff"/> and <see cref="Attempt"/> end by themselves: the driver asks again once
-/// <see cref="Wait.WakeAt"/> has come. <see cref="Leaf"/> ends with <see cref="Woken"/> or <see cref="WaitTimedOut"/>.</summary>
+/// <see cref="Wait.WakeAt"/> has come. <see cref="Leaf"/> ends with <see cref="Woken"/> or <see cref="WaitTimedOut"/>, and the core answers <see cref="ResumeLeaf"/> when its time comes.</summary>
 [Experimental("RWMACHINE001")]
 public enum MachineWaitKind
 {
@@ -34,6 +34,19 @@ public enum MachineWaitKind
 /// <summary>The run waits for <paramref name="Spec"/>; <paramref name="WakeAt"/> is the earliest instant anything happens on its own.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record Wait(RunImageWaitSpec Spec, MachineWaitKind Kind, DateTimeOffset? WakeAt) : MachineAction;
+
+/// <summary>What is due on a waiting leaf: the time of an <see cref="RunImageWaitUntil"/> has come, the timeout of a wait has come, or a <see cref="RunImageWaitRecheck"/> is due to be asked again.</summary>
+[Experimental("RWMACHINE001")]
+public enum MachineDue
+{
+    UntilReached,
+    TimedOut,
+    RecheckDue,
+}
+
+/// <summary>The waiting leaf at <paramref name="Node"/> is due. The driver asks <see cref="MachineLeafRunner.ResumeAsync"/> for the input to apply.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record ResumeLeaf(MachineNodePath Node, string BlockTypeId, MachineDue Due) : MachineAction;
 
 /// <summary>An input the core can work out from the image and the time alone, which must be applied so the image records it.</summary>
 [Experimental("RWMACHINE001")]
@@ -60,25 +73,56 @@ public sealed record LeafStarted(MachineNodePath Node) : MachineInput;
 [Experimental("RWMACHINE001")]
 public sealed record LeafCompleted(RunImageCanonicalValues Outputs, IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
 
-/// <summary>The leaf failed.</summary>
+/// <summary>The leaf failed. <paramref name="Answers"/> is, for the wake of a wait, what was due when the leaf runner was asked, null for a delivery: a failure that answers a wait that ran out is the only answer
+/// such a wait still takes, and one that answers a recheck or a time is refused when that was not due at <paramref name="AskedAt"/>.
+/// <paramref name="AskedAt"/> is, for the wake of a wait, the instant the call that built it began, at which the wait's own timeout is judged; the wake of a wait requires it, and a leaf that does not wait takes none.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
+public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<string, object?>? ObservedInputs = null, MachineDue? Answers = null, DateTimeOffset? AskedAt = null) : MachineInput;
 
 /// <summary>The leaf did not finish within the timeout it was given. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record LeafTimedOut(IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
 
-/// <summary>The leaf asks the run to wait for <paramref name="Spec"/>.</summary>
+/// <summary>The leaf asks the run to wait for <paramref name="Spec"/>. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record LeafWaits(RunImageWaitSpec Spec) : MachineInput;
+public sealed record LeafWaits(RunImageWaitSpec Spec, IReadOnlyDictionary<string, object?>? ObservedInputs = null) : MachineInput;
 
-/// <summary>The wait the leaf asked for is over, and the leaf's outputs are canonical.</summary>
+/// <summary>Why a wait ended.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record Woken(RunImageCanonicalValues Outputs) : MachineInput;
+public enum MachineWakeCause
+{
+    Trigger,
+    HelperChange,
+    Poll,
+    Until,
+    Timeout,
+}
 
-/// <summary>The wait ran past its timeout.</summary>
+/// <summary>The wait the leaf asked for is over, and the leaf's outputs are canonical. <paramref name="AskedAt"/> is the instant the call that built the wake began, at which the wait's own timeout is judged,
+/// as the 1.x waker decides a wake from the time it read before the outputs were built. It may not be before the wait began or after the core applies it.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record WaitTimedOut : MachineInput;
+public sealed record Woken(RunImageCanonicalValues Outputs, MachineWakeCause Cause, DateTimeOffset AskedAt) : MachineInput;
+
+/// <summary>The wait ran past its timeout; the leaf's outputs for a timed-out wait are canonical. A wait that times out is not a failure.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record WaitTimedOut(RunImageCanonicalValues Outputs) : MachineInput;
+
+/// <summary>A recheck wait was asked again and did not hold yet. <paramref name="AskedAt"/> is the instant the check began, at which the wait's own timeout is judged and from which the next check is counted,
+/// as 1.x starts its next pass a poll interval after the last one began. It may not be before the wait began or after the core applies it.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record WaitRechecked(DateTimeOffset AskedAt) : MachineInput;
+
+/// <summary>The deadline of the region of the container at <paramref name="Node"/> has come.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RegionDeadlineReached(MachineNodePath Node) : MachineInput;
+
+/// <summary>The retry backoff of the region of the container at <paramref name="Node"/> is over.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RegionRestarted(MachineNodePath Node) : MachineInput;
+
+/// <summary>The backoff before the run's next attempt is over, and the attempt begins.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record RunRestarted : MachineInput;
 
 /// <summary>The run's deadline has come.</summary>
 [Experimental("RWMACHINE001")]

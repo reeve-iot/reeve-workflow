@@ -206,7 +206,7 @@ internal sealed class InlineSubCanvasExecutor(
         CancellationToken cancellationToken)
     {
         if (visitedNodeIds.Contains(node.NodeId))
-            throw new InvalidOperationException($"Circular reference detected at node '{node.NodeId}'. Sub-canvas execution aborted.");
+            throw new InvalidOperationException(WorkflowWalkTexts.CircularReference(node.NodeId));
 
         var body = Compiled.Child(node.NodeId, subCanvasName)
             ?? throw new InvalidOperationException($"Sub-canvas '{subCanvasName}' not found on node '{node.NodeId}'.");
@@ -327,7 +327,7 @@ internal sealed class InlineSubCanvasExecutor(
         return result;
     }
 
-    private static CanvasSignature BodyParameterSignature(CanvasSignature signature, IReadOnlyList<string> passthrough)
+    internal static CanvasSignature BodyParameterSignature(CanvasSignature signature, IReadOnlyList<string> passthrough)
     {
         var names = signature.Inputs.Select(port => port.Name)
             .Concat(signature.UntypedInputs.Select(port => port.Name))

@@ -13,7 +13,8 @@ namespace ReeveWorkflow.Machine.Testing;
 /// thread, a world timer created, changed or disposed from another thread, the world's clock read from another thread, and a run that completes on another thread after it started; it refuses these with <see cref="MachineDriverRules.LeftThePump"/>.
 /// A run that waits with no timer due is refused with <see cref="MachineDriverRules.LeafStuck"/> or <see cref="MachineDriverRules.OneXStuck"/>. Any other hop to the thread pool gives an undefined result, possibly a spurious timeout:
 /// after a block's first await there is no context, so a plain await of anything that is not a world timer or a token registration runs on the pool, and a <c>Task.Delay</c> with a token completes on the pool when the token is cancelled.
-/// Real pooled plugin blocks and I/O-backed services cannot run under the harness; use fakes.</para></summary>
+/// Real pooled plugin blocks and I/O-backed services cannot run under the harness in this mode; use fakes, or put the world in <see cref="MachineLeafMode.Awaited"/> mode, where leaves and the 1.x walk are awaited on the thread pool, the clock does not move while a leaf runs,
+/// a leaf that creates a timer of the world's clock with a due time is refused with <see cref="MachineDriverRules.AwaitedLeafWaitsOnTheClock"/>, no node or run timeout is fired, and the clock never moves past a live timer that neither the runner nor the executor created (<see cref="MachineDriverRules.AwaitedAdvanceFiresATimer"/>), including when the harness resumes a run later than its cut and when the 1.x walk waits out a run-attempt backoff; a 1.x delay that another thread cancels before the clock reaches it is refused with <see cref="MachineDriverRules.AwaitedWaitCancelled"/>.</para></summary>
 [Experimental("RWMACHINE001")]
 public static class MachineHarness
 {
@@ -78,7 +79,7 @@ public static class MachineHarness
             if (crashed)
             {
                 crashCuts++;
-                if (LaterBy(step, continuous) is { } later)
+                if (world.Deliveries.Count == 0 && LaterBy(step, continuous) is { } later)
                     variants.Add((ResumeAt.Later, step.At + later));
                 else
                     skipped++;
@@ -99,6 +100,16 @@ public static class MachineHarness
         if (continuous.Outcome is TimedOut)
             return null;
         var later = TimeSpan.FromSeconds(1);
+        foreach (var frame in step.Image.Frames.OfType<RunImageRegionFrame>())
+        {
+            if (frame.Deadline is not { } due)
+                continue;
+            var left = continuous.Events.OfType<NodeFinished>().FirstOrDefault(finished => finished.Node == MachineInstancePaths.Of(step.Image.Frames, frame.Node.ToMachine()) && finished.At >= step.At);
+            if (left is null || left.At >= due)
+                return null;
+            later = TimeSpan.FromTicks(Math.Min(later.Ticks, (due - left.At).Ticks / 2));
+        }
+
         if (step.Image.Clock.Deadline is { } deadline)
             later = TimeSpan.FromTicks(Math.Min(later.Ticks, (deadline - continuous.Steps[^1].At).Ticks / 2));
         return later > TimeSpan.Zero ? later : null;
@@ -143,8 +154,16 @@ public static class MachineHarness
 
         var effectsAtCut = Effects(cutWorld);
         var cutAt = cutWorld.Clock.GetUtcNow();
-        if (resumeAt > cutAt)
-            cutWorld.Clock.SetUtcNow(resumeAt);
+        using (var gap = cutWorld.LeafMode == MachineLeafMode.Awaited ? cutWorld.Tracking.OpenRun() : null)
+        {
+            if (resumeAt > cutAt)
+            {
+                if (gap is not null)
+                    await MachineAwaited.BeforeMovingTheClockAsync(cutWorld, gap, "The resumed run", resumeAt).ConfigureAwait(false);
+                cutWorld.Clock.SetUtcNow(resumeAt);
+            }
+        }
+
         var resumed = Begin(cutWorld, options, core, image, cut + 1);
         MachineDriveResult? result;
         try
@@ -172,17 +191,25 @@ public static class MachineHarness
         var pending = pendingStart.Node.ToMachine();
         var leaf = resumed.Process.Program.LeafOf(pending)
             ?? throw Fail(scenario, cut, $"{where}: the image says '{pending}' is running, and the program has no such leaf.", null);
-        var idempotent = resumed.Process.Policy.Blocks.TryGetValue(leaf.BlockTypeId, out var facts) && facts.IsIdempotent;
+        var idempotent = resumed.Process.Policy.IsIdempotent(leaf);
         var delta = resumeAt - cutAt;
         if (idempotent)
         {
             var crash = where + $" (crash in the middle of idempotent leaf '{pending}')";
             var started = step.Events.OfType<NodeStarted>().Last();
-            var adjusted = false;
+            var pendingEvent = MachineInstancePaths.Of(step.Image.Frames, pending);
+            var firstVisit = continuous.Events.Skip(cumulative).FirstOrDefault(
+                later => later is NodeStarted { RetryAttempt: 0, Recovered: false } startedAgain && startedAgain.Node == pendingEvent || later is NodeFinished finishedAgain && finishedAgain.Node == pendingEvent);
+            var adjusted = firstVisit is not NodeFinished;
+            var reopened = new HashSet<MachineNodePath>();
             var tail = continuous.Events.Skip(cumulative).Select(later =>
             {
                 var moved = Shift(later, delta);
-                if (adjusted || moved is not NodeFinished finished || finished.Node != pending)
+                if (moved is NodeFinished opened && later is NodeFinished raw && opened.Node != pendingEvent
+                    && continuous.Steps[cut].Image.Frames.OfType<RunImageRegionFrame>().FirstOrDefault(frame => MachineInstancePaths.Of(continuous.Steps[cut].Image.Frames, frame.Node.ToMachine()) == opened.Node && frame.StartedAt == raw.StartedAt) is { } open
+                    && reopened.Add(opened.Node))
+                    return opened with { StartedAt = open.StartedAt, DurationMs = (long)(opened.EndedAt - open.StartedAt).TotalMilliseconds };
+                if (adjusted || moved is not NodeFinished finished || finished.Node != pendingEvent)
                     return moved;
                 adjusted = true;
                 return finished with { StartedAt = resumeAt, DurationMs = (long)(finished.EndedAt - resumeAt).TotalMilliseconds };
@@ -213,6 +240,7 @@ public static class MachineHarness
             LeafStates = [],
             Frames = [],
             Handlers = [],
+            Noted = [],
             Pending = new RunImageNotPending(),
             Ending = new RunImageEnding(
                 RunImageEndingKind.Failed,
@@ -229,7 +257,7 @@ public static class MachineHarness
             return final;
         var clock = final.Clock.Attempt == atCut.Clock.Attempt
             ? final.Clock
-            : final.Clock with { Deadline = final.Clock.Deadline + by, AttemptNotBefore = final.Clock.AttemptNotBefore + by };
+            : final.Clock with { Deadline = final.Clock.Deadline + by };
         var values = final.LiveValues.Select(value => value.Output == "_error" && failedAt.TryGetValue(value.Node.ToMachine().NodeId, out var at)
             ? value with { Value = Element(MovedClock(value.Value.GetRawText(), at, by)) }
             : value).ToList();
@@ -258,7 +286,17 @@ public static class MachineHarness
         RunStarted started => started with { At = started.At + by, Deadline = started.Deadline + by, NotBefore = started.NotBefore + by },
         NodeStarted started => started with { At = started.At + by },
         NodeLogged logged => logged with { At = logged.At + by },
-        NodeWaiting waiting => waiting with { At = waiting.At + by },
+        CallEntered entered => entered with { At = entered.At + by },
+        NodeWaiting waiting => waiting with
+        {
+            At = waiting.At + by,
+            Spec = waiting.Spec switch
+            {
+                RunImageWaitSleep sleep => sleep with { Time = sleep.Time + by },
+                RunImageWaitUntil until => until with { Time = until.Time + by },
+                var other => other,
+            },
+        },
         NodeWoke woke => woke with { At = woke.At + by },
         NodeFinished finished => finished with
         {

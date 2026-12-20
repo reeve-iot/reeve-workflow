@@ -122,21 +122,6 @@ internal sealed class WorkflowNodeInputs
         return 0;
     }
 
-    private static IEnumerable<int> HelperReadPositions(TypedExpression tree)
-    {
-        switch (tree)
-        {
-            case TypedRead { Namespace: "helper" } read: yield return read.Position; break;
-            case TypedConversion conversion:
-                foreach (var position in HelperReadPositions(conversion.Operand)) yield return position;
-                break;
-            case TypedOperation operation:
-                foreach (var child in operation.Operands)
-                    foreach (var position in HelperReadPositions(child)) yield return position;
-                break;
-            case TypedProjection projection:
-                foreach (var position in HelperReadPositions(projection.Subject)) yield return position;
-                break;
-        }
-    }
+    private static IEnumerable<int> HelperReadPositions(TypedExpression tree) =>
+        tree.Reads().Where(read => read.Namespace == "helper").Select(read => read.Position);
 }

@@ -90,4 +90,28 @@ public sealed class MachineHarnessLibraryTests
         run.Events.OfType<NodeFinished>().Select(step => step.Node.NodeId).Should().Equal("a", "b");
         run.Events.OfType<NodeStarted>().Select(started => started.Node.NodeId).Should().Equal("a", "b");
     }
+
+    [Fact]
+    public async Task A_failure_after_a_caller_cancel_that_the_node_default_catches_at_the_last_node_completes_the_run_with_the_default()
+    {
+        var world = M4Programs.Of("a caller cancel and then a failure ContinueWithDefault catches, at the last node").Create();
+
+        var run = await new MachineReferenceDriver(world).RunAsync();
+
+        run.Outcome.Should().BeOfType<Completed>();
+        run.Events.OfType<NodeFinished>().Should().Contain(step => step.Node.NodeId == "b" && step.Status == WorkflowExecutionStepStatus.Succeeded && step.Error != null);
+        run.Events.OfType<RunFinished>().Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded);
+    }
+
+    [Fact]
+    public async Task A_failure_after_a_caller_cancel_that_the_node_default_catches_with_a_node_after_it_ends_the_run_cancelled_before_that_node()
+    {
+        var world = M4Programs.Of("a caller cancel and then a failure ContinueWithDefault catches, with a node after it").Create();
+
+        var run = await new MachineReferenceDriver(world).RunAsync();
+
+        run.Outcome.Should().BeOfType<Cancelled>();
+        run.Events.OfType<NodeFinished>().Select(step => step.Node.NodeId).Should().Equal("a", "b");
+        run.Events.OfType<NodeStarted>().Select(started => started.Node.NodeId).Should().Equal("a", "b");
+    }
 }

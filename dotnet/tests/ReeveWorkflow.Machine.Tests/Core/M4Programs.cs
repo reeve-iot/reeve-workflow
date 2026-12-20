@@ -15,16 +15,12 @@ internal static class M4Programs
 
     public const string CancelledBackoff = "the deadline during a retry backoff";
 
-    public static IEnumerable<string> Comparable => Table.Keys.Where(name => name != CancelledBackoff);
+    public static IEnumerable<string> Comparable => Table.Keys.Where(name => name != CancelledBackoff && !ContainerPrograms.NotComparable.Contains(name) && !TryPrograms.NotComparable.Contains(name));
 
 
     internal const string CancelName = "block-cancellation-follows-the-error-policy";
 
-    private const string SuspendName = "a-block-that-suspends-is-refused-until-waits-are-held";
-
-    internal const string CancelReason = "A block's own cancellation (an OperationCanceledException or TaskCanceledException raised in a leaf's run while the caller has not cancelled: the block body, the helper read, a host lookup) is a retryable failure under the node's error policy in the machine; the 1.x walk lets it escape the policy and ends the run cancelled, and retries only a TaskCanceledException the block throws.";
-
-    private const string SuspendReason = "The machine refuses a block that asks to suspend the run with a named failure until leaf waits exist; 1.x parks the run as suspended and does not attempt it again.";
+    internal const string CancelReason = "A block's own cancellation (an OperationCanceledException or TaskCanceledException raised in a leaf's run while the caller has not cancelled: the block body, the helper read, a host lookup) is a retryable failure under the node's error policy in the machine; the 1.x walk lets it escape the policy and ends the run cancelled, and retries only a TaskCanceledException the block throws. Inside a container the 1.x walk lets the body leaf's TaskCanceledException escape the leaf's policy too, so a container with retryEnabled restarts its whole body at iteration one and repeats the effects of the iterations before it, and a container without retry lets it end the run cancelled; the machine applies the leaf's own policy to it.";
 
     public static IReadOnlyList<MachineIntendedDifference> IntendedDifferences(string name) => name switch
     {
@@ -45,19 +41,10 @@ internal static class M4Programs
                 ["attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the block's own client timed out"], "b"),
             new(CancelName, MachineDifferenceFacet.Message, CancelReason, ["attempt 1: <none>"], ["attempt 1: Workflow execution was cancelled."]),
         ],
-        "a suspend failure is not attempted again" =>
-        [
-            new(SuspendName, MachineDifferenceFacet.Outcome, SuspendReason,
-                ["failed:machine_block_suspends|b|The block asked to suspend the run, which the machine cannot hold yet. Run this workflow with the 1.x executor. in 1 attempt(s)"],
-                ["suspended:Sleep in 1 attempt(s)"]),
-            new(SuspendName, MachineDifferenceFacet.Steps, SuspendReason, [],
-                ["""attempt 1: b|script|Succeeded||-|{"In":"a(n)"}|{"outcome":"suspended"}"""], "b"),
-            new(SuspendName, MachineDifferenceFacet.Message, SuspendReason,
-                ["attempt 1: The block asked to suspend the run, which the machine cannot hold yet. Run this workflow with the 1.x executor."], ["attempt 1: <none>"]),
-            new(SuspendName, MachineDifferenceFacet.Log, SuspendReason, [],
-                ["attempt 1: b|Info|Block 'Script' requested suspension."], "b"),
-        ],
-        _ => LibraryPrograms.Intended(name),
+        ContainerPrograms.CancelsItself => ContainerPrograms.CancelDifferences(),
+        ContainerPrograms.CancelsItselfWithoutRetry => ContainerPrograms.CancelWithoutRetryDifferences(),
+        ContainerPrograms.CancelledEscaping => ContainerPrograms.CancelledEscapingDifferences(),
+        _ => TryPrograms.Intended(name),
     };
 
     public static MachineScenario Of(string name)
@@ -214,26 +201,52 @@ internal static class M4Programs
             world.State.Throw("b", _ => new InvalidOperationException("boom"));
             return world;
         }, world => world.Begin(timeoutSeconds: 60, retry: new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 1000, BackoffStrategy = "exponential" }));
-        foreach (var kind in new[] { "definition", "suspend" })
+        table["a definition failure is not attempted again"] = Plain(() =>
         {
-            var captured = kind;
-            table[$"a {captured} failure is not attempted again"] = Plain(() =>
-            {
-                var world = Chain(["a", "b"]);
-                world.State.Throw("b", _ => captured == "definition"
-                    ? new InvalidWorkflowDefinitionException("the block cannot run this")
-                    : new WorkflowSuspendException(
-                        new SuspendResult(WorkflowSuspensionKind.Sleep, "{}", Start)));
-                return world;
-            }, world => world.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 }));
-        }
+            var world = Chain(["a", "b"]);
+            world.State.Throw("b", _ => new InvalidWorkflowDefinitionException("the block cannot run this"));
+            return world;
+        }, world => world.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 }));
 
         table["a helper value read before the leaf"] = Plain(() =>
         {
             var clock = new FakeTimeProvider(Start);
             return Chain(["a"], node => Configure(node, ("Other", "expr:${helper.k}")), helpers: new MachineCoreReviewTests.Helpers(clock, TimeSpan.Zero), clock: clock);
         });
+        foreach (var policy in new[] { NodeErrorPolicy.ContinueWithDefault, NodeErrorPolicy.EmitError, NodeErrorPolicy.Skip })
+        {
+            var caught = policy;
+            table[$"a caller cancel and then a failure {caught} catches, at the last node"] = Plain(() => CancelledThenFailing(["a", "b"], caught));
+            table[$"a caller cancel and then a failure {caught} catches, with a node after it"] = Plain(() => CancelledThenFailing(["a", "b", "c"], caught));
+        }
+
+        table["a caller cancel and then a failure the node retries"] = Plain(() =>
+        {
+            var cancelling = new CancellationTokenSource();
+            var world = Chain(["a", "b", "c"], Node("b", NodeErrorPolicy.FailWorkflow, ("retryCount", 2), ("retryBackoffSeconds", 0)), cancellation: cancelling.Token);
+            world.State.Behaviours["b"] = _ =>
+            {
+                cancelling.Cancel();
+                throw new HttpRequestException("net");
+            };
+            return world;
+        });
+
         LibraryPrograms.AddTo(table);
+        ContainerPrograms.AddTo(table);
+        TryPrograms.AddTo(table);
         return table;
+    }
+
+    internal static CoreWorld CancelledThenFailing(string[] nodes, NodeErrorPolicy policy)
+    {
+        var cancelling = new CancellationTokenSource();
+        var world = Chain(nodes, Node("b", policy), cancellation: cancelling.Token);
+        world.State.Behaviours["b"] = _ =>
+        {
+            cancelling.Cancel();
+            throw new InvalidOperationException("thrown after the cancel");
+        };
+        return world;
     }
 }

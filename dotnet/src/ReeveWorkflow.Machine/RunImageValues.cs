@@ -22,7 +22,7 @@ public static class RunImageValues
 
     /// <summary>Writes the outputs of the leaf at <paramref name="node"/> as canonical JSON through the leaf's compiled output terms,
     /// and reads them straight back. A key that is not one of the node's output names is dropped, as the 1.x output gate drops it.</summary>
-    /// <exception cref="ArgumentException">The program has no leaf at <paramref name="node"/>.</exception>
+    /// <exception cref="RunImageException">The program writes no value at <paramref name="node"/> (<see cref="RunImageRules.LiveValueUnknown"/>).</exception>
     /// <exception cref="RunImageException">An output has no canonical form (<see cref="RunImageRules.OutputNotCanonical"/>); the
     /// exception names the node and the port, and the node fails under its error policy.</exception>
     public static RunImageCanonicalValues Canonicalize(
@@ -31,8 +31,8 @@ public static class RunImageValues
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(outputs);
-        var compiled = (program.LeafOf(node) ?? throw new ArgumentException($"The program has no leaf at '{node}'.", nameof(node))).Compiled;
-        var (json, values) = WriteAndRead(compiled, outputs, (port, ex) => new RunImageException(
+        var schema = program.SchemaOf(node) ?? throw new RunImageException(RunImageRules.LiveValueUnknown, node, null, $"The program writes no value at '{node}'. Discard the image and start the run again.");
+        var (json, values) = WriteAndRead(schema, outputs, (port, ex) => new RunImageException(
             RunImageRules.OutputNotCanonical, node, port,
             $"Output '{port}' of node '{node}' has no canonical JSON form: {Reason(ex)} "
             + "Make the block write a finite number, a value without cycles, or a value of the output's port type.", ex));
@@ -53,7 +53,7 @@ public static class RunImageValues
             throw new ArgumentException("The program has no input node, so it takes no parameters.", nameof(parameters));
         }
 
-        var (json, values) = WriteAndRead(input, parameters, (name, ex) => new RunImageException(
+        var (json, values) = WriteAndRead(program.Parameters!, parameters, (name, ex) => new RunImageException(
             RunImageRules.ConstantNotCanonical, null, name,
             $"Parameter '{name}' has no canonical JSON form: {Reason(ex)} Start the run with a value of the parameter's type.", ex));
         return new RunImageCanonicalValues(json, values);
@@ -133,16 +133,8 @@ public static class RunImageValues
         var result = new Dictionary<MachineValueKey, object?>();
         foreach (var byNode in image.LiveValues.GroupBy(value => value.Node.ToMachine()))
         {
-            var leaf = program.LeafOf(byNode.Key)
-                ?? throw new RunImageException(RunImageRules.LiveValueUnknown, byNode.Key, null,
-                    $"The run image holds a value of node '{byNode.Key}', which is no leaf of the program. Discard the image and start the run again.");
-            if (byNode.FirstOrDefault(value => !leaf.Compiled.OutputNames.Contains(value.Output)) is { } unknown)
-                throw new RunImageException(RunImageRules.LiveValueUnknown, byNode.Key, unknown.Output,
-                    $"The run image holds output '{unknown.Output}' of node '{byNode.Key}', which the node does not write. Discard the image and start the run again.");
-            if (byNode.GroupBy(value => value.Output, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1) is { } repeated)
-                throw new RunImageException(RunImageRules.FormatUnknown,
-                    $"The run image holds output '{repeated.Key}' of node '{byNode.Key}' twice. Discard the image and start the run again.");
-            var read = ReadOutputs(leaf.Compiled, byNode.ToDictionary(value => value.Output, value => value.Value), byNode.Key);
+            var schema = CheckKnown(program, byNode.Key, byNode);
+            var read = ReadOutputs(schema, byNode.ToDictionary(value => value.Output, value => value.Value), byNode.Key);
             foreach (var (port, typed) in read)
                 result[new MachineValueKey(byNode.Key, port)] = typed;
         }
@@ -166,7 +158,7 @@ public static class RunImageValues
         if (image.Parameters.Keys.FirstOrDefault(name => !input.OutputNames.Contains(name)) is { } unknown)
             throw new RunImageException(RunImageRules.ParameterUnknown, null, unknown,
                 $"The run image holds parameter '{unknown}', which the workflow does not declare. Discard the image and start the run again.");
-        return ReadOutputs(input, image.Parameters, null);
+        return ReadOutputs(program.Parameters!, image.Parameters, null);
     }
 
     /// <summary>The trigger of <paramref name="image"/>, each payload value read through the term the image spells for its key,
@@ -218,19 +210,20 @@ public static class RunImageValues
     }
 
     private static (Dictionary<string, JsonElement> Json, Dictionary<string, object?> Values) WriteAndRead(
-        CompiledNode node, IReadOnlyDictionary<string, object?> outputs, Func<string, Exception, RunImageException> refusal)
+        MachineValueSchema schema, IReadOnlyDictionary<string, object?> outputs, Func<string, Exception, RunImageException> refusal)
     {
         var json = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var (port, value) in outputs)
         {
-            if (!node.OutputNames.Contains(port))
+            if (!schema.Admits(port))
                 continue;
             try
             {
-                var text = PersistedValueCodec.WriteOutputs(new Dictionary<string, object?> { [port] = value }, node);
+                var types = schema.TypesFor([port]);
+                var text = PersistedValueCodec.WriteAnswer(new Dictionary<string, object?> { [port] = value }, types);
                 using var document = JsonDocument.Parse(text);
-                values[port] = PersistedValueCodec.ReadOutputs(document.RootElement, node, Path)[port];
+                values[port] = PersistedValueCodec.ReadAnswer(text, types, Path, null)[port];
                 json[port] = document.RootElement.GetProperty(port).Clone();
             }
             catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
@@ -242,8 +235,8 @@ public static class RunImageValues
         return (json, values);
     }
 
-    private static Dictionary<string, object?> ReadOutputs(
-        CompiledNode node, IReadOnlyDictionary<string, JsonElement> stored, MachineNodePath? at)
+    internal static Dictionary<string, object?> ReadOutputs(
+        MachineValueSchema schema, IReadOnlyDictionary<string, JsonElement> stored, MachineNodePath? at)
     {
         var buffer = new System.Buffers.ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -260,14 +253,57 @@ public static class RunImageValues
 
         try
         {
-            using var document = JsonDocument.Parse(buffer.WrittenMemory);
-            return new Dictionary<string, object?>(PersistedValueCodec.ReadOutputs(document.RootElement, node, Path), StringComparer.Ordinal);
+            var text = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+            return new Dictionary<string, object?>(PersistedValueCodec.ReadAnswer(text, schema.TypesFor(stored.Keys), Path, null), StringComparer.Ordinal);
         }
         catch (PersistedPayloadException ex)
         {
             throw new RunImageException(RunImageRules.ValueUnreadable, at, ex.Port,
                 $"A value of the run image does not read as its port type: {ex.Message}. Discard the image and start the run again.", ex);
         }
+    }
+
+    internal static void CheckKnown(RunImage image, MachineProgram program)
+    {
+        foreach (var byNode in image.LiveValues.GroupBy(value => value.Node.ToMachine()))
+            CheckKnown(program, byNode.Key, byNode);
+    }
+
+    private static MachineValueSchema CheckKnown(MachineProgram program, MachineNodePath node, IEnumerable<RunImageLiveValue> values)
+    {
+        var schema = program.SchemaOf(node)
+            ?? throw new RunImageException(RunImageRules.LiveValueUnknown, node, null,
+                $"The run image holds a value of node '{node}', which the program does not write. Discard the image and start the run again.");
+        if (values.FirstOrDefault(value => !schema.Admits(value.Output)) is { } unknown)
+            throw new RunImageException(RunImageRules.LiveValueUnknown, node, unknown.Output,
+                $"The run image holds output '{unknown.Output}' of node '{node}', which the node does not write. Discard the image and start the run again.");
+        if (values.GroupBy(value => value.Output, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1) is { } repeated)
+            throw new RunImageException(RunImageRules.FormatUnknown,
+                $"The run image holds output '{repeated.Key}' of node '{node}' twice. Discard the image and start the run again.");
+        return schema;
+    }
+
+    internal static IReadOnlyDictionary<string, object?> ReadNode(RunImage image, MachineProgram program, MachineNodePath node)
+    {
+        var schema = program.SchemaOf(node) ?? throw new RunImageException(RunImageRules.LiveValueUnknown, node, null, $"The program writes no value at '{node}'.");
+        return ReadOutputs(schema, image.LiveValues.Where(value => value.Node.ToMachine() == node).ToDictionary(value => value.Output, value => value.Value), node);
+    }
+
+    internal static Dictionary<string, IReadOnlyDictionary<string, object?>> ReadCanvas(RunImage image, MachineProgram program, MachineNodePath? container, string? branch)
+    {
+        var result = new Dictionary<string, IReadOnlyDictionary<string, object?>>(StringComparer.Ordinal);
+        foreach (var group in image.LiveValues.GroupBy(value => value.Node.ToMachine()))
+        {
+            var segments = group.Key.Segments;
+            var prefix = container?.Segments.Count ?? 0;
+            if (segments.Count != prefix + 1 || segments[^1].Branch != branch || (container is not null && !group.Key.IsInBodyOf(container)))
+                continue;
+            if (group.Key.NodeId == MachineNodePath.InputsId)
+                continue;
+            result[group.Key.NodeId] = ReadNode(image, program, group.Key);
+        }
+
+        return result;
     }
 
     private static string Reason(Exception ex) => ex.Message.TrimEnd('.') + ".";

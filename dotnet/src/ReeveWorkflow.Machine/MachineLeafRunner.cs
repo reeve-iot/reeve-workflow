@@ -1,16 +1,20 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Polly.Timeout;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Expressions;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine;
 
 /// <summary>Runs one leaf for a driver: resolves its inputs from the run image, runs the block, canonicalizes its outputs and answers
 /// the input to apply. It is impure and async; the pure core never calls it.</summary>
 [Experimental("RWMACHINE001")]
-public sealed class MachineLeafRunner
+public sealed partial class MachineLeafRunner
 {
     private const string BlockLoggerCategory = "Workflow.Block";
 
@@ -22,7 +26,7 @@ public sealed class MachineLeafRunner
 
     public MachineLeafRunner(
         IWorkflowBlocks blocks, ILoggerFactory loggers, IHelperResolver helpers, WorkflowGraphExecutorOptions options,
-        IWorkflowBlockSandbox? sandbox = null)
+        IWorkflowBlockSandbox? sandbox = null, CompilationOptions? compilation = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(loggers);
@@ -30,11 +34,21 @@ public sealed class MachineLeafRunner
         ArgumentNullException.ThrowIfNull(options);
         this.blocks = blocks;
         this.options = options;
-        host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers);
+        host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers, compilation);
     }
 
     /// <summary>The host facts <see cref="MachineCore"/> reads for <paramref name="program"/>.</summary>
-    public MachineBlockPolicy PolicyFor(MachineProgram program) => MachineBlockPolicy.For(program, blocks, options);
+    /// <exception cref="MachineStepException"><see cref="MachineRules.CallVocabularyMissing"/>: <paramref name="program"/> calls another workflow and the runner was built without compilation options.</exception>
+    public MachineBlockPolicy PolicyFor(MachineProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        if (program.HasCalls && host.Compilation is null)
+            throw VocabularyMissing(program.Instructions.OfType<MachineCall>().First());
+        return MachineBlockPolicy.For(program, blocks, options);
+    }
+
+    private static MachineStepException VocabularyMissing(MachineCall call) => new(MachineRules.CallVocabularyMissing,
+        $"Node '{call.Node}' calls workflow {call.Target.WorkflowId}, and its arguments are read in the type vocabulary of the host's compilation options, which this leaf runner was built without. Build the runner with the CompilationOptions the host compiles with.");
 
     /// <summary>Runs the leaf <paramref name="invoke"/> names against <paramref name="image"/> and answers <see cref="LeafCompleted"/>,
     /// <see cref="LeafFailed"/> or <see cref="LeafTimedOut"/>. The timeout starts when the block does.</summary>
@@ -77,29 +91,101 @@ public sealed class MachineLeafRunner
         if (inputs.Refusal is { } refusal)
             return new LeafFailed(ErrorOf(refusal, retryable: refusal.InnerException is OperationCanceledException), observed);
 
-        var timeLeft = image.Clock.Deadline is { } deadline ? deadline - host.Clock.GetUtcNow() : invoke.Timeout;
-        if (timeLeft <= TimeSpan.Zero)
+        if (scope.Leaf.Evaluates)
+        {
+            if (scope.Leaf.IsCall)
+            {
+                var refused = await RefuseArgumentsAsync(program, image, scope.Leaf, inputs.Bound, services, host.Compilation, cancellationToken).ConfigureAwait(false);
+                if (refused is not null)
+                    return new LeafFailed(ErrorOf(refused, retryable: false), observed);
+            }
+
+            try
+            {
+                return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node.InputsOf(), inputs.Bound), observed);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new LeafFailed(ErrorOf(ex, retryable: false), observed);
+            }
+        }
+
+        if (host.Options.DurableSleepBlockTypeIds.Contains(invoke.BlockTypeId))
+        {
+            try
+            {
+                return SleepAnswer(program, node, invoke, inputs.Bound, observed);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new LeafFailed(ErrorOf(ex, retryable: false), observed);
+            }
+        }
+
+        var now = host.Clock.GetUtcNow();
+        TimeSpan? limit = invoke.Timeout == Timeout.InfiniteTimeSpan ? null : invoke.Timeout;
+        foreach (var deadline in image.Frames.OfType<RunImageRegionFrame>().Select(frame => frame.Deadline).Append(image.Clock.Deadline))
+        {
+            if (deadline is { } at && (limit is null || at - now < limit))
+                limit = at - now;
+        }
+
+        if (limit is { } left && left <= TimeSpan.Zero)
             return new LeafTimedOut(observed);
 
-        using var timeout = new CancellationTokenSource(timeLeft < invoke.Timeout ? timeLeft : invoke.Timeout, host.Clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        using var timeout = limit is { } remaining ? new CancellationTokenSource(remaining, host.Clock) : null;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout?.Token ?? CancellationToken.None);
         IReadOnlyDictionary<string, object?> outputs;
+        WorkflowWait? wait = null;
+        IWorkflowBlockPlugin plugin;
         try
         {
             var context = MachineLeafContext.Build(scope, inputs.HelperValues, inputs.Bound, inputs.Wired ?? NoWiredInputs);
-            outputs = await scope.Factory.Create().ExecuteAsync(inputs.Bound, context, linked.Token).ConfigureAwait(false);
+            plugin = scope.Factory.Create();
+            if (plugin is IWorkflowLeafWaits waits)
+            {
+                var answer = await waits.ExecuteOrWaitAsync(inputs.Bound, context, linked.Token).ConfigureAwait(false);
+                switch (answer)
+                {
+                    case WorkflowLeafDone done:
+                        outputs = done.Outputs ?? throw new InvalidOperationException($"Block '{node.Shape.BlockTypeId}' answered done without outputs.");
+                        break;
+                    case WorkflowLeafWaits { Wait: not null } parks:
+                        outputs = new Dictionary<string, object?>();
+                        wait = parks.Wait;
+                        break;
+                    default:
+                        throw new InvalidOperationException($"Block '{node.Shape.BlockTypeId}' answered ExecuteOrWaitAsync with {(answer is null ? "nothing" : "an answer that neither completes nor waits")}.");
+                }
+            }
+            else
+            {
+                outputs = await plugin.ExecuteAsync(inputs.Bound, context, linked.Token).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true)
         {
             return new LeafTimedOut(observed);
         }
         catch (Exception ex)
         {
             return new LeafFailed(ErrorOf(ex, retryable: ex is TimeoutRejectedException or HttpRequestException or OperationCanceledException), observed);
+        }
+
+        if (wait is not null)
+        {
+            try
+            {
+                return new LeafWaits(SpecOf(node, plugin, wait), observed);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new LeafFailed(ErrorOf(ex, retryable: false), observed);
+            }
         }
 
         try
@@ -114,19 +200,49 @@ public sealed class MachineLeafRunner
         }
     }
 
-    private static MachineLeafError ErrorOf(Exception ex, bool retryable, bool escapes = false)
+    private const string StartUnanswered = "Whether this workflow may start could not be answered.";
+
+    private static async Task<Exception?> RefuseArgumentsAsync(
+        MachineProgram program, RunImage image, MachineLeaf leaf, IReadOnlyDictionary<string, object?> bound, IServiceProvider services,
+        CompilationOptions? compilation, CancellationToken cancellationToken)
     {
-        if (ex is WorkflowSuspendException)
+        var call = program.CallOf(leaf.Node);
+        var chain = image.Frames.OfType<RunImageCallFrame>().Select(frame => frame.Callee).ToList();
+        if (SubWorkflowCallChain.Refusal(chain, call.Target.WorkflowId) is not null)
+            return null;
+        var vocabulary = (compilation ?? throw VocabularyMissing(call)).Vocabulary;
+        var arguments = bound.Where(entry => entry.Key != "WorkflowId").ToDictionary(entry => entry.Key, entry => entry.Value);
+        var read = WorkflowStartArguments.Check(call.Callee.Canvas.Signature, arguments, vocabulary);
+        var findings = new List<WorkflowValidationFinding>(read.Findings);
+        if (findings.Count == 0 && read.HostArguments.Count > 0 && services.GetService(typeof(IWorkflowStartArgumentValidator)) is IWorkflowStartArgumentValidator validator)
         {
-            return new MachineLeafError(MachineRules.BlockSuspends, null,
-                "The block asked to suspend the run, which the machine cannot hold yet. Run this workflow with the 1.x executor.",
-                ex.GetType().Name, ex.StackTrace, false, true, false);
+            var asked = new WorkflowStartArgumentsRequest(
+                new WorkflowStartRequest(call.Target.WorkflowId, call.Target.VersionId, WorkflowStartKind.SubWorkflow)
+                {
+                    ParentExecutionId = image.ExecutionId,
+                    CallDepth = chain.Count + 1,
+                }, read.HostArguments);
+            try
+            {
+                var answer = await validator.ValidateAsync(asked, cancellationToken).ConfigureAwait(false);
+                if (answer is null)
+                    return new WorkflowStartRefusedException(call.Target.WorkflowId, WorkflowStartRefusalCodes.AdmissionFaulted, StartUnanswered);
+                findings.AddRange(answer);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception fault)
+            {
+                return new WorkflowStartRefusedException(call.Target.WorkflowId, WorkflowStartRefusalCodes.AdmissionFaulted, StartUnanswered, fault);
+            }
         }
 
-        var coded = WorkflowFailureCoding.Of(ex);
-        var escapesPolicy = escapes || WorkflowGraphExecutor.EscapesErrorPolicy(ex);
-        return new MachineLeafError(
-            ex is RunImageException image ? image.Code : coded.Code, coded.Category, ex.Message, ex.GetType().Name, ex.StackTrace, retryable,
-            escapesPolicy, !escapesPolicy || WorkflowRunAttempt.Classify(ex, false) == WorkflowAttemptOutcome.Failed);
+        return findings.Count == 0
+            ? null
+            : new WorkflowStartFindingsException(call.Target.WorkflowId, call.Target.VersionId, WorkflowFailureReasons.StartArgumentsInvalid, findings);
     }
+
+    private static MachineLeafError ErrorOf(Exception ex, bool retryable, bool escapes = false) => MachineErrors.Of(ex, retryable, escapes);
 }

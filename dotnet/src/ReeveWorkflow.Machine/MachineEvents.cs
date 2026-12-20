@@ -11,7 +11,7 @@ namespace ReeveWorkflow.Machine;
 [Experimental("RWMACHINE001")]
 public abstract record MachineEvent(DateTimeOffset At, int Attempt);
 
-/// <summary>An attempt began. <paramref name="NotBefore"/> is the time it may not start before, when it follows a failed attempt.</summary>
+/// <summary>An attempt began, at <paramref name="At"/>. <paramref name="NotBefore"/> is the time it might begin at, when it follows a failed attempt.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunStarted(
     DateTimeOffset At, int Attempt, Guid ExecutionId, Guid WorkflowId, Guid VersionId, DateTimeOffset StartedAt,
@@ -23,17 +23,23 @@ public sealed record NodeStarted(
     DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, string DisplayName, int RetryAttempt, bool Recovered)
     : MachineEvent(At, Attempt);
 
-/// <summary>A node log entry.</summary>
+/// <summary>A node log entry. <paramref name="IterationIndex"/> is the iteration of the innermost loop the node sits in, null outside every loop.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record NodeLogged(
-    DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, LogEntryLevel Level, string Message)
-    : MachineEvent(At, Attempt);
+    DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, LogEntryLevel Level, string Message, int? IterationIndex,
+    string? CallStackJson = null) : MachineEvent(At, Attempt);
+
+/// <summary>A call began: <paramref name="Node"/> is the call node (as the chain of call sites down to it), and everything the callee does until the call node's own
+/// <see cref="NodeFinished"/> or the next <see cref="CallEntered"/> of the same node belongs to this call. <paramref name="RetryAttempt"/> is the call region's retry attempt.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record CallEntered(
+    DateTimeOffset At, int Attempt, MachineNodePath Node, Guid WorkflowId, Guid VersionId, int RetryAttempt) : MachineEvent(At, Attempt);
 
 [Experimental("RWMACHINE001")]
 public sealed record NodeWaiting(DateTimeOffset At, int Attempt, MachineNodePath Node, RunImageWaitSpec Spec) : MachineEvent(At, Attempt);
 
 [Experimental("RWMACHINE001")]
-public sealed record NodeWoke(DateTimeOffset At, int Attempt, MachineNodePath Node) : MachineEvent(At, Attempt);
+public sealed record NodeWoke(DateTimeOffset At, int Attempt, MachineNodePath Node, MachineWakeCause Cause) : MachineEvent(At, Attempt);
 
 /// <summary>What a failed node's step records: the message and stack cut as 1.x cuts them, and the error note as JSON.</summary>
 [Experimental("RWMACHINE001")]
@@ -46,7 +52,8 @@ public sealed record NodeFinished(
     DateTimeOffset StartedAt, DateTimeOffset EndedAt, long DurationMs, IReadOnlyDictionary<string, object?>? Inputs,
     IReadOnlyDictionary<string, JsonElement>? Outputs, MachineNodeError? Error) : MachineEvent(At, Attempt);
 
-/// <summary>An attempt ended; the last event of a run when <paramref name="WillRetry"/> is false.</summary>
+/// <summary>An attempt ended; the last event of a run when <paramref name="WillRetry"/> is false. A cancel before the next attempt of a run that never parked
+/// begins ends the run as this attempt ended, with no further event.</summary>
 [Experimental("RWMACHINE001")]
 public sealed record RunFinished(
     DateTimeOffset At, int Attempt, WorkflowExecutionStatus Status, string? Message, MachineFailure? Failure,

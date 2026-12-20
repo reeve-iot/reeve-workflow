@@ -140,11 +140,17 @@ public sealed class MachineCoreRunTests
         restarted.LiveValues.Should().BeEmpty();
         restarted.LeafStates.Should().BeEmpty();
         restarted.Skipped.Should().BeEmpty();
-        restarted.Pending.Should().BeOfType<RunImageNotPending>();
-        restarted.Clock.Attempt.Should().Be(2);
-        restarted.Clock.AttemptNotBefore.Should().Be(Start.AddSeconds(3).AddMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, 2)));
+        restarted.Pending.Should().BeOfType<RunImageRestarting>().Which.Failure.Message.Should().Be("boom");
+        restarted.Clock.Attempt.Should().Be(1, "the next attempt has not begun");
+        var begins = Start.AddSeconds(3).AddMilliseconds(WorkflowRunAttempt.BackoffDelayMs(retry, 2));
+        AttemptSteps.NotBeforeOf(restarted).Should().Be(begins);
         MachineCore.Decide(world.Program, world.Policy, restarted, Start.AddSeconds(3)).Should().BeOfType<Wait>()
             .Which.Kind.Should().Be(MachineWaitKind.Attempt);
+        MachineCore.Decide(world.Program, world.Policy, restarted, begins).Should().Be(new Advance(new RunRestarted()));
+        var begun = MachineCore.Apply(world.Program, world.Policy, restarted, new RunRestarted(), begins).Image;
+        begun.Pending.Should().BeOfType<RunImageNotPending>();
+        begun.Clock.Attempt.Should().Be(2);
+        MachineCore.Decide(world.Program, world.Policy, begun, begins).Should().BeOfType<InvokeLeaf>().Which.Node.Should().Be(A);
     }
 
     [Fact]
@@ -163,10 +169,10 @@ public sealed class MachineCoreRunTests
     [Fact]
     public void Cancel_ends_a_run_from_every_state_and_is_idempotent_once_it_has_ended()
     {
-        var world = Chain(["a"]);
-        var between = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
-        var running = Running(world, between, A, Start);
-        var waiting = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(new RunImageWaitTrigger("k")), Start).Image;
+        var world = WaitWorlds.Trigger(TimeSpan.FromSeconds(30));
+        var between = MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image;
+        var running = Running(world.World, between, A, Start);
+        var waiting = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(new RunImageWaitTrigger(["k"], null, null)), Start).Image;
 
         foreach (var image in new[] { between, running, waiting })
         {
@@ -181,24 +187,27 @@ public sealed class MachineCoreRunTests
     }
 
     [Fact]
-    public void A_leaf_wait_is_held_until_woken_and_times_out_into_a_node_failure()
+    public void A_leaf_wait_is_held_until_woken_and_a_timeout_completes_the_node_with_the_outputs_of_a_timed_out_wait()
     {
-        var world = Chain(["a"], node => node.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError));
-        var running = Running(world, MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image, A, Start);
+        var world = WaitWorlds.Trigger(TimeSpan.FromSeconds(30));
+        var running = Running(world.World, MachineCore.Start(world.Program, world.Policy, world.World.Begin(), Start).Image, A, Start);
         var waiting = MachineCore.Apply(world.Program, world.Policy, running,
-            new LeafWaits(new RunImageWaitTrigger("k", TimeSpan.FromSeconds(30))), Start).Image;
+            new LeafWaits(new RunImageWaitTrigger(["k"], null, TimeSpan.FromSeconds(30))), Start).Image;
+        var outputs = RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "late", ["Outcome"] = "timed_out" });
 
         var wait = MachineCore.Decide(world.Program, world.Policy, waiting, Start.AddSeconds(5)).Should().BeOfType<Wait>().Subject;
         var due = MachineCore.Decide(world.Program, world.Policy, waiting, Start.AddSeconds(30));
-        var timedOut = MachineCore.Apply(world.Program, world.Policy, waiting, new WaitTimedOut(), Start.AddSeconds(30));
-        var woken = MachineCore.Apply(world.Program, world.Policy, waiting,
-            new Woken(RunImageValues.Canonicalize(world.Program, A, new Dictionary<string, object?> { ["Out"] = "late" })), Start.AddSeconds(5));
+        var timedOut = MachineCore.Apply(world.Program, world.Policy, waiting, new WaitTimedOut(outputs), Start.AddSeconds(30));
+        var woken = MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(outputs, MachineWakeCause.Trigger, Start.AddSeconds(5)), Start.AddSeconds(5));
+        var late = () => MachineCore.Apply(world.Program, world.Policy, waiting, new Woken(outputs, MachineWakeCause.Trigger, Start.AddSeconds(30)), Start.AddSeconds(30));
 
         wait.Kind.Should().Be(MachineWaitKind.Leaf);
         wait.WakeAt.Should().Be(Start.AddSeconds(30));
-        due.Should().Be(new Advance(new WaitTimedOut()));
-        timedOut.Events.OfType<NodeFinished>().Single().Outputs!["_error"].GetProperty("code").GetString().Should().Be(MachineRules.WaitTimedOut);
-        woken.Events.Should().Contain(machineEvent => machineEvent is NodeWoke);
+        due.Should().Be(new ResumeLeaf(A, WaitBlock.DefaultTypeId, MachineDue.TimedOut));
+        timedOut.Events.OfType<NodeFinished>().Single().Status.Should().Be(WorkflowExecutionStepStatus.Succeeded);
+        timedOut.Events.OfType<NodeWoke>().Single().Cause.Should().Be(MachineWakeCause.Timeout);
+        woken.Events.OfType<NodeWoke>().Single().Cause.Should().Be(MachineWakeCause.Trigger);
+        late.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitAlreadyTimedOut);
         MachineCore.Decide(world.Program, world.Policy, woken.Image, Start.AddSeconds(5)).Should().BeOfType<Finished>()
             .Which.Outcome.Should().BeOfType<Completed>();
     }

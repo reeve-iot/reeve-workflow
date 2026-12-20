@@ -174,7 +174,7 @@ public sealed class MachineLeafContextTests
     }
 
     [Fact]
-    public async Task A_path_inside_a_container_is_refused_with_its_code()
+    public async Task A_path_the_program_holds_no_leaf_at_is_refused_with_its_code()
     {
         var world = LeafWorld.Of("Math", new() { ["Op"] = "Add" }, [("Whole", "A"), ("Whole", "B")]);
         var image = world.ImageBefore(LeafWorld.Node, LeafWorld.SourceOutputs(world.Program));
@@ -183,7 +183,7 @@ public sealed class MachineLeafContextTests
 
         var refused = () => MachineLeafScope.CreateAsync(world.Program, image, nested, host, LeafWorld.Services(), CancellationToken.None);
 
-        (await refused.Should().ThrowAsync<MachineLeafContextException>()).Which.Code.Should().Be("machine-context-leaf-nested");
+        (await refused.Should().ThrowAsync<MachineLeafContextException>()).Which.Code.Should().Be("machine-context-not-a-leaf");
     }
 
     [Fact]

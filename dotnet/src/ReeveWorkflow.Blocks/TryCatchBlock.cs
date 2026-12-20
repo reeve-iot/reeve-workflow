@@ -27,8 +27,15 @@ public sealed class TryCatchBlock : IWorkflowBlockPlugin
             await RunFinallyAsync(context.SubCanvasExecutor, inputs, outcome, cancellationToken).ConfigureAwait(false);
         }
 
-        RethrowAlone(outcome, tryResult);
-        ThrowUnhandled(outcome, tryResult);
+        var verdict = TryCatchRules.Decide(new TryCatchFacts(
+            tryResult.Error, outcome.CatchError, outcome.CatchRethrow, outcome.FinallyError, outcome.FinallyRethrow));
+        switch (verdict)
+        {
+            case TryCatchVerdict.Rethrow rethrow:
+                throw rethrow.Exception;
+            case TryCatchVerdict.Unhandled unhandled:
+                throw TryCatchRules.Aggregate(unhandled.Parts);
+        }
 
         outcome.Merged["CaughtError"] = outcome.CaughtError;
         outcome.Merged["ErrorMessage"] = outcome.ErrorMessage ?? "";
@@ -45,15 +52,7 @@ public sealed class TryCatchBlock : IWorkflowBlockPlugin
         outcome.CaughtError = true;
         outcome.ErrorMessage = tryResult.Error.Message;
 
-        var catchInputs = new Dictionary<string, object?>(inputs)
-        {
-            ["Code"] = tryResult.Error.Code,
-            ["Category"] = tryResult.Error.Category,
-            ["Message"] = tryResult.Error.Message,
-            ["ExceptionType"] = tryResult.Error.ExceptionType,
-            ["FailedNodeId"] = tryResult.Error.FailedNodeId,
-            ["FailedBlockTypeId"] = tryResult.Error.FailedBlockTypeId
-        };
+        var catchInputs = TryCatchRules.CatchInputs(inputs, tryResult.Error);
 
         try
         {
@@ -82,35 +81,6 @@ public sealed class TryCatchBlock : IWorkflowBlockPlugin
         }
     }
 
-    private static void RethrowAlone(Outcome outcome, SubCanvasResult tryResult)
-    {
-        var finallyFailed = outcome.FinallyError != null || outcome.FinallyRethrow != null;
-        if (outcome.CatchRethrow != null && !finallyFailed)
-            throw outcome.CatchRethrow;
-        if (outcome.FinallyRethrow != null && outcome.CatchRethrow == null && outcome.CatchError == null && tryResult.Error == null)
-            throw outcome.FinallyRethrow;
-    }
-
-    private static void ThrowUnhandled(Outcome outcome, SubCanvasResult tryResult)
-    {
-        var finallyFailed = outcome.FinallyError != null || outcome.FinallyRethrow != null;
-        var unhandled = new List<Exception>();
-
-        if (tryResult.Error != null && (outcome.CatchError != null || outcome.CatchRethrow != null || finallyFailed))
-            unhandled.Add(ToException(tryResult.Error));
-
-        if (outcome.CatchError != null)
-            unhandled.Add(ToException(outcome.CatchError));
-
-        if (outcome.FinallyError != null)
-            unhandled.Add(ToException(outcome.FinallyError));
-        else if (outcome.FinallyRethrow != null)
-            unhandled.Add(outcome.FinallyRethrow);
-
-        if (unhandled.Count > 0)
-            throw new AggregateException("TryCatch block completed with unhandled sub-canvas errors.", unhandled);
-    }
-
     private sealed class Outcome
     {
         public Dictionary<string, object?> Merged { get; } = [];
@@ -132,9 +102,6 @@ public sealed class TryCatchBlock : IWorkflowBlockPlugin
             foreach (var kvp in result.Outputs) Merged[kvp.Key] = kvp.Value;
         }
     }
-
-    private static WorkflowNodeExecutionException ToException(SubCanvasError error) =>
-        new WorkflowNodeExecutionException(error.Message, error.FailedNodeId ?? "", error.FailedBlockTypeId ?? "");
 }
 
 public sealed class TryCatchBlockFactory : IWorkflowBlockFactory

@@ -23,15 +23,13 @@ public sealed class MachineCoreStartTests
     };
 
     [Fact]
-    public void Start_refuses_a_block_the_host_lists_as_a_durable_sleep_before_any_block_runs_and_names_the_lowering_that_is_missing()
+    public void Start_takes_a_block_the_host_lists_as_a_durable_sleep_and_rests_on_it_without_running_it()
     {
         var world = Sleeping("WaitForDuration");
 
-        var start = () => MachineCore.Start(world.Program, world.Policy, world.Begin(), Start);
+        var started = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start);
 
-        var refusal = start.Should().Throw<MachineStepException>().Which;
-        refusal.Code.Should().Be(MachineRules.DurableSleepNotLowered).And.Be("machine_durable_sleep_not_lowered");
-        refusal.Message.Should().Contain("'WaitForDuration'").And.Contain("'w'").And.Contain("M9").And.Contain("1.x executor");
+        MachineCore.Decide(world.Program, world.Policy, started.Image, Start).Should().BeOfType<InvokeLeaf>().Which.BlockTypeId.Should().Be("WaitForDuration");
         world.State.CallLog().Should().BeEmpty();
     }
 

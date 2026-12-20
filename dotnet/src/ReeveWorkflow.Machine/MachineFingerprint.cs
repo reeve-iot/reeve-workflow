@@ -51,8 +51,13 @@ internal static class MachineFingerprint
         switch (instruction)
         {
             case MachineLeaf leaf:
-                builder.Text(leaf.BlockTypeId).Text(DependencyFingerprint.RenderShape(leaf.Compiled.Shape));
+                builder.Text(leaf.BlockTypeId).Text(DependencyFingerprint.RenderShape(leaf.Compiled.Shape)).Flag(leaf.Evaluates);
+                builder.Count(leaf.ContinueAt ?? -1);
                 Bindings(builder, leaf.Compiled);
+                builder.Count(leaf.Downstream.Count);
+                foreach (var downstream in leaf.Downstream)
+                    Path(builder, downstream);
+                Canvas(builder, leaf.Canvas);
                 break;
             case MachineEnd end:
                 builder.Count(end.OutputNodes.Count);
@@ -61,8 +66,104 @@ internal static class MachineFingerprint
                 break;
             case MachineJumpIf jumpIf:
                 Key(builder, jumpIf.Condition);
+                builder.Text(jumpIf.Test.ToString());
+                break;
+            case MachineRegionEnter region:
+                builder.Count(region.ExitIndex).Flag(region.CanRetry);
+                break;
+            case MachineLoopEnter loopEnter:
+                builder.Text(loopEnter.ContainerKind.ToString());
+                Body(builder, loopEnter.Body);
+                break;
+            case MachineLoopNext loopNext:
+                builder.Text(loopNext.ContainerKind.ToString());
+                Body(builder, loopNext.Body);
+                break;
+            case MachineBranchEnter branchEnter:
+                Body(builder, branchEnter.Body);
+                break;
+            case MachineBranchExit branchExit:
+                Body(builder, branchExit.Body);
+                break;
+            case MachineTryEnter tryEnter:
+                builder.Text(tryEnter.Part.ToString()).Count(tryEnter.CatchTarget ?? -1).Count(tryEnter.FinallyTarget ?? -1).Count(tryEnter.ExitIndex ?? -1);
+                Body(builder, tryEnter.Body);
+                break;
+            case MachineTryExit tryExit:
+                builder.Text(tryExit.Part.ToString());
+                Body(builder, tryExit.Body);
+                break;
+            case MachineCall call:
+                Target(builder, call.Target);
+                builder.Count(call.Entry);
+                Bindings(builder, call.Compiled);
+                Callee(builder, call.Callee);
+                break;
+            case MachineReturn ret:
+                Target(builder, ret.Callee.Target);
+                builder.Count(ret.ReturnSites.Count);
+                foreach (var site in ret.ReturnSites)
+                    builder.Count(site);
+                Callee(builder, ret.Callee);
                 break;
         }
+    }
+
+    private static void Target(StringBuilder builder, MachineCallTarget target) =>
+        builder.Text(target.WorkflowId.ToString("D", CultureInfo.InvariantCulture)).Text(target.VersionId.ToString("D", CultureInfo.InvariantCulture))
+            .Text(target.OwnerId.ToString("D", CultureInfo.InvariantCulture));
+
+    private static void Callee(StringBuilder builder, MachineCalleeBlock callee)
+    {
+        Path(builder, callee.Path);
+        builder.Count(callee.InputNodes.Count);
+        foreach (var node in callee.InputNodes)
+            Path(builder, node);
+        builder.Count(callee.Canvas.InputTypes.Count);
+        foreach (var (name, type) in callee.Canvas.InputTypes.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            builder.Text(name).Text(type?.Term.ToString());
+        builder.Count(callee.Canvas.OutputTypes.Count);
+        foreach (var (name, type) in callee.Canvas.OutputTypes.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            builder.Text(name).Text(type?.Term.ToString());
+        builder.Count(callee.OutputNodes.Count);
+        foreach (var output in callee.OutputNodes)
+            Bindings(builder, output);
+        Canvas(builder, callee.Context);
+    }
+
+    private static void Canvas(StringBuilder builder, MachineCanvasContext canvas)
+    {
+        builder.Count(canvas.Path.Segments.Count);
+        foreach (var segment in canvas.Path.Segments)
+            builder.Text(segment.NodeId).Text(segment.BranchName);
+        Path(builder, canvas.Container);
+        builder.Text(canvas.Branch);
+        Path(builder, canvas.InputNode);
+        builder.Flag(canvas.Callee is not null);
+        if (canvas.Callee is { } callee)
+        {
+            builder.Text(callee.WorkflowId.ToString("D", CultureInfo.InvariantCulture)).Text(callee.VersionId.ToString("D", CultureInfo.InvariantCulture))
+                .Text(callee.OwnerId.ToString("D", CultureInfo.InvariantCulture));
+        }
+    }
+
+    private static void Body(StringBuilder builder, MachineBody body)
+    {
+        builder.Text(body.Branch).Flag(body.CircularId).Count(body.Depth);
+        builder.Count(body.InputNodes.Count);
+        foreach (var node in body.InputNodes)
+            Path(builder, node);
+        builder.Count(body.Canvas.InputTypes.Count);
+        foreach (var (name, type) in body.Canvas.InputTypes.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            builder.Text(name).Text(type?.Term.ToString());
+        builder.Count(body.Canvas.OutputTypes.Count);
+        foreach (var (name, type) in body.Canvas.OutputTypes.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            builder.Text(name).Text(type?.Term.ToString());
+        builder.Count(body.OutputNodes.Count);
+        foreach (var output in body.OutputNodes)
+            Bindings(builder, output);
+        Canvas(builder, body.Context);
+        Bindings(builder, body.ContainerNode);
     }
 
     private static void Path(StringBuilder builder, MachineNodePath? path)

@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using ReeveWorkflow.Abstractions;
@@ -15,8 +14,6 @@ namespace ReeveWorkflow.Blocks;
 public class SubWorkflowBlock : IWorkflowBlockPlugin
 {
     private static readonly AsyncLocal<ImmutableStack<Guid>> _callChain = new();
-
-    private const int MaxSubWorkflowDepth = WorkflowRunAdmission.MaxWorkflowCallDepth;
 
     private const string SubWorkflowBlockTypeId = "SubWorkflow";
 
@@ -61,31 +58,8 @@ public class SubWorkflowBlock : IWorkflowBlockPlugin
     private static IReadOnlyDictionary<string, ClosedPortType> AnswerTypes(WorkflowBlockContext context) =>
         context.OutputTypes ?? context.Types;
 
-    private static Dictionary<string, object?> Materialised(IEnumerable<KeyValuePair<string, object?>> answer, WorkflowBlockContext context)
-    {
-        var outputs = new Dictionary<string, object?>();
-        foreach (var (name, value) in answer)
-        {
-            outputs[name] = value is not null && AnswerTypes(context).TryGetValue(name, out var type)
-                && type.JsonTypeInfo is { } info && !type.ClrType.IsInstanceOfType(value)
-                    ? ReadAs(value, info)
-                    : value;
-        }
-
-        return outputs;
-    }
-
-    private static object? ReadAs(object value, JsonTypeInfo info)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize(JsonSerializer.SerializeToElement(value, CoreJson.PlainAny), info);
-        }
-        catch (JsonException)
-        {
-            return value;
-        }
-    }
+    private static Dictionary<string, object?> Materialised(IEnumerable<KeyValuePair<string, object?>> answer, WorkflowBlockContext context) =>
+        WorkflowCallAnswer.Materialise(answer, AnswerTypes(context));
 
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
@@ -115,12 +89,8 @@ public class SubWorkflowBlock : IWorkflowBlockPlugin
         var engine = context.Services.GetRequiredService<IWorkflowEngine>();
 
         var chain = _callChain.Value ?? ImmutableStack<Guid>.Empty;
-        if (chain.Contains(workflowId))
-            throw new InvalidOperationException(
-                $"Sub-workflow cycle detected: workflow '{workflowId}' is already running on this execution chain.");
-        if (chain.Count() >= MaxSubWorkflowDepth)
-            throw new InvalidOperationException(
-                $"Sub-workflow call chain exceeded the maximum depth of {MaxSubWorkflowDepth}. Possible runaway recursion.");
+        if (SubWorkflowCallChain.Refusal([.. chain], workflowId) is { } refused)
+            throw refused;
 
         await AuthorizeAsync(workflowId, context, cancellationToken).ConfigureAwait(false);
 

@@ -10,11 +10,14 @@ namespace ReeveWorkflow.Machine.Testing;
 
 internal static class MachineCanonical
 {
+    private const string StackTraceName = "StackTrace";
+
     public static string Json(object? value) => Node(value)?.ToJsonString() ?? "null";
 
     public static IReadOnlyList<string> Events(IEnumerable<MachineEvent> events) => [.. events.Select(Json)];
 
-    public static string Image(RunImage image) => System.Text.Encoding.UTF8.GetString(RunImageSerializer.Serialize(image).Utf8Json);
+    public static string Image(RunImage image) =>
+        WithoutStackTraces(JsonNode.Parse(System.Text.Encoding.UTF8.GetString(RunImageSerializer.Serialize(image).Utf8Json)))!.ToJsonString();
 
     public static string Outcome(MachineOutcome outcome, bool withNode = true) => outcome switch
     {
@@ -88,10 +91,29 @@ internal static class MachineCanonical
 
         var shape = new JsonObject { ["$"] = type.Name };
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                     .Where(candidate => candidate.GetIndexParameters().Length == 0 && candidate.Name != "EqualityContract")
+                     .Where(candidate => candidate.GetIndexParameters().Length == 0 && candidate.Name is not ("EqualityContract" or StackTraceName))
                      .OrderBy(candidate => candidate.Name, StringComparer.Ordinal))
             shape[property.Name] = Node(property.GetValue(value));
         return shape;
+    }
+
+    private static JsonNode? WithoutStackTraces(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject map:
+                foreach (var key in map.Select(pair => pair.Key).Where(key => key.Equals(StackTraceName, StringComparison.OrdinalIgnoreCase)).ToList())
+                    map.Remove(key);
+                foreach (var child in map.Select(pair => pair.Value).ToList())
+                    WithoutStackTraces(child);
+                break;
+            case JsonArray array:
+                foreach (var item in array)
+                    WithoutStackTraces(item);
+                break;
+        }
+
+        return node;
     }
 
     private static bool TryEntries(Type type, IEnumerable sequence, out List<(string Key, object? Value)> entries)

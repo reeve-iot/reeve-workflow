@@ -6,7 +6,7 @@ namespace ReeveWorkflow.Machine;
 [Experimental("RWMACHINE001")]
 public static class MachineLoweringRules
 {
-    /// <summary>A node holds sub-canvases, so it is a container, which the machine does not lower yet.</summary>
+    /// <summary>A node holds sub-canvases and is not IfElse, IfPresent, WhileLoop, ForLoop, IterateOver or TryCatch, so the machine does not lower it.</summary>
     public const string ContainerNotLowered = "machine-container-not-lowered";
 
     /// <summary>A node calls another workflow, which the machine will flatten into its caller but does not link yet.</summary>
@@ -18,8 +18,17 @@ public static class MachineLoweringRules
     /// <summary>A configuration value has no JSON form, which the fingerprint renders it through.</summary>
     public const string ValueNotFingerprintable = "machine-value-not-fingerprintable";
 
-    /// <summary>The program holds an instruction whose control flow liveness does not model yet.</summary>
-    public const string LivenessNotModelled = "machine-liveness-not-modelled";
+    /// <summary>A lowered container's block type declares sub-canvases other than the ones the machine lowers, or a declared sub-canvas has no compiled canvas.</summary>
+    public const string ContainerShapeUnexpected = "machine-container-shape-unexpected";
+
+    /// <summary>A node id starts with the character the machine reserves for the inputs of a container.</summary>
+    public const string NodeIdReserved = "machine-node-id-reserved";
+
+    /// <summary>The program's try instructions do not form handlers: an exit with no enter, or the parts out of order.</summary>
+    public const string TryLayoutMalformed = "machine-try-layout-malformed";
+
+    /// <summary>The program's call instructions do not form calls: a call outside its region, a callee with no or two returns, or a call that does not jump to its callee's entry.</summary>
+    public const string CallLayoutMalformed = "machine-call-layout-malformed";
 }
 
 /// <summary>A compiled workflow the machine refuses to lower. <see cref="Code"/> is one of <see cref="MachineLoweringRules"/>;

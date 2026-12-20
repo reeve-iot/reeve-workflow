@@ -7,10 +7,6 @@ namespace ReeveWorkflow.Core.Execution;
 
 internal sealed class WorkflowNodeFailure
 {
-    private const int ErrorMessageLimit = 2000;
-
-    private const int StackTraceLimit = 8000;
-
     private readonly WorkflowGraphWalk walk;
     private readonly WorkflowNodeRun run;
     private readonly Exception exception;
@@ -25,7 +21,7 @@ internal sealed class WorkflowNodeFailure
         this.exception = exception;
         endedAt = DateTimeOffset.UtcNow;
         durationMs = run.MillisecondsUntil(endedAt);
-        errorMessage = exception.Message.Length > ErrorMessageLimit ? exception.Message[..ErrorMessageLimit] : exception.Message;
+        errorMessage = WorkflowNodeFailureRules.CutMessage(exception.Message);
     }
 
     private CompiledNode Node => run.Node;
@@ -43,7 +39,7 @@ internal sealed class WorkflowNodeFailure
         walk.Executor.Metrics.RecordNodeError(
             Node.Shape.BlockTypeId, policy.Policy.ToString(), caughtBy is not null, exception.GetType().Name);
 
-        var errorJson = ErrorJson(caughtBy, policy.Policy);
+        var errorJson = ErrorJson(policy.Policy);
         var failure = new WorkflowStepFailure(errorMessage, StackTrace(), errorJson);
         switch (policy.Policy)
         {
@@ -64,9 +60,7 @@ internal sealed class WorkflowNodeFailure
 
     private string? CaughtBy(NodeErrorPolicy policy)
     {
-        if (policy != NodeErrorPolicy.FailWorkflow)
-            return "errorPolicy";
-        return walk.Scope.IsInsideTryCatch ? "TryCatch" : null;
+        return WorkflowNodeFailureRules.CaughtBy(policy, walk.Scope.IsInsideTryCatch);
     }
 
     private void Mark(Activity? activity, NodeErrorPolicy policy, bool caught)
@@ -79,20 +73,19 @@ internal sealed class WorkflowNodeFailure
 
     private string? StackTrace()
     {
-        var stackTrace = exception.StackTrace;
-        return stackTrace is { Length: > StackTraceLimit } ? stackTrace[..StackTraceLimit] : stackTrace;
+        return WorkflowNodeFailureRules.CutStackTrace(exception.StackTrace);
     }
 
-    private string ErrorJson(string? caughtBy, NodeErrorPolicy policy) =>
+    private string ErrorJson(NodeErrorPolicy policy) =>
         JsonSerializer.Serialize(
-            new WorkflowNodeErrorNote(exception.GetType().Name, errorMessage, Node.Shape.BlockTypeId, Node.NodeId, caughtBy,
-                policy.ToString(), endedAt),
+            WorkflowNodeFailureRules.ErrorNote(
+                exception.GetType().Name, errorMessage, Node.Shape.BlockTypeId, Node.NodeId, policy, walk.Scope.IsInsideTryCatch, endedAt),
             CoreJson.Info<WorkflowNodeErrorNote>());
 
     private void FailWorkflow(WorkflowStepFailure failure)
     {
         walk.Journal.Log(Node, LogEntryLevel.Error,
-            $"Block '{DisplayName}' failed with error (FailWorkflow policy): {errorMessage}");
+            WorkflowNodeFailureRules.FailWorkflowLog(DisplayName, errorMessage));
         NotifyFailed();
         walk.Journal.Step(run, endedAt, durationMs, WorkflowExecutionStepStatus.Failed, null, failure);
 
@@ -102,7 +95,7 @@ internal sealed class WorkflowNodeFailure
     private void ContinueWithDefault(NodeErrorConfig policy, WorkflowStepFailure failure)
     {
         walk.Journal.Log(Node, LogEntryLevel.Warning,
-            $"Block '{DisplayName}' failed with error (ContinueWithDefault policy): {errorMessage}. Using default output.");
+            WorkflowNodeFailureRules.ContinueWithDefaultLog(DisplayName, errorMessage));
 
         string? unparsed = null;
         var defaultOutputs = Node.BindDefaultOutputs() ?? WorkflowGraphExecutor.ReadDefaultOutputs(policy.DefaultOutputJson, out unparsed);
@@ -110,7 +103,7 @@ internal sealed class WorkflowNodeFailure
         if (unparsed is not null)
         {
             walk.Journal.Log(Node, LogEntryLevel.Warning,
-                $"Failed to parse DefaultOutputJson: {unparsed}. Using empty outputs.");
+                WorkflowNodeFailureRules.DefaultOutputUnparsedLog(unparsed));
         }
 
         Continue(defaultOutputs, failure.ErrorJson);
@@ -119,19 +112,10 @@ internal sealed class WorkflowNodeFailure
     private void EmitError(WorkflowFailureCode code, WorkflowStepFailure failure)
     {
         walk.Journal.Log(Node, LogEntryLevel.Warning,
-            $"Block '{DisplayName}' failed with error (EmitError policy): {errorMessage}. Emitting error output.");
+            WorkflowNodeFailureRules.EmitErrorLog(DisplayName, errorMessage));
 
-        var errorObject = new Dictionary<string, object?>
-        {
-            ["message"] = errorMessage,
-            ["blockTypeId"] = Node.Shape.BlockTypeId,
-            ["exceptionType"] = exception.GetType().Name,
-            ["nodeId"] = Node.NodeId,
-            ["timestampUtc"] = DateTimeOffset.UtcNow,
-            ["code"] = code.Code
-        };
-        if (code.Category is { } category)
-            errorObject["category"] = category;
+        var errorObject = WorkflowNodeFailureRules.ErrorObject(
+            errorMessage, Node.Shape.BlockTypeId, exception.GetType().Name, Node.NodeId, DateTimeOffset.UtcNow, code.Code, code.Category);
 
         Continue(new Dictionary<string, object?> { ["_error"] = errorObject }, failure.ErrorJson);
     }
@@ -139,7 +123,7 @@ internal sealed class WorkflowNodeFailure
     private void Skip(WorkflowStepFailure failure)
     {
         walk.Journal.Log(Node, LogEntryLevel.Warning,
-            $"Block '{DisplayName}' failed with error (Skip policy): {errorMessage}. Skipping node and downstream nodes.");
+            WorkflowNodeFailureRules.SkipLog(DisplayName, errorMessage));
 
         walk.Skips.SkipDownstreamOf(walk.Scope.Compiled, Node.NodeId);
         run.NotifyCompleted(new Dictionary<string, object?>(), durationMs);

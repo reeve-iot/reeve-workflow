@@ -126,7 +126,7 @@ public sealed class MachineLeafRunnerTests
 
         policy.Should().BeEquivalentTo(new MachineBlockPolicy(false, new Dictionary<string, MachineBlockFacts>
         {
-            [ScriptBlock.Id] = new("Script", false, false),
+            [ScriptBlock.Id] = new("Script", false, false, false),
         }));
         new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options)
             .PolicyFor(world.Program).Blocks.Should().BeEmpty();

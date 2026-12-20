@@ -33,7 +33,8 @@ internal sealed class CoreWorld
         WorkflowDefinition graph, RecordingLedger state, FakeTimeProvider clock, bool idempotent, bool retryOnly, bool requiredIn,
         long maxOutputBytes, IHelperResolver? helpers, IReadOnlyList<WorkflowExpressionNamespace> namespaces,
         CanvasSignature? signature = null, IReadOnlyList<IWorkflowBlockFactory>? extraBlocks = null, Func<IServiceProvider>? services = null,
-        CompilationOptions? compilation = null, CancellationToken cancellation = default, IReadOnlyCollection<string>? durableSleeps = null)
+        CompilationOptions? compilation = null, CancellationToken cancellation = default, IReadOnlyCollection<string>? durableSleeps = null,
+        IReadOnlyList<MachineCompiledWorkflow>? callees = null, bool callsItself = false)
     {
         this.graph = graph;
         State = state;
@@ -44,14 +45,26 @@ internal sealed class CoreWorld
         Func<RegisteredWorkflowBlocks> blocks = () => LeafWorld.BlocksWith(
             [new RecordingBlock(state, idempotent, requiredIn, ScriptBlock.Id, "Script"), .. extraBlocks ?? []]);
         Blocks = blocks();
-        Compiled = MachineFixtures.Compile(
-            graph, new CatalogueBlockShapeSource(Blocks), signature,
-            compilation: compilation ?? (helpers is null
-                ? null
-                : new CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
-                    new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") })));
+        var options = compilation ?? (helpers is null
+            ? null
+            : new CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
+                new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") }));
+        MachineCompiledWorkflow root;
+        if (callees is { Count: > 0 } || callsItself)
+        {
+            root = MachineCompiledWorkflow.CompileCalling(
+                graph, new CatalogueBlockShapeSource(Blocks), signature, callees ?? [], options, null,
+                Guid.Parse("11111111-1111-1111-1111-111111111111"), Guid.Parse("22222222-2222-2222-2222-222222222222"), callsItself);
+            Compiled = new CompiledFixture(root.Program, root.Verdict, root.WorkflowId);
+        }
+        else
+        {
+            Compiled = MachineFixtures.Compile(graph, new CatalogueBlockShapeSource(Blocks), signature, compilation: options);
+            root = new MachineCompiledWorkflow(Compiled.Program, Compiled.Verdict, Compiled.WorkflowId, signature) { Definition = graph };
+        }
+
         World = new MachineWorld(
-            new MachineCompiledWorkflow(Compiled.Program, Compiled.Verdict, Compiled.WorkflowId, signature), blocks, clock, Begin(),
+            root, blocks, clock, Begin(),
             time => new WorkflowGraphExecutorOptions
             {
                 TimeProvider = time,
@@ -69,6 +82,8 @@ internal sealed class CoreWorld
     }
 
     public MachineWorld World { get; }
+
+    public MachineCompiledWorkflow Root => World.Compiled;
 
     public MachineProcess Process { get; }
 
@@ -117,9 +132,10 @@ internal sealed class CoreWorld
         WorkflowDefinition graph, CanvasSignature signature, RecordingLedger? state = null, IReadOnlyList<IWorkflowBlockFactory>? extraBlocks = null,
         Func<IServiceProvider>? services = null, CompilationOptions? compilation = null, IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null,
         CancellationToken cancellation = default, IReadOnlyCollection<string>? durableSleeps = null, FakeTimeProvider? clock = null,
-        long maxOutputBytes = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes) =>
-        new(graph, state ?? new RecordingLedger(), clock ?? new FakeTimeProvider(Start), true, true, false, maxOutputBytes, null, namespaces ?? [],
-            signature, extraBlocks, services, compilation, cancellation, durableSleeps);
+        long maxOutputBytes = WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, IReadOnlyList<MachineCompiledWorkflow>? callees = null, bool callsItself = false,
+        IHelperResolver? helpers = null) =>
+        new(graph, state ?? new RecordingLedger(), clock ?? new FakeTimeProvider(Start), true, true, false, maxOutputBytes, helpers, namespaces ?? [],
+            signature, extraBlocks, services, compilation, cancellation, durableSleeps, callees, callsItself);
 
     public MachineRunStart BeginWith(
         IReadOnlyDictionary<string, object?> parameters, Guid? triggerId = null, TriggerEnvelope? envelope = null, int? timeoutSeconds = null,

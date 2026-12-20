@@ -18,7 +18,65 @@ version number. Removing or renaming a public member is a major change.
   bindings, and its liveness. Refusals are `MachineLoweringException`s whose `Code` and `Node` (a path) name them:
   `machine-container-not-lowered` for a node with sub-canvases, `machine-subworkflow-not-linked` for a SubWorkflow node or
   a block that runs a workflow from a reference, `machine-read-of-unwritten-value`, `machine-value-not-fingerprintable` for
-  a configuration value with no JSON form, and `machine-liveness-not-modelled` for try, region and loop instructions.
+  a configuration value with no JSON form.
+- `MachineLowering` also lowers `IfElse`, `IfPresent`, `WhileLoop`, `ForLoop` and `IterateOver`, at any depth. A container node becomes an evaluation leaf that binds the node's inputs
+  (a condition or a bound is read from live values by the jump or loop instruction that follows), a region carrying the node's
+  error policy, retry and timeout (a retried region restarts its body, and its deadline is in the run image), the control
+  of its kind (`MachineJumpIf`, `MachineBranchEnter`/`MachineBranchExit`, `MachineLoopEnter`/`MachineLoopNext`) and its
+  bodies, whose nodes are addressed by `MachineNodePath` segments with the sub-canvas they sit in. Container outputs equal
+  the 1.x ones (`Iterations`, typed collected lists, `Results`). The run image's loop frame holds the index, the running value of a
+  ForLoop and the outputs collected so far, its region frame the start, deadline, retry attempt and backoff, and the image notes
+  the once-per-attempt log lines. A frame stack that does not fit the instruction pointer is refused (`machine_image_frame_mismatch`).
+  `NodeLogged` carries the `IterationIndex` of the
+  innermost loop the node sits in. Lowering refuses by name a node with sub-canvases that is not one of the five
+  (`machine-container-not-lowered`, naming the block type), a lowered type declared with other sub-canvases
+  (`machine-container-shape-unexpected`), a node id that starts with `$` (`machine-node-id-reserved`) and, at start, a container whose
+  factory is not the one of the standard blocks package (`machine_container_factory_not_standard`, a step refusal). `MachineBlockFacts` takes
+  `IsStandard` as a required parameter. A container that repeats an ancestor's id, or is nested more than ten deep, fails
+  its region when its body is entered, with the 1.x message. `MachineBlockPolicy` carries the host's container timeout ceiling and
+  node output cap. The rules of the five containers live in one place in `ReeveWorkflow.Core`, which the 1.x blocks call too.
+- `MachineLowering` also lowers `TryCatch`, at any depth and in both directions with the other containers: try, catch and finally parts
+  (`MachineTryEnter`/`MachineTryExit`), a handler table in the program, and in the run image the active handlers with the six
+  fields of the error Catch reads and how Catch ended, which are what Finally concludes from. Catch reads the same fields as on 1.x, and the node's outputs, aggregates and
+  rethrows equal the 1.x ones, with eight differences, each named in the harness: a Rethrow reaching a Try is caught by that
+  TryCatch's Catch and its Finally runs (1.x ends the run there); the timeout of a TryCatch node that fires during Try is the Try
+  error, and Catch and Finally run with it cleared (1.x runs them under the cancelled token); a run deadline or cancel inside Try ends
+  the run without Catch or Finally (1.x runs them and records the TryCatch node as failed); the timeout of the node that fires during
+  Catch or Finally fails the node with its timeout, which is retried (1.x gives an aggregate that is never retried); a container
+  around a Try fails with its own timeout and is retried (1.x gives a failure of the TryCatch node); the timeout of a node inside a
+  TryCatch nested in its Try is the Try error of the node (1.x lets the nested Try catch it); a block's own cancellation in Try is a
+  failure of the leaf under its policy (1.x lets it escape the policy); and a failure that escapes every policy and is not a Rethrow
+  (a definition or ownership failure) inside Catch or Finally ends the run at once, where 1.x still runs Finally. `machine-try-layout-malformed` and `machine_image_handler_mismatch`
+  refuse a program or image whose handlers do not hold together. The failure texts, limits and note of a node's error policy,
+  the walk's texts and the TryCatch verdict are shared with `ReeveWorkflow.Core` (internal), which the 1.x walk and block call too.
+- `MachineLinker` links a root workflow and every workflow it calls into one `MachineProgram`: each distinct callee is lowered once
+  at the version the run's manifest pins, a SubWorkflow node becomes an evaluation leaf, a region (the call node's own timeout,
+  retry and error policy, with the 30 second default of a leaf) and a `MachineCall`, and each callee ends in one `MachineReturn`
+  shared by every call site. `Call` checks the call chain as 1.x does (a callee already on the chain, the root excluded, or the
+  eleventh level, fails the call node with the 1.x text under its policy, the cycle first), writes the arguments as the callee's
+  parameters and pushes a `RunImageCallFrame`; `Return` maps the callee's outputs to the call node's (Materialised, passthrough,
+  output gate, size cap), discards the callee's values and pops the frame. The evaluation leaf of a call runs
+  `WorkflowStartArguments.Check` and the host's start-argument validator, as 1.x does when it admits the child. A callee leaf
+  sees the callee's workflow id and owner and no trigger; `NodeLogged.CallStackJson` names the call chain of a callee node, and
+  `NodeLogged.IterationIndex` is the innermost loop of the stack, which for a callee leaf outside a loop of its own is the caller's loop
+  (1.x gives null for both). `CallEntered` opens each call. A Rethrow raised in a callee reaches the Catch of a Try around the call.
+  `MachineLinkRequest` carries `MachineLinkStartChecks` (the block registry, the executor options and the start instant), and a start
+  request that carries a gate must carry them too (`machine-link-start-checks-missing` otherwise). At start the linker applies the
+  start refusals of the machine core to the linked program (a block that is not registered, a durable sleep, a call factory that is not
+  the standard one, a timeout or retry delay that cannot be applied), then asks `ILinkGate` once per distinct callee, last. The refusal
+  `subworkflow-callee-run-policy` (a callee that sets its own execution timeout or run retry) and the gate apply at start only, and a
+  resumed run asks neither. A callee whose declared outputs differ from the ports its call node was compiled against is refused
+  (`machine-link-callee-unavailable`); the error port and a passthrough input the callee does not return are the call node's own and are not checked. Differences from 1.x, each pinned in the tests (the lines of both sides, or for the link-time state the 1.x
+  line and the linker's own test): a callee's state is read at link time (`call-link-time-callee-state`: safe mode, a deleted or
+  unpublished callee and import warnings no longer stop a later call; the callee's mode and slot are not pinned by any test),
+  the host argument validator is not bounded by the call's timeout and runs once per call execution, not once per retry attempt
+  (`call-host-argument-validator`), the callee's two Debug lines are not written (`call-debug-lines`), a callee leaf sees the run's
+  execution id, so a block that counts by execution id and node keeps one count across calls (`call-execution-id`), and a callee block
+  type that is not registered refuses the start where 1.x fails the call when it runs (`call-block-not-found-at-start`); a call region
+  that times out around a Try of its callee is retried where 1.x fails the call (`container-around-a-try-fails-with-its-own-timeout`).
+  `MachineLinkException` carries the code of a refusal; every new public type is experimental. `MachineBlockFacts` takes
+  `IsStandardCall`. In `ReeveWorkflow.Core` the call answer reading and the call chain rule are shared with `SubWorkflowBlock`,
+  with no change in behaviour; `Decide` and `Apply` keep their signatures and stay pure functions. A leaf runner reads the type vocabulary of a call's arguments from the `CompilationOptions` it is built with (as 1.x reads `compiler.Options.Vocabulary`) and refuses a program that calls another workflow when it was built without them, before the run starts, with `machine_call_vocabulary_missing`.
 - `RunImage` in `ReeveWorkflow.Machine` (experimental, `RWMACHINE001`), the whole state of a run between two instructions
   as plain JSON tagged `reeve.run-image/1`: identity (execution, workflow, root version and user) and program fingerprint, parameters and trigger envelope, clock,
   instruction pointer with loop and region frames and Try handlers, live values, skipped nodes, the pending start or wait
@@ -105,13 +163,70 @@ version number. Removing or renaming a public member is a major change.
   cancelled and the 1.x walk is cancelled by it; the scenario factory creates a fresh source on every `Create()`. The differential also compares, for every attempt,
   the message of the run ending (`MachineDifferenceFacet.Message`): 1.x's journal message, or none, against the `RunFinished` message, or none. `RecordingLedger.Calls` and
   `Effects` are the methods `CallLog()` and `EffectCounts()`, because each copies a collection.
-- A leaf whose block type the host lists in `DurableSleepBlockTypeIds` is refused at `MachineCore.Start` with `machine_durable_sleep_not_lowered`
-  (`MachineBlockFacts.IsDurableSleep`, read from the same executor option the 1.x walk reads), until durable sleeps are lowered to waits. The refusal holds
-  on a host that has no sleep runner too, where 1.x would run the listed block inline.
+- `MachineLeafMode` and `MachineWorld.LeafMode` (`WithLeafMode`, or the constructor argument; an undefined value is refused with an
+  `ArgumentOutOfRangeException`), experimental (`RWMACHINE001`): a world runs its leaves `Pumped` (the default) or `Awaited`. The world chooses the mode, and the
+  harness never falls back from one to the other. `Pumped` runs every leaf and the whole 1.x walk on the harness's thread and moves the clock to the next due timer
+  whenever the run waits; a hop off the thread that the pump can see is refused with `machine_driver_left_the_pump`, a wait with no timer due with
+  `machine_driver_leaf_stuck` or `machine_driver_one_x_stuck`, and a hop it cannot see gives an undefined result, possibly a spurious timeout. It is the mode for
+  blocks that complete synchronously, wait on the world's `TimeProvider` or on their own token, and for any program that exercises a node or run timeout.
+  `Awaited` is for blocks that do real asynchronous work (`Task.Run`, `Task.Yield`, a socket, a database, a pooled plugin block): the driver starts each leaf on
+  the calling thread with no synchronization context and awaits it normally, and the 1.x walk is awaited the same way. The fake clock never moves while a leaf or
+  the 1.x walk runs a block. It moves only between steps: on the machine the driver sets it to the wake time of a wait; on 1.x the harness sets it to the due time
+  of the earliest live timer the 1.x executor itself created for a delay (Polly's retry delay), which it tells apart because the executor reads the world's clock
+  through a view of its own, as the leaf runner does. Awaited mode never fires a timeout. The runner's node-timeout timer and the executor's node and run timeout
+  timers exist and stay silent; a wait that reaches the run's deadline (any wait on the machine, any delay on 1.x whose due time is at or after a live timeout
+  timer) is refused with `machine_driver_awaited_timeout_needed`.
+  Nothing that runs in a leaf (the whole leaf run on the machine, including binding, helper reads, block factories and the sandbox; the whole walk on 1.x) may
+  create a timer of the world's clock with a due time, or give an existing one a due time, other than the runner's node-timeout timer and the executor's retry
+  delays, timeouts and run deadline. A timer created through the runner's view that is not a cancellation timer is refused as well, because the runner's only
+  timer is one. The executor's view cannot be checked that way, because the executor's own timers are of both kinds; so the options factory may use the
+  `TimeProvider` it receives only as the options' `TimeProvider`, never for a resolver's own waits. The first such timer is recorded when it is created and the
+  leaf is refused with `machine_driver_awaited_leaf_waits_on_the_clock`, naming that leaf (on 1.x the walk), even if the timer was disposed and the leaf
+  completed; a guard on the world's clock around fast I/O is therefore refused too. The driver accepts a leaf only when the leaf has completed and no operation on
+  a world timer is still in progress on any thread, so a timer the leaf's own awaited work creates is always seen before the leaf is accepted, and the verdict
+  does not depend on thread timing. Work a leaf leaves running without awaiting it, and the world's factories (blocks, helpers, options, services) that the
+  driver calls while it boots a process between steps, are different: their timer is refused by when it is created. Created while a leaf runs, it is refused as
+  that leaf's (`machine_driver_awaited_leaf_waits_on_the_clock`); created after the driver accepted a leaf and before it closed the leaf's window, or while no
+  leaf runs (on the machine between leaves, on 1.x between attempts and after the walk, in the cut-anywhere harness between the cut and a later resume), with
+  `machine_driver_awaited_timer_outside_a_leaf`, checked at every decision, before the driver or the 1.x runner returns, and before every clock move between runs;
+  still live when the clock is about to move past its due time, with `machine_driver_awaited_advance_fires_a_timer`. That last check runs before every clock move
+  in awaited mode: a wait on the machine, a delay and the run-attempt backoff on 1.x, and the later resume of the cut-anywhere harness. A timer created after the
+  run or the 1.x attempts ended is not seen.
+  The world's `Cancellation` is for a block to cancel. Cancelling it from outside a block while an awaited 1.x walk runs is outside the `MachineWorld` contract,
+  and its outcome depends on timing. The one case the harness names is a delay of the 1.x walk cancelled after the harness chose to move the clock to it and
+  before the clock got there: it is refused with `machine_driver_awaited_wait_cancelled`, because the clock would have moved past the instant the walk went on
+  from. A block that cancels the world in the attempt that follows a retry delay is not refused.
+  Under awaited mode a host service's timestamps are frozen by default: host services that leaves use must take a pinned `FakeTimeProvider` that is not the
+  world's, handed in through the world's services factory, for their own guards and timeouts (not `TimeProvider.System`, which would put wall-clock values into
+  outputs), and a `now` read from it stays where it was pinned. A host service that needs both timestamps that follow the world's clock and guards of its own
+  takes two providers, for example `MachineWorld.Time` registered as the plain `TimeProvider` service for the timestamps and the pinned one as a keyed service
+  (`AddKeyedSingleton<TimeProvider>("guards", pinned)`, resolved with `[FromKeyedServices("guards")]`) for the guards. The 1.x walk applies Polly's jittered retry
+  delay and the machine the un-jittered one, so under awaited mode a program whose jitter changes whether a wait reaches a deadline is refused with
+  `machine_driver_awaited_timeout_needed` on one side only; run such a program pumped. The options factory of a world in awaited mode must build options that
+  read the `TimeProvider` it is given; one that caches its first result is refused with an `ArgumentException`. A leaf that moves the world's clock itself is
+  refused with `machine_driver_awaited_clock_moved`, and a program with a block whose factory says `CanSuspend` is refused before anything runs with
+  `machine_driver_awaited_block_can_suspend`. Not detected: a leaf that waits for its node timeout on its own token creates no timer and hangs until the test's
+  hang guard, a resolver that waits on the executor's view, and a block that reads a clock other than `MachineWorld.Time`.
 - The machine's leaf cancellation rule is one rule: every `OperationCanceledException` or `TaskCanceledException` raised anywhere inside one leaf's run while the
   caller has not cancelled (the block body, the helper read, a host namespace lookup or the sandbox while the leaf's scope is built) is a retryable failure under the node's error policy, and
   the caller cancelling still ends the run cancelled. The helper read keeps the 1.x refusal shape and the inputs bound so far. 1.x lets such a cancellation escape the node's error policy and end the run cancelled, and
   retries only a `TaskCanceledException` a block throws, besides `TimeoutRejectedException` and `HttpRequestException`; the machine retries all of them.
+- Waits in the machine core, and the additive leaf wait contract in `ReeveWorkflow.Abstractions` (`RWMACHINE001`). A block whose plugin implements
+  `IWorkflowLeafWaits` answers `ExecuteOrWaitAsync` with `WorkflowLeafDone` or `WorkflowLeafWaits(WorkflowWait)`: `WorkflowWaitTrigger` (keys, with a `WorkflowWaitCheck`
+  it is a predicate wait), `WorkflowWaitUntil` (the 1.x Sleep kind, time and duration) or `WorkflowWaitRecheck` (interval, check, keys), each with the block's own
+  data as canonical JSON text and, on a trigger and a recheck, a timeout. The 1.x `ExecuteAsync`, `WorkflowSuspendException`, the suspension rows, the waker and the resumer are
+  untouched. The run image holds the wait (`RunImageWaiting`: node, spec, start, next check, the masked inputs the step will record); the step core answers `ResumeLeaf` when a time, a
+  timeout or a recheck is due, `MachineLeafRunner.ResumeAsync` (which refuses a time, a timeout or a recheck that is not due yet, `machine_wait_not_due`) and `DeliverAsync` build the wake's outputs through the block's `IWorkflowResumedOutputs` (or the 1.x fallback
+  outputs), evaluate a template or predicate check as the waker does, and answer `Woken`, `WaitTimedOut`, `WaitRechecked` or `LeafFailed`; nothing but the caller's token bounds that call, as 1.x builds a wake's outputs before the resumed segment arms any timeout, and a wake, a recheck and a failure carry the instant the call began (`AskedAt`; `WaitTimedOut` has none), at which the core judges the wait's own timeout and whether a recheck or a time was due, while a failure also says what it answers (`Answers`), as the 1.x waker decides between a wake and a timeout from the time it read before it built the outputs; a failure that answers a wait without it, an instant before the wait began or after the core applies the answer, or one on a leaf that does not wait, is refused with `machine_wake_asked_outside_the_wait`; a recheck is asked again an interval after the last check began, or at once when that has passed, as 1.x starts each pass a poll interval after the last pass began; a timeout completes the node with the outputs of a timed-out wait, as in 1.x. A durable sleep
+  (a block in `DurableSleepBlockTypeIds`) is lowered to a wait with its 1.x outputs computed when it parks; its body is never run, the run's, a container's and a call's deadlines stay live while it sleeps,
+  and `machine_durable_sleep_not_lowered` and `machine_wait_in_region` are gone. A wait is allowed inside containers, a Try and a called workflow. While a contract block waits no deadline is enforced, and
+  at the wake the run deadline and every open region's deadline start again at the instant the core applies the wake's answer, after the call that built it (`wait-deadlines-restart-at-the-wake`: equal to 1.x for the run, containers and Try; a call gets its window again where 1.x leaves none after a park). A
+  run retry after a wake restarts from that wake with a fresh attempt budget (`RunImageRestartPoint`, kept only for a run with a run retry; attempts are numbered run-wide, `segment-attempts-numbered-run-wide`). A wake that faults is built once, as in 1.x: the restart point carries the fault (`RunImageRestartFault`), and every attempt of the resumed segment applies that fault again under the node's error policy, without running the block and without parking it again; every attempt records the node's step with the inputs the park observed and logs again, as 1.x does (the warning that a retry count is not used included, which 1.x also logs again after each wake), and a replay never starts the segment's attempt budget again. Nothing of a run's next attempt happens before its retry backoff is over: the run waits for it (`RunImageRestarting`, which holds the failure of the attempt before and the time the next one may begin at; `Decide` answers a `Wait` of kind `Attempt` and then `RunRestarted`, refused before it is due with `machine_attempt_not_due`), no deadline is enforced while it waits, and the attempt's `RunStarted`, its run deadline, the windows of the regions it restores, the replay and the settle all start when it begins, however late that is, as 1.x starts the next attempt's timeout after its delay. A cancel during that backoff ends a run that never parked as its failed attempt ended, with that attempt's count and no further event, as 1.x returns the failed attempt's ending when the caller cancels its backoff; after a wake it ends the resumed segment cancelled in the next attempt, with no run deadline armed for it, as 1.x does. A run that parked restarts from its last wake whatever fails after it. A restart fault that is not on a leaf whose block waits by contract, or whose flags are not those a faulted wake writes, is refused with `machine_restart_fault_invalid`. A failure that answers a wait's timeout, and `ResumeAsync` with `MachineDue.TimedOut`, are refused on a wait without a timeout and before the timeout is due (`machine_wait_not_due`).
+  A block that throws the 1.x suspend exception without the contract is still refused (`machine_block_suspends`). The reference driver holds waits and `MachineDelivery`s in memory,
+  applies `Cancel` instead of a failure a leaf answers after the caller cancelled while it ran when that failure would end or restart the run, as 1.x lets the caller's cancel decide the ending over what the walk threw, and applies a failure the node's policy or a container's own policy takes as it is, so the run completes when no leaf follows and ends cancelled before the next leaf, as the 1.x walk goes on until it observes the cancel (a failure a Try's handler takes ends the run cancelled before the first Catch leaf, under `try-swallows-run-cancellation`), and refuses a wait nothing wakes (`machine_driver_wait_never_ends` and `machine_driver_wait_not_woken`). Named differences from 1.x: `durable-sleep-body-is-never-run`,
+  `unreadable-resume-value-fails-the-run`, a wait with no timeout on `Until`, `cancel-while-waiting-leaves-no-step`, the park payload cap left to the driver, `suspend-config-invalid` for a trigger wait with no key
+  and a timeout that is not positive, `timeout-ignores-the-delivery-that-arrives-with-it`, `sleep-outputs-checked-at-the-park`, `contract-until-records-the-node-once` (for a contract `Until`, 1.x records the woken node a second time, an extra step `{"DurationMs":null}` and the log "completed with 3 outputs after its parked sleep"; the machine records it once), `cancelled-resume-read-fails-the-node` (a cancellation that is not the run's own, raised while a wake's outputs are built, by the block's `ResumedOutputs` or the helper read made for it, fails the node under its policy with `block-failed`; 1.x leaves the row taken and the run stranded), `callee-replay-records-the-callee-step` (when a wake inside a called workflow faults and the run retries, the machine records the callee leaf's Failed step and its error log again on every later attempt, at node path `call/w@callee`; 1.x records them once, in the child run's resumed segment, and repeats only the caller's failed call step) and `failure-after-caller-cancel-records-no-step` (when the caller cancels while a leaf runs and the block then throws an error that is not a cancellation and that no policy on the way takes, so it would end or restart the run, both end the run cancelled with the same attempt count; 1.x first records a Failed step and an error log for the leaf and the containers the failure escapes, the machine records none of them). Pure refactors in `ReeveWorkflow.Core` share the wait outcome JSON, the resumed-output fill and mapping
+  and the sleep duration read.
 
 ## [1.5.0] - 2026-12-17
 

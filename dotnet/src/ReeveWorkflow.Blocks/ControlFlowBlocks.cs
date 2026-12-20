@@ -1,4 +1,5 @@
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Execution;
 
 namespace ReeveWorkflow.Blocks;
 
@@ -12,10 +13,7 @@ public sealed class IfElseBlock : IWorkflowBlockPlugin
         if (context.SubCanvasExecutor is null)
             throw new InvalidOperationException("IfElse block requires a SubCanvasExecutor.");
 
-        if (!inputs.TryGetValue("Condition", out var condObj) || condObj is not bool condition)
-            throw new ArgumentException("Input 'Condition' is required and must be a boolean.");
-
-        var branchName = condition ? "Then" : "Else";
+        var branchName = ContainerRules.IfElseBranch(inputs);
         return await context.SubCanvasExecutor.ExecuteAsync(branchName, inputs, cancellationToken).ConfigureAwait(false);
     }
 }
@@ -65,25 +63,19 @@ public sealed class WhileLoopBlock : IWorkflowBlockPlugin
         if (context.SubCanvasExecutor is null)
             throw new InvalidOperationException("WhileLoop block requires a SubCanvasExecutor.");
 
-        var maxIterations = BlockInputCoercion.Int(inputs, "MaxIterations") ?? 100;
-        if (maxIterations <= 0)
-            throw new ArgumentException("'MaxIterations' must be greater than 0.");
+        var maxIterations = ContainerRules.WhileMaxIterations(inputs);
 
         var iteration = 0;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (iteration >= maxIterations)
-                throw new InvalidOperationException(
-                    $"WhileLoop exceeded the maximum iteration limit of {maxIterations}.");
+                throw ContainerRules.WhileExceeded(maxIterations);
 
             var outputs = await context.SubCanvasExecutor.ExecuteAsync("Body", inputs, cancellationToken).ConfigureAwait(false);
             iteration++;
 
-            if (!outputs.TryGetValue("Continue", out var continueObj)) break;
-            if (continueObj is not bool continueLoop)
-                throw new ArgumentException("Output 'Continue' cannot be read as Boolean.");
-            if (!continueLoop) break;
+            if (!ContainerRules.WhileContinues(outputs)) break;
         }
 
         return new Dictionary<string, object?> { ["Iterations"] = iteration };
@@ -134,30 +126,18 @@ public sealed class ForLoopBlock : IWorkflowBlockPlugin
         if (context.SubCanvasExecutor is null)
             throw new InvalidOperationException("ForLoop block requires a SubCanvasExecutor.");
 
-        var from = ResolveDouble(inputs, "From") ?? 0;
-        var to = ResolveDouble(inputs, "To") ?? throw new ArgumentException("'To' is required.");
-        var step = ResolveDouble(inputs, "Step") ?? 1;
-
-        if (step == 0)
-            throw new ArgumentException("'Step' must not be zero.");
-
-        var maxIterations = ResolveInt(inputs, "MaxIterations", DefaultMaxIterations);
-        if (maxIterations <= 0)
-            throw new ArgumentException("'MaxIterations' must be greater than 0.");
-
-        var collected = context.DeclaredOutputs.Distinct(StringComparer.Ordinal)
-            .ToDictionary(name => name, _ => new List<object?>(), StringComparer.Ordinal);
-        foreach (var name in collected.Keys)
-            BlockValues.Writes(context, name);
+        var plan = ContainerRules.ForPlan(inputs, context.DeclaredOutputs, context.Types);
+        var (from, maxIterations) = (plan.From, plan.MaxIterations);
+        var step = plan.Step;
+        var collected = plan.Collected.ToDictionary(name => name, _ => new List<object?>(), StringComparer.Ordinal);
         var index = 0;
         var current = from;
 
-        while ((step > 0 && current < to) || (step < 0 && current > to))
+        while (plan.Holds(current))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (index >= maxIterations)
-                throw new InvalidOperationException(
-                    $"ForLoop exceeded the maximum iteration limit of {maxIterations}.");
+                throw ContainerRules.ForExceeded(maxIterations);
 
             var iterInputs = new Dictionary<string, object?>(inputs)
             {
@@ -176,21 +156,13 @@ public sealed class ForLoopBlock : IWorkflowBlockPlugin
         var written = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Iterations"] = index };
         foreach (var (name, values) in collected)
         {
-            written[name] = BlockValues.Collection(context, name, values);
+            written[name] = ContainerRules.Collection(context.Types, name, values);
         }
 
         return written;
     }
 
-    internal const int DefaultMaxIterations = 10_000;
-
-    private static long ResolveInt(IReadOnlyDictionary<string, object?> inputs, string key, long defaultValue)
-        => BlockInputCoercion.Int(inputs, key) ?? defaultValue;
-
-    private static double? ResolveDouble(IReadOnlyDictionary<string, object?> inputs, string key)
-    {
-        return BlockInputCoercion.Number(inputs, key);
-    }
+    internal const int DefaultMaxIterations = (int)ContainerRules.ForDefaultMaxIterations;
 }
 
 public sealed class ForLoopBlockFactory : IWorkflowBlockFactory
@@ -255,13 +227,10 @@ public sealed class IterateOverBlock : IWorkflowBlockPlugin
         if (context.SubCanvasExecutor is null)
             throw new InvalidOperationException("IterateOver block requires a SubCanvasExecutor.");
 
-        var collection = BlockValues.ReadCollection(inputs, "Collection");
-
-        var maxItems = BlockInputCoercion.Int(inputs, "MaxItems") ?? DefaultMaxItems;
-        if (maxItems <= 0)
-            throw new ArgumentException("'MaxItems' must be greater than 0.");
-
-        var writesResults = BlockValues.Writes(context, "Results", "$R");
+        var plan = ContainerRules.IteratePlan(inputs, context.Types);
+        var collection = plan.Items;
+        var maxItems = plan.MaxItems;
+        var writesResults = plan.WritesResults;
         var results = new List<object?>();
         var index = 0;
 
@@ -269,8 +238,7 @@ public sealed class IterateOverBlock : IWorkflowBlockPlugin
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (index >= maxItems)
-                throw new InvalidOperationException(
-                    $"IterateOver exceeded the maximum item limit of {maxItems}.");
+                throw ContainerRules.IterateExceeded(maxItems);
 
             var iterInputs = new Dictionary<string, object?>(inputs)
             {
@@ -288,11 +256,11 @@ public sealed class IterateOverBlock : IWorkflowBlockPlugin
 
         var written = new Dictionary<string, object?>();
         if (writesResults)
-            written["Results"] = BlockValues.Collection(context, "Results", results);
+            written["Results"] = ContainerRules.Collection(context.Types, "Results", results);
         return written;
     }
 
-    internal const int DefaultMaxItems = 10_000;
+    internal const int DefaultMaxItems = (int)ContainerRules.IterateDefaultMaxItems;
 }
 
 public sealed class IterateOverBlockFactory : IWorkflowBlockFactory
