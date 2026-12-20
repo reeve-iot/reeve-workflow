@@ -106,12 +106,9 @@ public sealed class MachineCallImageTests
     {
         var ledger = new RecordingLedger();
         var callee = CalleeOf(A, Callee());
-        var world = CoreWorld.Custom(Root(Call("call", A)), Sig, ledger, [new SourceBlock(), new CountBlock(ledger), new DerivedCallWithSecretInput()], callees: [callee]);
+        var link = () => CoreWorld.Custom(Root(Call("call", A)), Sig, ledger, [new SourceBlock(), new CountBlock(ledger), new DerivedCallWithSecretInput()], callees: [callee]);
 
-        var refused = Record.Exception(() => MachineCore.Start(world.Linked, world.Policy, world.Begin(), CoreWorld.Start));
-
-        world.Policy.Blocks["SubWorkflow"].IsStandardCall.Should().BeTrue();
-        refused.Should().BeOfType<MachineStepException>().Which.Code.Should().Be(MachineRules.SecretInputNotMaskable);
+        link.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.SecretInputNotMaskable);
     }
 
     private static RunImage Minimal(params RunImageFrame[] frames) => RunImageFixtures.ImageOf(MachineFixtures.FixedProgram()) with { Frames = frames };

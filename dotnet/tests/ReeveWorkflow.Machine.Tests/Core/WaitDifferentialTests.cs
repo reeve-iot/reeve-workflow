@@ -367,7 +367,7 @@ public sealed class WaitDifferentialTests
             [
                 """a|script|Succeeded||-|{"In":"n"}|{"Extra":"x","Out":"a(n)"}""",
                 """w|wait|Succeeded||-|{"In":"a(n)"}|<woken>""",
-                """call|SubWorkflow|Succeeded||-|{"Name":"w(satisfied)"}|{"Result":"c#1"}""",
+                """call|SubWorkflow|Succeeded||-|{"Name":"w(satisfied)","WorkflowId":"aaaaaaaa-0000-0000-0000-00000000000a"}|{"Result":"c#1"}""",
             ], $"{ParkedRunRefused}: the 1.x lines of the resumed root run");
         WaitDifferential.OneXLines(runs, childRun.Id).Steps.Should().Equal(
             [
