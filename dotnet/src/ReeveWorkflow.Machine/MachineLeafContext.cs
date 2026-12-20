@@ -24,6 +24,6 @@ internal static class MachineLeafContext
 
         return WorkflowBlockContexts.Create(
             scope.Image.ExecutionId, scope.Leaf.Canvas.Callee?.OwnerId ?? scope.Image.UserId, scope.Host.BlockLogger, scope.Services, scope.Sandbox,
-            subCanvasExecutor: null, node, scope.Expressions.For(node, helperValues, scope.Previous), secrets);
+            subCanvasExecutor: null, node, scope.Expressions.For(node, helperValues, scope.Previous), secrets, [.. scope.Image.StartChain]);
     }
 }

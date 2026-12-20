@@ -22,6 +22,7 @@ public readonly record struct MachineNodeSegment(string NodeId, string? Branch) 
 /// of the call site that called it when it is named in an event. Two paths with the same segments are equal, and paths order ordinally segment by segment, so a
 /// sort over them is the same in every process.</summary>
 [Experimental("RWMACHINE001")]
+[System.Text.Json.Serialization.JsonConverter(typeof(MachineNodePathConverter))]
 public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<MachineNodePath>
 {
     private readonly MachineNodeSegment[] segments;

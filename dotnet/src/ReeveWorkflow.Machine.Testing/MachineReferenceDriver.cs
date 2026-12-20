@@ -167,7 +167,7 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
             this.options = options;
             this.coreFactory = coreFactory;
             core = coreFactory();
-            process = world.Boot();
+            process = image is null ? world.BootForStart() : world.BootForResume();
             bootAt = world.Clock.GetUtcNow();
             Image = image!;
             stepIndex = firstIndex;
@@ -182,7 +182,7 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
         public MachineProcess Process => process;
 
         public void Start(MachineRunStart start) =>
-            Persist(null, core.Start(process.Program, process.Policy, start, world.Clock.GetUtcNow()));
+            Persist(null, core.Start(process.Linked!, process.Policy, start, world.Clock.GetUtcNow()));
 
         public async Task<MachineDriveResult?> ContinueAsync(int? stopAfterStep, CancellationToken cancellationToken)
         {
@@ -280,7 +280,7 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
             Image = step.Image;
             if (!options.RebootEveryStep)
                 return;
-            process = world.Boot();
+            process = world.BootForResume();
             bootAt = world.Clock.GetUtcNow();
             consumed.Clear();
             core = coreFactory();

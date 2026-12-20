@@ -23,7 +23,7 @@ internal static class MachineHistory
         [.. events.OfType<NodeFinished>().Where(step => step.Attempt == attempt).Select(step => new HistoryLine(
             step.Node.NodeId,
             $"{step.Node.NodeId}|{step.BlockTypeId}|{step.Status}|{step.Error?.Message}|{NormalisedError(step.Error?.ErrorJson)}"
-            + $"|{Payload(step.Inputs, maxPayloadValueBytes)}|{Outputs(Payload(step.Outputs?.ToDictionary(entry => entry.Key, entry => (object?)entry.Value), maxPayloadValueBytes))}"))];
+            + $"|{Inputs(step.Inputs)}|{Outputs(Payload(step.Outputs?.ToDictionary(entry => entry.Key, entry => (object?)entry.Value), maxPayloadValueBytes))}"))];
 
     internal static IReadOnlyList<HistoryLine> StepLines(MachineOneXAttempt attempt) =>
         [.. attempt.Steps.Select(step => new HistoryLine(
@@ -39,6 +39,9 @@ internal static class MachineHistory
 
     private static string Payload(IReadOnlyDictionary<string, object?>? values, int maxPayloadValueBytes) =>
         values is null ? "-" : NormalisedJson(PayloadSanitizer.SerializeAndSanitize(values, maxPayloadValueBytes));
+
+    private static string Inputs(IReadOnlyDictionary<string, JsonElement>? values) =>
+        values is null ? "-" : NormalisedJson(JsonSerializer.Serialize(values));
 
     private static string Outputs(string json)
     {

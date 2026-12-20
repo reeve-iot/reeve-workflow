@@ -28,13 +28,14 @@ public static class RunImageSerializer
         AllowDuplicateProperties = false,
     };
 
-    private static readonly RunImageJsonContext Context = new(Options);
+    internal static RunImageJsonContext Context { get; } = new(Options);
 
     /// <summary>Writes <paramref name="image"/> with its format tag first. Members with no order of their own (the parameters, the
     /// live values, the skipped nodes, the leaf states and every dictionary) are written in ordinal order.</summary>
     /// <exception cref="RunImageException">The image is not in this format (<see cref="RunImageRules.FormatUnknown"/>).</exception>
     /// <exception cref="RunImageException">The image names a live value, a skipped node, a leaf state or a pinned version twice
     /// (<see cref="RunImageRules.EntryRepeated"/>), holds a null entry or a malformed node path.</exception>
+    /// <exception cref="RunImageException">The trigger envelope does not read (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
     public static SerializedRunImage Serialize(RunImage image)
     {
         ArgumentNullException.ThrowIfNull(image);
@@ -48,6 +49,7 @@ public static class RunImageSerializer
     /// <summary>Reads an image from UTF-8 JSON.</summary>
     /// <exception cref="RunImageException">The bytes are not JSON, the format tag is missing or unknown, or the image does not read
     /// (<see cref="RunImageRules.FormatUnknown"/>), or it names an entry twice (<see cref="RunImageRules.EntryRepeated"/>).</exception>
+    /// <exception cref="RunImageException">The trigger envelope does not read (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
     public static RunImage Deserialize(ReadOnlySpan<byte> utf8Json)
     {
         JsonDocument document;
@@ -99,13 +101,16 @@ public static class RunImageSerializer
 
     private static void Validate(RunImage image)
     {
-        if (image.Parameters is null || image.Pending is null || image.Clock is null)
+        if (image.Parameters is null || image.Pending is null || image.Clock is null || image.StartChain is null)
             Malformed("a member that must be present is null");
         if (image.Trigger is { } trigger && (trigger.Terms is null || trigger.Envelope.ValueKind != JsonValueKind.Object))
             Malformed("the trigger holds no envelope object or no terms");
+        RunImageValues.TriggerIdOf(image);
         Entries(image.PinnedVersions, "pinned version");
         Entries(image.LeafStates, "leaf state");
-        Entries(image.Noted, "noted line");
+        Entries(image.Noted, "note");
+        if (image.Noted.Any(note => note.NodeId is null || note.BlockTypeId is null))
+            Malformed("a note holds no node id or no block type id");
         if (image.Clock.SegmentFirstAttempt < 1 || image.Clock.SegmentFirstAttempt > image.Clock.Attempt)
             Malformed("the segment's first attempt is outside the run's attempts");
         var held = new List<Held> { new(image.Frames, image.Handlers, image.LiveValues, image.Skipped, string.Empty) };
@@ -116,10 +121,8 @@ public static class RunImageSerializer
             held.Add(new(restart.Frames, restart.Handlers, restart.LiveValues, restart.Skipped, "restart "));
             if (restart.Fault is { } fault)
             {
-                if (fault.Error is null || string.IsNullOrWhiteSpace(fault.Error.Code) || fault.Error.Message is null || string.IsNullOrWhiteSpace(fault.Error.ExceptionType))
-                    Malformed("a restart point's fault holds no error or an error without its code, message or exception type");
-                if (!RunImageWaitRules.IsReplayedFault(fault.Error!))
-                    Malformed("a restart point's fault is retried by the node or escapes its error policy, which a wake's fault never does");
+                if (string.IsNullOrWhiteSpace(fault.Code) || fault.Message is null || string.IsNullOrWhiteSpace(fault.ExceptionType))
+                    Malformed("a restart point's fault holds no code, message or exception type");
                 if (RunImageWaitRules.ObjectJson(fault.ObservedJson, "the restart fault's observed inputs") is { } observed)
                     Malformed(observed);
             }
@@ -169,7 +172,7 @@ public static class RunImageSerializer
 
         Unique(image.PinnedVersions, version => version, "pinned version");
         Unique(image.LeafStates, state => state.Node.ToMachine(), "leaf state");
-        Unique(image.Noted, line => line, "noted line");
+        Unique(image.Noted, note => note, "note");
         foreach (var list in held)
         {
             Unique(list.LiveValues, value => value.Key, $"{list.Prefix}live value");
@@ -216,7 +219,9 @@ public static class RunImageSerializer
         Restart = image.Restart is { } restart
             ? restart with { Frames = [.. restart.Frames.Select(NormalisedFrame)], LiveValues = [.. restart.LiveValues.OrderBy(value => value.Key)], Skipped = [.. restart.Skipped.OrderBy(node => node.ToMachine())] }
             : null,
-        Noted = [.. image.Noted.Order(StringComparer.Ordinal)],
+        Noted = [.. image.Noted
+            .OrderBy(note => note.Callee?.ToString("N") ?? string.Empty, StringComparer.Ordinal).ThenBy(note => note.NodeId, StringComparer.Ordinal)
+            .ThenBy(note => note.Rule).ThenBy(note => note.BlockTypeId, StringComparer.Ordinal).ThenBy(note => note.Count)],
     };
 
     private static RunImageFrame NormalisedFrame(RunImageFrame frame) => frame is RunImageLoopFrame loop

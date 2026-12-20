@@ -18,12 +18,13 @@ public static class MachineCore
     /// node's timeout or retry delay cannot be applied (<see cref="MachineRules.ResilienceNotApplicable"/>).</exception>
     /// <exception cref="MachineStepException">A container's factory is not the one of the standard blocks (<see cref="MachineRules.ContainerFactoryNotStandard"/>).</exception>
     /// <exception cref="RunImageException">A parameter or the trigger has no canonical form.</exception>
-    public static MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
+    public static MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
     {
-        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(linked);
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(start);
-        return MachineTransition.Start(program, policy, start, now);
+        ArgumentNullException.ThrowIfNull(start.StartChain);
+        return MachineTransition.Start(linked.Program, policy, start, now);
     }
 
     /// <summary>What the driver does next with <paramref name="image"/> at <paramref name="now"/>.</summary>
@@ -43,7 +44,7 @@ public static class MachineCore
         MachineTransition.CheckFrames(program, policy, image);
         if (image.Pending is RunImageRestarting { NotBefore: var begins })
         {
-            return now < begins ? new Wait(new RunImageWaitUntil(begins, 0), MachineWaitKind.Attempt, begins) : new Advance(new RunRestarted());
+            return now < begins ? new Wait(null, MachineWaitKind.Attempt, begins) : new Advance(new RunRestarted());
         }
 
         var parked = RunImageWaitRules.IsParked(image.Pending);
@@ -60,7 +61,7 @@ public static class MachineCore
             if (image.Frames.Count > 0 && image.Frames[^1] is RunImageRegionFrame { NotBefore: { } backoff } top && top.Node.ToMachine() == enter.Node)
             {
                 return now < backoff
-                    ? new Wait(new RunImageWaitUntil(backoff, 0), MachineWaitKind.Backoff, Earliest(backoff, Deadlines(image)))
+                    ? new Wait(null, MachineWaitKind.Backoff, Earliest(backoff, Deadlines(image)))
                     : new Advance(new RegionRestarted(enter.Node));
             }
 
@@ -86,11 +87,11 @@ public static class MachineCore
                 ? Invoke(image, leaf, resilience, state, now, recovery: true)
                 : new Advance(new LeafFailed(new MachineLeafError(
                     WorkflowRunRecoverySweep.NotIdempotentReason, null, $"{WorkflowRunRecoverySweep.NotIdempotentReason}: {leaf.Node.NodeId}",
-                    "NotIdempotentRecovery", null, false, true, false)));
+                    "NotIdempotentRecovery", null, false, true, false), null));
         }
 
         if (state?.NotBefore is { } notBefore && now < notBefore)
-            return new Wait(new RunImageWaitUntil(notBefore, 0), MachineWaitKind.Backoff, Earliest(notBefore, Deadlines(image)));
+            return new Wait(null, MachineWaitKind.Backoff, Earliest(notBefore, Deadlines(image)));
         return Invoke(image, leaf, resilience, state, now, recovery: false);
     }
 
@@ -159,12 +160,12 @@ public static class MachineCore
 
     private static MachineOutcome OutcomeOf(MachineProgram program, RunImage image, RunImageEnding ending) => ending.Kind switch
     {
-        RunImageEndingKind.Completed => new Completed(MachineTransition.BuildOutputs(program, image, (MachineEnd)program.Instructions[image.Ip])),
+        RunImageEndingKind.Completed => new MachineOutcome.Completed(MachineTransition.BuildOutputs(program, image, (MachineEnd)program.Instructions[image.Ip])),
         RunImageEndingKind.Failed => ending.Failure is { } failure
-            ? new Failed(new MachineFailure(failure.Code, failure.Category, failure.Message, failure.NodeId, failure.BlockTypeId, failure.ExceptionType))
+            ? new MachineOutcome.Failed(new MachineFailure(failure.Code, failure.Category, failure.Message, failure.NodeId, failure.BlockTypeId, failure.ExceptionType))
             : throw new RunImageException(RunImageRules.FormatUnknown, "The run image says the run failed and names no failure. Discard the image."),
-        RunImageEndingKind.TimedOut => new TimedOut(image.Run.TimeoutSeconds),
-        _ => new Cancelled(),
+        RunImageEndingKind.TimedOut => new MachineOutcome.TimedOut(image.Run.TimeoutSeconds),
+        _ => new MachineOutcome.Cancelled(),
     };
 
     private static MachineStepException NotSettled(MachineNodePath? node) => new(MachineRules.ImageNotSettled,

@@ -35,7 +35,7 @@ internal sealed class CountBlock(RecordingLedger ledger, bool idempotent = true)
         var call = ledger.Record(node, context.ExecutionId, inputs, cancellationToken);
         if (ledger.Behaviours.TryGetValue(node, out var behaviour))
             return await behaviour(call).ConfigureAwait(false);
-        return Default(call, inputs);
+        return RecordingBlock.WithStartChain(Default(call, inputs), context);
     }
 
     public static IReadOnlyDictionary<string, object?> Default(RecordingCall call, IReadOnlyDictionary<string, object?> inputs) =>

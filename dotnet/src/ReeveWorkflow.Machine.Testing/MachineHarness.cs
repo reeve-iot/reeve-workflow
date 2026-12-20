@@ -51,6 +51,7 @@ public static class MachineHarness
     /// jittered and the un-jittered schedule therefore differs from 1.x and must name that difference. A program in which the run's deadline cancels a 1.x retry delay, or a 1.x durable sleep
     /// (<c>WorkflowSleepRunner</c> waits with <c>Task.Delay</c> and a token), has an undefined 1.x result under the harness, because that cancellation completes on the thread pool; such a program is left out of the differential.</para></summary>
     /// <exception cref="MachineHarnessException">The machine differs from 1.x in a way no intended difference states exactly.</exception>
+    /// <exception cref="ArgumentException">The scenario starts its run with a start chain, which 1.x does not have.</exception>
     public static Task<MachineDifferentialReport> DifferentialAsync(MachineScenario scenario, IReadOnlyList<MachineIntendedDifference>? intended = null) =>
         DifferentialAsync(scenario, MachineCoreAdapter.Factory, intended);
 
@@ -97,7 +98,7 @@ public static class MachineHarness
 
     private static TimeSpan? LaterBy(MachineDriveStep step, MachineDriveResult continuous)
     {
-        if (continuous.Outcome is TimedOut)
+        if (continuous.Outcome is MachineOutcome.TimedOut)
             return null;
         var later = TimeSpan.FromSeconds(1);
         foreach (var frame in step.Image.Frames.OfType<RunImageRegionFrame>())
@@ -225,7 +226,7 @@ public static class MachineHarness
         }
 
         var refused = where + $" (crash in the middle of leaf '{pending}', which is not idempotent)";
-        if (result.Outcome is not Failed { Failure: { } failure } || failure.Code != WorkflowRunRecoverySweep.NotIdempotentReason || failure.NodeId != pending.NodeId)
+        if (result.Outcome is not MachineOutcome.Failed { Failure: { } failure } || failure.Code != WorkflowRunRecoverySweep.NotIdempotentReason || failure.NodeId != pending.NodeId)
             throw Fail(scenario, cut, $"{refused}: the run must end Failed with {WorkflowRunRecoverySweep.NotIdempotentReason} at '{pending.NodeId}', and it ended {actualOutcome}.", null);
         if (resumed.Events.OfType<NodeStarted>().Any() || resumed.Events.OfType<NodeFinished>().Any())
             throw Fail(scenario, cut, $"{refused}: the resumed run started or finished a leaf, and a block that is not idempotent must not run again.", null);
@@ -323,6 +324,9 @@ public static class MachineHarness
         }
 
         var machineWorld = scenario.Create();
+        if (machineWorld.Start.StartChain is { Count: > 0 })
+            throw new ArgumentException(
+                $"The scenario '{scenario.Name}' starts its run with a start chain. 1.x has no start chain, so every output a block derives from it would differ; compare such a run with the cut harness instead.", nameof(scenario));
         var run = Begin(machineWorld, new MachineDriverOptions(), core, null, 0);
         run.Start(machineWorld.Start);
         var machine = await run.ContinueAsync(null, CancellationToken.None).ConfigureAwait(false)
@@ -333,7 +337,7 @@ public static class MachineHarness
         var attempts = Math.Max(machineAttempts, oneX.Attempts.Count);
         var applied = new List<string>();
 
-        var oneXOutcome = MachineCanonical.OneXOutcome(oneX);
+        var oneXOutcome = MachineCanonical.OneXOutcome(oneX, machineWorld.Compiled);
         Facet(scenario, MachineDifferenceFacet.Outcome, intended, applied,
             [new MachineHistory.HistoryLine("", $"{oneXOutcome.Text} in {oneX.Attempts.Count} attempt(s)")],
             [new MachineHistory.HistoryLine("", $"{MachineCanonical.Outcome(machine.Outcome, oneXOutcome.NamesNode)} in {machineAttempts} attempt(s)")]);

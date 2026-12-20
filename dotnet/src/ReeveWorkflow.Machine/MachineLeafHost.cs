@@ -9,5 +9,5 @@ internal sealed record MachineLeafHost(
     IWorkflowBlocks Blocks, ILogger BlockLogger, WorkflowGraphExecutorOptions Options, IWorkflowBlockSandbox? Sandbox,
     IHelperResolver HelperResolver, CompilationOptions? Compilation = null)
 {
-    public TimeProvider Clock => Options.TimeProvider ?? TimeProvider.System;
+    public TimeProvider Clock => Options.TimeProvider!;
 }

@@ -17,7 +17,7 @@ public sealed record MachineWakeDelivery(
 public sealed partial class MachineLeafRunner
 {
     private LeafWaits SleepAnswer(
-        MachineProgram program, CompiledNode node, InvokeLeaf invoke, IReadOnlyDictionary<string, object?> bound, IReadOnlyDictionary<string, object?>? observed)
+        MachineProgram program, CompiledNode node, InvokeLeaf invoke, IReadOnlyDictionary<string, object?> bound, IReadOnlyDictionary<string, JsonElement>? observed)
     {
         var durationMs = WorkflowExecutionHelpers.SleepDurationOrThrow(bound);
         var time = WorkflowExecutionHelpers.SleepEnd(host.Clock.GetUtcNow(), durationMs);
@@ -28,7 +28,7 @@ public sealed partial class MachineLeafRunner
         return new LeafWaits(new RunImageWaitSleep(time, durationMs, RunImageWaitRules.CanonicalObject(canonical.Json)), observed);
     }
 
-    private static RunImageWaitSpec SpecOf(CompiledNode node, IWorkflowBlockPlugin plugin, WorkflowWait wait)
+    private RunImageWaitSpec SpecOf(CompiledNode node, IWorkflowBlockPlugin plugin, WorkflowWait wait)
     {
         RunImageWaitSpec spec;
         switch (wait)
@@ -48,7 +48,7 @@ public sealed partial class MachineLeafRunner
                 break;
             case WorkflowWaitRecheck recheck:
                 WorkflowParkCheck.ConditionOf(node, recheck.Check.Input);
-                spec = new RunImageWaitRecheck(recheck.Interval, new RunImageWaitCheck(recheck.Check.Input), SortedKeys(recheck.Keys ?? []), recheck.Timeout, HostOf(recheck.HostJson));
+                spec = new RunImageWaitRecheck(recheck.Interval ?? recheckInterval, new RunImageWaitCheck(recheck.Check.Input), SortedKeys(recheck.Keys ?? []), recheck.Timeout, HostOf(recheck.HostJson));
                 break;
             default:
                 throw new WorkflowSuspendConfigInvalidException(node.NodeId, "the block asked for a wait of a kind the machine does not know");
@@ -75,7 +75,7 @@ public sealed partial class MachineLeafRunner
 
     private static List<string> SortedKeys(IEnumerable<string> keys) => [.. keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
-    /// <summary>Answers the input to apply for a wait that is due. A wake, a recheck and a failure carry the instant the call began as <c>AskedAt</c>.</summary>
+    /// <summary>Answers the input to apply for a wait that is due. A wake, a recheck and a wake's failure carry the instant the call began as <c>AskedAt</c>.</summary>
     /// <exception cref="MachineStepException">The run is not waiting, waits on a durable sleep (which the core completes itself), the block is no longer what the wait says, or <paramref name="due"/> is not what the wait can be due as or has not come yet.</exception>
     public Task<MachineInput?> ResumeAsync(
         MachineProgram program, RunImage image, MachineDue due, IServiceProvider services, CancellationToken cancellationToken) =>
@@ -99,6 +99,7 @@ public sealed partial class MachineLeafRunner
         cancellationToken.ThrowIfCancellationRequested();
         if (image.Pending is not RunImageWaiting waiting || waiting.Spec is RunImageWaitSleep)
             throw new MachineStepException(MachineRules.InputNotExpected, "The run image does not wait at a leaf that a runner answers for. Ask Decide what to do.");
+        RunImageValues.Verify(image, program);
         var nodePath = waiting.Node.ToMachine();
         var leaf = program.LeafOf(nodePath) ?? throw new MachineStepException(MachineRules.ImagePendingMismatch, $"The run image says it waits at '{nodePath}', which is not a leaf of the program.");
         var started = host.Clock.GetUtcNow();
@@ -125,7 +126,7 @@ public sealed partial class MachineLeafRunner
         MachineLeafScope scope;
         try
         {
-            scope = await MachineLeafScope.CreateAsync(program, image, nodePath, host, services, cancellationToken).ConfigureAwait(false);
+            scope = await MachineLeafScope.CreateAsync(program, image, leaf, host, services, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (Ordinary(ex, cancellationToken))
         {
@@ -147,7 +148,7 @@ public sealed partial class MachineLeafRunner
     }
 
     private static MachineInput? AskedAt(MachineInput? answer, DateTimeOffset started, MachineDue? due) =>
-        answer is LeafFailed failed ? failed with { AskedAt = started, Answers = due } : answer;
+        answer is LeafFailed failed ? new WakeFailed(failed.Error, started, due) : answer;
 
     private static MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, MachineDue? due, MachineNodePath node, Exception ex, DateTimeOffset started)
     {
@@ -232,18 +233,18 @@ public sealed partial class MachineLeafRunner
         {
             return new LeafFailed(new MachineLeafError(
                 WorkflowAbandonmentReasons.ResumeValueInvalid, null, $"{WorkflowAbandonmentReasons.ResumeValueInvalid}: outcome, node '{nodePath.NodeId}': {ex.Message}",
-                ex.GetType().Name, null, false, true, false));
+                ex.GetType().Name, null, false, true, false), null);
         }
         catch (WorkflowResumedFaultException ex)
         {
-            return new LeafFailed(FaultOf(ex.Code, ex.Category, ex.Message));
+            return new LeafFailed(FaultOf(ex.Code, ex.Category, ex.Message), null);
         }
         catch (Exception ex) when (Ordinary(ex, cancellationToken))
         {
-            return new LeafFailed(ErrorOf(ex, retryable: false));
+            return new LeafFailed(ErrorOf(ex, retryable: false), null);
         }
 
-        return cause == MachineWakeCause.Timeout ? new WaitTimedOut(canonical) : new Woken(canonical, cause, started);
+        return cause == MachineWakeCause.Timeout ? new WaitTimedOut(canonical.Json) : new Woken(canonical.Json, cause, started);
     }
 
     private static WorkflowSuspensionKind KindOf(RunImageWaitSpec spec) => spec switch
@@ -283,7 +284,7 @@ public sealed partial class MachineLeafRunner
 
         var context = WorkflowBlockContexts.Create(
             scope.Image.ExecutionId, scope.Leaf.Canvas.Callee?.OwnerId ?? scope.Image.UserId, scope.Host.BlockLogger, scope.Services, scope.Sandbox,
-            subCanvasExecutor: null, node, scope.Expressions.For(node, helperValues, scope.Previous), secrets: null);
+            subCanvasExecutor: null, node, scope.Expressions.For(node, helperValues, scope.Previous), secrets: null, startChain: [.. scope.Image.StartChain]);
         return WorkflowGraphExecutor.MapResumedOutputs(mapping, outcome, context, node.Shape.BlockTypeId);
     }
 
@@ -328,7 +329,7 @@ public sealed partial class MachineLeafRunner
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new CheckAnswer(null, new LeafFailed(FaultOf(
-                WorkflowErrorCodes.ExpressionRuntimeError, null, $"Reading helper values for the parked candidate failed: {ex.GetType().Name}: {ex.Message}")));
+                WorkflowErrorCodes.ExpressionRuntimeError, null, $"Reading helper values for the parked candidate failed: {ex.GetType().Name}: {ex.Message}"), null));
         }
 
         object? answer;
@@ -343,7 +344,7 @@ public sealed partial class MachineLeafRunner
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             var code = WorkflowFailureCoding.Of(ex);
-            return new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, code.Category, ex.Message)));
+            return new CheckAnswer(null, new LeafFailed(FaultOf(WorkflowErrorCodes.ExpressionRuntimeError, code.Category, ex.Message), null));
         }
 
         return (bool)answer! ? new CheckAnswer(new CheckResult(true, written), null) : new CheckAnswer(new CheckResult(false, null), null);

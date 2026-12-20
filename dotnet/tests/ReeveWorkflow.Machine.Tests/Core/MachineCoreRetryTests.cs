@@ -42,6 +42,18 @@ public sealed class MachineCoreRetryTests
     }
 
     [Fact]
+    public async Task A_retry_warning_over_the_entry_limit_is_cut_to_4000_characters_as_1x_cuts_it()
+    {
+        var (oneX, machine, _, _) = await BothAsync(
+            state => state.Throw("b", call => call < 2 ? new HttpRequestException(new string('x', 5000)) : null),
+            Node("b", NodeErrorPolicy.FailWorkflow, ("retryCount", 2), ("retryBackoffSeconds", 0)));
+
+        CoreComparison.ShouldAgree(oneX, machine);
+        machine.Events.OfType<NodeLogged>().Where(entry => entry.Message.StartsWith("Retrying block", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Message.Should().HaveLength(4000);
+    }
+
+    [Fact]
     public async Task Exhausted_retries_fall_to_the_error_policy_with_the_last_error()
     {
         var (oneX, machine, world, seen) = await BothAsync(
@@ -98,7 +110,7 @@ public sealed class MachineCoreRetryTests
 
         CoreComparison.ShouldAgree(oneX, machine);
         world.State.CallsOf("b").Should().Be(1);
-        oneX.Last.Failure!.InnerException!.GetType().Name.Should().Be(machine.Outcome.Should().BeOfType<Failed>().Subject.Failure.ExceptionType);
+        oneX.Last.Failure!.InnerException!.GetType().Name.Should().Be(machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure.ExceptionType);
     }
 
     [Fact]
@@ -121,7 +133,7 @@ public sealed class MachineCoreRetryTests
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
         world.State.CallsOf("b").Should().Be(2);
-        machine.Outcome.Should().BeOfType<Completed>();
+        machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         machine.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "b").Error!.ErrorJson.Should().Contain("TaskCanceledException");
     }
 
@@ -129,8 +141,8 @@ public sealed class MachineCoreRetryTests
     public void A_retry_waits_for_its_backoff_which_doubles_and_decide_answers_a_wait_until_it_is_due()
     {
         var world = Chain(["a"], Node("a", NodeErrorPolicy.FailWorkflow, ("retryCount", 3), ("retryBackoffSeconds", 2)));
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
-        var failure = new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true));
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
+        var failure = new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true), null);
         var path = MachineNodePath.Of("a");
 
         var now = Start;
@@ -140,7 +152,7 @@ public sealed class MachineCoreRetryTests
             image = MachineCore.Apply(world.Program, world.Policy, image, failure, now).Image;
             var wait = MachineCore.Decide(world.Program, world.Policy, image, now).Should().BeOfType<Wait>().Subject;
             wait.Kind.Should().Be(MachineWaitKind.Backoff);
-            wait.Spec.Should().Be(new RunImageWaitUntil(now.AddSeconds(expectedDelay), 0));
+            wait.Spec.Should().BeNull("a retry backoff waits for no leaf");
             wait.WakeAt.Should().Be(now.AddSeconds(expectedDelay));
             var early = () => MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(path), now.AddSeconds(expectedDelay - 1));
             early.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.LeafNotDue);
@@ -173,8 +185,8 @@ public sealed class MachineCoreRetryTests
         }).Build();
         await pipeline.ExecuteAsync<int>(_ => throw new HttpRequestException("net")).AsTask().ContinueWith(_ => { });
         var world = Chain(["a"], Node("a", NodeErrorPolicy.FailWorkflow, ("retryCount", 4), ("retryBackoffSeconds", baseSeconds)));
-        var image = MachineCore.Start(world.Program, world.Policy, world.Begin(), Start).Image;
-        var failure = new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true));
+        var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
+        var failure = new LeafFailed(new MachineLeafError("block-failed", null, "net", "HttpRequestException", null, true, false, true), null);
         var path = MachineNodePath.Of("a");
 
         var machine = new List<TimeSpan>();

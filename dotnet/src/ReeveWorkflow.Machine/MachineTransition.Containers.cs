@@ -152,12 +152,14 @@ internal sealed partial class MachineTransition
             return;
         }
 
-        var inputs = ReadInputsOrNull(container);
+        var inputs = ObservedInputsOrNull(container);
         ApplyPolicy(SubjectOf(evaluation, frame), error, inputs, frame.StartedAt);
     }
 
-    private IReadOnlyDictionary<string, object?>? ReadInputsOrNull(MachineNodePath container) =>
-        Image.LiveValues.Any(value => value.Node.ToMachine() == container.InputsOf()) ? ReadInputs(container) : null;
+    private IReadOnlyDictionary<string, JsonElement>? ObservedInputsOrNull(MachineNodePath container) =>
+        Image.LiveValues.Any(value => value.Node.ToMachine() == container.InputsOf())
+            ? MachineObserved.Cut(ReadInputs(container), policy.MaxPayloadValueBytes)
+            : null;
 
     public void Settle()
     {
@@ -288,7 +290,7 @@ internal sealed partial class MachineTransition
     {
         var frame = RegionFrameOf(exit.Node);
         var evaluation = program.EvaluationOf(exit.Node);
-        var inputs = ReadInputs(exit.Node);
+        var inputs = MachineObserved.Cut(ReadInputs(exit.Node), policy.MaxPayloadValueBytes);
         var outputs = Image.LiveValues.Where(value => value.Node.ToMachine() == exit.Node).ToDictionary(value => value.Output, value => value.Value);
         events.Add(new NodeFinished(
             now, Attempt, Dyn(exit.Node), evaluation.BlockTypeId, WorkflowExecutionStepStatus.Succeeded, frame.StartedAt, now, Milliseconds(frame.StartedAt),

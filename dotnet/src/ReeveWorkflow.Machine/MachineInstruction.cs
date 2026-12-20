@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 
@@ -7,7 +8,7 @@ namespace ReeveWorkflow.Machine;
 /// <summary>One instruction of a <see cref="MachineProgram"/>. Its place in the program is its index; a jump names an index.
 /// Only the machine builds instructions.</summary>
 [Experimental("RWMACHINE001")]
-public abstract record MachineInstruction
+internal abstract record MachineInstruction
 {
     private protected MachineInstruction()
     {
@@ -37,7 +38,7 @@ public abstract record MachineInstruction
 
 /// <summary>The kind of container a body belongs to.</summary>
 [Experimental("RWMACHINE001")]
-public enum MachineContainerKind
+internal enum MachineContainerKind
 {
     IfElse,
     IfPresent,
@@ -49,7 +50,7 @@ public enum MachineContainerKind
 
 /// <summary>The part of a TryCatch node an instruction belongs to.</summary>
 [Experimental("RWMACHINE001")]
-public enum MachineTryPart
+internal enum MachineTryPart
 {
     Try,
     Catch,
@@ -74,11 +75,11 @@ internal sealed record MachineCalleeScope(Guid WorkflowId, Guid VersionId, Guid 
 
 /// <summary>The workflow a <see cref="MachineCall"/> calls: its id, pinned version and owner.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineCallTarget(Guid WorkflowId, Guid VersionId, Guid OwnerId);
+internal sealed record MachineCallTarget(Guid WorkflowId, Guid VersionId, Guid OwnerId);
 
 /// <summary>The root canvas of a callee workflow, lowered once: the nodes that hold its parameters, its output nodes, and the facts a call and a return need.</summary>
 [Experimental("RWMACHINE001")]
-public sealed class MachineCalleeBlock
+internal sealed class MachineCalleeBlock
 {
     internal MachineCalleeBlock(
         MachineNodePath path, MachineCallTarget target, CompiledCanvas canvas, IReadOnlyList<MachineNodePath> inputNodes,
@@ -110,7 +111,7 @@ public sealed class MachineCalleeBlock
 
 /// <summary>Calls the workflow <see cref="MachineCall.Target"/>: checks the call chain as 1.x does, writes the arguments as the callee's parameters, pushes a call frame whose return address is the next instruction, and continues at the callee's entry.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineCall : MachineInstruction
+internal sealed record MachineCall : MachineInstruction
 {
     internal MachineCall(MachineNodePath node, CompiledNode compiled, MachineCalleeBlock callee, int entry)
     {
@@ -142,7 +143,7 @@ public sealed record MachineCall : MachineInstruction
 
 /// <summary>Ends a callee: maps its outputs to the outputs of the call node that called it, pops the call frame and continues at the return address. A callee has one return, shared by every call site.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineReturn : MachineInstruction
+internal sealed record MachineReturn : MachineInstruction
 {
     internal MachineReturn(MachineCalleeBlock callee, IReadOnlyList<int> returnSites)
     {
@@ -167,7 +168,7 @@ public sealed record MachineReturn : MachineInstruction
 
 /// <summary>What a body needs to be entered and left: the facts of its sub-canvas as compiled.</summary>
 [Experimental("RWMACHINE001")]
-public sealed class MachineBody
+internal sealed class MachineBody
 {
     internal MachineBody(
         MachineNodePath container, CompiledNode containerNode, string branch, CompiledCanvas canvas, IReadOnlyList<MachineNodePath> inputNodes,
@@ -212,7 +213,7 @@ public sealed class MachineBody
 /// <summary>Runs one block, or, when <see cref="Evaluates"/>, binds the inputs of a container node and writes them as the live values of the node's inputs. Carries the node as the 1.x compiler produced it, so its wires, literal mappings, expressions and
 /// configuration are bound when the leaf runs, never earlier.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineLeaf : MachineInstruction
+internal sealed record MachineLeaf : MachineInstruction
 {
     internal MachineLeaf(
         MachineNodePath node, CompiledNode compiled, IReadOnlyList<MachineValueKey> reads, MachineCanvasContext canvas,
@@ -261,7 +262,7 @@ public sealed record MachineLeaf : MachineInstruction
 
 /// <summary>Continues at <see cref="Target"/>.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineJump : MachineInstruction
+internal sealed record MachineJump : MachineInstruction
 {
     internal MachineJump(int target) => Target = target;
 
@@ -278,13 +279,16 @@ public sealed record MachineJump : MachineInstruction
 
 /// <summary>Ends the run and builds its outputs from the Workflow Output nodes as compiled, whose wires read the run state.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineEnd : MachineInstruction
+internal sealed record MachineEnd : MachineInstruction
 {
-    internal MachineEnd(IReadOnlyList<CompiledNode> outputNodes, IReadOnlyList<MachineValueKey> reads)
+    internal MachineEnd(IReadOnlyList<CompiledNode> outputNodes, IReadOnlyList<MachineValueKey> reads, IReadOnlyDictionary<string, ClosedPortType?> outputTypes)
     {
         OutputNodes = outputNodes;
         Reads = reads;
+        OutputTypes = outputTypes;
     }
+
+    internal IReadOnlyDictionary<string, ClosedPortType?> OutputTypes { get; }
 
     /// <summary>The Workflow Output nodes, in the order their outputs are written.</summary>
     public IReadOnlyList<CompiledNode> OutputNodes { get; }
@@ -300,7 +304,7 @@ public sealed record MachineEnd : MachineInstruction
 
 /// <summary>What <see cref="MachineJumpIf"/> asks of its value.</summary>
 [Experimental("RWMACHINE001")]
-public enum MachineJumpTest
+internal enum MachineJumpTest
 {
     IsTrue,
     IsPresent,
@@ -308,7 +312,7 @@ public enum MachineJumpTest
 
 /// <summary>Continues at <see cref="Target"/> when the value at <see cref="Condition"/> holds, and with the next instruction otherwise.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineJumpIf : MachineInstruction
+internal sealed record MachineJumpIf : MachineInstruction
 {
     internal MachineJumpIf(MachineNodePath? node, MachineValueKey condition, MachineJumpTest test, int target)
     {
@@ -335,7 +339,7 @@ public sealed record MachineJumpIf : MachineInstruction
 
 /// <summary>Opens the loop of the node: checks its bounds, enters the body for the first iteration, and continues at <see cref="ExitTarget"/> when there is no iteration.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineLoopEnter : MachineInstruction
+internal sealed record MachineLoopEnter : MachineInstruction
 {
     internal MachineLoopEnter(MachineNodePath node, MachineContainerKind containerKind, MachineBody body, int exitTarget)
     {
@@ -367,7 +371,7 @@ public sealed record MachineLoopEnter : MachineInstruction
 
 /// <summary>Ends an iteration: collects what the body produced, and either enters the body again at <see cref="BodyTarget"/> or writes the container's outputs and continues with the next instruction.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineLoopNext : MachineInstruction
+internal sealed record MachineLoopNext : MachineInstruction
 {
     internal MachineLoopNext(MachineNodePath node, MachineContainerKind containerKind, MachineBody body, int bodyTarget)
     {
@@ -399,7 +403,7 @@ public sealed record MachineLoopNext : MachineInstruction
 
 /// <summary>Enters the sub-canvas an If container chose: clears the scope of the container's bodies and writes the body's inputs.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineBranchEnter : MachineInstruction
+internal sealed record MachineBranchEnter : MachineInstruction
 {
     internal MachineBranchEnter(MachineNodePath node, MachineBody body)
     {
@@ -423,7 +427,7 @@ public sealed record MachineBranchEnter : MachineInstruction
 
 /// <summary>Leaves the sub-canvas an If container chose: the container's outputs are the body's result.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineBranchExit : MachineInstruction
+internal sealed record MachineBranchExit : MachineInstruction
 {
     internal MachineBranchExit(MachineNodePath node, MachineBody body)
     {
@@ -445,7 +449,7 @@ public sealed record MachineBranchExit : MachineInstruction
 /// <summary>Enters one part of a TryCatch node. The Try part also opens the handler of the node: it clears the results of an earlier attempt, pushes the handler and records where
 /// Catch and Finally start and where the handler ends (the handler table). The Catch part enters the Catch body with the six fields of the caught error, and the Finally part enters the Finally body.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineTryEnter : MachineInstruction
+internal sealed record MachineTryEnter : MachineInstruction
 {
     internal MachineTryEnter(MachineNodePath node, MachineTryPart part, MachineBody body, int? catchTarget = null, int? finallyTarget = null, int? exitIndex = null)
     {
@@ -488,7 +492,7 @@ public sealed record MachineTryEnter : MachineInstruction
 /// <summary>Ends one part of a TryCatch node. The Try and Catch parts keep the body's result for the end of the handler. The Finally part computes Finally's result, concludes the handler
 /// (the verdict over the Try error, the Catch outcome and Finally's own outcome), pops it and writes the node's merged outputs.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineTryExit : MachineInstruction
+internal sealed record MachineTryExit : MachineInstruction
 {
     internal MachineTryExit(MachineNodePath node, MachineTryPart part, MachineBody body)
     {
@@ -520,7 +524,7 @@ public sealed record MachineTryExit : MachineInstruction
 /// <summary>Opens the region of a container node: its frame, its deadline and its retry. A retried region restarts here. <see cref="ExitIndex"/> is the region's <see cref="MachineRegionExit"/>
 /// and <see cref="ContinueAt"/> the instruction after it.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineRegionEnter : MachineInstruction
+internal sealed record MachineRegionEnter : MachineInstruction
 {
     internal MachineRegionEnter(MachineNodePath node, int exitIndex, bool canRetry)
     {
@@ -542,7 +546,7 @@ public sealed record MachineRegionEnter : MachineInstruction
 
 /// <summary>Closes the region of a container node and records the node's step.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineRegionExit : MachineInstruction
+internal sealed record MachineRegionExit : MachineInstruction
 {
     internal MachineRegionExit(MachineNodePath node) => Node = node;
 

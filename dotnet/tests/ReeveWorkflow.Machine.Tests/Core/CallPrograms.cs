@@ -140,6 +140,8 @@ internal static class CallPrograms
         var table = new Dictionary<string, MachineCoreDrivenTests.Scenario>();
 
         table["call: a callee of one leaf"] = Run(() => World(Root(Call("call", A)), CalleeOf(A, Callee())));
+        table["call: a call whose argument is over the payload cap"] = Run(
+            () => World(Root(Call("call", A)), CalleeOf(A, Callee())), world => world.Begin(new string('x', 9000)));
         table["call: a callee of two leaves"] = Run(() => World(
             Root(Call("call", A)),
             CalleeOf(A, Graph(

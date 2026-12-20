@@ -8,7 +8,7 @@ namespace ReeveWorkflow.Machine;
 /// <summary>Lowers a compiled workflow to a <see cref="MachineProgram"/>. A canvas becomes one leaf per node the 1.x walk runs, in its order, followed by an end that builds the run's outputs.
 /// An IfElse, IfPresent, WhileLoop, ForLoop, IterateOver or TryCatch node becomes the span of an evaluation leaf, a region, the control of its kind and its bodies, lowered in place at any depth.</summary>
 [Experimental("RWMACHINE001")]
-public static class MachineLowering
+internal static class MachineLowering
 {
     private static readonly Dictionary<string, (MachineContainerKind Kind, string[] Branches)> Containers = new(StringComparer.Ordinal)
     {
@@ -53,7 +53,7 @@ public static class MachineLowering
         var endReads = MachineReads.OfOutputs(outputNodes, context, inputIds);
         foreach (var output in outputNodes)
             lowerer.RefuseUnwritten(MachineNodePath.Of(output.NodeId), output, MachineReads.OfOutputs([output], context, inputIds));
-        lowerer.Instructions.Add(new MachineEnd(outputNodes, endReads));
+        lowerer.Instructions.Add(new MachineEnd(outputNodes, endReads, root.OutputTypes));
         lowerer.CalleeBlocks();
 
         return new MachineProgram(plan is null ? [version] : [version, .. plan.Callees.Where(callee => callee.WorkflowId != version.WorkflowId).Select(callee => callee.Version)], lowerer.Instructions, MachineLivenessAnalysis.Compute(lowerer.Instructions),

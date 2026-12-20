@@ -28,7 +28,7 @@ public sealed partial class MachineCallDifferentialTests
         var (root, calls) = MachineCallHistory.Project(driven.Events, 1);
         var intended = CallPrograms.IntendedOf(name);
         var oneXRun = new MachineOneXRun([new MachineOneXAttempt(1, [], [], oneX.Failure, null)], oneX.Outputs);
-        var (oneXOutcome, namesNode) = MachineCanonical.OneXOutcome(oneXRun);
+        var (oneXOutcome, namesNode) = MachineCanonical.OneXOutcome(oneXRun, oneXWorld.Root);
         var scopes = new List<(string Scope, IReadOnlyList<string> Machine, IReadOnlyList<string> OneX)>
         {
             ("outcome", [MachineCanonical.Outcome(driven.Outcome, namesNode)], [oneXOutcome]),

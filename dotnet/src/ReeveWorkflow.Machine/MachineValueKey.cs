@@ -6,7 +6,7 @@ namespace ReeveWorkflow.Machine;
 /// every output of that node when <paramref name="Output"/> is null. Keys order by node path and then by output, ordinally,
 /// the whole node first.</summary>
 [Experimental("RWMACHINE001")]
-public sealed record MachineValueKey(MachineNodePath Node, string? Output) : IComparable<MachineValueKey>
+internal sealed record MachineValueKey(MachineNodePath Node, string? Output) : IComparable<MachineValueKey>
 {
     public int CompareTo(MachineValueKey? other)
     {

@@ -140,7 +140,7 @@ internal sealed class WorkflowNodeRun(
                 Inputs.Wired, Inputs.Secret);
 
         return WorkflowBlockContexts.Create(
-            Scope.ExecutionId, Scope.UserId, Executor.Loggers.Block, Scope.Services, sandbox, subCanvasExecutor, Node, expressions, secrets);
+            Scope.ExecutionId, Scope.UserId, Executor.Loggers.Block, Scope.Services, sandbox, subCanvasExecutor, Node, expressions, secrets, startChain: null);
     }
 
     private ISubCanvasExecutor? SubCanvasExecutor(WorkflowBlockSandbox? sandbox)

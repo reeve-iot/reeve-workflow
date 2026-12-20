@@ -12,7 +12,9 @@ using ReeveWorkflow.Core.Model;
 namespace ReeveWorkflow.Machine;
 
 /// <summary>Runs one leaf for a driver: resolves its inputs from the run image, runs the block, canonicalizes its outputs and answers
-/// the input to apply. It is impure and async; the pure core never calls it.</summary>
+/// the input to apply. It is impure and async; the pure core never calls it. The runner stamps wake instants with the options' <see cref="WorkflowGraphExecutorOptions.TimeProvider"/>
+/// and the driver applies them with its own clock, so the options must read the driver's clock: a runner built without a time provider is refused. A driver or a runner
+/// that does not run a node (a container or a boundary node) is refused with <see cref="MachineRules.ContextNotALeaf"/>, and an image of another program with <see cref="RunImageRules.ProgramMismatch"/>.</summary>
 [Experimental("RWMACHINE001")]
 public sealed partial class MachineLeafRunner
 {
@@ -23,17 +25,23 @@ public sealed partial class MachineLeafRunner
     private readonly MachineLeafHost host;
     private readonly IWorkflowBlocks blocks;
     private readonly WorkflowGraphExecutorOptions options;
+    private readonly TimeSpan recheckInterval;
 
     public MachineLeafRunner(
         IWorkflowBlocks blocks, ILoggerFactory loggers, IHelperResolver helpers, WorkflowGraphExecutorOptions options,
-        IWorkflowBlockSandbox? sandbox = null, CompilationOptions? compilation = null)
+        TimeSpan recheckInterval, IWorkflowBlockSandbox? sandbox = null, CompilationOptions? compilation = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(loggers);
         ArgumentNullException.ThrowIfNull(helpers);
         ArgumentNullException.ThrowIfNull(options);
         this.blocks = blocks;
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(recheckInterval, TimeSpan.Zero);
+        if (options.TimeProvider is null)
+            throw new ArgumentException(
+                "The runner stamps wake instants with the options' TimeProvider, and the driver applies them with its own clock. Set WorkflowGraphExecutorOptions.TimeProvider to the driver's clock.", nameof(options));
         this.options = options;
+        this.recheckInterval = recheckInterval;
         host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers, compilation);
     }
 
@@ -61,25 +69,25 @@ public sealed partial class MachineLeafRunner
         ArgumentNullException.ThrowIfNull(invoke);
         ArgumentNullException.ThrowIfNull(services);
 
+        RunImageValues.Verify(image, program);
+        var leaf = program.LeafOf(invoke.Node) ?? throw new MachineStepException(MachineRules.ContextNotALeaf,
+            $"The program has no leaf at '{invoke.Node}'. Only a node that runs a block has a context; ask Decide which leaf to run.");
+
         MachineLeafScope scope;
         try
         {
-            scope = await MachineLeafScope.CreateAsync(program, image, invoke.Node, host, services, cancellationToken).ConfigureAwait(false);
+            scope = await MachineLeafScope.CreateAsync(program, image, leaf, host, services, cancellationToken).ConfigureAwait(false);
         }
-        catch (MachineLeafContextException ex) when (ex.Code == MachineLeafContextRules.BlockNotRegistered)
+        catch (MachineLeafContextException)
         {
-            var unavailable = new InvalidBlockTypeException(program.LeafOf(invoke.Node)?.BlockTypeId ?? invoke.BlockTypeId);
-            return new LeafFailed(ErrorOf(unavailable, retryable: false, escapes: true));
-        }
-        catch (MachineLeafContextException ex)
-        {
-            return new LeafFailed(new MachineLeafError(ex.Code, null, ex.Message, nameof(MachineLeafContextException), null, false, true, false));
+            var unavailable = new InvalidBlockTypeException(leaf.BlockTypeId);
+            return new LeafFailed(ErrorOf(unavailable, retryable: false, escapes: true), null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return ex is OperationCanceledException
-                ? new LeafFailed(ErrorOf(ex, retryable: true))
-                : new LeafFailed(ErrorOf(ex, retryable: false, escapes: true));
+                ? new LeafFailed(ErrorOf(ex, retryable: true), null)
+                : new LeafFailed(ErrorOf(ex, retryable: false, escapes: true), null);
         }
 
         var node = scope.Node;
@@ -87,7 +95,7 @@ public sealed partial class MachineLeafRunner
             node, scope.Factory, scope.Previous, scope.Expressions, host.HelperResolver, null, cancellationToken,
             refuseQuietCancellationOfHelperRead: true).ConfigureAwait(false);
 
-        var observed = WorkflowGraphExecutor.MaskedInputs(services, node, inputs.Bound);
+        var observed = MachineObserved.Cut(WorkflowGraphExecutor.RecordedInputs(services, node, inputs.Bound, WorkflowTraceMode.Full), options.MaxPayloadValueBytes);
         if (inputs.Refusal is { } refusal)
             return new LeafFailed(ErrorOf(refusal, retryable: refusal.InnerException is OperationCanceledException), observed);
 
@@ -102,7 +110,7 @@ public sealed partial class MachineLeafRunner
 
             try
             {
-                return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node.InputsOf(), inputs.Bound), observed);
+                return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node.InputsOf(), inputs.Bound).Json, observed);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -147,12 +155,12 @@ public sealed partial class MachineLeafRunner
                 var answer = await waits.ExecuteOrWaitAsync(inputs.Bound, context, linked.Token).ConfigureAwait(false);
                 switch (answer)
                 {
-                    case WorkflowLeafDone done:
+                    case WorkflowLeafAnswer.DoneAnswer done:
                         outputs = done.Outputs ?? throw new InvalidOperationException($"Block '{node.Shape.BlockTypeId}' answered done without outputs.");
                         break;
-                    case WorkflowLeafWaits { Wait: not null } parks:
+                    case WorkflowLeafAnswer.WaitAnswer { Request: not null } parks:
                         outputs = new Dictionary<string, object?>();
-                        wait = parks.Wait;
+                        wait = parks.Request;
                         break;
                     default:
                         throw new InvalidOperationException($"Block '{node.Shape.BlockTypeId}' answered ExecuteOrWaitAsync with {(answer is null ? "nothing" : "an answer that neither completes nor waits")}.");
@@ -192,7 +200,7 @@ public sealed partial class MachineLeafRunner
         {
             var gated = ValueGate.Outputs(node, WorkflowNodeRun.WithPassthrough(node, inputs.Bound, outputs));
             WorkflowOutputSize.EnsureWithin(node.NodeId, gated, options.MaxNodeOutputBytes);
-            return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, gated), observed);
+            return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, gated).Json, observed);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

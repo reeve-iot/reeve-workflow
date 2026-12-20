@@ -220,6 +220,21 @@ internal static class ContainerPrograms
             Out(("R", PortValueType.OfDeclaration("Collection<Int>"))), ledger, [emit]);
     });
 
+    public static MachineCoreDrivenTests.Scenario BigRefused(int count) => Run(() =>
+    {
+        var ledger = new RecordingLedger();
+        var emit = new EmitBlock(
+            PortValueType.OfDeclaration("Collection<Int>"),
+            context => context.Types["Out"].CreateList(Enumerable.Range(0, count).Select(index => (object?)(long)index)), "emit");
+        return CoreWorld.Custom(
+            Graph(
+                [StartNode(), Node("e", "emit"),
+                 Box("it", "IterateOver", Config(("MaxItems", 0)), Body(Canvas([], Edge("o", "bin", "bout", ("Item", "Result")))), Policy(NodeErrorPolicy.EmitError)),
+                 Output()],
+                [Edge("e0", "start", "e"), Edge("e1", "e", "it", ("Out", "Collection")), Edge("o1", "it", "out", ("Results", "R"))]),
+            Out(("R", PortValueType.OfDeclaration("Collection<Int>"))), ledger, [emit]);
+    });
+
     public static IEnumerable<string> Names => Table.Keys;
 
     public static MachineCoreDrivenTests.Scenario Of(string name) => Table[name];
@@ -510,6 +525,16 @@ internal static class ContainerPrograms
 
         table["container: an unused retry count in a body is noted once per run"] = Run(() => ForLoop(
             Canvas([Lib("c", CountBlock.Id, ("retryCount", 2))], Edge("e0", "bin", "c"), Edge("o", "c", "bout", ("N", "Squares"))), Config(("To", 3)), idempotent: false));
+
+        table["container: the same node id on two canvases notes each unused retry count with its own block"] = Run(() => Of(
+            [Box("c", "ForLoop", Config(("To", 2), ("retryCount", 2)), Body(Canvas([Lib("c", CountBlock.Id, ("retryCount", 2))], Edge("e0", "bin", "c"))), null, null, null), Output()],
+            [Edge("e0", "start", "c"), Edge("o1", "c", "out", ("Iterations", "Count"))], Out(("Count", PortValueType.Int)), idempotent: false));
+
+        table["container: the same node id and block on two canvases notes each unused retry count with its own count"] = Run(() => Of(
+            [Lib("c", CountBlock.Id, ("retryCount", 2)),
+             Box("f", "ForLoop", Config(("To", 2)), Body(Canvas([Lib("c", CountBlock.Id, ("retryCount", 3))], Edge("e0", "bin", "c"))), null, null, null),
+             Output()],
+            [Edge("e0", "start", "c"), Edge("e1", "c", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))], Out(("Count", PortValueType.Int)), idempotent: false));
 
         table["container: a body that is not idempotent"] = Run(() => ForLoop(CountingBody(), Config(("To", 3)), idempotent: false));
 

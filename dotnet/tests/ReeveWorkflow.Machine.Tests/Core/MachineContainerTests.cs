@@ -38,7 +38,7 @@ public sealed class MachineContainerTests
         var (resumed, world, cut) = await ResumeAt("container: WhileLoop that stops on the third body", image => image.Pending is RunImageNotPending && image.Frames.OfType<RunImageLoopFrame>().Any(frame => frame.Index == 2));
 
         cut.Frames.OfType<RunImageLoopFrame>().Single().Index.Should().Be(2);
-        resumed.Outcome.Should().BeOfType<Completed>().Which.Outputs["Count"].Should().Be(3L);
+        resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs["Count"].GetInt64().Should().Be(3L);
         world.Ledger!.CallsOf("c").Should().Be(3, "iterations 1 and 2 ran before the cut and are not run again");
     }
 
@@ -47,7 +47,7 @@ public sealed class MachineContainerTests
     {
         var (resumed, world, _) = await ResumeAt("container: IterateOver with typed results", image => InLoopAt(image, 3));
 
-        var results = resumed.Outcome.Should().BeOfType<Completed>().Which.Outputs["R"];
+        var results = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs)["R"];
         results.Should().BeAssignableTo<IList<long>>().Which.Should().Equal(1, 3, 2, 5, 4);
         world.Ledger!.CallsOf("c").Should().Be(5);
     }
@@ -66,7 +66,7 @@ public sealed class MachineContainerTests
         backoff.Image.Frames.OfType<RunImageLoopFrame>().Should().BeEmpty();
         backoff.Image.LeafStates.Should().BeEmpty("a retried region leaves nothing of the attempt that failed");
         backoff.Image.LiveValues.Select(value => value.Node.ToMachine()).Should().NotContain(path => path.Segments.Count > 1 && path.NodeId != MachineNodePath.InputsId);
-        run.Outcome.Should().BeOfType<Completed>();
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class MachineContainerTests
 
         var run = await Drive(world);
 
-        var failed = run.Outcome.Should().BeOfType<Failed>().Which.Failure;
+        var failed = run.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure;
         failed.Code.Should().Be("block-failed");
         failed.NodeId.Should().Be("f");
         failed.Message.Should().Be("The operation didn't complete within the allowed timeout of '00:00:04'.");
@@ -119,7 +119,7 @@ public sealed class MachineContainerTests
     [Fact]
     public void A_loops_inputs_are_live_through_its_body_and_a_body_value_is_dead_after_the_iteration_that_read_it()
     {
-        var program = M4Programs.Of("container: ForLoop collecting a declared output").Create().Boot().Program;
+        var program = M4Programs.Of("container: ForLoop collecting a declared output").Create().BootForStart().Program;
         var enter = program.Instructions.OfType<MachineLoopEnter>().Single();
         var next = program.Instructions.OfType<MachineLoopNext>().Single();
         var inputs = new MachineValueKey(enter.Node.InputsOf(), null);
@@ -168,7 +168,7 @@ public sealed class MachineContainerTests
         var run = await Drive(world);
         var inside = run.Steps.First(step => step.Image.Frames.OfType<RunImageLoopFrame>().Any()).Image;
         var tampered = inside with { Frames = [] };
-        var process = world.Boot();
+        var process = world.BootForStart();
 
         var decide = () => MachineCore.Decide(process.Program, process.Policy, tampered, CoreWorld.Start);
 
@@ -181,9 +181,9 @@ public sealed class MachineContainerTests
         var world = World("container: ForLoop collecting a declared output");
         var run = await Drive(world);
         var started = run.Steps.First(step => step.Image.Pending is RunImageStarted && step.Image.Frames.Count > 0).Image;
-        var process = world.Boot();
+        var process = world.BootForStart();
 
-        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafWaits(new RunImageWaitUntil(CoreWorld.Start.AddHours(1), 3_600_000)), CoreWorld.Start);
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafWaits(new RunImageWaitUntil(CoreWorld.Start.AddHours(1), 3_600_000), null), CoreWorld.Start);
 
         apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockCannotWait);
     }
@@ -294,9 +294,9 @@ public sealed class MachineContainerTests
     [Fact]
     public void A_program_with_containers_has_the_same_fingerprint_in_every_lowering_and_another_when_a_container_differs()
     {
-        var first = M4Programs.Of("container: ForLoop collecting a declared output").Create().Boot().Program;
-        var again = M4Programs.Of("container: ForLoop collecting a declared output").Create().Boot().Program;
-        var other = M4Programs.Of("container: ForLoop counting down").Create().Boot().Program;
+        var first = M4Programs.Of("container: ForLoop collecting a declared output").Create().BootForStart().Program;
+        var again = M4Programs.Of("container: ForLoop collecting a declared output").Create().BootForStart().Program;
+        var other = M4Programs.Of("container: ForLoop counting down").Create().BootForStart().Program;
 
         first.Fingerprint.Should().Be(again.Fingerprint);
         first.Fingerprint.Should().NotBe(other.Fingerprint);
@@ -307,7 +307,7 @@ public sealed class MachineContainerTests
     {
         var world = World("container: a timeout under FailWorkflow");
         var run = await Drive(world);
-        var process = world.Boot();
+        var process = world.BootForStart();
         var rest = run.Steps.First(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any(frame => frame.Deadline is not null) && step.Image.Pending is RunImageNotPending && step.Image.Frames.OfType<RunImageLoopFrame>().Any());
 
         var action = MachineCore.Decide(process.Program, process.Policy, rest.Image, rest.At.AddSeconds(1));
@@ -327,7 +327,7 @@ public sealed class MachineContainerTests
         var (world, run) = await Ran("container: ForLoop over its limit");
         var inside = run.Steps.First(step => step.Image.Frames.OfType<RunImageLoopFrame>().Any()).Image;
         var loop = inside.Frames.OfType<RunImageLoopFrame>().Single();
-        var process = world.Boot();
+        var process = world.BootForStart();
         RunImageFrame[] bad =
         [
             loop with { Current = null },
@@ -352,10 +352,10 @@ public sealed class MachineContainerTests
         var inside = run.Steps.First(step => step.Image.Pending is RunImageStarted started && started.Node.ToMachine() == leaf).Image;
         var loop = inside.Frames.OfType<RunImageLoopFrame>().Single();
         var tampered = inside with { Frames = [.. inside.Frames.Select(candidate => candidate is RunImageLoopFrame ? loop with { Index = 99 } : candidate)] };
-        var process = world.Boot();
+        var process = world.BootForStart();
         var outputs = RunImageValues.Canonicalize(process.Program, leaf, new Dictionary<string, object?> { ["N"] = 1L });
 
-        var apply = () => MachineCore.Apply(process.Program, process.Policy, tampered, new LeafCompleted(outputs), CoreWorld.Start);
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, tampered, new LeafCompleted(outputs.Json, null), CoreWorld.Start);
 
         apply.Should().Throw<RunImageException>().Which.Code.Should().Be(MachineRules.ImageFrameMismatch);
     }
@@ -366,7 +366,7 @@ public sealed class MachineContainerTests
         var (world, run) = await Ran("container: a retried container restarts its body once per attempt");
         var inside = run.Steps.First(step => step.Image.Frames.OfType<RunImageRegionFrame>().Any() && step.Image.Pending is RunImageStarted).Image;
         var tampered = inside with { Frames = [.. inside.Frames.Select(candidate => candidate is RunImageRegionFrame region ? region with { NotBefore = CoreWorld.Start } : candidate)] };
-        var process = world.Boot();
+        var process = world.BootForStart();
 
         var decide = () => MachineCore.Decide(process.Program, process.Policy, tampered, CoreWorld.Start);
 
@@ -378,9 +378,9 @@ public sealed class MachineContainerTests
     {
         var (world, run) = await Ran("container: ForLoop collecting a declared output");
         var started = run.Steps.First(step => step.Image.Pending is RunImageStarted pending && pending.Node.ToMachine() == MachineNodePath.Of("f")).Image;
-        var process = world.Boot();
+        var process = world.BootForStart();
 
-        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafTimedOut(), CoreWorld.Start);
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, started, new LeafTimedOut(null), CoreWorld.Start);
 
         apply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.TimeoutNotDue);
     }
@@ -396,7 +396,7 @@ public sealed class MachineContainerTests
 
         var resumed = await new MachineReferenceDriver(fresh).ResumeAsync(RunImageSerializer.Deserialize(RunImageSerializer.Serialize(cut.Image).Utf8Json));
 
-        resumed.Outcome.Should().BeOfType<Failed>().Which.Failure.Message.Should().StartWith("The operation didn't complete within the allowed timeout");
+        resumed.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().StartWith("The operation didn't complete within the allowed timeout");
         resumed.Events.OfType<NodeStarted>().Should().BeEmpty("the leaf is not run again once its region is over");
     }
 
@@ -416,13 +416,13 @@ public sealed class MachineContainerTests
     public async Task A_container_whose_factory_is_not_the_standard_one_is_refused_at_the_start_by_name()
     {
         var (world, _) = await Ran("container: ForLoop collecting a declared output");
-        var process = world.Boot();
+        var process = world.BootForStart();
         var foreign = process.Policy with
         {
             Blocks = process.Policy.Blocks.ToDictionary(entry => entry.Key, entry => entry.Key == "ForLoop" ? entry.Value with { IsStandard = false } : entry.Value),
         };
 
-        var start = () => MachineCore.Start(process.Program, foreign, world.Start, CoreWorld.Start);
+        var start = () => MachineCore.Start(process.Linked!, foreign, world.Start, CoreWorld.Start);
 
         start.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.ContainerFactoryNotStandard);
     }
@@ -430,9 +430,10 @@ public sealed class MachineContainerTests
     [Fact]
     public async Task A_ten_thousand_item_iterate_over_of_pure_body_nodes_completes_with_the_typed_list()
     {
-        var run = await Drive(ContainerPrograms.Big().World().World.WithStart(new MachineRunStart(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, null, null)));
+        var world = ContainerPrograms.Big().World().World.WithStart(new MachineRunStart(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, [], null, null));
+        var run = await Drive(world);
 
-        var list = run.Outcome.Should().BeOfType<Completed>().Which.Outputs["R"].Should().BeAssignableTo<IList<long>>().Subject;
+        var list = RunImageValues.ReadRunOutputs(world.Compiled.Lower(), run.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs)["R"].Should().BeAssignableTo<IList<long>>().Subject;
         list.Should().HaveCount(10_000);
         list[0].Should().Be(0);
         list[9_999].Should().Be(9_999);
@@ -445,10 +446,10 @@ public sealed class MachineContainerTests
         var leaf = MachineNodePath.Of(new MachineNodeSegment(container, null), new MachineNodeSegment("c", "Body"));
         var inside = run.Steps.First(step => step.Image.Pending is RunImageStarted started && started.Node.ToMachine() == leaf && step.Image.Frames.OfType<RunImageLoopFrame>().Any()).Image;
         var tampered = inside with { Frames = [.. inside.Frames.Select(candidate => candidate is RunImageLoopFrame loop ? tamper(loop) : candidate)] };
-        var process = world.Boot();
+        var process = world.BootForStart();
         var outputs = RunImageValues.Canonicalize(process.Program, leaf, new Dictionary<string, object?> { [output] = output == "N" ? 1L : true });
 
-        var apply = () => MachineCore.Apply(process.Program, process.Policy, tampered, new LeafCompleted(outputs), CoreWorld.Start);
+        var apply = () => MachineCore.Apply(process.Program, process.Policy, tampered, new LeafCompleted(outputs.Json, null), CoreWorld.Start);
 
         return apply.Should().Throw<RunImageException>().Which;
     }
@@ -479,7 +480,7 @@ public sealed class MachineContainerTests
     public async Task The_policy_of_a_host_that_registers_its_own_factory_under_a_container_id_marks_it_not_standard()
     {
         var (world, _) = await Ran("container: ForLoop collecting a declared output");
-        var process = world.Boot();
+        var process = world.BootForStart();
         var foreign = new ForeignForLoop(world.NewBlocks());
 
         var policy = MachineBlockPolicy.For(process.Program, foreign, world.Options);
@@ -504,9 +505,9 @@ public sealed class MachineContainerTests
     {
         foreach (var (scenario, pure) in new[] { (ContainerPrograms.Big(50), true), (ContainerPrograms.Of("container: ForLoop collecting a declared output"), false) })
         {
-            var world = scenario.World().World.WithStart(new MachineRunStart(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, null, null));
+            var world = scenario.World().World.WithStart(new MachineRunStart(CoreWorld.ExecutionId, CoreWorld.UserId, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, [], null, null));
             var run = await Drive(world);
-            var process = world.Boot();
+            var process = world.BootForStart();
             var counts = new List<int>();
 
             for (var index = 1; index < run.Steps.Count; index++)

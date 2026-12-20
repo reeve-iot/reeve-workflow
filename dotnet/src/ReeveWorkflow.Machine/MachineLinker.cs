@@ -18,20 +18,32 @@ public static class MachineLinker
     private sealed record Discovered(
         Guid WorkflowId, WorkflowProgram Program, CompilationVerdict Verdict, Guid OwnerId, MachineCalleeRunPolicy RunPolicy, List<MachineLinkCaller> Callers);
 
-    /// <summary>Links the root program and everything it calls. The refusals, in the order they apply: a callee that is not available, a callee that sets a run policy of its own (<see cref="MachineLinkRules.CalleeRunPolicy"/>,
-    /// at <see cref="MachineLinkPhase.Start"/> only), what lowering refuses, the start refusals of <see cref="MachineLinkRequest.StartChecks"/> (<see cref="MachineLinkPhase.Start"/> only), and the gate (<see cref="MachineLinkPhase.Start"/> only, once per distinct callee, after everything else; a gate without start checks is refused with <see cref="MachineLinkRules.StartChecksMissing"/>).</summary>
+    /// <summary>Links the root program and everything it calls for a run that starts. The refusals, in the order they apply: a callee that is not available, a callee that sets a run policy of its own (<see cref="MachineLinkRules.CalleeRunPolicy"/>),
+    /// what lowering refuses, the start refusals of <paramref name="checks"/>, and <paramref name="gate"/>, which is asked last, once per distinct callee. The result is the only thing <see cref="MachineCore.Start"/> takes.</summary>
     /// <exception cref="MachineLinkException">A link refusal; <see cref="MachineLinkException.Code"/> is one of <see cref="MachineLinkRules"/>.</exception>
     /// <exception cref="MachineLoweringException">A workflow holds a node the machine does not lower.</exception>
-    public static async Task<MachineProgram> LinkAsync(MachineLinkRequest request, CancellationToken cancellationToken)
+    /// <exception cref="MachineStepException">A start refusal of <paramref name="checks"/>.</exception>
+    public static async Task<MachineLinkedStart> LinkStartAsync(
+        MachineLinkRoot root, ILinkGate gate, MachineLinkStartChecks checks, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        ArgumentNullException.ThrowIfNull(checks);
+        return new MachineLinkedStart(await LinkAsync(root, new MachineLinkStartGate(gate, checks), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Links the root program and everything it calls for a run that is resumed from its image: no run-policy refusal, no start refusals and no gate. The result cannot start a run.</summary>
+    /// <exception cref="MachineLinkException">A callee that is not available (<see cref="MachineLinkRules.CalleeUnavailable"/>).</exception>
+    /// <exception cref="MachineLoweringException">A workflow holds a node the machine does not lower.</exception>
+    public static Task<MachineProgram> LinkResumeAsync(MachineLinkRoot root, CancellationToken cancellationToken) =>
+        LinkAsync(root, null, cancellationToken);
+
+    private static async Task<MachineProgram> LinkAsync(MachineLinkRoot request, MachineLinkStartGate? start, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Program);
         ArgumentNullException.ThrowIfNull(request.Verdict);
         ArgumentNullException.ThrowIfNull(request.PinnedVersions);
         ArgumentNullException.ThrowIfNull(request.Callees);
-        if (request.Phase == MachineLinkPhase.Start && request.Gate is not null && request.StartChecks is null)
-            throw new MachineLinkException(MachineLinkRules.StartChecksMissing,
-                "A start link request that carries a gate must carry the start checks too, so that the gate is asked only about a program that passes the start refusals. Pass the block registry, the executor options and the start instant of the run.");
         var rootVersion = new MachineProgramVersion(request.WorkflowId, request.Verdict.WorkflowVersionId, request.Verdict.DefinitionDigest, request.Verdict.DependencyHash);
         var found = new Dictionary<Guid, Discovered>();
         var order = new List<Guid>();
@@ -88,7 +100,7 @@ public static class MachineLinker
             }
         }
 
-        if (request.Phase == MachineLinkPhase.Start)
+        if (start is not null)
         {
             foreach (var id in order)
                 RefuseRunPolicy(found[id]);
@@ -102,17 +114,13 @@ public static class MachineLinker
         }).ToList();
         var linked = MachineLowering.Lower(request.Program, rootVersion, new MachineLinkPlan(callees), request.OwnerId);
 
-        if (request.Phase == MachineLinkPhase.Start && request.StartChecks is { } checks)
+        if (start is not null)
         {
-            var policy = MachineBlockPolicy.For(linked, checks.Blocks, checks.Options);
+            var policy = MachineBlockPolicy.For(linked, start.Checks.Blocks, start.Checks.Options);
             foreach (var leaf in linked.Instructions.OfType<MachineLeaf>())
-                MachineResilience.Refuse(leaf, policy, checks.Now);
-        }
-
-        if (request.Phase == MachineLinkPhase.Start && request.Gate is { } gate)
-        {
+                MachineResilience.Refuse(leaf, policy, start.Checks.Now);
             foreach (var id in order)
-                await AskGateAsync(gate, request, rootVersion, found[id], cancellationToken).ConfigureAwait(false);
+                await AskGateAsync(start.Gate, request, rootVersion, found[id], cancellationToken).ConfigureAwait(false);
         }
 
         return linked;
@@ -176,7 +184,7 @@ public static class MachineLinker
     }
 
     private static async Task AskGateAsync(
-        ILinkGate gate, MachineLinkRequest request, MachineProgramVersion rootVersion, Discovered callee, CancellationToken cancellationToken)
+        ILinkGate gate, MachineLinkRoot request, MachineProgramVersion rootVersion, Discovered callee, CancellationToken cancellationToken)
     {
         MachineLinkVerdict? verdict;
         string? why = null;

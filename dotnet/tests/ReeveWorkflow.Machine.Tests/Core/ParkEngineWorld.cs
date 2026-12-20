@@ -89,6 +89,8 @@ internal sealed class ParkEngineWorld : IWorkflowBlocks, IWorkflowRunScopeFactor
         return world;
     }
 
+    public void Republish(MachineCompiledWorkflow workflow) => Publish(workflow, null, null);
+
     private void Publish(MachineCompiledWorkflow workflow, int? runTimeoutSeconds, string? runRetryJson)
     {
         var owner = workflow.OwnerId;

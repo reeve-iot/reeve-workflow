@@ -11,7 +11,7 @@ public sealed class RunImageCoreFieldsTests
     {
         var world = Chain(["a", "b"]);
         world.State.Throw("b", _ => new InvalidOperationException("boom"));
-        var started = MachineCore.Start(world.Program, world.Policy, world.Begin(timeoutSeconds: 30), Start).Image;
+        var started = MachineCore.Start(world.Linked, world.Policy, world.Begin(timeoutSeconds: 30), Start).Image;
         var running = MachineCore.Apply(world.Program, world.Policy, started, new LeafStarted(MachineNodePath.Of("a")), Start).Image;
 
         var midway = RunImageSerializer.Deserialize(RunImageSerializer.Serialize(running).Utf8Json);
@@ -21,7 +21,7 @@ public sealed class RunImageCoreFieldsTests
         midway.Pending.Should().Be(new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("a")), Start));
         midway.LeafStates.Should().ContainSingle().Which.Should().Be(
             new RunImageLeafState(RunImageNodePath.Of(MachineNodePath.Of("a")), 0, null, Start.AddSeconds(30), Start));
-        midway.Run.Should().Be(new RunImageRunPolicy(30, 1, 0, false));
+        midway.Run.Should().Be(new RunImageRunPolicy(30, 1, 0, RunImageBackoff.Fixed));
         endedAgain.Ending.Should().Be(new RunImageEnding(
             RunImageEndingKind.Failed, new RunImageFailure("block-failed", null, "boom", "b", ScriptBlock.Id, "InvalidOperationException")));
     }
