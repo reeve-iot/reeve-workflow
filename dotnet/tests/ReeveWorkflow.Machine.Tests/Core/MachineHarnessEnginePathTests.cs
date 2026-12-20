@@ -158,26 +158,28 @@ public sealed class MachineHarnessEnginePathTests
         caught.Which.Kind.Should().Be(MachineHarnessFailure.DifferentialMismatch);
     }
 
-    private static MachineScenario RootCallingACalleeThatCallsTheRoot()
+    private static MachineScenario RootCallingACalleeThatCallsTheRoot(bool withAStandIn)
     {
         var root = Guid.Parse("11111111-1111-1111-1111-111111111111");
-        var calling = MachineCompiledWorkflow.CompileCalling(
-            Graph([StartNode(), CallPrograms.Call("c", root), Output()], [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]),
-            CallPrograms.Shapes(), CallPrograms.Sig, [], null, null, CallPrograms.A, CallPrograms.VersionOf(CallPrograms.A), alsoCalls: [root]);
+        var calling = Graph([StartNode(), CallPrograms.Call("c", root), Output()], [Edge("e0", "start", "c", ("Name", "Name")), Edge("o", "c", "out", ("Result", "Result"))]);
+        var callee = withAStandIn
+            ? CallPrograms.CalleeOf(CallPrograms.A, calling, [CallPrograms.CalleeOf(root, CallPrograms.Callee())])
+            : MachineCompiledWorkflow.CompileCalling(
+                calling, CallPrograms.Shapes(), CallPrograms.Sig, [], null, null, CallPrograms.A, CallPrograms.VersionOf(CallPrograms.A), alsoCalls: [root]);
         return new MachineScenario("the root calls a callee that calls the root", () =>
         {
-            var world = CallPrograms.World(CallPrograms.Root(CallPrograms.Call("call", CallPrograms.A)), calling);
+            var world = CallPrograms.World(CallPrograms.Root(CallPrograms.Call("call", CallPrograms.A)), callee);
             return world.World.WithStart(world.Begin() with { UserId = world.Root.OwnerId });
         });
     }
 
-    public static TheoryData<string> SelfCallingPrograms() => ["directly", "through a callee"];
+    public static TheoryData<string> SelfCallingPrograms() => ["directly", "through a callee", "through a callee with a stand-in for the root"];
 
     [Theory]
     [MemberData(nameof(SelfCallingPrograms))]
     public async Task A_program_that_calls_its_own_root_is_refused_when_the_start_sets_a_run_timeout_or_a_run_retry(string how)
     {
-        var scenario = how == "directly" ? CallPrograms.Of("call: the root calls itself once under EmitError") : RootCallingACalleeThatCallsTheRoot();
+        var scenario = how == "directly" ? CallPrograms.Of("call: the root calls itself once under EmitError") : RootCallingACalleeThatCallsTheRoot(how.EndsWith("root", StringComparison.Ordinal));
         foreach (var timeout in new[] { true, false })
             await RefusedWithALimit(scenario, timeout);
     }

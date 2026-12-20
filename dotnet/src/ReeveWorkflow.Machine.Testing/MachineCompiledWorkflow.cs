@@ -40,7 +40,7 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
     internal IReadOnlyList<Guid> AlsoCalls { get; init; } = [];
 
     internal bool Calls(Guid workflowId) =>
-        (CallsItself && WorkflowId == workflowId) || AlsoCalls.Contains(workflowId) || Callees.Values.Any(callee => callee.Calls(workflowId));
+        (CallsItself && WorkflowId == workflowId) || AlsoCalls.Contains(workflowId) || Callees.ContainsKey(workflowId) || Callees.Values.Any(callee => callee.Calls(workflowId));
 
     /// <summary>The run policy the workflow sets for itself.</summary>
     public MachineCalleeRunPolicy RunPolicy { get; init; } = new(null, null);
