@@ -138,17 +138,20 @@ outputs and maps a failure to its 1.x code.
   its idempotence, whether it is a durable sleep, whether it is a standard container or call, and whether it waits by
   contract (`MachineBlockFacts`). `Decide` and `Apply` read nothing else from the host.
 - **Admission at start.** The policy also carries the runner's `CompilationOptions`, and `MachineCore.Start` admits the
-  start through them as the 1.x start does. The parameters are checked against the root's signature, so a missing,
-  unknown or mismatched one is refused. The shape of the trigger envelope follows 1.x: an empty payload with no trigger
-  id gives no envelope, and a trigger id with no envelope gives one at the start instant with an empty payload. Each
-  payload key is then read as the term the `trigger` namespace's static check gives it, and the terms are stored with
-  the image. `id` and `firedAt` always get a term, and a key the namespace gives no term is dropped. A refusal is a
-  `WorkflowStartFindingsException` (`start-arguments-invalid`) that holds the parameter findings first and the payload
-  findings after them, with the texts 1.x gives; a check that throws is a `WorkflowStartRefusedException` with the code
-  `start-admission-faulted`. The machine writes no row for a refusal: the host that started the run records it. A
-  runner built without compilation options cannot read a payload, so a start with one is refused as
-  `run_image_constant_not_canonical`, naming the key; build the leaf runner with the `CompilationOptions` the host
-  compiles with.
+  start through them as the 1.x start does, before it applies the resilience refusals. The parameters are checked
+  against the root's signature, so a missing, unknown or mismatched one is refused, and the machine stores the values
+  the check admitted. The shape of the trigger envelope follows 1.x: an empty payload with no trigger id gives no
+  envelope, and a trigger id with no envelope gives one at the start instant with an empty payload. Each payload key is
+  then read as the term the `trigger` namespace's static check gives it, and the terms are stored with the image. When
+  the host registers a `trigger` namespace of one key segment, `id` and `firedAt` always get a term; without one every
+  key is dropped. A key the namespace gives no term is dropped. A refusal is a `WorkflowStartFindingsException`
+  (`start-arguments-invalid`) that holds the parameter findings first and the payload findings after them, with the
+  texts 1.x gives; a check that throws is a `WorkflowStartRefusedException` with the code `start-admission-faulted`.
+  The machine writes no row for a refusal: the host that started the run records it. A runner built without
+  compilation options can read neither parameters nor a payload, so a start of a workflow that declares parameters, or
+  that carries arguments or a payload, is refused as `run_image_constant_not_canonical`; build the leaf runner with the
+  `CompilationOptions` the host compiles with. The host's `IWorkflowStartArgumentValidator` is the driver's to ask
+  before `Start` (see [what a driver must provide](machine-drivers.md)).
 - **One clock.** The runner requires a `TimeProvider` in its options and stamps wake instants with it. The driver
   applies them with its own clock, which must be the same one (`machine_wake_asked_outside_the_wait`).
 - **Driver defects are thrown before the leaf runs.** A node that is no leaf of the program is

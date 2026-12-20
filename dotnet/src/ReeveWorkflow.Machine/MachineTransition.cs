@@ -31,12 +31,12 @@ internal sealed partial class MachineTransition
 
     public static MachineStep Start(MachineProgram program, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
     {
+        var admitted = MachineTriggerAdmission.Admit(program, policy, start, now);
         foreach (var leaf in program.Instructions.OfType<MachineLeaf>())
             MachineResilience.Refuse(leaf, policy, now);
 
-        var admitted = MachineTriggerAdmission.Admit(program, policy, start, now);
-        var parameters = RunImageValues.CanonicalizeParameters(program, start.Parameters);
-        var (trigger, _) = RunImageValues.CanonicalizeTrigger(start.TriggerId, admitted);
+        var parameters = RunImageValues.CanonicalizeParameters(program, admitted.Parameters);
+        var (trigger, _) = RunImageValues.CanonicalizeTrigger(start.TriggerId, admitted.Envelope);
         var retry = start.RunRetryPolicy;
         var timeout = start.ExecutionTimeoutSeconds is > 0 ? start.ExecutionTimeoutSeconds : null;
         var root = program.Versions[0];

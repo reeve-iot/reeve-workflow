@@ -198,7 +198,7 @@ public sealed class MachineCoreCallTests
         var linked = await (world.Root with { Callees = new Dictionary<Guid, MachineCompiledWorkflow> { [A] = intInput } })
             .LinkStartAsync(MachineLinkGates.AllowAll, new MachineLinkStartChecks(world.Blocks, world.Options, CoreWorld.Start), CancellationToken.None);
         var program = linked.Program;
-        var policy = MachineBlockPolicy.For(program, world.Blocks, world.Options);
+        var policy = MachineBlockPolicy.For(program, world.Blocks, world.Options) with { Compilation = world.Root.Compilation };
         var started = MachineCore.Start(linked, policy, world.BeginWith(new Dictionary<string, object?> { ["Name"] = 1.5 }), CoreWorld.Start).Image;
         var invoke = MachineCore.Decide(program, policy, started, CoreWorld.Start).Should().BeOfType<InvokeLeaf>().Subject;
         var running = MachineCore.Apply(program, policy, started, new LeafStarted(invoke.Node), CoreWorld.Start).Image;

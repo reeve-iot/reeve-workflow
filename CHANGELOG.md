@@ -15,15 +15,18 @@ members sees no difference.
 ### Fixed
 
 - `MachineCore.Start` admits a start through the `CompilationOptions` of the leaf runner that built the policy, as the
-  1.x start does. A trigger payload key is read as the term the `trigger` namespace gives it (`id` and `firedAt` always
-  have one), a key with no term is dropped, and the terms are stored with the image. A parameter that is missing, unknown
-  or does not read as its type, and a payload value that does not read as its term, refuse the start with one
-  `WorkflowStartFindingsException` holding the parameter findings first and the texts 1.x gives; a namespace check that
-  throws is a `WorkflowStartRefusedException` with `start-admission-faulted`. An empty payload with no trigger id gives
-  no envelope, and a trigger id with no envelope gives one at the start instant. A host using only the public API could
-  not start a machine run whose trigger carried a payload; it was refused as having no term. A leaf runner built without
-  compilation options refuses a payload with `run_image_constant_not_canonical`, naming the key, and a mismatched
-  parameter, which was a `RunImageException`, is now the `WorkflowStartFindingsException` 1.x throws.
+  1.x start does, and before it applies the resilience refusals. A trigger payload key is read as the term the `trigger`
+  namespace gives it (`id` and `firedAt` always have one when the host registers a one-segment `trigger` namespace), a
+  key with no term is dropped, and the terms are stored with the image. A parameter that is missing, unknown or does not
+  read as its type, and a payload value that does not read as its term, refuse the start with one
+  `WorkflowStartFindingsException` holding the parameter findings first and the texts 1.x gives; the machine stores the
+  values the check admitted. A namespace check that throws is a `WorkflowStartRefusedException` with
+  `start-admission-faulted`. An empty payload with no trigger id gives no envelope, and a trigger id with no envelope
+  gives one at the start instant. A host using only the public API could not start a machine run whose trigger carried
+  a payload; it was refused as having no term. A leaf runner built without compilation options can read neither
+  parameters nor a payload: a start of a workflow that declares parameters, or that carries arguments or a payload, is
+  refused with `run_image_constant_not_canonical`, naming the remedy. A mismatched parameter, which was a
+  `RunImageException`, is now the `WorkflowStartFindingsException` 1.x throws.
 - The differential's engine path in `ReeveWorkflow.Machine.Testing` no longer refuses a start with an empty envelope and no
   trigger id, or a trigger id with no envelope; both are compared with the 1.x engine.
 
@@ -31,7 +34,7 @@ members sees no difference.
 
 - Build the leaf runner with the `CompilationOptions` the workflow is compiled with, as a program that calls another
   workflow already requires, and catch `WorkflowStartFindingsException` and `WorkflowStartRefusedException` from
-  `MachineCore.Start`.
+  `MachineCore.Start`. Ask the host's `IWorkflowStartArgumentValidator` before `Start`, as 1.x does at a root start.
 
 ## [1.7.0] - 2026-12-20
 

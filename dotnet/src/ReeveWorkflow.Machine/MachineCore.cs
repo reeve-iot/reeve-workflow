@@ -17,10 +17,10 @@ public static class MachineCore
     /// <exception cref="MachineStepException">A leaf's block is not in <paramref name="policy"/> (<see cref="MachineRules.BlockNotRegistered"/>), or a
     /// node's timeout or retry delay cannot be applied (<see cref="MachineRules.ResilienceNotApplicable"/>).</exception>
     /// <exception cref="MachineStepException">A container's factory is not the one of the standard blocks (<see cref="MachineRules.ContainerFactoryNotStandard"/>).</exception>
-    /// <exception cref="WorkflowStartFindingsException">A parameter is missing, unknown or does not read as its declared type, or a payload field of the trigger envelope does not read as the term the trigger namespace of the policy's compilation options gives its key
+    /// <exception cref="WorkflowStartFindingsException">A required parameter is missing (<see cref="WorkflowStartArgumentCodes.Missing"/>), an argument is not a parameter (<see cref="WorkflowStartArgumentCodes.Unknown"/>) or a parameter does not read as its declared type (<see cref="WorkflowStartArgumentCodes.TypeMismatch"/>), or a payload field of the trigger envelope does not read as the term the trigger namespace of the policy's compilation options gives its key
     /// (<see cref="WorkflowStartArgumentCodes.TypeMismatch"/>); the parameter findings come first, all in one exception, as the 1.x start refuses them. A payload key the namespace gives no term is dropped.</exception>
     /// <exception cref="WorkflowStartRefusedException">The trigger namespace's check threw while the payload was read (<see cref="WorkflowStartRefusalCodes.AdmissionFaulted"/>).</exception>
-    /// <exception cref="RunImageException">A parameter or the trigger has no canonical form (<see cref="RunImageRules.ConstantNotCanonical"/>), or the envelope carries a payload and the policy comes from a leaf runner built without compilation options, so that no term reads it.</exception>
+    /// <exception cref="RunImageException">A parameter or the trigger has no canonical form (<see cref="RunImageRules.ConstantNotCanonical"/>), or the policy comes from a leaf runner built without compilation options and the workflow declares parameters, the start carries arguments or the envelope carries a payload, so that no type or term reads them.</exception>
     public static MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(linked);

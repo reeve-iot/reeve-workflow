@@ -37,12 +37,20 @@ public sealed class MachineTriggerPayloadStartTests
     private static IReadOnlyList<WorkflowExpressionNamespace> Namespaces(TriggerCheck? check = null) =>
         [new("trigger", 1, check ?? new TriggerCheck(), (scope, _) => Task.FromResult<IExpressionNamespaceResolver>(new TriggerResolver(scope)))];
 
-    private static CoreWorld Reading(TriggerCheck? check = null) => Custom(
+    private static CoreWorld Reading(TriggerCheck? check = null, bool required = false) => Custom(
         Graph(
             [StartNode(), Node("t", "Expression", new Dictionary<string, object?> { ["Expression"] = "expr:${trigger.k}" }), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
             [Edge("e0", "start", "t"), Edge("o1", "t", "out", ("Result", "Value"))]),
-        Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Value", PortValueType.String, false)]),
+        Signature(inputs: [("Name", PortValueType.String, required)], outputs: [("Value", PortValueType.String, false)]),
         compilation: new CompilationOptions { NamespaceRegistrations = Namespaces(check) }, namespaces: Namespaces(check));
+
+    private static CoreWorld WithoutParameters() => Custom(
+        Graph([StartNode(), Node("a", ScriptBlock.Id), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)], [Edge("e0", "start", "a"), Edge("eo", "a", "out", ("Out", "Result"))]),
+        Signature(outputs: [("Result", PortValueType.String, false)]));
+
+    private static MachineProcess Bare(MachineWorld world, MachineCompiledWorkflow root) => world.WithCompiled(root with { Compilation = null }).BootForStart();
+
+    private static readonly IReadOnlyDictionary<string, object?> NoParameters = new Dictionary<string, object?>();
 
     private static IReadOnlyDictionary<string, object?> Params => new Dictionary<string, object?> { ["Name"] = "n" };
 
@@ -138,10 +146,11 @@ public sealed class MachineTriggerPayloadStartTests
     [Fact]
     public void A_payload_given_to_a_leaf_runner_built_without_compilation_options_is_refused_naming_the_key_and_the_remedy()
     {
-        var world = Reading();
-        var bare = world.World.WithCompiled(world.Root with { Compilation = null }).BootForStart();
+        var world = WithoutParameters();
+        var bare = Bare(world.World, world.Root);
+        var start = world.BeginWith(NoParameters, TriggerId, new TriggerEnvelope(Start, new Dictionary<string, object?> { ["z"] = "x", ["k"] = "door" }));
 
-        var refused = Record.Exception(() => MachineCore.Start(bare.Linked!, bare.Policy, Fire(world, TriggerId, ("z", "x"), ("k", "door")), Start));
+        var refused = Record.Exception(() => MachineCore.Start(bare.Linked!, bare.Policy, start, Start));
 
         var exception = refused.Should().BeOfType<RunImageException>().Subject;
         exception.Code.Should().Be(RunImageRules.ConstantNotCanonical);
@@ -149,14 +158,78 @@ public sealed class MachineTriggerPayloadStartTests
     }
 
     [Fact]
-    public void A_leaf_runner_built_without_compilation_options_starts_a_run_whose_trigger_has_no_payload()
+    public void A_leaf_runner_built_without_compilation_options_starts_a_run_with_no_parameters_whose_trigger_has_no_payload()
     {
-        var world = Reading();
-        var bare = world.World.WithCompiled(world.Root with { Compilation = null }).BootForStart();
+        var world = WithoutParameters();
+        var bare = Bare(world.World, world.Root);
 
-        var image = MachineCore.Start(bare.Linked!, bare.Policy, world.BeginWith(Params, TriggerId), Start).Image;
+        var image = MachineCore.Start(bare.Linked!, bare.Policy, world.BeginWith(NoParameters, TriggerId), Start).Image;
 
         image.Trigger.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_leaf_runner_built_without_compilation_options_gives_an_empty_envelope_with_no_trigger_id_no_trigger()
+    {
+        var world = WithoutParameters();
+        var bare = Bare(world.World, world.Root);
+        var start = world.BeginWith(NoParameters, null, new TriggerEnvelope(Start, new Dictionary<string, object?>()));
+
+        var image = MachineCore.Start(bare.Linked!, bare.Policy, start, Start).Image;
+
+        image.Trigger.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_leaf_runner_built_without_compilation_options_refuses_a_workflow_that_declares_parameters_and_a_start_that_carries_arguments()
+    {
+        var declaring = Reading();
+        var declared = Bare(declaring.World, declaring.Root);
+        var plain = WithoutParameters();
+        var carrying = Bare(plain.World, plain.Root);
+
+        var withInputs = Record.Exception(() => MachineCore.Start(declared.Linked!, declared.Policy, declaring.BeginWith(NoParameters), Start));
+        var withArguments = Record.Exception(() => MachineCore.Start(carrying.Linked!, carrying.Policy, plain.BeginWith(Params), Start));
+
+        foreach (var refused in new[] { withInputs, withArguments })
+        {
+            var exception = refused.Should().BeOfType<RunImageException>().Subject;
+            exception.Code.Should().Be(RunImageRules.ConstantNotCanonical);
+            exception.Message.Should().Contain("Build the leaf runner with the CompilationOptions the host compiles with.");
+        }
+    }
+
+    [Fact]
+    public void A_parameter_given_as_json_is_stored_as_the_value_the_check_admitted()
+    {
+        var world = Reading();
+        var given = System.Text.Json.JsonSerializer.SerializeToElement("ada");
+
+        var image = MachineCore.Start(world.Linked, world.Policy, world.BeginWith(new Dictionary<string, object?> { ["Name"] = given }), Start).Image;
+
+        image.Parameters["Name"].GetString().Should().Be("ada");
+    }
+
+    [Fact]
+    public void A_required_parameter_the_start_does_not_carry_is_refused_as_missing()
+    {
+        var world = Reading(required: true);
+
+        var refused = Record.Exception(() => MachineCore.Start(world.Linked, world.Policy, world.BeginWith(NoParameters), Start));
+
+        var finding = refused.Should().BeOfType<WorkflowStartFindingsException>().Which.Findings.Should().ContainSingle().Subject;
+        (finding.Code, finding.Parameter).Should().Be((WorkflowStartArgumentCodes.Missing, "Name"));
+    }
+
+    [Fact]
+    public void A_start_the_arguments_of_which_are_wrong_is_refused_as_such_before_the_resilience_of_a_node_is_judged()
+    {
+        var world = Reading();
+        var unjudged = world.Policy with { Blocks = new Dictionary<string, MachineBlockFacts>() };
+
+        var refused = Record.Exception(() => MachineCore.Start(world.Linked, unjudged, world.BeginWith(new Dictionary<string, object?> { ["Stray"] = "x" }), Start));
+
+        refused.Should().BeOfType<WorkflowStartFindingsException>();
     }
 
     [Fact]

@@ -97,7 +97,7 @@ public sealed class SubWorkflowCallObservablesTests
         var without = LeafWorld.BlocksWith(new SourceBlock());
 
         var oneX = await MachineOneXRunner.RunAsync(world.World, without);
-        var refused = Record.Exception(() => { MachineCore.Start(world.Linked, MachineBlockPolicy.For(world.Program, without, world.Options), world.Begin(), CoreWorld.Start); });
+        var refused = Record.Exception(() => { MachineCore.Start(world.Linked, MachineBlockPolicy.For(world.Program, without, world.Options) with { Compilation = world.Root.Compilation }, world.Begin(), CoreWorld.Start); });
 
         oneX.Last.Failure.Should().BeNull("the branch with the missing block is never taken");
         refused.Should().BeOfType<MachineStepException>().Which.Should().Match<MachineStepException>(ex => ex.Code == MachineRules.BlockNotRegistered

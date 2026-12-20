@@ -4,6 +4,7 @@ using ReeveWorkflow.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
 using ReeveWorkflow.Machine.Tests.Leaf;
@@ -347,14 +348,60 @@ public sealed class MachineHarnessEnginePathTests
         refused.Should().BeOfType<ArgumentException>(cause).Which.Message.Should().Contain("cannot be compared with the 1.x engine");
     }
 
+    private static readonly Guid FiringTrigger = Guid.Parse("77777777-7777-7777-7777-777777777777");
+
+    private sealed class IdentityCheck : IExpressionNamespaceStaticCheck
+    {
+        public string Namespace => "trigger";
+
+        public NamespacePathCheckAnswer CheckWithKeyType(IReadOnlyList<string> segments) => segments switch
+        {
+            ["id"] => new(NamespacePathCheck.Yes, "String?"),
+            ["firedAt"] => new(NamespacePathCheck.Yes, "DateTime?"),
+            _ => NamespacePathCheckAnswer.No,
+        };
+    }
+
+    private sealed class IdentityResolver(ExpressionNamespaceScope scope) : IExpressionNamespaceResolver
+    {
+        public string Namespace => "trigger";
+
+        public ResolveResult Resolve(string[] segments) => segments[0] switch
+        {
+            "id" => ResolveResult.Resolved(scope.TriggerId?.ToString()),
+            "firedAt" => ResolveResult.Resolved(scope.TriggerEnvelope?.FiredAtUtc),
+            _ => ResolveResult.Failed(),
+        };
+    }
+
+    private static CoreWorld ReadingTheFire()
+    {
+        IReadOnlyList<ReeveWorkflow.Core.Expressions.WorkflowExpressionNamespace> namespaces =
+            [new("trigger", 1, new IdentityCheck(), (scope, _) => Task.FromResult<IExpressionNamespaceResolver>(new IdentityResolver(scope)))];
+        return CoreWorld.Custom(
+            Graph(
+                [StartNode(), Node("i", "Expression", new Dictionary<string, object?> { ["Expression"] = "expr:${trigger.id}" }),
+                 Node("f", "Expression", new Dictionary<string, object?> { ["Expression"] = "expr:${trigger.firedAt}" }),
+                 Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+                [Edge("e0", "start", "i"), Edge("e1", "i", "f"), Edge("o1", "i", "out", ("Result", "Id")), Edge("o2", "f", "out", ("Result", "At"))]),
+            Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Id", PortValueType.OfDeclaration("String?"), false), ("At", PortValueType.OfDeclaration("DateTime?"), false)]),
+            compilation: new CompilationOptions { NamespaceRegistrations = namespaces }, namespaces: namespaces);
+    }
+
     [Theory]
     [InlineData("an empty envelope")]
     [InlineData("a trigger id with no envelope")]
-    public async Task A_start_whose_envelope_1x_reshapes_agrees_with_the_engine(string shape)
+    public async Task A_start_whose_envelope_1x_reshapes_agrees_with_the_engine_on_the_id_and_the_instant_it_reads(string shape)
     {
-        var scenario = Chained(core => shape == "an empty envelope"
-            ? Started(core, start => start with { Envelope = new ReeveWorkflow.Core.Execution.TriggerEnvelope(T, new Dictionary<string, object?>()) })
-            : Started(core, start => start with { TriggerId = Guid.NewGuid() }));
+        var scenario = new MachineScenario(shape, () =>
+        {
+            var core = ReadingTheFire();
+            var begun = core.Begin() with { UserId = core.Root.OwnerId };
+            var start = shape == "an empty envelope"
+                ? begun with { Envelope = new ReeveWorkflow.Core.Execution.TriggerEnvelope(T, new Dictionary<string, object?>()) }
+                : begun with { TriggerId = FiringTrigger };
+            return core.World.WithStart(start).WithDeliveries([new MachineDelivery(T.AddMinutes(1), "k")]);
+        });
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
