@@ -84,6 +84,12 @@ internal sealed class MachineOneXJournal : IWorkflowRunJournal
             return details.TryGetValue(executionId, out var found) ? [.. found] : [];
     }
 
+    public IReadOnlyList<WorkflowExecutionLog> Admitted()
+    {
+        lock (gate)
+            return [.. opened.Where(log => log.Status != WorkflowExecutionStatus.Failed || details.ContainsKey(log.Id))];
+    }
+
     public IReadOnlyList<MachineOneXAttempt> Attempts()
     {
         lock (gate)
@@ -150,6 +156,12 @@ internal sealed class MachineOneXSuspensions(MachineOneXJournal journal, Func<Da
     public List<Row> Rows { get; } = [];
 
     public List<ResumeContext> Resolved { get; } = [];
+
+    public IReadOnlyList<Row> Snapshot()
+    {
+        lock (gate)
+            return [.. Rows];
+    }
 
     public Task<WorkflowSuspension> SuspendAsync(SuspendRequest request, CancellationToken cancellationToken)
     {

@@ -198,7 +198,7 @@ public sealed class WaitDifferentialTests
         return new MachineScenario(name, () =>
         {
             var world = scenario.Create();
-            return world.World.World.WithStart(world.World.Begin(retry: scenario.Retry)).WithDeliveries(scenario.Deliveries);
+            return world.World.World.WithStart(world.World.Begin(retry: scenario.Retry) with { UserId = world.World.Root.OwnerId }).WithDeliveries(scenario.Deliveries);
         });
     }
 

@@ -18,7 +18,7 @@ public sealed partial class MachineCallDifferentialTests
     {
         var scenario = CallPrograms.ScenarioOf(name);
         var machineWorld = scenario.World();
-        var start = scenario.Begin(machineWorld);
+        var start = scenario.Begin(machineWorld) with { UserId = machineWorld.Root.OwnerId };
         var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(start)).RunAsync();
         var oneXWorld = scenario.World();
         var oneX = await MachineOneXEngine.RunAsync(

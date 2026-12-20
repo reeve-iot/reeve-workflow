@@ -19,7 +19,7 @@ internal static class WaitDifferential
         WaitScenario scenario, Func<IWorkflowBlocks, IWorkflowBlocks>? wrapBlocks = null, Action<MachineOneXEngine>? beforeTheFirstWake = null)
     {
         var machineWorld = scenario.Create();
-        var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin(retry: scenario.Retry)).WithDeliveries(scenario.Deliveries)).RunAsync();
+        var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin(retry: scenario.Retry) with { UserId = machineWorld.World.Root.OwnerId }).WithDeliveries(scenario.Deliveries)).RunAsync();
         var oneXWorld = scenario.Create();
         var engine = MachineOneXEngine.Create(
             oneXWorld.World.Root, wrapBlocks is null ? oneXWorld.World.World.NewBlocks() : wrapBlocks(oneXWorld.World.World.NewBlocks()), oneXWorld.World.World.Tracking, scenario.DurableSleeps,

@@ -64,5 +64,5 @@ internal static class MachineHistory
         return MachineCanonical.Sorted(node)!.ToJsonString();
     }
 
-    internal sealed record HistoryLine(string Node, string Text);
+    internal sealed record HistoryLine(string Node, string Text, int? Call = null);
 }

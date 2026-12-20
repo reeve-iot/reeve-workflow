@@ -91,7 +91,7 @@ internal static class CallPrograms
         return new MachineScenario(name, () =>
         {
             var world = scenario.World();
-            return world.World.WithStart(scenario.Begin(world));
+            return world.World.WithStart(scenario.Begin(world) with { UserId = world.Root.OwnerId });
         });
     }
 
