@@ -514,6 +514,7 @@ The differential harness names each of these; the entry says what each side show
 | `node-timeout-during-catch-or-finally-is-retried` | The timeout of a TryCatch node that first fires in Catch or Finally fails the node's region with its timeout, which is retried under the node's policy; 1.x gives an aggregate of the cancellations, which retry does not handle. |
 | `own-timeout-inside-a-nested-try` | The timeout of a TryCatch node that fires inside a TryCatch nested in its Try is the node's own Try error, which drops the nested handler and runs the node's Catch and Finally; 1.x lets the nested Try call catch the cancellation first. |
 | `suspend-config-invalid` | A trigger wait with no key, or a timeout that is not positive, is refused. |
+| `queued-time-counts-toward-the-run-deadline` | The run's execution timeout counts from the admission, so the time a run spends `Queued` or `RestartPending` counts, and a run that gets its place after the deadline ends `TimedOut` before a leaf runs; 1.x starts the timeout of an attempt after the admission has given the run its place. An attempt that a run retry begins gets a new deadline on both. |
 
 The failure texts, limits and note of a node's error policy, the walk's texts and the TryCatch verdict are shared with
 `ReeveWorkflow.Core`, which the 1.x walk and blocks call too.
