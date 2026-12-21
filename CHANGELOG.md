@@ -20,6 +20,11 @@ members sees no difference.
   findings refuse as `WorkflowStartFindingsException`, a validator that throws or answers nothing as
   `WorkflowStartRefusedException` with `start-admission-faulted`, and a request that names another workflow, version or
   trigger as `ArgumentException`. `MachineCore.Start` is unchanged and asks no validator.
+- The execute endpoint of `MapWorkflowApi` calls a host's `IWorkflowExecuteStarter` when one is registered, with the
+  workflow, the authenticated caller, the input parameters and the request's `debugMode`, after the library's own body
+  and catalog checks. It answers the exceptions the starter throws as it answers the engine's, and any other reaches
+  the host's exception handling. When none is registered the endpoint runs on `IWorkflowEngine` as before. The seam is
+  experimental (`RWMACHINE001`).
 
 ## [1.7.2] - 2026-12-21
 

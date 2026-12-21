@@ -34,6 +34,7 @@ machine cannot see: deliveries, a stop, a cancel.
 | Placement and migration | Place by the next leaf's block type and move the image. | `InvokeLeaf.BlockTypeId`, `ResumeLeaf.BlockTypeId`. |
 | Observer, metrics, activity | Derive them from the events. | Node-level events. |
 | Run retry | The first retry's delay comes from the shared function; decide whether a run retry over non-idempotent blocks is refused. | `WorkflowRunAttempt.BackoffDelayMs`, `IsIdempotent`. |
+| Execute endpoint | Register `IWorkflowExecuteStarter` to route the starts of the `MapWorkflowApi` execute endpoint through the driver; throw the engine's exceptions for the same outcomes. | Nothing: the seam is `IWorkflowExecuteStarter` in `ReeveWorkflow.AspNetCore`; the machine has no HTTP entry. |
 
 ## What the machine does not provide
 

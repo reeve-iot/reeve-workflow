@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Catalog;
 using ReeveWorkflow.Core.Compilation;
@@ -285,7 +286,6 @@ public static class WorkflowApiEndpoints
         ClaimsPrincipal user,
         HttpContext httpContext,
         [FromServices] IWorkflowCatalog catalog,
-        [FromServices] IWorkflowEngine engine,
         CancellationToken cancellationToken)
     {
         if (!TryGetUserId(user, out var userId))
@@ -300,15 +300,7 @@ public static class WorkflowApiEndpoints
         {
             await catalog.GetWorkflowAsync(userId, id, cancellationToken);
 
-            using var observationScope = WorkflowRunObservationScope.Push(
-                new WorkflowRunObservation { RecordLogEntries = request?.DebugMode ?? true });
-            var outputs = await engine.ExecuteAsync(
-                id,
-                fire: null,
-                inputParameters: request?.InputParameters,
-                cancellationToken: cancellationToken);
-
-            return HttpJson.Ok(outputs);
+            return HttpJson.Ok(await StartAsync(httpContext.RequestServices, id, userId, request, cancellationToken));
         }
         catch (WorkflowNotFoundException)
         {
@@ -371,6 +363,30 @@ public static class WorkflowApiEndpoints
         {
             return TypedResults.StatusCode(StatusCodeClientClosedRequest);
         }
+    }
+
+    private static async Task<IReadOnlyDictionary<string, object?>> StartAsync(
+        IServiceProvider services,
+        Guid id,
+        Guid userId,
+        ExecuteWorkflowRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var recordLogEntries = request?.DebugMode ?? true;
+#pragma warning disable RWMACHINE001
+        var starter = services.GetService<IWorkflowExecuteStarter>();
+        if (starter is not null)
+            return await starter.ExecuteAsync(
+                new WorkflowExecuteStart(id, userId, request?.InputParameters, recordLogEntries), cancellationToken);
+#pragma warning restore RWMACHINE001
+
+        using var observationScope = WorkflowRunObservationScope.Push(
+            new WorkflowRunObservation { RecordLogEntries = recordLogEntries });
+        return await services.GetRequiredService<IWorkflowEngine>().ExecuteAsync(
+            id,
+            fire: null,
+            inputParameters: request?.InputParameters,
+            cancellationToken: cancellationToken);
     }
 
     private static bool TryGetUserId(ClaimsPrincipal user, out Guid userId)
