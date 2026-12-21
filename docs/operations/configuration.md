@@ -309,6 +309,7 @@ instrument name is settable.
 | `SuspensionsStarted` | `workflow.suspensions.started` | Runs parked, tagged `kind`. |
 | `SuspensionsResolved` | `workflow.suspensions.resolved` | Parked runs resolved, tagged `kind` and `outcome`. |
 | `SuspensionDuration` | `workflow.suspension.duration` | Seconds parked, same tags. |
+| `RunImageSize` | `workflow.run.image.size` | Bytes of a machine run's image each time the run store writes one (experimental, `RWMACHINE001`). A histogram in unit `By`; nothing caps or warns. |
 | `Tracing.ActivitySourceName` | `ReeveWorkflow` | The activity source (`AddSource`). |
 
 ## Per-workflow settings

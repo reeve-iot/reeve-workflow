@@ -125,6 +125,81 @@ over events out of order, a cursor it did not get from the projection, or a batc
 means the batch that opens the run was never saved, and `history_writer_run_not_running` means something else, such as a
 retention sweep or an operator, already ended the run. None is repaired: end the run by name.
 
+## The run store
+
+`IMachineRunStore` in `ReeveWorkflow.Core` and `EfMachineRunStore` in `ReeveWorkflow.EntityFrameworkCore` keep each machine
+run's row. The row is the run's single source of truth and its state machine: every change of it is a conditional update
+in one transaction that also writes the image, the history rows (`WorkflowHistoryWriter.StageAsync`) and the wait index.
+The store decides every run and budget rule; a driver only chooses when to call it. It handles the image as UTF-8 JSON
+bytes it stores as given, the history cursor as opaque text and the history as a `WorkflowHistoryBatch`, so the persistence
+package does not reference the machine package. It needs PostgreSQL: the budget lock is `SELECT … FOR UPDATE`.
+
+- **Tables**, in schema `automation`. `machine_runs` holds one row per run: the state, the parked kind, the outcome, the
+  `revision`, the `wait_sequence`, `admission_order` (an identity column, the queue order), the image as `bytea` (not
+  `jsonb`, which reorders keys), the history cursor, the owner, the automation, the start kind, the trace mode, whether log
+  entries are recorded, and the instants it was admitted, granted, finished and last updated. Check constraints keep the
+  state, parked kind and outcome to their names, a parked kind exactly while the state is `Parked`, and an outcome exactly
+  once it is `Finished`. `machine_run_budgets` has one row per workflow and exists only to be locked; it is created on first use.
+  `machine_run_waits` is the wait index. Deleting a workflow deletes its rows.
+- **States.** `Admitted` is what the front door commits (`AdmitAsync`, revision 1, no budget lock, no history). The budget
+  decides it (`DecideAsync`) into `Running` (granted: the history is opened), `Queued`, `RestartPending`, or refused, which
+  deletes the row and returns its last state for the caller's audit. `PromoteAsync` grants places to `Queued` and
+  `RestartPending` rows. `CancelPendingAsync` finishes an `Admitted`, `Queued` or `RestartPending` row as `Cancelled`
+  without history. A granted run moves only by `CommitAsync`:
+
+| From \ to | Running | Parked(kind) | Finished |
+|---|---|---|---|
+| Running | yes | yes: the wait sequence moves by one and the keys are indexed | yes |
+| Parked(Sleep) | yes | only Sleep; the index is untouched | yes |
+| Parked(Trigger or Recheck) | yes, if the wake rule allows | only the same kind; the index is untouched and the keys are ignored | yes |
+| any other state | no | no | no |
+
+- **Places.** A run holds a place while it is `Running` or `Parked(Sleep)`, in every mode; `Parked(Trigger)` and
+  `Parked(Recheck)` hold none. The capacity is 1 in Single and Restart and `MaxConcurrentRuns` in Parallel and Queued.
+  `MachineRunBudget` decides, from the workflow's settings read after the budget lock and the run's other unfinished rows:
+
+| Mode | A start (`DecideAsync`) |
+|---|---|
+| Single | Granted when nothing holds a place and no row is `Queued` or `RestartPending`; otherwise skipped, as `single_mode_parked_sleep` when every holder is a parked sleep and `single_mode_already_running` otherwise. |
+| Restart | Skipped as `restart_mode_superseded_by_a_newer_trigger` when a start admitted later is `RestartPending`, `Running` or `Parked(Sleep)`. Otherwise every other `RestartPending` start stands aside (deleted, returned in `StoodAside`) and it is granted when nothing holds a place, else it becomes `RestartPending` and names the holders in `Superseding`, which the caller cancels. |
+| Parallel | Granted while the holders are under capacity; otherwise overflow as `concurrency_limit_reached`. |
+| Queued | Granted while the holders are under capacity and no row is `Queued`; otherwise queued while the `Queued` rows are fewer than `MaxQueuedRuns`; otherwise overflow as `queue_disabled` when `MaxQueuedRuns` is 0 and `queue_full` when not. |
+
+  Overflow deletes the row: `Drop` and `Log` refuse it as `Dropped`, `Error` as `Errored`. `PromoteAsync` takes the
+  `Queued` and `RestartPending` rows in admission order, keeps only the newest in Restart (the others stand aside) and
+  grants the first `capacity − holders`. A wake (`CommitAsync` from `Parked(Trigger)` or `Parked(Recheck)` to `Running`)
+  in Single is `PlaceTaken` while any row holds a place or is `Queued` or `RestartPending`; in Restart while any row holds a
+  place or is `Admitted` or `RestartPending`, as 1.x holds a resume back while a newer start is pending; in Parallel and
+  Queued it takes a place without waiting and may exceed the capacity. A `PlaceTaken` writes nothing and the run stays parked.
+- **Lock order.** Each operation is one transaction at the default isolation. A transaction that changes the places of a
+  workflow first ensures and locks the workflow's budget row, then locks the run rows, and counts places in a statement
+  issued after the lock returned, so it sees what earlier holders committed. Two processes that both believe they own a
+  run, or a wake and a start, are therefore serialised by the database. A transaction that holds a run row never waits for
+  a budget row, so no two wait for each other. A commit locks the budget only for a wake in Single or Restart.
+- **The ETag.** `revision` moves by one at every change. `CommitAsync` locks the row and answers `Conflict` when the stored
+  revision is not the expected one, before it looks at the transition, so a stale writer always gets `Conflict` and none of
+  its image, history rows or index rows is written.
+- **The wait index.** Parking from `Running` moves `wait_sequence` by one and writes one `machine_run_waits` row per key;
+  leaving `Parked` for `Running` or `Finished` deletes the run's rows; parking again in the same kind keeps them.
+  `FindWaitersAsync` answers the runs waiting on any of some keys. A sleep has no key, a trigger at least one, and a key is
+  never blank or repeated.
+- **History at the grant.** `DecideAsync` and `PromoteAsync` call the `opening` function the caller supplies, a pure function
+  of the snapshot of the run just granted (state `Running`, the new revision), for every run they grant, stage the batch it
+  returns and store its cursor in the grant's transaction. When it throws, the transaction rolls back and the exception
+  propagates. A commit stages `MachineRunCommit.History` the same way; a batch the writer refuses rolls the commit back whole.
+- **Image size.** The store records the byte length of the image on every admission and every commit that writes one, as
+  `IWorkflowMetrics.RecordRunImageSize` (the histogram `workflow.run.image.size`, unit `By`). There is no cap and no
+  warning here; the size is for an operator to watch.
+
+| Code | Thrown |
+|---|---|
+| `run_store_run_exists` | `AdmitAsync` for an execution id that is stored. Nothing was written. |
+| `run_store_transition_invalid` | `CommitAsync` with the stored revision asks for a move the table above does not allow. A defect of the driver, which commits from a state it has not read. Nothing was written. |
+| `run_store_wait_keys_invalid` | A park with blank or repeated keys, a trigger with no key or a sleep with a key. A defect of the driver. Nothing was written. |
+
+`MachineRunStoreException` holds the code. The refusals are not repaired: fix the driver. An admission that loses a race on
+the same id is also `run_store_run_exists`.
+
 ## Linking and its refusals
 
 `MachineLinker` builds a program. `LinkStartAsync` links a run that starts and returns the `MachineLinkedStart` that
