@@ -198,8 +198,9 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   workflowIds)` answers one `MachineRunPinned` (execution id, workflow id, version id) per pinned version that is in
   `versionIds` or belongs to a workflow in `workflowIds`, in admission order; a null or empty list matches nothing. It is
   what `WorkflowVersionRetentionService` asks to keep the versions an unfinished run still needs, and what a host's
-  plugin-uninstall check can ask; the answer is an unlocked snapshot, so an admission that commits after the check still pins
-  the version and its run later ends at link as `machine-link-callee-unavailable`.
+  plugin-uninstall check can ask; the answer is an unlocked snapshot. The sweep's delete statement repeats the check, so
+  what remains is an admission that commits after that statement: its run ends by name when it links, as
+  `machine-link-callee-unavailable` for a callee version and by the program source's refusal for a root version.
 - **The wait index.** Parking from `Running` moves `wait_sequence` by one and writes one `machine_run_waits` row per key;
   leaving `Parked` for `Running` or `Finished` deletes the run's rows; parking again in the same kind keeps them.
   `FindWaitersAsync` answers the runs waiting on any of some keys. A sleep has no key, a trigger at least one, and a key is

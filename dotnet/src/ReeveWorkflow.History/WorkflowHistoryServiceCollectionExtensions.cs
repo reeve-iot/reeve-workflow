@@ -11,7 +11,8 @@ namespace ReeveWorkflow.History;
 public static class WorkflowHistoryServiceCollectionExtensions
 {
     /// <summary>Registers both retention sweeps. <paramref name="clock"/> is asked for rather than resolved,
-    /// so a host that owns time hands it here instead of registering TimeProvider for everything it runs.</summary>
+    /// so a host that owns time hands it here instead of registering TimeProvider for everything it runs. It requires
+    /// <c>AddWorkflows</c>: the version sweep reads the run store and the workflow context.</summary>
     public static IServiceCollection AddWorkflowRetention(
         this IServiceCollection services,
         Action<WorkflowRetentionOptions>? configure = null,

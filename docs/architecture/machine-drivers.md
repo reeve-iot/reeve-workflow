@@ -185,6 +185,7 @@ also passes the versions the image pins (`RunImage.PinnedVersions`) as `MachineR
 keeps as pins while the run is unfinished. `WorkflowVersionRetentionService` asks
 `IMachineRunStore.FindPinnedAsync` which of its candidate versions an unfinished run pins and keeps them, besides the versions the
 1.x run states pin. A host's plugin-uninstall check calls it too, for the versions and workflows the plugin's blocks belong to; that
-call is the host's (R7), and nothing in the library makes it. Both are questions to the database and never a reading of images. The answer is an unlocked snapshot: an admission that
-commits after the check still pins the version, and such a run later ends by name at link (`machine-link-callee-unavailable`);
-that is accepted.
+call is the host's (R7), and nothing in the library makes it. Both are questions to the database and never a reading of images. The sweep reads the pins once and its delete
+statement repeats the check, so the remaining race is an admission that commits after that statement. That is accepted: the run
+ends by name when it links, as `machine-link-callee-unavailable` for a callee version, and for a root version because the program
+source cannot load it. The answer of `FindPinnedAsync` itself is an unlocked snapshot.

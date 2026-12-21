@@ -123,6 +123,9 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
 
 ### Upgrading
 
+- The version retention sweep reads `automation.machine_run_pins` on every sweep, so a host on any provider needs the machine
+  tables from its migrations even when it does not use the run store, and `AddWorkflowRetention` requires `AddWorkflows`. Move
+  the retention leader to this version before machine runs are admitted: an older leader does not look at the pins.
 - Before the serving replicas run a build that declares `WaitBoundFrom` on a block, check the workflows that use it with a
   build of the host that already declares it (a separate process or staging): nothing reports the rule without the
   declaration. Check the current versions and the versions parked runs pin separately, and set a timeout on each node
