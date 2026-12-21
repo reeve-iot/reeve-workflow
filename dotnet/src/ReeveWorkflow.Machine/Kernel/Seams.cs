@@ -1,0 +1,130 @@
+using System.Diagnostics.CodeAnalysis;
+using ReeveWorkflow.Core.Hosting;
+
+namespace ReeveWorkflow.Machine.Kernel;
+
+/// <summary>Where a run's leaves and wakes execute: the host's process or a pool scope that holds the block. It has the contract of <see cref="MachineLeafRunner"/>: a token cancelled by the caller ends the call with <see cref="OperationCanceledException"/>, and a wake whose lookup failed throws
+/// <see cref="MachineStepException"/> with <see cref="MachineRules.WakeLookupFailed"/>. The host closes over the services the runner gives the blocks.</summary>
+[Experimental("RWMACHINE001")]
+public interface IMachineLeafHost
+{
+    /// <summary>Runs the leaf <paramref name="invoke"/> names against <paramref name="image"/>; see <see cref="MachineLeafRunner.RunAsync"/>.</summary>
+    Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken);
+
+    /// <summary>Answers the input for a wait that is due; see <see cref="MachineLeafRunner.ResumeAsync"/>.</summary>
+    Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken);
+
+    /// <summary>Answers the input for a delivery to the waiting leaf, or null when the wait stays as it is; see <see cref="MachineLeafRunner.DeliverAsync"/>.</summary>
+    Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken);
+
+    /// <summary>The run parked or ended: closes what its leaves held, such as the scopes of a plugin pool.</summary>
+    ValueTask ReleaseAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>The next instant a run must be looked at, which the host keeps in a timer or a reminder.</summary>
+/// <param name="At">When the wake is due.</param>
+/// <param name="Durable">The wake must outlive the run's activation, because nothing else brings the run back: it is true exactly while the run is parked on a trigger. A wake that is not durable is a timer while the run is active, and the backstop is behind it.</param>
+[Experimental("RWMACHINE001")]
+public sealed record MachineWake(DateTimeOffset At, bool Durable);
+
+/// <summary>The host's reminders and timers of one run. The kernel decides every value and the host only keeps them; a fired backstop or wake is reported to the kernel with <see cref="MachineRunKernel.Wake"/>.</summary>
+[Experimental("RWMACHINE001")]
+public interface IMachineWakeScheduler
+{
+    /// <summary>Arms or disarms the periodic backstop that finds a run whose activation was lost. The kernel holds it armed while the run is running or parked on a sleep or a recheck, and also while a delivery is queued or a run cancel is pending, which nothing else would bring back.</summary>
+    ValueTask SetBackstopAsync(bool armed, CancellationToken cancellationToken);
+
+    /// <summary>Replaces the single wake; null cancels it. A wake is level-triggered: once armed it stays armed, fires at <see cref="MachineWake.At"/> and again every <see cref="MachineKernelOptions.RetryInterval"/> after that, until the kernel replaces it or clears it with null. A firing the kernel could not act on (a step that threw, a stop, an activation that failed) is therefore repeated, and the kernel keeps no state for it. A durable wake is a reminder due at <see cref="MachineWake.At"/> with that period, and a volatile one a periodic timer.</summary>
+    ValueTask SetWakeAsync(MachineWake? wake, CancellationToken cancellationToken);
+}
+
+/// <summary>Whether this host may run the leaves of a block now.</summary>
+[Experimental("RWMACHINE001")]
+public abstract record MachineEligibility
+{
+    private MachineEligibility()
+    {
+    }
+
+    /// <summary>The host may run the block's leaves.</summary>
+    [Experimental("RWMACHINE001")]
+    public sealed record Eligible : MachineEligibility;
+
+    /// <summary>This host may not run leaves now: the run belongs on another host, which the kernel answers with <see cref="MachineRunStep.Migrate"/> before it commits anything.</summary>
+    [Experimental("RWMACHINE001")]
+    public sealed record HostIneligible : MachineEligibility;
+
+    /// <summary>The block cannot run now: its pool is down or the block is not registered. The kernel retries every <see cref="MachineKernelOptions.RetryInterval"/> and ends the run after <see cref="MachineKernelOptions.BlockUnavailableGiveUp"/>.</summary>
+    [Experimental("RWMACHINE001")]
+    public sealed record BlockUnavailable : MachineEligibility;
+}
+
+/// <summary>Asked before the kernel applies <see cref="LeafStarted"/> and before it builds a wake.</summary>
+[Experimental("RWMACHINE001")]
+public interface IMachineRunEligibility
+{
+    /// <summary>Answers whether this host may run the leaves of <paramref name="blockTypeId"/> now.</summary>
+    ValueTask<MachineEligibility> CheckAsync(string blockTypeId, CancellationToken cancellationToken);
+}
+
+/// <summary>Builds the root a resumed run links from.</summary>
+[Experimental("RWMACHINE001")]
+public interface IMachineProgramSource
+{
+    /// <summary>The root workflow of the run <paramref name="image"/> belongs to, with the versions the image pins (see <see cref="RunImage.PinnedVersions"/>) and the source its callees load from.</summary>
+    Task<MachineLinkRoot> RootForResumeAsync(RunImage image, CancellationToken cancellationToken);
+}
+
+/// <summary>What one commit changed, handed to <see cref="IMachineRunObserver"/> after the commit succeeded.</summary>
+/// <param name="Row">The run's row after the commit.</param>
+/// <param name="Events">The events of the commit; none for a run that is ended by name.</param>
+/// <param name="ImageSizeBytes">The size of the image the commit wrote, for the host's size warning.</param>
+/// <param name="PlaceReleased">The run gave a place back.</param>
+[Experimental("RWMACHINE001")]
+public sealed record MachineRunCommitted(MachineRunRow Row, IReadOnlyList<MachineEvent> Events, int ImageSizeBytes, bool PlaceReleased);
+
+/// <summary>What hangs off the commits of a run: the live view, metrics, audit and the image-size warning.</summary>
+[Experimental("RWMACHINE001")]
+public interface IMachineRunObserver
+{
+    /// <summary>Called after a commit succeeded, never for one that did not.</summary>
+    ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken);
+}
+
+/// <summary>What the kernel is given besides the store: the seams a host implements.</summary>
+/// <param name="Store">The run store.</param>
+/// <param name="Runner">The leaf runner whose <see cref="MachineLeafRunner.PolicyFor"/> builds the policy, and whose time provider is the one clock of the run.</param>
+/// <param name="Leaves">Where the leaves and wakes run.</param>
+/// <param name="Scheduler">The run's reminders and timers.</param>
+/// <param name="Eligibility">Whether this host may run a block's leaves.</param>
+/// <param name="Programs">Builds the root of a resumed run.</param>
+/// <param name="Observer">Told of every commit.</param>
+/// <param name="Options">The kernel's intervals; the defaults when null.</param>
+[Experimental("RWMACHINE001")]
+public sealed record MachineRunKernelServices(
+    IMachineRunStore Store, MachineLeafRunner Runner, IMachineLeafHost Leaves, IMachineWakeScheduler Scheduler, IMachineRunEligibility Eligibility,
+    IMachineProgramSource Programs, IMachineRunObserver Observer, MachineKernelOptions? Options = null);
+
+/// <summary>The kernel's intervals.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineKernelOptions
+{
+    private readonly TimeSpan retryInterval = TimeSpan.FromMinutes(1);
+    private readonly TimeSpan blockUnavailableGiveUp = TimeSpan.FromSeconds(3600);
+
+    /// <summary>When a retry is due after a wake that may not take a place, a wake whose lookup failed, or a block that is unavailable: one minute unless set. It is also the period of the backstop the host keeps and of a wake that fired and was not replaced.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public TimeSpan RetryInterval
+    {
+        get => retryInterval;
+        init => retryInterval = value > TimeSpan.Zero ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The retry interval is positive.");
+    }
+
+    /// <summary>How long a block may stay unavailable, from the first refused check of an activation, before the run ends <see cref="MachineRules.BlockNotRegistered"/>: 3600 seconds unless set.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public TimeSpan BlockUnavailableGiveUp
+    {
+        get => blockUnavailableGiveUp;
+        init => blockUnavailableGiveUp = value > TimeSpan.Zero ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The give-up is positive.");
+    }
+}

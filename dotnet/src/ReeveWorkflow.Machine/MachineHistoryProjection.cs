@@ -46,6 +46,20 @@ public static class MachineHistoryProjection
         return projector.Result();
     }
 
+    /// <summary>Ends the row of a run that the driver ends by name, as failed with <paramref name="failure"/>'s message at <paramref name="at"/>, from any state that is not ended: an attempt running, a node waiting, an attempt that a retry follows. It writes no step.</summary>
+    /// <param name="cursor">The cursor the last commit returned.</param>
+    /// <param name="options">What to record.</param>
+    /// <param name="failure">Why the run is ended.</param>
+    /// <param name="at">The instant the run is ended at.</param>
+    /// <exception cref="MachineHistoryException"><see cref="MachineHistoryRules.RunEnded"/>: the run was closed already.</exception>
+    public static MachineHistoryResult CloseWithFailure(MachineHistoryCursor cursor, MachineHistoryOptions options, MachineFailure failure, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        var projector = Projector(cursor, options);
+        projector.CloseWithFailure(failure, at);
+        return projector.Result();
+    }
+
     private static MachineHistoryProjector Projector(MachineHistoryCursor cursor, MachineHistoryOptions options)
     {
         ArgumentNullException.ThrowIfNull(cursor);

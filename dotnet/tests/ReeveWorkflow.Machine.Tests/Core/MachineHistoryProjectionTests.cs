@@ -472,6 +472,63 @@ public sealed class MachineHistoryProjectionTests
         (batch.Ending!.Status, batch.Ending.ErrorMessage).Should().Be((WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage));
     }
 
+    private static MachineFailure Named(string code = "machine_block_not_registered") => new(code, null, "the run was ended by name", null, null, null);
+
+    [Fact]
+    public void A_run_that_is_ended_by_name_while_it_runs_ends_its_row_failed_with_the_failures_message_and_closes_the_cursor()
+    {
+        var running = Project([Started()]).Cursor;
+        var at = Start.AddSeconds(30);
+
+        var closed = MachineHistoryProjection.CloseWithFailure(running, Options(), Named(), at);
+
+        closed.Batch.RunId.Should().Be(ExecutionId);
+        (closed.Batch.Ending!.Status, closed.Batch.Ending.ErrorMessage, closed.Batch.Ending.CompletedAtUtc, closed.Batch.Ending.OutputsJson)
+            .Should().Be((WorkflowExecutionStatus.Failed, "the run was ended by name", at, null));
+        (closed.Batch.Opened, closed.Batch.Attempt).Should().Be((null, null));
+        closed.Batch.Steps.Should().BeEmpty();
+        closed.Batch.Entries.Should().BeEmpty();
+        closed.Cursor.Ended.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_run_that_is_ended_by_name_while_it_waits_closes_the_wait_and_the_cursor()
+    {
+        var wait = WaitWorlds.Chain(["a", "w"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
+        var run = new Manual(wait.World);
+        run.Begin(wait.World.Begin());
+        await run.RunLeafAsync();
+        await run.RunLeafAsync();
+        var cursor = ProjectByCommit(run.Commits).Cursor;
+        cursor.Waiting.Should().BeTrue();
+
+        var closed = MachineHistoryProjection.CloseWithFailure(cursor, Options(), Named(), Start.AddMinutes(1));
+
+        closed.Batch.Ending!.Status.Should().Be(WorkflowExecutionStatus.Failed);
+        (closed.Cursor.Ended, closed.Cursor.Waiting, closed.Cursor.Resuming, closed.Cursor.RetryEnding).Should().Be((true, false, false, null));
+    }
+
+    [Fact]
+    public void A_run_that_is_ended_by_name_while_a_retry_is_pending_replaces_the_last_attempts_ending()
+    {
+        var retrying = Project([Started(), Ended(retry: true, status: WorkflowExecutionStatus.Failed)]).Cursor;
+        retrying.RetryEnding.Should().NotBeNull();
+
+        var closed = MachineHistoryProjection.CloseWithFailure(retrying, Options(), Named(), Start.AddSeconds(30));
+
+        (closed.Batch.Ending!.Status, closed.Batch.Ending.ErrorMessage, closed.Batch.Ending.CompletedAtUtc)
+            .Should().Be((WorkflowExecutionStatus.Failed, "the run was ended by name", Start.AddSeconds(30)));
+        (closed.Cursor.Ended, closed.Cursor.RetryEnding).Should().Be((true, null));
+    }
+
+    [Fact]
+    public void A_run_whose_history_is_closed_already_cannot_be_ended_by_name()
+    {
+        var ended = Project([Started(), Ended()]).Cursor;
+
+        Refused(() => MachineHistoryProjection.CloseWithFailure(ended, Options(), Named(), Start)).Code.Should().Be(MachineHistoryRules.RunEnded);
+    }
+
     [Fact]
     public async Task The_cursor_survives_json_between_commits_and_reads_back_what_it_wrote()
     {

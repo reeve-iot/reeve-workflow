@@ -20,6 +20,7 @@
     <ProjectReference Include="..\Dispatch.Host\Dispatch.Host.csproj" />
     <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.History\ReeveWorkflow.History.csproj" />
     <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.Machine\ReeveWorkflow.Machine.csproj" />
+    <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.Machine.Testing\ReeveWorkflow.Machine.Testing.csproj" />
   </ItemGroup>
 
   <ItemGroup>
