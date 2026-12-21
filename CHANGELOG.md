@@ -7,6 +7,35 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-21
+
+The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
+members sees no difference.
+
+### Fixed
+
+- `MachineCore.Start` admits a start through the `CompilationOptions` of the leaf runner that built the policy, as the
+  1.x start does, and within `Start` before it applies the resilience refusals. A trigger payload key is read as the term the `trigger`
+  namespace gives it (`id` and `firedAt` always have one when the host registers a one-segment `trigger` namespace), a
+  key with no term is dropped, and the terms are stored with the image. A parameter that is missing, unknown or does not
+  read as its type, and a payload value that does not read as its term, refuse the start with one
+  `WorkflowStartFindingsException` holding the parameter findings first and the texts 1.x gives; the machine stores the
+  values the check admitted. A namespace check that throws is a `WorkflowStartRefusedException` with
+  `start-admission-faulted`. An empty payload with no trigger id gives no envelope, and a trigger id with no envelope
+  gives one at the start instant. A host using only the public API could not start a machine run whose trigger carried
+  a payload; it was refused as having no term. A leaf runner built without compilation options can read neither
+  parameters nor a payload: a start of a workflow that declares parameters, or that carries arguments or a payload, is
+  refused with `run_image_constant_not_canonical`, naming the remedy. A mismatched parameter, which was a
+  `RunImageException`, is now the `WorkflowStartFindingsException` 1.x throws.
+- The differential's engine path in `ReeveWorkflow.Machine.Testing` no longer refuses a start with an empty envelope and no
+  trigger id, or a trigger id with no envelope; both are compared with the 1.x engine.
+
+### Upgrading
+
+- Build the leaf runner with the `CompilationOptions` the workflow is compiled with, as a program that calls another
+  workflow already requires, and catch `WorkflowStartFindingsException` and `WorkflowStartRefusedException` from
+  `MachineCore.Start`. Set `MachineCompiledWorkflow.Compilation`, and take the policy only from `PolicyFor`, not from the public `MachineBlockPolicy` constructor. A machine root start does not ask the host's `IWorkflowStartArgumentValidator`, which 1.x asks; the public API gives a driver no way to read the host-typed arguments, so this is a known gap.
+
 ## [1.7.0] - 2026-12-20
 
 The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
@@ -614,7 +643,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.1
 [1.7.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.0
 [1.6.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.6.0
 [1.5.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.5.0

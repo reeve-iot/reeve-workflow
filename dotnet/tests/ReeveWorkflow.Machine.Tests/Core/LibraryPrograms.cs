@@ -50,9 +50,6 @@ internal static class LibraryPrograms
         CoreWorld.Configure(node, [("retryCount", 1), ("retryBackoffSeconds", 0), .. config]);
     };
 
-    private static ClosedPortType StringTerm(CoreWorld world, string node) =>
-        world.Program.Instructions.OfType<MachineLeaf>().First(leaf => leaf.Node.NodeId == node).Compiled.OutputTypes["Result"];
-
     private static IReadOnlyDictionary<string, object?> Params(string name) => new Dictionary<string, object?> { ["Name"] = name };
 
     private static CanvasSignature Outputs(params (string Name, PortValueType Type)[] outputs) =>
@@ -117,13 +114,10 @@ internal static class LibraryPrograms
             [Library("topic", "Expression", ("Expression", "expr:${ctx.topic}")), Library("exec", "Expression", ("Expression", "expr:${ctx.exec}")), Output()],
             [Edge("e0", "start", "topic"), Edge("e1", "topic", "exec"), Edge("o1", "topic", "out", ("Result", "Topic")), Edge("o2", "exec", "out", ("Result", "Exec"))],
             Outputs(("Topic", PortValueType.String), ("Exec", PortValueType.String)),
-            compilation: new CompilationOptions { NamespaceRegistrations = LibraryNamespaces.Host() }, namespaces: LibraryNamespaces.Host()),
+            compilation: new CompilationOptions { NamespaceRegistrations = LibraryNamespaces.HostWithTrigger() }, namespaces: LibraryNamespaces.HostWithTrigger()),
             world => world.BeginWith(
                 Params("n"), Guid.Parse("55555555-5555-5555-5555-555555555555"),
-                new TriggerEnvelope(CoreWorld.Start.AddMinutes(-5), new Dictionary<string, object?> { ["Topic"] = "door" })
-                {
-                    Terms = new Dictionary<string, ClosedPortType> { ["Topic"] = StringTerm(world, "topic") },
-                }));
+                new TriggerEnvelope(CoreWorld.Start.AddMinutes(-5), new Dictionary<string, object?> { ["Topic"] = "door" })));
 
         table["library: secret inputs masked in the step"] = new(() => Of(
             [Library("a", ScriptBlock.Id, ("Key", new Dictionary<string, string> { ["k"] = "enc:AAA", ["p"] = "plain" })), Output()],

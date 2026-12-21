@@ -77,7 +77,7 @@ public sealed class MachineCoreFlowTests
         var world = Chain(["a"]);
 
         var refusal = () => MachineCore.Start(
-            world.Linked, new MachineBlockPolicy(true, new Dictionary<string, MachineBlockFacts>(), null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, new WorkflowGraphExecutorOptions().MaxPayloadValueBytes), world.Begin(), Start);
+            world.Linked, new MachineBlockPolicy(true, new Dictionary<string, MachineBlockFacts>(), null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, new WorkflowGraphExecutorOptions().MaxPayloadValueBytes) { Compilation = new ReeveWorkflow.Core.Compilation.CompilationOptions() }, world.Begin(), Start);
 
         refusal.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.BlockNotRegistered);
     }

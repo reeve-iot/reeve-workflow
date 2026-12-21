@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 
 namespace ReeveWorkflow.Machine;
@@ -14,7 +15,7 @@ namespace ReeveWorkflow.Machine;
 public sealed record MachineBlockFacts(string DisplayName, bool IsIdempotent, bool IsDurableSleep, bool IsStandard, bool IsStandardCall, bool WaitsByContract);
 
 /// <summary>The host facts the pure core reads: the ceiling a container runs under when its node names none, the cap on what a node may output, the length at which a recorded input value is cut, whether a node that says nothing about
-/// retries retries only idempotent blocks, and what each block type of the program is called and whether it is idempotent. Plain data. The policy must come from <see cref="MachineLeafRunner.PolicyFor"/> of the runner that runs the program's leaves:
+/// retries retries only idempotent blocks, and what each block type of the program is called and whether it is idempotent. Plain data, but for the host's <see cref="CompilationOptions"/>, which the runner stamps on it and <see cref="MachineCore.Start"/> reads to admit a start's parameters and trigger payload. The policy must come from <see cref="MachineLeafRunner.PolicyFor"/> of the runner that runs the program's leaves:
 /// the runner cuts the inputs of a leaf with its options' <see cref="WorkflowGraphExecutorOptions.MaxPayloadValueBytes"/>, the core cuts the inputs of a container or a call with <paramref name="MaxPayloadValueBytes"/>, and the two are
 /// one value only when the policy was read from the options the runner was built with.</summary>
 [Experimental("RWMACHINE001")]
@@ -22,6 +23,8 @@ public sealed record MachineBlockPolicy(
     bool RetryOnlyIdempotentBlocks, IReadOnlyDictionary<string, MachineBlockFacts> Blocks, int? DefaultContainerTimeoutSeconds, long MaxNodeOutputBytes,
     int MaxPayloadValueBytes)
 {
+    internal CompilationOptions? Compilation { get; init; }
+
     /// <summary>Reads the facts of every block type the program runs from <paramref name="blocks"/>. A block type that is not registered has no entry.</summary>
     internal static MachineBlockPolicy For(MachineProgram program, IWorkflowBlocks blocks, WorkflowGraphExecutorOptions options)
     {

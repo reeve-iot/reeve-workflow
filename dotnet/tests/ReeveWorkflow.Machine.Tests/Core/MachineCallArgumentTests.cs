@@ -230,8 +230,9 @@ public sealed class MachineCallArgumentTests
     {
         var ledger = new RecordingLedger();
         var world = CoreWorld.Custom(
-            Graph([StartNode(), Lib("c", CountBlock.Id), Output()], [Edge("e0", "start", "c", ("Name", "In")), Edge("o", "c", "out", ("Out", "Result"))]), Sig, ledger, [new CountBlock(ledger)]);
-        var bare = world.World.WithCompiled(world.Root with { Compilation = null });
+            Graph([StartNode(), Lib("c", CountBlock.Id), Output()], [Edge("e0", "start", "c"), Edge("o", "c", "out", ("Out", "Result"))]),
+            Signature(outputs: [("Result", PortValueType.String, false)]), ledger, [new CountBlock(ledger)]);
+        var bare = world.World.WithCompiled(world.Root with { Compilation = null }).WithStart(world.BeginWith(new Dictionary<string, object?>()));
 
         var driven = await new MachineReferenceDriver(bare).RunAsync();
 

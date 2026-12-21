@@ -60,7 +60,7 @@ internal sealed class CoreWorld
         else
         {
             Compiled = MachineFixtures.Compile(graph, new CatalogueBlockShapeSource(Blocks), signature, compilation: options);
-            root = new MachineCompiledWorkflow(Compiled.Program, Compiled.Verdict, Compiled.WorkflowId, signature) { Definition = graph, Compilation = options };
+            root = new MachineCompiledWorkflow(Compiled.Program, Compiled.Verdict, Compiled.WorkflowId, signature) { Definition = graph, Compilation = options ?? new CompilationOptions() };
         }
 
         World = new MachineWorld(
