@@ -290,7 +290,7 @@ public sealed class MachineKernelOnPostgresTests(ClusterBackends backends)
             var signature = Signature();
             compiled = MachineCompiledWorkflow.Compile(graph, new CatalogueBlockShapeSource(blocks), signature, null, null, workflowId, versionId);
             WorkflowId = workflowId;
-            Workflow = new MachineWorkflowKernel(workflowId, new MachineWorkflowKernelServices(store, Clock, options.MaxRecordedSteps, options.MaxPayloadValueBytes));
+            Workflow = new MachineWorkflowKernel(workflowId, new MachineWorkflowKernelServices(store, Clock));
         }
 
         public EfMachineRunStore Store { get; }

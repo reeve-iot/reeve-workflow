@@ -9,7 +9,7 @@ namespace ReeveWorkflow.Machine.Kernel;
 /// <para>The host calls <see cref="StepAsync"/> from one logical thread at a time and goes on while it answers <see cref="MachineRunStep.Continue"/>. The signals (<see cref="Wake"/>, <see cref="Deliver"/>, <see cref="Cancel"/>, <see cref="BeginDebug"/>, <see cref="SetBreakpoints"/>, <see cref="Command"/>) may be
 /// called at any time, also while a step awaits; they await nothing, change the kernel's state under a lock and answer whether a step must be started. A step chain is active from a signal that answered <see cref="MachineRunSignal.StartStepping"/>, or an activation that answered
 /// <see cref="MachineRunActivation.Step"/>, until a step answers anything but <see cref="MachineRunStep.Continue"/>; a step that would end the chain answers <see cref="MachineRunStep.Continue"/> instead when a signal arrived while it ran.</para>
-/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs it and the backstop tries again.</para></summary>
+/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the kernel arms a wake at <see cref="MachineKernelOptions.RetryInterval"/> from the failure, durable while the run is parked on a trigger, and the host logs the exception; the wake or the backstop tries again.</para></summary>
 [Experimental("RWMACHINE001")]
 public sealed partial class MachineRunKernel
 {
@@ -40,6 +40,7 @@ public sealed partial class MachineRunKernel
     private MachineDebugState? debug;
     private MachineDebugOptions debugOptions = new();
     private GateKey? gated;
+    private bool pauseUnannounced;
 
     private RunImage? image;
     private byte[] imageBytes = [];
@@ -96,14 +97,14 @@ public sealed partial class MachineRunKernel
         }
     }
 
-    /// <summary>An event for the wait the run is parked on. It is dropped unless the run is parked on a trigger or a recheck and <see cref="MachineRunDelivery.WaitSequence"/> is the run's current park, so a delivery that arrives after the wake finds the run running and is dropped; a duplicate that arrives
-    /// while the run is still parked is evaluated again, which is harmless. Deliveries are evaluated in the order they arrived.</summary>
+    /// <summary>An event for the wait the run is parked on. It is dropped unless the run is parked on a trigger or a recheck, <see cref="MachineRunDelivery.WaitSequence"/> is the run's current park and the key is one the wait names, so a delivery that arrives after the wake finds the run running and is dropped; a duplicate that arrives
+    /// while the run is still parked is evaluated again, which is harmless. A delivery for a park newer than the kernel has seen, one whose commit has not been remembered yet, is queued and fenced again at its turn. Deliveries are evaluated in the order they arrived. A signal that arrives before <see cref="ActivateAsync"/> finished is dropped.</summary>
     public MachineRunSignal Deliver(MachineRunDelivery delivery)
     {
         ArgumentNullException.ThrowIfNull(delivery);
         lock (gate)
         {
-            if (phase != Phase.Active || !IsFenceOpen(delivery))
+            if (phase != Phase.Active || !AdmitsDelivery(delivery))
                 return MachineRunSignal.Dropped;
             deliveries.Enqueue(delivery);
             passNeeded = true;
@@ -193,8 +194,27 @@ public sealed partial class MachineRunKernel
         }
     }
 
+    private bool AdmitsDelivery(MachineRunDelivery delivery) =>
+        row is { } current && (delivery.WaitSequence > current.WaitSequence || IsFenceOpen(delivery));
+
     private bool IsFenceOpen(MachineRunDelivery delivery) =>
-        row is { State: MachineRunState.Parked, ParkedKind: MachineRunParkedKind.Trigger or MachineRunParkedKind.Recheck } parked && parked.WaitSequence == delivery.WaitSequence;
+        row is { State: MachineRunState.Parked, ParkedKind: MachineRunParkedKind.Trigger or MachineRunParkedKind.Recheck } parked
+        && parked.WaitSequence == delivery.WaitSequence
+        && image is { Pending: RunImageWaiting { Spec: var spec } }
+        && NamedBy(spec, delivery.Key);
+
+    private static bool NamedBy(RunImageWaitSpec spec, string key) => spec switch
+    {
+        RunImageWaitTrigger trigger => trigger.Keys.Contains(key),
+        RunImageWaitRecheck recheck => recheck.Keys.Contains(key),
+        _ => false,
+    };
+
+    private IReadOnlyList<MachineRunDelivery> Undelivered()
+    {
+        lock (gate)
+            return [.. deliveries];
+    }
 
     private MachineRunDelivery? HeadDelivery()
     {

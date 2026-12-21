@@ -73,7 +73,7 @@ public sealed class KernelProtocolTests
     }
 
     [Fact]
-    public async Task A_delivery_for_another_park_or_for_a_run_that_is_not_parked_is_dropped()
+    public async Task A_delivery_for_an_older_park_a_key_the_wait_does_not_name_or_a_run_that_is_not_parked_is_dropped()
     {
         var rig = await KernelRig.GrantedAsync(Trigger());
         var running = rig.NewKernel();
@@ -85,9 +85,44 @@ public sealed class KernelProtocolTests
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
 
-        kernel.Deliver(rig.Delivery(sequence: parked.WaitSequence + 1)).Should().Be(MachineRunSignal.Dropped);
         kernel.Deliver(rig.Delivery(sequence: parked.WaitSequence - 1)).Should().Be(MachineRunSignal.Dropped);
+        kernel.Deliver(rig.Delivery(key: "another")).Should().Be(MachineRunSignal.Dropped, "the wait names no such key, so the leaf host would refuse it and wedge the queue");
         kernel.Deliver(rig.Delivery()).Should().Be(MachineRunSignal.StartStepping);
+    }
+
+    [Fact]
+    public async Task A_delivery_for_a_park_the_store_committed_and_the_kernel_has_not_remembered_yet_is_queued_and_applied()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var kernel = rig.NewKernel();
+        var signals = new List<MachineRunSignal>();
+        rig.Leaves!.BeforeLeaf = (invoke, _) =>
+        {
+            if (invoke.Node.ToString() == "w")
+                signals.Add(kernel.Deliver(rig.Delivery(sequence: 1)));
+            return Task.CompletedTask;
+        };
+        await kernel.ActivateAsync(CancellationToken.None);
+
+        var (last, _) = await kernel.SettleAsync();
+
+        signals.Should().Equal(MachineRunSignal.Noted);
+        last.Should().BeOfType<MachineRunStep.Ended>();
+        rig.Journal.Count(entry => entry == "deliver:k").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_queued_delivery_for_a_park_that_never_came_is_dropped_at_its_turn()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var (kernel, _) = await rig.ActiveAsync();
+        var parked = rig.Store.Row(rig.ExecutionId);
+
+        kernel.Deliver(rig.Delivery(sequence: parked.WaitSequence + 1)).Should().Be(MachineRunSignal.StartStepping);
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Idle>().Which.KeepAlive.Should().BeFalse();
+        rig.Journal.Should().NotContain("deliver:k");
     }
 
     [Fact]
@@ -221,18 +256,32 @@ public sealed class KernelProtocolTests
     }
 
     [Fact]
-    public async Task Activating_a_finished_or_a_missing_run_or_one_that_holds_no_place_says_so_and_arms_nothing()
+    public async Task Activating_a_finished_or_a_missing_run_or_one_that_holds_no_place_says_so_and_disarms_what_an_earlier_activation_armed()
     {
-        var finished = await KernelRig.GrantedAsync(Chain());
-        await finished.RunToEndAsync();
-        var admitted = await KernelRig.AdmittedAsync(Chain());
-        var missing = await KernelRig.GrantedAsync(Chain());
-        var absent = new MachineRunKernel(Guid.NewGuid(), missing.NewKernelServices());
+        static async Task<KernelRig> ArmedAsync()
+        {
+            var rig = await KernelRig.GrantedAsync(Sleep(60_000));
+            await rig.ActiveAsync();
+            rig.Scheduler.Backstop.Should().BeTrue();
+            rig.Scheduler.Wake.Should().NotBeNull();
+            return rig;
+        }
+
+        var finished = await ArmedAsync();
+        finished.Store.Replace(finished.ExecutionId, row => row with { State = MachineRunState.Finished });
+        var admitted = await ArmedAsync();
+        admitted.Store.Replace(admitted.ExecutionId, row => row with { State = MachineRunState.Admitted });
+        var missing = await ArmedAsync();
 
         (await finished.NewKernel().ActivateAsync(CancellationToken.None)).Should().BeOfType<MachineRunActivation.Ended>();
         (await admitted.NewKernel().ActivateAsync(CancellationToken.None)).Should().BeOfType<MachineRunActivation.NotGranted>();
-        (await absent.ActivateAsync(CancellationToken.None)).Should().BeOfType<MachineRunActivation.Missing>();
-        admitted.Scheduler.BackstopCalls.Should().Be(0);
+        (await new MachineRunKernel(Guid.NewGuid(), missing.NewKernelServices()).ActivateAsync(CancellationToken.None)).Should().BeOfType<MachineRunActivation.Missing>();
+
+        foreach (var rig in new[] { finished, admitted, missing })
+        {
+            rig.Scheduler.Backstop.Should().BeFalse();
+            rig.Scheduler.Wake.Should().BeNull();
+        }
     }
 
     [Fact]
@@ -259,5 +308,20 @@ public sealed class KernelProtocolTests
         activation.Should().BeOfType<MachineRunActivation.Idle>();
         rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(10), true));
         rig.Scheduler.Backstop.Should().BeFalse();
+    }
+
+
+    [Fact]
+    public async Task A_trigger_wait_whose_timeout_is_due_at_the_activation_keeps_a_durable_wake_through_the_first_step()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        await rig.ActiveAsync();
+        rig.World.Clock.SetUtcNow(T.AddMinutes(15));
+        var kernel = rig.NewKernel();
+
+        var activation = await kernel.ActivateAsync(CancellationToken.None);
+
+        activation.Should().BeOfType<MachineRunActivation.Step>();
+        rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(15), true));
     }
 }

@@ -15,6 +15,8 @@ internal sealed class RecordingScheduler(List<string> journal) : IMachineWakeSch
 
     public int WakeCalls { get; private set; }
 
+    public Action<MachineWake?>? OnSetWake { get; set; }
+
     public ValueTask SetBackstopAsync(bool armed, CancellationToken cancellationToken)
     {
         Backstop = armed;
@@ -27,6 +29,7 @@ internal sealed class RecordingScheduler(List<string> journal) : IMachineWakeSch
     {
         Wake = wake;
         WakeCalls++;
+        OnSetWake?.Invoke(wake);
         journal.Add(wake is null ? "wake:none" : $"wake:{wake.At:HH:mm:ss}:{(wake.Durable ? "durable" : "volatile")}");
         return ValueTask.CompletedTask;
     }
@@ -192,11 +195,7 @@ internal sealed class KernelRig
 
     public async Task GrantAsync() => await Workflow.ReconcileAsync(CancellationToken.None);
 
-    public MachineWorkflowKernelServices WorkflowServices()
-    {
-        var runner = World.BootForResume().Runner;
-        return new MachineWorkflowKernelServices(Store, World.Clock, runner.Options.MaxRecordedSteps, runner.Options.MaxPayloadValueBytes);
-    }
+    public MachineWorkflowKernelServices WorkflowServices() => new(Store, World.Clock);
 
     public MachineRunKernel NewKernel() => new(ExecutionId, NewKernelServices());
 

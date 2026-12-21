@@ -18,11 +18,11 @@ internal static class MachineRunOpenings
             MaxPayloadValueBytes = maxPayloadValueBytes,
         };
 
-    public static MachineRunHistory Open(MachineRunSnapshot snapshot, int maxRecordedSteps, int maxPayloadValueBytes)
+    public static MachineRunHistory Open(MachineRunSnapshot snapshot)
     {
         var image = RunImageSerializer.Deserialize(snapshot.Image);
         var projected = MachineHistoryProjection.Project(
-            EventsOf(image), MachineHistoryCursor.Initial, OptionsOf(snapshot.Row, maxRecordedSteps, maxPayloadValueBytes));
+            EventsOf(image), MachineHistoryCursor.Initial, new MachineHistoryOptions(snapshot.Row.OwnerUserId, snapshot.Row.AutomationId, snapshot.Row.StartKind, snapshot.Row.TraceMode, snapshot.Row.RecordLogEntries));
         return new MachineRunHistory(projected.Batch, projected.Cursor.ToJson());
     }
 }

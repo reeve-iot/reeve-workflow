@@ -101,6 +101,8 @@ public sealed partial class MachineRunKernel
             return Continue();
         }
 
+        lock (gate)
+            lookupFailures = 0;
         stop.ThrowIfCancellationRequested();
         if (runCancel.IsCancellationRequested)
             return Continue();

@@ -37,6 +37,7 @@ public sealed partial class MachineRunKernel
         if (snapshot is null)
         {
             Close();
+            await DisarmAsync(cancellationToken).ConfigureAwait(false);
             return new MachineRunActivation.Missing();
         }
 
@@ -50,14 +51,19 @@ public sealed partial class MachineRunKernel
         {
             case MachineRunState.Finished:
                 Close();
+                await DisarmAsync(cancellationToken).ConfigureAwait(false);
                 return new MachineRunActivation.Ended(snapshot.Row, false);
             case MachineRunState.Running or MachineRunState.Parked:
                 return await LoadAsync(snapshot, cancellationToken).ConfigureAwait(false);
             default:
                 Close();
+                await DisarmAsync(cancellationToken).ConfigureAwait(false);
                 return new MachineRunActivation.NotGranted(snapshot.Row);
         }
     }
+
+    private async Task DisarmAsync(CancellationToken cancellationToken) =>
+        await schedule.DisarmAsync(false, null, cancellationToken).ConfigureAwait(false);
 
     private async Task<MachineRunActivation> LoadAsync(MachineRunSnapshot snapshot, CancellationToken cancellationToken)
     {
@@ -121,12 +127,16 @@ public sealed partial class MachineRunKernel
         {
             action = MachineCore.Decide(program, policy, current, now);
         }
-        catch (MachineStepException ex) when (ex.Code == MachineRules.BlockNotRegistered)
+        catch (MachineStepException ex) when (MachineRunEndings.RefusesTheImage(ex))
+        {
+            return await EndedByNameAsync(MachineRunEndings.Named(ex.Code, ex.Message), cancellationToken).ConfigureAwait(false);
+        }
+        catch (RunImageException ex)
         {
             return await EndedByNameAsync(MachineRunEndings.Named(ex.Code, ex.Message), cancellationToken).ConfigureAwait(false);
         }
 
-        var wake = action is Wait { WakeAt: { } at } ? at : (DateTimeOffset?)null;
+        var wake = WakeOf(action, target, now, true);
         await ArmCurrentAsync(target, wake, null, cancellationToken).ConfigureAwait(false);
         lock (gate)
         {

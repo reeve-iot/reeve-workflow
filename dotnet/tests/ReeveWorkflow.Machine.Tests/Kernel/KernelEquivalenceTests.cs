@@ -30,7 +30,8 @@ public sealed class KernelEquivalenceTests
 
     private static async Task AssertSameAsync(MachineScenario scenario)
     {
-        var reference = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+        var referenceWorld = scenario.Create();
+        var reference = await new MachineReferenceDriver(referenceWorld).RunAsync();
 
         var rig = await KernelRig.GrantedAsync(scenario.Create());
         var run = await rig.RunToEndAsync();
@@ -39,6 +40,12 @@ public sealed class KernelEquivalenceTests
         var events = rig.Started.Events.Concat(rig.Observer.Events);
         MachineCanonical.Events(events).Should().Equal(MachineCanonical.Events(reference.Events));
         MachineCanonical.Image(rig.Store.ImageOf(rig.ExecutionId)).Should().Be(MachineCanonical.Image(reference.Image));
+        if (referenceWorld.Ledger is { } expectedLedger)
+        {
+            rig.World.Ledger!.EffectCounts().Should().BeEquivalentTo(expectedLedger.EffectCounts());
+            rig.World.Ledger.CallLog().Should().Equal(expectedLedger.CallLog());
+        }
+
         run.Row!.State.Should().Be(MachineRunState.Finished);
         run.Row.Outcome.Should().Be(reference.Image.Ending!.Kind switch
         {

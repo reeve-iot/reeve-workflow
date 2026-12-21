@@ -365,8 +365,9 @@ protocol. How a host meets what the kernel asks of it (timers, interleaving call
   no pass is running.
 - At most one pass of the loop runs at a time. A pass clears the flag, then decides, gates and applies until the run parks, is
   held or ends. It never decides with a leaf in flight and checks the token after every `await`: on a cancelled token it applies
-  `Cancel` (a no-op on an ended image) and then decides, which answers `Finished`, and it never applies a leaf's result, or
-  invokes a decided leaf, after the cancel. Before it ends it checks the flag and runs again if it is set, so a command or a
+  `Cancel` (a no-op on an ended image) and then decides, which answers `Finished`, and it invokes no decided leaf after the
+  cancel. A leaf result that arrived is applied, except that an `OperationCanceledException`, and a timeout or failure that
+  would end or restart the run, become `Cancel`. Before it ends it checks the flag and runs again if it is set, so a command or a
   wake that arrives while a pass is running is never lost.
 - Whenever `Gate` answers `Paused`, new or not, one wake is armed at `Pause.WakeAt`.
 - The run's host stays alive while the run is held, at least for the orphan timeout. A driver that loses the debug state

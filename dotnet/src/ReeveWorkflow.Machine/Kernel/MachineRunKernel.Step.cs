@@ -9,7 +9,7 @@ public sealed partial class MachineRunKernel
     /// a leaf is started and committed before it runs, and a leaf's result is applied and committed after.</summary>
     /// <param name="hostStop">Cancelled when the host stops. Nothing more is applied then, and the step answers <see cref="MachineRunStep.Stopped"/>.</param>
     /// <exception cref="InvalidOperationException">The kernel is not active, or another step is running: the host calls <see cref="StepAsync"/> from one logical thread at a time.</exception>
-    /// <exception cref="MachineRunStoreException">A commit was refused; the host logs it and the backstop tries again.</exception>
+    /// <exception cref="MachineRunStoreException">A commit was refused; the kernel arms the retry wake and the host logs it.</exception>
     public async Task<MachineRunStep> StepAsync(CancellationToken hostStop)
     {
         lock (gate)
@@ -31,7 +31,7 @@ public sealed partial class MachineRunKernel
         catch (OperationCanceledException) when (hostStop.IsCancellationRequested)
         {
             Close();
-            result = new MachineRunStep.Stopped(promote);
+            result = new MachineRunStep.Stopped(Undelivered(), promote);
         }
         catch
         {
@@ -41,6 +41,7 @@ public sealed partial class MachineRunKernel
                 chainActive = false;
             }
 
+            await ArmRetryAfterFailureAsync().ConfigureAwait(false);
             throw;
         }
 
@@ -58,10 +59,28 @@ public sealed partial class MachineRunKernel
             case MachineRunStep.Continue:
                 return result;
             case MachineRunStep.Idle or MachineRunStep.Held when passNeeded:
+                pauseUnannounced |= result is MachineRunStep.Held { IsNew: true };
                 return new MachineRunStep.Continue(promote);
             default:
                 chainActive = false;
                 return result;
+        }
+    }
+
+    private async Task ArmRetryAfterFailureAsync()
+    {
+        var current = image!;
+        var target = MachineRunTargets.Of(current);
+        await ArmCurrentAsync(target, Now() + options.RetryInterval, null, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private bool TakeUnannouncedPause()
+    {
+        lock (gate)
+        {
+            var unannounced = pauseUnannounced;
+            pauseUnannounced = false;
+            return unannounced;
         }
     }
 
@@ -85,7 +104,7 @@ public sealed partial class MachineRunKernel
         CommitKind.Committed when result.Row is { State: MachineRunState.Finished } finished => new MachineRunStep.Ended(finished, promote),
         CommitKind.Committed => Continue(),
         CommitKind.PlaceTaken => throw new InvalidOperationException("A place-taken answer is handled where the wake is committed."),
-        _ => new MachineRunStep.Lost(result.Row, promote),
+        _ => new MachineRunStep.Lost(result.Row, Undelivered(), promote),
     };
 
     private async Task<MachineRunStep> AfterWakeCommitAsync(CommitResult result, CancellationToken stop) =>
@@ -98,7 +117,11 @@ public sealed partial class MachineRunKernel
         {
             action = MachineCore.Decide(program, policy, image!, now);
         }
-        catch (MachineStepException ex) when (ex.Code == MachineRules.BlockNotRegistered)
+        catch (MachineStepException ex) when (MachineRunEndings.RefusesTheImage(ex))
+        {
+            return Concluded(await EndByNameAsync(MachineRunEndings.Named(ex.Code, ex.Message), stop).ConfigureAwait(false));
+        }
+        catch (RunImageException ex)
         {
             return Concluded(await EndByNameAsync(MachineRunEndings.Named(ex.Code, ex.Message), stop).ConfigureAwait(false));
         }
@@ -107,7 +130,7 @@ public sealed partial class MachineRunKernel
         {
             case MachineDebugGate.Paused paused:
                 await ArmCurrentAsync(MachineRunTargets.Of(image!), null, paused.Pause.WakeAt, stop).ConfigureAwait(false);
-                return new MachineRunStep.Held(paused.Pause, paused.IsNew, promote);
+                return new MachineRunStep.Held(paused.Pause, paused.IsNew || TakeUnannouncedPause(), promote);
             case MachineDebugGate.Abandoned:
                 return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
         }
@@ -160,8 +183,10 @@ public sealed partial class MachineRunKernel
     {
         var current = image!;
         var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), Now(), false);
+        lock (gate)
+            gated = null;
         await ArmCurrentAsync(MachineRunTargets.Of(current), at, null, stop).ConfigureAwait(false);
-        return new MachineRunStep.Idle(promote);
+        return new MachineRunStep.Idle(promote, HeadDelivery() is not null);
     }
 
     private async Task<MachineRunStep?> EligibleAsync(string blockTypeId, DateTimeOffset now, CancellationToken stop)
@@ -172,9 +197,11 @@ public sealed partial class MachineRunKernel
             case MachineEligibility.Eligible:
                 unavailableSince = null;
                 return runCancel.IsCancellationRequested ? Continue() : null;
+            case MachineEligibility.HostIneligible when runCancel.IsCancellationRequested:
+                return Continue();
             case MachineEligibility.HostIneligible:
                 Close();
-                return new MachineRunStep.Migrate(promote);
+                return new MachineRunStep.Migrate(Undelivered(), promote);
             case MachineEligibility.BlockUnavailable:
                 unavailableSince ??= now;
                 if (now - unavailableSince >= options.BlockUnavailableGiveUp)

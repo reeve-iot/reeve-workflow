@@ -55,7 +55,7 @@ public sealed class KernelFailureTests
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var (last, _) = await kernel.SettleAsync();
-            last.Should().BeOfType<MachineRunStep.Idle>();
+            last.Should().BeOfType<MachineRunStep.Idle>().Which.KeepAlive.Should().BeTrue("a delivery is queued, so the host keeps the activation");
             rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Parked);
             AdvanceToTheWake(rig, kernel);
         }
@@ -122,13 +122,14 @@ public sealed class KernelFailureTests
             reached.SetResult();
             await Task.Delay(Timeout.Infinite, token);
         };
-        kernel.Deliver(rig.Delivery());
+        var delivery = rig.Delivery();
+        kernel.Deliver(delivery);
         var step = Task.Run(() => kernel.StepAsync(stop.Token));
         await reached.Task;
 
         await stop.CancelAsync();
 
-        (await step).Should().BeOfType<MachineRunStep.Stopped>();
+        (await step).Should().BeOfType<MachineRunStep.Stopped>().Which.Undelivered.Should().Equal([delivery]);
         rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Parked);
         await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
     }
@@ -273,18 +274,22 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
-    public async Task A_history_cursor_that_does_not_read_ends_the_run_by_name_with_no_history()
+    public async Task A_history_cursor_that_does_not_read_ends_the_run_by_name_with_an_ending_only_history_batch()
     {
         var rig = await KernelRig.GrantedAsync(Chain());
         rig.Store.OverwriteCursor(rig.ExecutionId, "not a cursor");
-        var batches = rig.Store.Batches.Count;
 
         var activation = await rig.NewKernel().ActivateAsync(CancellationToken.None);
 
         activation.Should().BeOfType<MachineRunActivation.Ended>();
         rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineHistoryRules.CursorMalformed);
-        rig.Store.Batches.Count.Should().Be(batches);
-        rig.Store.Commits.Last().History.Should().BeNull();
+        var batch = rig.Store.Commits.Last().History!.Batch;
+        batch.Opened.Should().BeNull();
+        batch.Steps.Should().BeEmpty();
+        batch.Entries.Should().BeEmpty();
+        batch.Ending!.Status.Should().Be(WorkflowExecutionStatus.Failed);
+        batch.Ending.ErrorMessage.Should().Contain("cursor");
+        MachineHistoryCursor.FromJson((await rig.Store.FindAsync(rig.ExecutionId))!.HistoryCursorJson).Ended.Should().BeTrue();
     }
 
     [Fact]
@@ -355,5 +360,177 @@ public sealed class KernelFailureTests
             inner.DeliverAsync(program, image, delivery, cancellationToken);
 
         public ValueTask ReleaseAsync(CancellationToken cancellationToken) => inner.ReleaseAsync(cancellationToken);
+    }
+
+
+    [Fact]
+    public async Task A_delivery_lookup_that_succeeds_resets_the_count_of_failures_in_a_row_even_when_the_commit_then_finds_the_place_taken()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var (kernel, _) = await rig.ActiveAsync();
+        var failures = 3;
+        var refuse = true;
+        rig.Leaves!.BeforeDeliver = (_, _) => failures-- > 0 ? throw LookupFailed() : Task.CompletedTask;
+        rig.Store.Script = commit => refuse && commit.Target is MachineRunTarget.Running ? new MachineRunCommitResult.PlaceTaken(rig.Store.Row(rig.ExecutionId)) : null;
+        kernel.Deliver(rig.Delivery());
+
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            var (last, _) = await kernel.SettleAsync();
+            last.Should().BeOfType<MachineRunStep.Idle>();
+            AdvanceToTheWake(rig, kernel);
+        }
+
+        failures = 3;
+        refuse = false;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var (last, _) = await kernel.SettleAsync();
+            last.Should().BeOfType<MachineRunStep.Idle>("the three failures since the last success are not four in a row");
+            AdvanceToTheWake(rig, kernel);
+        }
+
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+    }
+
+    [Fact]
+    public async Task A_block_this_host_may_not_run_hands_back_the_deliveries_it_did_not_apply()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.Eligibility.Answer = _ => new MachineEligibility.HostIneligible();
+        var first = rig.Delivery();
+        var second = rig.Delivery();
+        kernel.Deliver(first);
+        kernel.Deliver(second);
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Migrate>().Which.Undelivered.Should().Equal([first, second]);
+    }
+
+    [Fact]
+    public async Task A_block_this_host_may_not_run_does_not_move_a_run_that_is_cancelled_because_the_cancel_needs_no_leaf_host()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        rig.Eligibility.Answer = _ =>
+        {
+            kernel.Cancel();
+            return new MachineEligibility.HostIneligible();
+        };
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        rig.Leaves!.Runs.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_commit_that_loses_the_run_hands_back_the_deliveries_it_did_not_apply()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.Store.Replace(rig.ExecutionId, row => row with { Revision = row.Revision + 1 });
+        var delivery = rig.Delivery();
+        kernel.Deliver(delivery);
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Lost>().Which.Undelivered.Should().Equal([delivery]);
+    }
+
+    [Fact]
+    public async Task A_step_that_throws_arms_a_retry_wake_that_is_volatile_for_a_running_run()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        rig.Store.Script = _ => throw new InvalidOperationException("the store is down");
+
+        await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+
+        rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(1), false));
+        rig.Scheduler.Backstop.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_step_that_throws_arms_a_durable_retry_wake_for_a_run_parked_on_a_trigger_and_the_wake_firing_steps_again()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var (kernel, _) = await rig.ActiveAsync();
+        var failing = true;
+        rig.Store.Script = _ => failing ? throw new InvalidOperationException("the store is down") : null;
+        kernel.Deliver(rig.Delivery());
+
+        await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+
+        rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(1), true));
+        failing = false;
+        AdvanceToTheWake(rig, kernel);
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>();
+    }
+
+    [Fact]
+    public async Task An_observer_that_throws_after_a_park_still_releases_the_leaves_and_disarms_the_backstop()
+    {
+        var reference = await KernelRig.GrantedAsync(Trigger());
+        await reference.ActiveAsync();
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        rig.Observer.CrashAfterCommits = reference.Observer.Commits.Count;
+
+        await kernel.Invoking(k => k.SettleAsync()).Should().ThrowAsync<KernelCrash>();
+
+        rig.Leaves!.Released.Should().Be(1);
+        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Parked);
+        rig.Scheduler.Backstop.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_observer_that_throws_after_the_run_ends_still_releases_the_leaves_and_disarms_the_schedule()
+    {
+        var reference = await KernelRig.GrantedAsync(Chain());
+        await reference.RunToEndAsync();
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        rig.Observer.CrashAfterCommits = reference.Observer.Commits.Count;
+
+        await kernel.Invoking(k => k.SettleAsync()).Should().ThrowAsync<KernelCrash>();
+
+        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Finished);
+        rig.Leaves!.Released.Should().Be(1);
+        rig.Scheduler.Backstop.Should().BeFalse();
+        rig.Scheduler.Wake.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_stored_ip_outside_the_program_ends_the_run_by_name_at_the_activation()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var image = rig.Store.ImageOf(rig.ExecutionId);
+        rig.Store.Overwrite(rig.ExecutionId, RunImageSerializer.Serialize(image with { Ip = 9999 }).Utf8Json);
+
+        var activation = await rig.NewKernel().ActivateAsync(CancellationToken.None);
+
+        activation.Should().BeOfType<MachineRunActivation.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(RunImageRules.IpOutsideProgram);
+    }
+
+    [Fact]
+    public async Task A_stored_image_whose_pending_leaf_is_not_the_one_at_the_instruction_pointer_ends_the_run_by_name_at_the_activation()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var image = rig.Store.ImageOf(rig.ExecutionId);
+        var started = image with { Pending = new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("c")), T) };
+        rig.Store.Overwrite(rig.ExecutionId, RunImageSerializer.Serialize(started).Utf8Json);
+
+        var activation = await rig.NewKernel().ActivateAsync(CancellationToken.None);
+
+        activation.Should().BeOfType<MachineRunActivation.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRules.ImagePendingMismatch);
     }
 }

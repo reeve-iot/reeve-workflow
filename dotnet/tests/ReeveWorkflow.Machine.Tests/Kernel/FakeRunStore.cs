@@ -22,6 +22,8 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
 
     public bool PlaceReleasing { get; set; } = true;
 
+    public Func<MachineRunCommit, Task>? BeforeCommit { get; set; }
+
     private sealed class Stored(MachineRunRow row, byte[] image, string cursor)
     {
         public MachineRunRow Row { get; set; } = row;
@@ -83,15 +85,22 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
         return null;
     }
 
-    public Task<MachineRunCommitResult> CommitAsync(MachineRunCommit commit, CancellationToken cancellationToken = default)
+    public async Task<MachineRunCommitResult> CommitAsync(MachineRunCommit commit, CancellationToken cancellationToken = default)
     {
         Commits.Add(commit);
+        if (BeforeCommit is { } before)
+            await before(commit).ConfigureAwait(false);
+        return Commit(commit);
+    }
+
+    private MachineRunCommitResult Commit(MachineRunCommit commit)
+    {
         if (!runs.TryGetValue(commit.ExecutionId, out var stored))
-            return Task.FromResult<MachineRunCommitResult>(new MachineRunCommitResult.Missing());
+            return new MachineRunCommitResult.Missing();
         if (stored.Row.Revision != commit.ExpectedRevision)
-            return Task.FromResult<MachineRunCommitResult>(new MachineRunCommitResult.Conflict(stored.Row));
+            return new MachineRunCommitResult.Conflict(stored.Row);
         if (Script?.Invoke(commit) is { } scripted)
-            return Task.FromResult(scripted);
+            return scripted;
         var before = stored.Row;
         var released = PlaceReleasing && ReleasesThePlace(before, commit.Target);
         var next = commit.Target switch
@@ -115,7 +124,7 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
         }
 
         journal?.Add($"commit:{commit.Target.GetType().Name}");
-        return Task.FromResult<MachineRunCommitResult>(new MachineRunCommitResult.Committed(next, released));
+        return new MachineRunCommitResult.Committed(next, released);
     }
 
     private static bool ReleasesThePlace(MachineRunRow before, MachineRunTarget target) => (before.State, target) switch

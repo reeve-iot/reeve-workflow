@@ -34,7 +34,7 @@ public interface IMachineWakeScheduler
     /// <summary>Arms or disarms the periodic backstop that finds a run whose activation was lost.</summary>
     ValueTask SetBackstopAsync(bool armed, CancellationToken cancellationToken);
 
-    /// <summary>Replaces the single next wake; null cancels it.</summary>
+    /// <summary>Replaces the single next wake; null cancels it. A wake fires once: the kernel arms the next one, from the step the firing starts, and also when a step throws, a retry at <see cref="MachineKernelOptions.RetryInterval"/> after the failure.</summary>
     ValueTask SetWakeAsync(MachineWake? wake, CancellationToken cancellationToken);
 }
 

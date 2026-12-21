@@ -1,4 +1,5 @@
 using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine.Kernel;
 
@@ -53,17 +54,17 @@ public sealed partial class MachineRunKernel
         var bytes = ended is null ? imageBytes : RunImageSerializer.Serialize(ended).Utf8Json;
         MachineRunHistory? history = null;
         var next = cursor;
-        if (cursor is { } current)
+        if (cursor is { Ended: false } current)
         {
-            try
-            {
-                var closed = MachineHistoryProjection.CloseWithFailure(current, historyOptions!, failure, now);
-                history = new MachineRunHistory(closed.Batch, closed.Cursor.ToJson());
-                next = closed.Cursor;
-            }
-            catch (MachineHistoryException)
-            {
-            }
+            var closed = MachineHistoryProjection.CloseWithFailure(current, historyOptions!, failure, now);
+            history = new MachineRunHistory(closed.Batch, closed.Cursor.ToJson());
+            next = closed.Cursor;
+        }
+        else if (cursor is null)
+        {
+            var ending = new WorkflowHistoryEnding(WorkflowExecutionStatus.Failed, now, failure.Message, null);
+            next = MachineHistoryCursor.Initial with { ExecutionId = executionId, Attempt = 1, Ended = true };
+            history = new MachineRunHistory(new WorkflowHistoryBatch(executionId, null, null, ending, [], []), next.ToJson());
         }
 
         return await CommitCoreAsync(ended, bytes, new MachineRunTarget.Finished(MachineRunOutcome.Failed), history, next, [], now, stop).ConfigureAwait(false);
@@ -81,10 +82,17 @@ public sealed partial class MachineRunKernel
         {
             case MachineRunCommitResult.Committed committed:
                 Remember(committed, next, bytes, nextCursor, events, target);
-                await services.Observer.CommittedAsync(new MachineRunCommitted(committed.Row, events, bytes.Length, committed.PlaceReleased), stop).ConfigureAwait(false);
-                if (target is not MachineRunTarget.Running)
-                    await services.Leaves.ReleaseAsync(stop).ConfigureAwait(false);
-                await schedule.DisarmAsync(backstop, wake, stop).ConfigureAwait(false);
+                try
+                {
+                    await services.Observer.CommittedAsync(new MachineRunCommitted(committed.Row, events, bytes.Length, committed.PlaceReleased), stop).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (target is not MachineRunTarget.Running)
+                        await services.Leaves.ReleaseAsync(stop).ConfigureAwait(false);
+                    await schedule.DisarmAsync(backstop, wake, stop).ConfigureAwait(false);
+                }
+
                 return new CommitResult(CommitKind.Committed, committed.Row);
             case MachineRunCommitResult.PlaceTaken taken:
                 lock (gate)
@@ -128,18 +136,20 @@ public sealed partial class MachineRunKernel
     {
         try
         {
-            return MachineCore.Decide(program, policy, settled, now) switch
-            {
-                Wait { WakeAt: { } at } => at,
-                ResumeLeaf when dueNow && target is MachineRunTarget.Parked => now,
-                _ => null,
-            };
+            return WakeOf(MachineCore.Decide(program, policy, settled, now), target, now, dueNow);
         }
         catch (MachineStepException ex) when (ex.Code == MachineRules.BlockNotRegistered)
         {
             return null;
         }
     }
+
+    private static DateTimeOffset? WakeOf(MachineAction action, MachineRunTarget target, DateTimeOffset now, bool dueNow) => action switch
+    {
+        Wait { WakeAt: { } at } => at,
+        ResumeLeaf when dueNow && target is MachineRunTarget.Parked => now,
+        _ => null,
+    };
 
     private async ValueTask ArmCurrentAsync(MachineRunTarget target, DateTimeOffset? decided, DateTimeOffset? pauseWake, CancellationToken stop)
     {

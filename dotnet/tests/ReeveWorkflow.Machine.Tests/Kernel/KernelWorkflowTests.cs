@@ -111,6 +111,32 @@ public sealed class KernelWorkflowTests
         actions.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId, second, third);
         actions.Cancel.Should().BeEmpty();
         actions.Audit.Should().BeEmpty();
+        actions.Backstop.Should().BeTrue("the granted runs are running and nothing else brings them back if their activation is lost");
+    }
+
+    [Fact]
+    public async Task A_run_granted_by_an_earlier_reconcile_is_listed_again_after_the_newly_granted_ones_and_the_backstop_stays_until_it_ends()
+    {
+        var rig = await KernelRig.AdmittedAsync(Chain());
+        var first = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+        var second = await AdmitAnotherAsync(rig);
+
+        var again = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        first.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId);
+        again.Run.Select(row => row.ExecutionId).Should().Equal(second, rig.ExecutionId);
+        again.Backstop.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_backstop_lets_go_once_no_run_of_the_workflow_is_unfinished()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        await rig.RunToEndAsync();
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        actions.Run.Should().BeEmpty();
         actions.Backstop.Should().BeFalse();
     }
 
@@ -125,11 +151,12 @@ public sealed class KernelWorkflowTests
         var missing = await AdmitAnotherAsync(rig);
         var aside = rig.Store.Row(rig.ExecutionId) with { ExecutionId = Guid.NewGuid() };
         var asideToo = aside with { ExecutionId = Guid.NewGuid() };
+        var superseded = Guid.NewGuid();
         rig.Store.DecideScript = id => id switch
         {
             _ when id == rig.ExecutionId => new MachineRunDecision.Granted(rig.Store.Row(id), [aside]),
             _ when id == queued => new MachineRunDecision.Queued(rig.Store.Row(id)),
-            _ when id == restart => new MachineRunDecision.RestartPending(rig.Store.Row(id), [aside.ExecutionId], [asideToo]),
+            _ when id == restart => new MachineRunDecision.RestartPending(rig.Store.Row(id), [superseded], [asideToo]),
             _ when id == refused => new MachineRunDecision.Refused(rig.Store.Row(id), MachineRunRefusal.Skipped, "busy"),
             _ when id == decided => new MachineRunDecision.AlreadyDecided(rig.Store.Row(id)),
             _ when id == missing => new MachineRunDecision.Missing(),
@@ -139,18 +166,18 @@ public sealed class KernelWorkflowTests
         var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
 
         actions.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId);
-        actions.Cancel.Should().Equal(aside.ExecutionId, asideToo.ExecutionId);
+        actions.Cancel.Should().Equal([superseded]);
         actions.Audit.Select(Describe).Should().Equal(
             $"stood-aside:{aside.ExecutionId}",
             $"queued:{queued}",
-            $"restart-pending:{restart}:{aside.ExecutionId}",
+            $"restart-pending:{restart}:{superseded}",
             $"stood-aside:{asideToo.ExecutionId}",
             $"refused:{refused}:Skipped:busy");
         actions.Backstop.Should().BeTrue("rows still wait for a place");
     }
 
     [Fact]
-    public async Task The_runs_a_promotion_grants_are_run_and_the_ones_it_stands_aside_are_cancelled()
+    public async Task The_runs_a_promotion_grants_are_run_and_the_ones_it_stands_aside_are_audit_only()
     {
         var rig = await KernelRig.GrantedAsync(Chain());
         var granted = rig.Store.Row(rig.ExecutionId) with { ExecutionId = Guid.NewGuid() };
@@ -159,10 +186,9 @@ public sealed class KernelWorkflowTests
 
         var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
 
-        actions.Run.Should().Equal(granted);
-        actions.Cancel.Should().Equal(aside.ExecutionId);
+        actions.Run.Should().Contain(granted).And.HaveElementAt(0, granted);
+        actions.Cancel.Should().BeEmpty();
         actions.Audit.Select(Describe).Should().Equal($"stood-aside:{aside.ExecutionId}");
-        actions.Backstop.Should().BeFalse();
     }
 
     [Fact]

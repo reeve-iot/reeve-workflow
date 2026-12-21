@@ -237,27 +237,115 @@ public sealed class KernelCancelTests
     }
 
     [Fact]
-    public async Task A_signal_during_the_step_that_would_hold_the_run_makes_it_continue_first()
+    public async Task A_kill_that_arrives_while_the_leaf_started_commit_is_in_flight_runs_no_leaf_and_ends_the_run_cancelled()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        kernel.BeginDebug([], new MachineDebugOptions());
+        var reached = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        rig.Store.BeforeCommit = async _ =>
+        {
+            rig.Store.BeforeCommit = null;
+            reached.SetResult();
+            await release.Task;
+        };
+        var step = Task.Run(() => kernel.StepAsync(CancellationToken.None));
+        await reached.Task;
+
+        var (result, signal) = kernel.Command(MachineDebugCommand.Kill);
+        release.SetResult();
+
+        result.Should().BeOfType<MachineDebugCommandResult.CancelRun>();
+        signal.Should().Be(MachineRunSignal.Noted);
+        (await step).Should().BeOfType<MachineRunStep.Continue>();
+        rig.Leaves!.Runs.Should().Be(0, "the leaf was started in the store but never run");
+        var (last, _) = await kernel.SettleAsync();
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        rig.Leaves.Runs.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_pause_wake_that_fires_after_the_pause_was_released_runs_nothing_twice()
     {
         var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b"], new MachineDebugOptions());
+        await kernel.SettleAsync();
         var gate = new TaskCompletionSource();
         var reached = new TaskCompletionSource();
-        rig.Leaves!.BeforeLeaf = async (_, _) =>
+        rig.Leaves!.BeforeLeaf = async (invoke, _) =>
         {
-            reached.TrySetResult();
+            if (invoke.Node.NodeId != "b")
+                return;
+            reached.SetResult();
             await gate.Task;
         };
+        kernel.Command(MachineDebugCommand.Resume).Signal.Should().Be(MachineRunSignal.StartStepping);
         var step = Task.Run(() => kernel.SettleAsync());
         await reached.Task;
+
+        rig.Scheduler.Fired();
         kernel.Wake().Should().Be(MachineRunSignal.Noted);
         gate.SetResult();
-
         var (last, _) = await step;
 
-        last.Should().BeOfType<MachineRunStep.Held>();
-        rig.Store.ImageOf(rig.ExecutionId).Ip.Should().BeGreaterThan(0);
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+        rig.Journal.Count(entry => entry == "leaf:b").Should().Be(1);
+        rig.Journal.Count(entry => entry == "leaf:c").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_breakpoint_set_while_a_block_is_unavailable_holds_the_node_when_the_retry_comes()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var unavailable = true;
+        rig.Eligibility.Answer = _ => unavailable ? new MachineEligibility.BlockUnavailable() : new MachineEligibility.Eligible();
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        kernel.BeginDebug([], new MachineDebugOptions());
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
+
+        kernel.SetBreakpoints(["a"]);
+        unavailable = false;
+        rig.World.Clock.SetUtcNow(rig.Scheduler.Wake!.At);
+        rig.Scheduler.Fired();
+        kernel.Wake();
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Held>().Which.Pause.Node.NodeId.Should().Be("a");
+        rig.Leaves!.Runs.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_signal_during_the_step_that_would_hold_the_run_makes_it_continue_first_and_the_pause_is_still_announced_by_the_held_step_that_follows()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        kernel.BeginDebug(["b"], new MachineDebugOptions());
+        var results = new List<MachineRunStep>();
+        var signalledDuring = -1;
+        rig.Scheduler.OnSetWake = wake =>
+        {
+            if (wake is null || signalledDuring >= 0)
+                return;
+            signalledDuring = results.Count;
+            kernel.Wake().Should().Be(MachineRunSignal.Noted);
+        };
+        MachineRunStep step;
+        do
+        {
+            step = await kernel.StepAsync(CancellationToken.None);
+            results.Add(step);
+        }
+        while (step is MachineRunStep.Continue);
+
+        signalledDuring.Should().BeGreaterThan(0);
+        results[signalledDuring].Should().BeOfType<MachineRunStep.Continue>("a signal arrived while the step that would hold the run was running");
+        results.Should().HaveCount(signalledDuring + 2);
+        results.Last().Should().BeOfType<MachineRunStep.Held>().Which.IsNew.Should().BeTrue("the Held that the signal swallowed announced the pause");
     }
 }
