@@ -9,12 +9,9 @@ internal static class MachineRunLocks
     public static async Task LockBudgetAsync(WorkflowDbContext db, Guid workflowId, CancellationToken cancellationToken)
     {
         var budgets = PostgresStatements.Table<MachineRunBudgetEntity>(db.Model);
-        var key = budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId));
-        var ensureRow = "INSERT INTO " + budgets.Name + " (" + key + ") VALUES ({0}) ON CONFLICT DO NOTHING";
-        var lockRow = "SELECT * FROM " + budgets.Name + " WHERE " + key + " = {0} FOR UPDATE";
-        await db.Database.ExecuteSqlRawAsync(ensureRow, [workflowId], cancellationToken).ConfigureAwait(false);
+        await db.Database.ExecuteSqlRawAsync(EnsureBudgetStatement(budgets), [workflowId], cancellationToken).ConfigureAwait(false);
         await db.Set<MachineRunBudgetEntity>()
-            .FromSqlRaw(lockRow, workflowId)
+            .FromSqlRaw(LockBudgetStatement(budgets), workflowId)
             .AsNoTracking()
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -23,9 +20,8 @@ internal static class MachineRunLocks
     public static async Task<MachineRunEntity?> LockRunAsync(WorkflowDbContext db, Guid executionId, CancellationToken cancellationToken)
     {
         var runs = PostgresStatements.Table<MachineRunEntity>(db.Model);
-        var lockRow = "SELECT * FROM " + runs.Name + " WHERE " + runs.Column(nameof(MachineRunEntity.ExecutionId)) + " = {0} FOR UPDATE";
         var locked = await db.Set<MachineRunEntity>()
-            .FromSqlRaw(lockRow, executionId)
+            .FromSqlRaw(LockRunStatement(runs), executionId)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         return locked.SingleOrDefault();
@@ -36,9 +32,8 @@ internal static class MachineRunLocks
         if (executionIds.Count == 0)
             return [];
         var runs = PostgresStatements.Table<MachineRunEntity>(db.Model);
-        var lockRows = "SELECT * FROM " + runs.Name + " WHERE " + runs.Column(nameof(MachineRunEntity.ExecutionId)) + " = ANY({0}) FOR UPDATE";
         var locked = await db.Set<MachineRunEntity>()
-            .FromSqlRaw(lockRows, executionIds.ToArray())
+            .FromSqlRaw(LockRunsStatement(runs), executionIds.ToArray())
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         return [.. locked.OrderBy(run => run.AdmissionOrder)];
@@ -47,13 +42,26 @@ internal static class MachineRunLocks
     public static async Task<List<MachineRunEntity>> LockPendingAsync(WorkflowDbContext db, Guid workflowId, CancellationToken cancellationToken)
     {
         var runs = PostgresStatements.Table<MachineRunEntity>(db.Model);
-        var workflow = runs.Column(nameof(MachineRunEntity.WorkflowId));
-        var state = runs.Column(nameof(MachineRunEntity.State));
-        var lockRows = "SELECT * FROM " + runs.Name + " WHERE " + workflow + " = {0} AND " + state + " IN ('Queued', 'RestartPending') FOR UPDATE";
         var locked = await db.Set<MachineRunEntity>()
-            .FromSqlRaw(lockRows, workflowId)
+            .FromSqlRaw(LockPendingStatement(runs), workflowId)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         return [.. locked.OrderBy(run => run.AdmissionOrder)];
     }
+
+    private static string EnsureBudgetStatement(PostgresStatements.MappedTable budgets) =>
+        $"INSERT INTO {budgets.Name} ({budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId))}) VALUES ({{0}}) ON CONFLICT DO NOTHING";
+
+    private static string LockBudgetStatement(PostgresStatements.MappedTable budgets) =>
+        $"SELECT * FROM {budgets.Name} WHERE {budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId))} = {{0}} FOR UPDATE";
+
+    private static string LockRunStatement(PostgresStatements.MappedTable runs) =>
+        $"SELECT * FROM {runs.Name} WHERE {runs.Column(nameof(MachineRunEntity.ExecutionId))} = {{0}} FOR UPDATE";
+
+    private static string LockRunsStatement(PostgresStatements.MappedTable runs) =>
+        $"SELECT * FROM {runs.Name} WHERE {runs.Column(nameof(MachineRunEntity.ExecutionId))} = ANY({{0}}) FOR UPDATE";
+
+    private static string LockPendingStatement(PostgresStatements.MappedTable runs) =>
+        $"SELECT * FROM {runs.Name} WHERE {runs.Column(nameof(MachineRunEntity.WorkflowId))} = {{0}} "
+        + $"AND {runs.Column(nameof(MachineRunEntity.State))} IN ('Queued', 'RestartPending') FOR UPDATE";
 }
