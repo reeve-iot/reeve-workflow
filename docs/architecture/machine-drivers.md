@@ -186,6 +186,8 @@ keeps as pins while the run is unfinished. `WorkflowVersionRetentionService` ask
 `IMachineRunStore.FindPinnedAsync` which of its candidate versions an unfinished run pins and keeps them, besides the versions the
 1.x run states pin. A host's plugin-uninstall check calls it too, for the versions and workflows the plugin's blocks belong to; that
 call is the host's (R7), and nothing in the library makes it. Both are questions to the database and never a reading of images. The sweep reads the pins once and its delete
-statement repeats the check, so the remaining race is an admission that commits after that statement. That is accepted: the run
-ends by name when it links, as `machine-link-callee-unavailable` for a callee version, and for a root version because the program
-source cannot load it. The answer of `FindPinnedAsync` itself is an unlocked snapshot.
+statement repeats the check, so the remaining race is an admission that commits after that statement, which needs a version that
+was superseded and older than the retention period at the moment its run was admitted. That is accepted: for a callee version the
+run ends by name when it links, as `machine-link-callee-unavailable`; for a root version the grant's history row cannot reference
+the version, so `ReconcileAsync` throws the database's foreign-key error until an operator cancels the run with `CancelAsync`. The
+answer of `FindPinnedAsync` itself is an unlocked snapshot.
