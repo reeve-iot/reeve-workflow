@@ -330,7 +330,7 @@ internal sealed class MachineOneXEngine : IWorkflowBlocks, IWorkflowRunScopeFact
 
         public IWorkflowStore Store => world.store;
 
-        public IWorkflowRunJournal Journal => world.Journal;
+        public IWorkflowRunJournal Journal { get; } = world.Journal.CreateScope();
 
         public IWorkflowAuditSink Audit { get; } = new NoAudit();
 

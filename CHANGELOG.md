@@ -7,6 +7,19 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-21
+
+The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
+members sees no difference.
+
+### Fixed
+
+- The engine path of `ReeveWorkflow.Machine.Testing` gives each run scope its own view of the run journal, as the
+  Entity Framework journal gives each scope its own context: a scope reads the run as it was last saved, and a scope's
+  change to a run it loaded or opened is visible to the others when that scope saves. A differential could end with the
+  1.x side failed and the machine side succeeded when a waker pass read a called run after its status was set and before
+  its answer was recorded; no host journal can show that state.
+
 ## [1.7.1] - 2026-12-21
 
 The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
@@ -643,7 +656,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.7.2...HEAD
+[1.7.2]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.2
 [1.7.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.1
 [1.7.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.0
 [1.6.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.6.0

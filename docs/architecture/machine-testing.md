@@ -119,6 +119,10 @@ waker reads the expression namespaces of the world's executor options, resolved 
 the world's payload cap applies to both. The run starts as the workflow's owner, so a scenario starts as
 `MachineCompiledWorkflow.OwnerId`.
 
+Each run scope has its own view of the run journal, as each scope of a host has its own database context. A scope that
+loads a run holds its own copy, and another scope sees a change to it only once the first scope has saved. What the
+comparison reads is the saved state.
+
 ### What the engine path refuses
 
 Each of these is an `ArgumentException` that names the cause and the remedy, raised before either side runs:
