@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
@@ -90,6 +92,7 @@ public class MeterWorkflowMetricsTests
             options.RunsStarted, options.RunsCompleted, options.RunDuration, options.NodeErrors,
             options.RunAdmissions, options.DebugSessions, options.DebugPauseDuration,
             options.SuspensionsStarted, options.SuspensionsResolved, options.SuspensionDuration,
+            options.RunImageSize,
         ]);
     }
 
@@ -119,6 +122,7 @@ public class MeterWorkflowMetricsTests
         metrics.RecordDebugPauseDuration(4);
         metrics.RecordSuspensionStarted("WaitForTrigger");
         metrics.RecordSuspensionResolved("WaitForTrigger", WorkflowRunStatusLabels.Succeeded, 30);
+        metrics.RecordRunImageSize(2048);
     }
 
     private static bool IsGuid(string value) => Guid.TryParse(value, out _);

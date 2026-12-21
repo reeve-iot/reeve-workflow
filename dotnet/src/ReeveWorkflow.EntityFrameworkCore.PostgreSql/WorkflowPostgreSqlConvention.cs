@@ -21,6 +21,7 @@ internal sealed class WorkflowPostgreSqlConvention : IModelFinalizingConvention
     internal const string StepTable = "execution_node_log";
     internal const string TimeColumn = "StartedAt";
 
+    private const string IdentityAlways = "ReeveWorkflow:IdentityAlways";
     private const string IsHypertable = "TimescaleDB:IsHypertable";
     private const string TimeColumnName = "TimescaleDB:TimeColumnName";
     private const string MigrateData = "TimescaleDB:MigrateData";
@@ -33,6 +34,11 @@ internal sealed class WorkflowPostgreSqlConvention : IModelFinalizingConvention
 
         foreach (var entityType in modelBuilder.Metadata.GetEntityTypes())
         {
+            foreach (var property in entityType.GetProperties().Where(property => property.FindAnnotation(IdentityAlways) is not null))
+            {
+                ((IMutableProperty)property).SetValueGenerationStrategy(NpgsqlValueGenerationStrategy.IdentityAlwaysColumn);
+            }
+
             if (entityType.GetTableName() != StepTable)
             {
                 continue;

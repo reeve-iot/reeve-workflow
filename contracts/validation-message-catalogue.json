@@ -143,6 +143,17 @@
       "english": "{exitNoun} '{portLabel}' is not connected"
     },
     {
+      "code": "wait-bound-required",
+      "requiredParams": [
+        "nodeLabel",
+        "portLabel"
+      ],
+      "otherParams": [
+        "portName"
+      ],
+      "english": "Node '{nodeLabel}' waits with no bound: set '{portLabel}' to a number greater than zero"
+    },
+    {
       "code": "reference-input-mapped",
       "requiredParams": [
         "nodeLabel",

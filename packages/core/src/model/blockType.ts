@@ -70,6 +70,10 @@ export interface BlockTypeDescriptor {
    * host's job — see `WorkflowReferenceResolver`; the library has no persistence and cannot know where
    * workflows live. */
   runsWorkflowFrom?: string | null
+  /** The input that holds this block's wait bound, its timeout; absent for a block that does not wait or is bounded
+   * by itself. A node of the block is refused with `wait-bound-required` unless that input is fed by a connection or
+   * a configuration value, and a configured or mapped number must be greater than zero. There is no upper limit. */
+  waitBoundFrom?: string | null
   /** The type parameters the block's port types may name as `$Name` (a catalogue port's `type` is then a declaration
    * term: `$T`, `Collection<$T?>`). Absent for a block that is not generic. */
   typeParameters?: BlockTypeParameter[]

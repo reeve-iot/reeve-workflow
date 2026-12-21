@@ -25,7 +25,7 @@ public sealed partial class RuleAgreementTests
 
     [Fact]
     public void The_file_covers_every_depth_and_variant() =>
-        File.GetProperty("cases").GetArrayLength().Should().Be(3 * 134 + 3 + 7 + 9 + 14 + 6 + 6 * 5 * 2 + 2 * (3 * 23 + 2 + 6 + 1));
+        File.GetProperty("cases").GetArrayLength().Should().Be(3 * 149 + 3 + 7 + 9 + 14 + 6 + 6 * 5 * 2 + 2 * (3 * 23 + 2 + 6 + 1));
 
     [Theory]
     [MemberData(nameof(CaseNames))]
@@ -102,11 +102,12 @@ public sealed partial class RuleAgreementTests
         {
             var branches = Names(row.GetProperty("subCanvases"));
             var reference = row.GetProperty("runsWorkflowFrom").GetString();
+            var waitBound = row.GetProperty("waitBoundFrom").GetString();
             var enumFields = row.TryGetProperty("enumFields", out var declared) ? declared.EnumerateArray().ToList() : [];
             shapes.Add(Shape(
                 row.GetProperty("blockTypeId").GetString()!,
                 inputs: [.. Ports(row.GetProperty("inputs"))],
-                outputs: [.. Names(row.GetProperty("outputs")).Select(n => (n, PortValueType.String))],
+                outputs: [.. Names(row.GetProperty("outputs")).Select(n => (n, OutputTypeOf(row, n)))],
                 configFields: [.. Names(row.GetProperty("requiredConfigFields")).Select(n => (n, ConfigFieldType.String, true)),
                     .. enumFields.Select(f => (f.GetProperty("name").GetString()!, ConfigFieldType.Enum, f.TryGetProperty("required", out var req) && req.GetBoolean()))],
                 enumValues: enumFields.Count == 0 ? null : Names(enumFields[0].GetProperty("values")),
@@ -115,6 +116,7 @@ public sealed partial class RuleAgreementTests
                 declaredOutputsCollect: row.TryGetProperty("declaredOutputsCollect", out var collects) && collects.GetBoolean(),
                 portsAreResolvedElsewhere: reference is not null,
                 runsWorkflowFrom: reference,
+                waitBoundFrom: waitBound,
                 subCanvasInputs: branches.ToDictionary(b => b, b =>
                     row.GetProperty("subCanvasInputs").TryGetProperty(b, out var ports) ? Ports(ports) : []),
                 subCanvasOutputs: branches.ToDictionary(b => b, b =>
@@ -130,6 +132,9 @@ public sealed partial class RuleAgreementTests
 
     private static (string, PortValueType, bool)[] Ports(JsonElement ports) =>
         [.. ports.EnumerateArray().Select(p => (p.GetProperty("name").GetString()!, TypeOf(p), p.GetProperty("isRequired").GetBoolean()))];
+
+    private static PortValueType OutputTypeOf(JsonElement row, string name) =>
+        row.TryGetProperty("outputTypes", out var types) && types.TryGetProperty(name, out var type) ? PortValueType.Of(type.GetString()!) : PortValueType.String;
 
     private static PortValueType TypeOf(JsonElement port) =>
         port.TryGetProperty("type", out var type) ? PortValueType.Of(type.GetString()!) : PortValueType.String;

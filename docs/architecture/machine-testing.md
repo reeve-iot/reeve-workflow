@@ -30,6 +30,9 @@ moves the clock to its wake time. It holds waits and deliveries in memory, appli
 the clock (`machine_driver_wake_in_the_past`). A `Cancelled` ending for a cancel while a wake's outputs are built is not the
 contract: a host stop or a cancel at that point must leave the run parked.
 
+The reference driver and `MachineWorld` model no host admission, so they do not call `MachineStartAdmission`; a test
+that needs the host's start-argument validator asks it itself before the world links.
+
 ## Leaf modes
 
 A world runs its leaves in one of two modes, chosen by the world (`MachineWorld.LeafMode`) and never entered by fallback.

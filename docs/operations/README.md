@@ -191,6 +191,9 @@ are private to their creator: "not there" and "not yours" both answer 404.
 | 500 | A publish or rollback called inside a host transaction (`WorkflowPublishInHostTransactionException`). |
 | 503 with `Retry-After: 5` | A resolver, an admission policy or a store did not answer and may answer later. The five seconds are fixed. |
 
+With an `IWorkflowExecuteStarter` registered, the execute statuses come from the exceptions the starter throws, and
+any other answer is the host's.
+
 A run whose row was cancelled in the store while a block ran is stopped within one `RunHeartbeatInterval` of the
 cancel (ten seconds by default) when the heartbeat is on and a `RunRecoveryStore` is set; otherwise at its next row
 write or sleep poll. Its row is left as the canceller wrote it, and whoever writes a row `Cancelled` closes the journal

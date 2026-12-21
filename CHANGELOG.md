@@ -7,6 +7,162 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-21
+
+The 1.x executor's behaviour is unchanged. A host that declares no `WaitBoundFrom`, and does not reference the machine
+packages or the `RWMACHINE001` members, sees no difference beyond its stored verdicts being compiled again (see Changed).
+
+### Added
+
+- `MachineRunKernel` is `IDisposable`: the host disposes a kernel it discards, once its last `ActivateAsync` or `StepAsync`
+  call has returned.
+- `ReeveWorkflow.Machine.Kernel` (experimental, `RWMACHINE001`) is a host-neutral driver kernel for the machine. A
+  `MachineRunKernel` runs one activation of one run over `IMachineRunStore`: `ActivateAsync` rebuilds it from the row,
+  `StepAsync` decides, runs leaves and wakes, applies and commits, and every result tells the host what to do next; `Wake`,
+  `Deliver`, `Cancel`, `BeginDebug`, `SetBreakpoints` and `Command` are signals that await nothing. A
+  `MachineWorkflowKernel` reconciles one workflow's admitted and queued runs, lists the running ones each time so that a
+  run whose activation was lost comes back, names the runs a restart supersedes for the host to cancel, and cancels a run
+  that holds no place. A step that leaves a run (`Migrate`, `Stopped`, `Lost`) hands back the deliveries it did not apply, also the
+  delivery for a park whose commit answer was lost, which makes the next step answer `Lost`, and
+  an idle step says whether to keep the activation (also while a block is unavailable, so a collection never restarts the give-up); a pause is announced through `Announce` of the step that found it, and a pause abandoned at its orphan
+  deadline is kept as a run cancel until a commit applies it, so a failed commit never lets the held node run. A wake
+  armed through `IMachineWakeScheduler` is level-triggered: it stays armed and fires again every `RetryInterval` until the
+  kernel replaces or clears it. The backstop is held while a delivery is queued or a cancel is pending, and a failure of the observer, the
+  release or the disarm after a commit never interrupts the run: every result carries it in `Failures`, and `Lost` and
+  `Stopped` also carry `CancelPending`, except that an `OperationCanceledException` from a post-commit duty while the host is stopping skips the remaining duties and answers `Stopped`, also after a commit that finished the run (the next activation answers `Ended`). `MachineRunAdmissions.AdmitAsync` stores a start, and the run's execution timeout counts from that admission, queued time
+  included, unlike 1.x (`queued-time-counts-toward-the-run-deadline` in
+  [machine.md](docs/architecture/machine.md#intended-differences-from-the-1x-executor)). A host supplies five seams (`IMachineLeafHost`,
+  `IMachineWakeScheduler`, `IMachineRunEligibility`, `IMachineProgramSource`, `IMachineRunObserver`). A run the kernel
+  cannot go on with is ended by name, and a start that ends while it starts is refused as `machine_run_ends_at_start`. See
+  [the driver kernel](docs/architecture/machine-drivers.md#the-driver-kernel).
+- `MachineHistoryProjection.CloseWithFailure` (experimental, `RWMACHINE001`) closes the history of a run that a driver ends
+  by name: the row ends failed with the failure's message, cut to 2000 characters. It refuses a run whose history is closed already as
+  `machine_history_run_ended`.
+- `MachineStartAdmission.AdmitArgumentsAsync` (experimental, `RWMACHINE001`) asks the host's
+  `IWorkflowStartArgumentValidator` for a machine root start as the 1.x admission does: after the parameters and the
+  trigger payload read without findings, once, about the host-typed arguments. The compilation options come from the
+  leaf runner and the validator from the services the driver gives the runner. A driver calls it before
+  `MachineLinker.LinkStartAsync` with the `WorkflowStartRequest` it gave `IWorkflowStartAdmission`; the validator's
+  findings refuse as `WorkflowStartFindingsException`, a validator that throws or answers nothing as
+  `WorkflowStartRefusedException` with `start-admission-faulted`, and a request that names another workflow, version or
+  trigger as `ArgumentException`. `MachineCore.Start` is unchanged and asks no validator.
+- The execute endpoint of `MapWorkflowApi` calls a host's `IWorkflowExecuteStarter` when one is registered, with the
+  workflow, the authenticated caller, the input parameters and the request's `debugMode`, after the library's own body
+  and catalog checks. It answers the exceptions the starter throws as it answers the engine's, and any other reaches
+  the host's exception handling. When none is registered the endpoint runs on `IWorkflowEngine` as before. The seam is
+  experimental (`RWMACHINE001`).
+- `ReeveWorkflow.Machine` has a debugger API on `Decide` and `Apply`: `MachineDebugger` (`Begin`, `SetBreakpoints`,
+  `Gate`, `Observe`, `Command`), `MachineDebugState`, `MachineDebugStatus`, `MachineDebugCommand`, `MachineDebugPause`,
+  `MachineDebugSnapshot`, `MachineDebugOptions` and the closed results `MachineDebugGate` and `MachineDebugCommandResult`. The driver asks `Gate` about every action; a node that is a breakpoint, or that follows a
+  `Step`, is held once per visit before it runs, not again for its own retries, and a node inside a called workflow is
+  never held, as in 1.x. A container is held once; the nodes of its body are held again when its region restarts. Only
+  the first attempt of a run is debugged. A held run keeps the run's and the regions' deadlines, and ends `Cancelled` on
+  a `Kill`, which is the run's own cancel and answers `CancelRun`, or when no command comes within `OrphanTimeout` (300 seconds; a value outside 30 to 3600 seconds is refused
+  where 1.x clamps it). A snapshot holds the outputs of the finished nodes, masked and cut as 1.x cuts a debug payload.
+  The state lives in the driver's memory and is not persisted. There is no step into, no step over and no command that
+  changes a value.
+- `IWorkflowBlockFactory.WaitBoundFrom`, a default member that is null, and the compile rule `wait-bound-required`
+  (`CompilationRules.WaitBoundRequired`). A host declares `WaitBoundFrom` on each wait block that waits for a trigger,
+  a condition or a property, naming the `Int` or `Number` input that holds its timeout. A node of such a block is then
+  refused with `wait-bound-required` when that input is fed by nothing, or by a configured or mapped number of zero or
+  less. Set a timeout on the node; there is no upper limit. A save keeps the draft with the finding, and a publish, a
+  rollback and a start refuse it. A bound fed by a wire or an expression is not checked at compile time; a run-time
+  value of zero or less is the block's to refuse. A value that is not a literal of the input's type is left to
+  `literal-port-value-invalid` alone. A block that declares no `WaitBoundFrom`, `WaitForDuration` included, is not
+  checked.
+- A `WaitBoundFrom` that names no input of the block, an input that is neither `Int` nor `Number`, or a name no
+  configuration value can feed (`timeoutSeconds`, `retryCount`, `retryEnabled`, `retryBackoffSeconds`, or a name that
+  starts with `__`) is refused when the catalogue is read, as `block-port-declaration-invalid`.
+- The same declaration on the other surfaces: `BlockShape.WaitBoundFrom`, `WorkflowBlockTypeResponse.WaitBoundFrom`,
+  `BlockTypeDescriptor.waitBoundFrom` in `@reeve-iot/workflow-core`, and `waitBoundFrom` on the generated client's block
+  type. The editor shows the same finding. TypeScript code that builds catalogue responses by hand adds
+  `waitBoundFrom: null` to each block.
+- `MachineCalleeRunPolicies` (experimental, `RWMACHINE001`): `Find` and `Refuse` answer the callee run-policy refusal
+  (`subworkflow-callee-run-policy`) from a stored definition without linking, with the new `MachineCalleeRunPolicyRefusal`.
+  A host calls `Find` at save, as a finding, and `Refuse` at admission over the root definition and each pinned callee
+  definition, before `MachineLinker.LinkStartAsync`, which refuses the same calls with the same message. `Refuse` names
+  the first refusing site in definition order, which can differ from the node `LinkStartAsync` names when several calls
+  refuse.
+- `MachineHistoryProjection` (experimental, `RWMACHINE001`, like every history item below), `MachineHistoryResult`, `MachineHistoryCursor`, `MachineHistoryEnding`,
+  `MachineHistoryOptions`, `MachineHistoryRules` and `MachineHistoryException` in `ReeveWorkflow.Machine`: the events of
+  a commit become the rows of the 1.x history tables, one run row for every attempt, with the recording rules of the
+  1.x executor. See [the history](docs/architecture/machine.md#the-history).
+- `WorkflowHistoryWriter`, `WorkflowHistoryWriteRules` and `WorkflowHistoryWriteException` in
+  `ReeveWorkflow.EntityFrameworkCore`: the writer stages a `WorkflowHistoryBatch` on the caller's context inside the
+  caller's transaction, and refuses a batch whose rows belong to another run than the batch names
+  (`history_writer_batch_inconsistent`), a context with no transaction (`history_writer_transaction_required`), a batch for a run that
+  has no row (`history_writer_run_missing`) and a batch for a row that is no longer running
+  (`history_writer_run_not_running`).
+- `WorkflowHistoryBatch` and `WorkflowHistoryEnding` in `ReeveWorkflow.Core`, and these additive members of the history
+  entities, each marked on the member: `WorkflowExecutionLog.OwnerUserId`, `StartChainJson`, `StartKind`,
+  `MoveToAttempt` and an 11-argument constructor that takes the owner, the start chain and the start kind;
+  `WorkflowExecutionStep.AttemptNumber` and a 15-argument constructor that takes it;
+  `WorkflowExecutionLogEntry.AttemptNumber` and an 11-argument constructor that takes it. Every existing constructor and
+  signature is kept.
+- `IMachineRunStore` and `EfMachineRunStore` (experimental, `RWMACHINE001`, like every item below): the row each machine run
+  keeps as its single source of truth and state machine. It admits a run, decides it against the workflow's budget (Single,
+  Restart, Parallel and Queued, with their refusal reasons), promotes queued runs, commits every lifecycle change with
+  the image, the history batch and the wait index in one transaction under an ETag (`revision`), cancels a run that holds
+  no place, finds the runs waiting on a key and finds the unfinished runs that pin a workflow version. A transaction that changes places locks the workflow's budget row before
+  its run rows, so the database serialises the budget across processes. Closed results `MachineRunDecision`,
+  `MachineRunCommitResult` and `MachineRunCancellation`, `MachineRunPromotion`, and the contracts `MachineRunAdmission`,
+  `MachineRunRow`, `MachineRunSnapshot`, `MachineRunHistory`, `MachineRunTarget`, `MachineRunCommit`,
+  `MachineRunWaiter`, `MachineRunPin`, `MachineRunPinned`, `MachineRunState`, `MachineRunParkedKind`, `MachineRunOutcome` and `MachineRunRefusal` in
+  `ReeveWorkflow.Core`. A refusal throws `MachineRunStoreException` with a code from `MachineRunStoreRules`
+  (`run_store_run_exists`, `run_store_workflow_missing`, `run_store_transition_invalid`, `run_store_wait_keys_invalid`,
+  `run_store_history_run_mismatch`, `run_store_opening_not_opened`, `run_store_pins_invalid`). `MachineRunAdmission` carries
+  the versions the image pins as `PinnedVersions`; the store keeps them as rows while the run is unfinished, and
+  `FindPinnedAsync` answers which unfinished runs pin given versions or any version of given workflows, and
+  `WorkflowVersionRetentionService` keeps every candidate version it names. `AddWorkflows` registers the
+  store with `TryAddSingleton`. See [the run store](docs/architecture/machine.md#the-run-store).
+- The tables `automation.machine_runs`, `automation.machine_run_budgets`, `automation.machine_run_waits` and
+  `automation.machine_run_pins`, from the migrations `WorkflowMachineRunStore` and `WorkflowMachineRunPins`.
+- The execution-history retention sweep also deletes finished rows of `automation.machine_runs` older than
+  `ExecutionHistory.RetentionDays`, never an unfinished one. The migration `WorkflowMachineRunRetention` adds the partial
+  index it reads.
+- `IWorkflowMetrics.RecordRunImageSize(long bytes)` (experimental), a default member that does nothing, so a host's own
+  implementation keeps working without a change; `MeterWorkflowMetrics` records it as the histogram
+  `workflow.run.image.size` in unit `By`, named by the new `WorkflowMetricsOptions.RunImageSize`. The store calls it for
+  every image it writes.
+
+### Changed
+
+- Adding `wait-bound-required` moves `DependencyFingerprint.CompilerVersion`. Every stored verdict is compiled again when
+  it is next read, and every dependency hash differs from the earlier release's, including for blocks that declare
+  nothing new. `MachineFingerprint` includes the compiler version, so a machine run image parked before this release is
+  refused with `run_image_program_mismatch` when it resumes.
+
+### Upgrading
+
+- The version retention sweep reads `automation.machine_run_pins` on every sweep, so a host on any provider needs the machine
+  tables from its migrations even when it does not use the run store, and `AddWorkflowRetention` requires `AddWorkflows`. Move
+  the retention leader to this version before machine runs are admitted: an older leader does not look at the pins.
+- Before the serving replicas run a build that declares `WaitBoundFrom` on a block, check the workflows that use it with a
+  build of the host that already declares it (a separate process or staging): nothing reports the rule without the
+  declaration. Check the current versions and the versions parked runs pin separately, and set a timeout on each node
+  that waits without one. A 1.x resume compiles only the run's own pinned version, so a parked run whose pinned version
+  holds an unbounded wait of that block is abandoned at its next wake with `pinned_version_uncompilable`, whichever wait
+  it is parked in. A root whose pinned callee version holds one does not fail at the resume: it fails later at the
+  SubWorkflow node, when the child's start is refused because the child does not compile, and the node's error policy
+  or a Try can catch that.
+- Let parked machine runs finish, or accept that they are refused with `run_image_program_mismatch`, before moving
+  to this release. See [Upgrading](docs/operations/upgrading.md#declaring-a-wait-bound).
+- Apply the migration `WorkflowMachineRunHistory` before a replica on this version serves. It adds three nullable
+  columns (`owner_user_id`, `start_chain`, `start_kind`) to `automation.workflow_execution_logs`, and an `AttemptNumber`
+  column, not null and defaulting to 1, to `automation.execution_node_log` and
+  `automation.workflow_execution_log_entries`. An older replica keeps writing against the migrated schema, and the new
+  columns read as null and 1 for every row it wrote. The read API is unchanged.
+- Apply the migrations `WorkflowMachineRunStore` and `WorkflowMachineRunPins` before a replica on this version serves. They
+  only create the four new tables and their indexes; no existing table changes, and an older replica never reads them. A
+  host that does not use the run store has four empty tables.
+- Apply the migration `WorkflowMachineRunRetention` with them. The execution-history retention sweep now reads
+  `automation.machine_runs` too, so a host on any provider that registers `AddWorkflowRetention` needs that table.
+- A host on a provider other than PostgreSQL scaffolds a migration for these columns from its own provider; see
+  [Schema ownership](docs/operations/upgrading.md#schema-ownership).
+- A deployment that turned TimescaleDB compression on for `automation.execution_node_log` may have the new column
+  refused on the compressed hypertable; see the [TimescaleDB notes](docs/operations/upgrading.md#timescaledb) before
+  applying the migration.
+
 ## [1.7.2] - 2026-12-21
 
 The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
@@ -656,7 +812,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.7.2...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.8.0
 [1.7.2]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.2
 [1.7.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.1
 [1.7.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.0

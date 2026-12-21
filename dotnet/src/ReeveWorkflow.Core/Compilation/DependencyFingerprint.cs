@@ -171,6 +171,8 @@ public static class DependencyFingerprint
             AppendInOrder(builder, shape.TypeParameters.Select(RenderTypeParameter));
         if (shape.Flags.DeclaredOutputsCollect)
             builder.Text("declaredOutputsCollect");
+        if (shape.WaitBoundFrom is { } waitBound)
+            builder.Text("waitBoundFrom").Text(waitBound);
         return builder.ToString();
     }
 

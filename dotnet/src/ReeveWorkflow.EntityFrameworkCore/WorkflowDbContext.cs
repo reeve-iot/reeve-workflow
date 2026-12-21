@@ -68,6 +68,81 @@ public class WorkflowDbContext : DbContext
         || (left is not null && right is not null && left.Count == right.Count
             && left.All(pair => right.TryGetValue(pair.Key, out var value) && value == pair.Value));
 
+    private static void MapMachineRuns(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<MachineRunEntity>(builder =>
+        {
+            builder.ToTable("machine_runs", "automation", table =>
+            {
+                table.HasCheckConstraint("ck_machine_runs_state", "state IN ('Admitted', 'Queued', 'RestartPending', 'Running', 'Parked', 'Finished')");
+                table.HasCheckConstraint("ck_machine_runs_parked_kind", "parked_kind IN ('Sleep', 'Trigger', 'Recheck')");
+                table.HasCheckConstraint("ck_machine_runs_outcome", "outcome IN ('Completed', 'Failed', 'Cancelled', 'TimedOut')");
+                table.HasCheckConstraint("ck_machine_runs_parked_kind_matches_state", "(state = 'Parked') = (parked_kind IS NOT NULL)");
+                table.HasCheckConstraint("ck_machine_runs_outcome_matches_state", "(state = 'Finished') = (outcome IS NOT NULL)");
+            });
+            builder.HasKey(entity => entity.ExecutionId);
+            builder.Property(entity => entity.ExecutionId).HasColumnName("execution_id").ValueGeneratedNever();
+            builder.Property(entity => entity.WorkflowId).HasColumnName("workflow_id").IsRequired();
+            builder.Property(entity => entity.State).HasColumnName("state").HasColumnType("text").HasConversion<string>().IsRequired();
+            builder.Property(entity => entity.ParkedKind).HasColumnName("parked_kind").HasColumnType("text").HasConversion<string>();
+            builder.Property(entity => entity.Outcome).HasColumnName("outcome").HasColumnType("text").HasConversion<string>();
+            builder.Property(entity => entity.Revision).HasColumnName("revision").IsRequired();
+            builder.Property(entity => entity.WaitSequence).HasColumnName("wait_sequence").IsRequired().HasDefaultValue(0L);
+            builder.Property(entity => entity.AdmissionOrder)
+                .HasColumnName("admission_order")
+                .ValueGeneratedOnAdd()
+                .HasAnnotation(MachineRunColumns.IdentityAlways, true);
+            builder.Property(entity => entity.Image).HasColumnName("image").HasColumnType("bytea").IsRequired();
+            builder.Property(entity => entity.HistoryCursor).HasColumnName("history_cursor").HasColumnType("text").IsRequired();
+            builder.Property(entity => entity.OwnerUserId).HasColumnName("owner_user_id").IsRequired();
+            builder.Property(entity => entity.AutomationId).HasColumnName("automation_id");
+            builder.Property(entity => entity.StartKind).HasColumnName("start_kind").HasConversion<int>().IsRequired();
+            builder.Property(entity => entity.TraceMode).HasColumnName("trace_mode").HasConversion<int>().IsRequired();
+            builder.Property(entity => entity.RecordLogEntries).HasColumnName("record_log_entries").IsRequired();
+            builder.Property(entity => entity.AdmittedAt).HasColumnName("admitted_at").IsRequired();
+            builder.Property(entity => entity.GrantedAt).HasColumnName("granted_at");
+            builder.Property(entity => entity.FinishedAt).HasColumnName("finished_at");
+            builder.Property(entity => entity.UpdatedAt).HasColumnName("updated_at").IsRequired();
+            builder.HasOne<Workflow>().WithMany().HasForeignKey(entity => entity.WorkflowId).OnDelete(DeleteBehavior.Cascade);
+            builder.HasIndex(entity => entity.AdmissionOrder).IsUnique();
+            builder.HasIndex(entity => new { entity.WorkflowId, entity.AdmissionOrder })
+                .HasFilter("state <> 'Finished'");
+            builder.HasIndex(entity => entity.FinishedAt)
+                .HasFilter("state = 'Finished'");
+        });
+
+        modelBuilder.Entity<MachineRunBudgetEntity>(builder =>
+        {
+            builder.ToTable("machine_run_budgets", "automation");
+            builder.HasKey(entity => entity.WorkflowId);
+            builder.Property(entity => entity.WorkflowId).HasColumnName("workflow_id").ValueGeneratedNever();
+            builder.HasOne<Workflow>().WithMany().HasForeignKey(entity => entity.WorkflowId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MachineRunWaitEntity>(builder =>
+        {
+            builder.ToTable("machine_run_waits", "automation");
+            builder.HasKey(entity => new { entity.ExecutionId, entity.WaitSequence, entity.Key });
+            builder.Property(entity => entity.ExecutionId).HasColumnName("execution_id");
+            builder.Property(entity => entity.WaitSequence).HasColumnName("wait_sequence");
+            builder.Property(entity => entity.Key).HasColumnName("key").HasColumnType("text");
+            builder.HasOne<MachineRunEntity>().WithMany().HasForeignKey(entity => entity.ExecutionId).OnDelete(DeleteBehavior.Cascade);
+            builder.HasIndex(entity => entity.Key);
+        });
+
+        modelBuilder.Entity<MachineRunPinEntity>(builder =>
+        {
+            builder.ToTable("machine_run_pins", "automation");
+            builder.HasKey(entity => new { entity.ExecutionId, entity.WorkflowId, entity.VersionId });
+            builder.Property(entity => entity.ExecutionId).HasColumnName("execution_id");
+            builder.Property(entity => entity.WorkflowId).HasColumnName("workflow_id");
+            builder.Property(entity => entity.VersionId).HasColumnName("version_id");
+            builder.HasOne<MachineRunEntity>().WithMany().HasForeignKey(entity => entity.ExecutionId).OnDelete(DeleteBehavior.Cascade);
+            builder.HasIndex(entity => entity.VersionId);
+            builder.HasIndex(entity => entity.WorkflowId);
+        });
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -170,6 +245,11 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.ResultOutputsJson).HasColumnName("result_outputs_json").HasColumnType("jsonb");
             builder.Property(entity => entity.FailureReason).HasColumnName("failure_reason").HasMaxLength(64);
             builder.Property(entity => entity.AutomationId).HasColumnName("automation_id");
+#pragma warning disable RWMACHINE001
+            builder.Property(entity => entity.OwnerUserId).HasColumnName("owner_user_id");
+            builder.Property(entity => entity.StartChainJson).HasColumnName("start_chain").HasColumnType("jsonb");
+            builder.Property(entity => entity.StartKind).HasColumnName("start_kind").HasConversion<int>();
+#pragma warning restore RWMACHINE001
 
             builder.HasOne(entity => entity.Workflow)
                 .WithMany()
@@ -201,6 +281,9 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.DataJson).HasColumnType("jsonb");
             builder.Property(entity => entity.CallStackJson).HasColumnType("jsonb");
             builder.Property(entity => entity.Timestamp).IsRequired();
+#pragma warning disable RWMACHINE001
+            builder.Property(entity => entity.AttemptNumber).IsRequired().HasDefaultValue(1);
+#pragma warning restore RWMACHINE001
             builder.HasOne(entity => entity.ExecutionLog)
                 .WithMany(entity => entity.Entries)
                 .HasForeignKey(entity => entity.ExecutionLogId)
@@ -224,6 +307,9 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.ErrorMessage).HasMaxLength(2000);
             builder.Property(entity => entity.ErrorStackTrace).HasMaxLength(8000);
             builder.Property(entity => entity.ErrorJson).HasColumnType("jsonb");
+#pragma warning disable RWMACHINE001
+            builder.Property(entity => entity.AttemptNumber).IsRequired().HasDefaultValue(1);
+#pragma warning restore RWMACHINE001
             builder.HasOne(entity => entity.ExecutionLog)
                 .WithMany(entity => entity.Steps)
                 .HasForeignKey(entity => entity.ExecutionLogId)
@@ -285,6 +371,8 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.Issued).HasColumnName("issued").IsRequired();
             builder.Property(entity => entity.Started).HasColumnName("started").IsRequired();
         });
+
+        MapMachineRuns(modelBuilder);
 
         modelBuilder.Entity<WorkflowRestartWaiter>(builder =>
         {

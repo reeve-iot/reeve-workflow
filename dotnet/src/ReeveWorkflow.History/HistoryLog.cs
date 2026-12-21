@@ -14,9 +14,9 @@ internal static partial class HistoryLog
     internal static partial void ExecutionHistoryNothingExpired(this ILogger logger, DateTimeOffset cutoff);
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Workflow execution history retention: deleted {LogCount} execution log(s) and {StateCount} terminal state row(s) (cutoff={Cutoff:O}); more expired: {BacklogLeft}.")]
+        Message = "Workflow execution history retention: deleted {LogCount} execution log(s), {StateCount} terminal state row(s) and {MachineRunCount} finished machine run(s) (cutoff={Cutoff:O}); more expired: {BacklogLeft}.")]
     internal static partial void ExecutionHistoryDeleted(
-        this ILogger logger, int logCount, int stateCount, DateTimeOffset cutoff, bool backlogLeft);
+        this ILogger logger, int logCount, int stateCount, int machineRunCount, DateTimeOffset cutoff, bool backlogLeft);
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Workflow version retention starting. MaxVersions={MaxVersions}, RetentionDays={RetentionDays}, SweepIntervalHours={IntervalHours}.")]

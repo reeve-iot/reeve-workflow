@@ -97,6 +97,56 @@ public sealed class HistoryRetentionTests(ClusterBackends backends)
         }
     }
 
+    [Fact]
+    public async Task A_sweep_deletes_aged_finished_machine_runs_and_keeps_recent_and_unfinished_ones()
+    {
+        var postgres = await SchemaAsync("dispatch_retention_machine");
+        var workflowId = await FreightDesk.SeedAssignCarrierChainAsync(postgres, "SHP-7401", 1);
+        var aged = await MachineRunAsync(postgres, workflowId, "Finished", 200);
+        var recent = await MachineRunAsync(postgres, workflowId, "Finished", 1);
+        var admitted = await MachineRunAsync(postgres, workflowId, "Admitted", 200);
+        var parked = await MachineRunAsync(postgres, workflowId, "Parked", 200);
+        await FreightDesk.ExecuteSqlAsync(postgres, $"""
+            INSERT INTO automation.machine_run_waits (execution_id, wait_sequence, key) VALUES ('{parked}', 1, 'k');
+            INSERT INTO automation.machine_run_pins (execution_id, workflow_id, version_id)
+            VALUES ('{parked}', '{workflowId}', gen_random_uuid()), ('{admitted}', '{workflowId}', gen_random_uuid());
+            """);
+        await using var container = FreightDesk.Container(postgres);
+
+        await Sweeper(container, new WorkflowExecutionHistoryRetentionOptions(), TimeProvider.System)
+            .SweepUnderLeaderAsync(default);
+
+        (await IdsAsync(postgres, "machine_runs")).Should().BeEquivalentTo([recent, admitted, parked]).And.NotContain(aged);
+        (await IdsAsync(postgres, "machine_run_waits")).Should().Equal(parked);
+        (await IdsAsync(postgres, "machine_run_pins")).Should().BeEquivalentTo([parked, admitted]);
+    }
+
+    private static async Task<Guid> MachineRunAsync(string postgres, Guid workflowId, string state, int daysAgo)
+    {
+        var id = Guid.NewGuid();
+        var at = $"now() - interval '{daysAgo} days'";
+        await FreightDesk.ExecuteSqlAsync(postgres, $"""
+            INSERT INTO automation.machine_runs
+                (execution_id, workflow_id, state, parked_kind, outcome, revision, wait_sequence, image, history_cursor,
+                 owner_user_id, start_kind, trace_mode, record_log_entries, admitted_at, finished_at, updated_at)
+            VALUES ('{id}', '{workflowId}', '{state}', {(state == "Parked" ? "'Trigger'" : "NULL")}, {(state == "Finished" ? "'Completed'" : "NULL")},
+                    1, {(state == "Parked" ? 1 : 0)}, '', '', gen_random_uuid(), 0, 0, false, {at}, {(state == "Finished" ? at : "NULL")}, {at});
+            """);
+        return id;
+    }
+
+    private static async Task<IReadOnlyList<Guid>> IdsAsync(string postgres, string table)
+    {
+        await using var connection = new NpgsqlConnection(postgres);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand($"SELECT execution_id FROM automation.{table}", connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        var ids = new List<Guid>();
+        while (await reader.ReadAsync())
+            ids.Add(reader.GetGuid(0));
+        return ids;
+    }
+
     private async Task<string> SchemaAsync(string database)
     {
         var postgres = await backends.CreateDatabaseAsync(database);

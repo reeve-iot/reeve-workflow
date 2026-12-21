@@ -198,11 +198,29 @@ public class DependencyFingerprintTests
     public void The_golden_fixture_hashes_to_its_recorded_digest()
     {
         var digest = Golden();
-        digest.Should().Be("741768246fc517a799a20bf0072ebf0fe0dd299a95ffee5f26e2740fd1ea1c04",
+        digest.Should().Be("a4409efece416c1645c1c76c413485f961a4ed95ac47f081efed5302df92915d",
             "the fixture's full digest for re-recording is {0}", digest);
     }
 
-    private static string Golden()
+    [Fact]
+    public void A_shape_that_declares_no_wait_bound_hashes_to_the_digest_it_had_before_the_member_existed_under_one_compiler_version()
+    {
+        var digest = Golden("pinned-compiler");
+
+        digest.Should().Be("a30c94bc5d2abca4df1e8a5bf28c23eed50f81df6140b8abacd418093172b681",
+            "the digest of this fixture before WaitBoundFrom existed, with the compiler version pinned; re-recorded value is {0}", digest);
+    }
+
+    [Fact]
+    public void A_shape_that_declares_a_wait_bound_hashes_to_its_recorded_digest_and_not_the_one_without_it()
+    {
+        var digest = Golden("pinned-compiler", waitBoundFrom: "Timeout");
+
+        digest.Should().NotBe(Golden("pinned-compiler"));
+        digest.Should().Be("8cd42dd28477499f6dee665b4d82947b3d4cbb58dc663f09bc0b1d7a2fd59980", "the full digest for re-recording is {0}", digest);
+    }
+
+    private static string Golden(string? compilerVersion = null, string? waitBoundFrom = null)
     {
         var shape = new BlockShape(
             "golden.block",
@@ -216,7 +234,8 @@ public class DependencyFingerprintTests
             "plugin@3",
             "WorkflowId",
             ["Body"],
-            [new WorkflowTypeParameter("T", ["Numeric", "Comparable"]), new WorkflowTypeParameter("R")]);
+            [new WorkflowTypeParameter("T", ["Numeric", "Comparable"]), new WorkflowTypeParameter("R")],
+            WaitBoundFrom: waitBoundFrom);
         var options = new CompilationOptions
         {
             TypeRegistry = new WorkflowTypeRegistry(
@@ -229,7 +248,9 @@ public class DependencyFingerprintTests
             .Add(CanvasPath.Root, "missing", NodePortResolution.Failed("no such workflow"))
             .Build();
 
-        return DependencyFingerprint.Compute([shape], options, environment);
+        return compilerVersion is null
+            ? DependencyFingerprint.Compute([shape], options, environment)
+            : DependencyFingerprint.Compute([shape], options, environment, compilerVersion);
     }
 
     [Fact]
@@ -693,6 +714,10 @@ public class DependencyFingerprintTests
             (() => Hash(Raw(runsWorkflowFrom: "WorkflowId")), () => Hash(Raw(runsWorkflowFrom: "TemplateId"))),
         ["BlockShape.RunsWorkflowFrom null vs empty"] =
             (() => Hash(Raw(runsWorkflowFrom: null)), () => Hash(Raw(runsWorkflowFrom: ""))),
+        ["BlockShape.WaitBoundFrom"] =
+            (() => Hash(Raw(waitBoundFrom: "Timeout")), () => Hash(Raw(waitBoundFrom: "Grace"))),
+        ["BlockShape.WaitBoundFrom declared vs not"] =
+            (() => Hash(Raw()), () => Hash(Raw(waitBoundFrom: "Timeout"))),
         ["BlockShape.TypeParameters"] =
             (() => Hash(Raw(typeParameters: [new("T")])), () => Hash(Raw(typeParameters: []))),
         ["WorkflowTypeParameter.Name"] =
@@ -922,12 +947,13 @@ public class DependencyFingerprintTests
         IReadOnlyDictionary<string, IReadOnlyList<PortShape>>? subOut = null,
         string? source = null,
         string? runsWorkflowFrom = null,
-        IReadOnlyList<WorkflowTypeParameter>? typeParameters = null)
+        IReadOnlyList<WorkflowTypeParameter>? typeParameters = null,
+        string? waitBoundFrom = null)
     {
         var names = (subIn?.Keys ?? []).Union(subOut?.Keys ?? [], StringComparer.Ordinal).ToList();
         return new(id, inputs ?? [], outputs ?? [], fields ?? [], flags,
             Filled(subIn, names), Filled(subOut, names), source, runsWorkflowFrom,
-            names.Count == 0 ? null : names, typeParameters);
+            names.Count == 0 ? null : names, typeParameters, WaitBoundFrom: waitBoundFrom);
     }
 
     private static IReadOnlyDictionary<string, IReadOnlyList<PortShape>> Filled(
@@ -1030,6 +1056,7 @@ public class DependencyFingerprintTests
             "diagnostics only (type's own remarks): a plugin re-published under a new Source with no shape "
             + "change must invalidate nothing, so hashing it would over-invalidate on every republish."),
         ["BlockShape.RunsWorkflowFrom"] = Hashed(DifferingTerms["BlockShape.RunsWorkflowFrom"]),
+        ["BlockShape.WaitBoundFrom"] = Hashed(DifferingTerms["BlockShape.WaitBoundFrom"]),
         ["BlockShape.TypeParameters"] = Hashed(DifferingTerms["BlockShape.TypeParameters"]),
         ["WorkflowTypeParameter.Name"] = Hashed(DifferingTerms["WorkflowTypeParameter.Name"]),
         ["WorkflowTypeParameter.Constraints"] = Hashed(DifferingTerms["WorkflowTypeParameter.Constraints"]),

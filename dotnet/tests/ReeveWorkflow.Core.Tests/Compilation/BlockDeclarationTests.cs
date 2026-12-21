@@ -110,6 +110,14 @@ public class BlockDeclarationTests
     }
 
     [Fact]
+    public void The_catalogue_publishes_the_input_that_holds_a_wait_blocks_bound_and_none_for_a_block_that_waits_on_nothing()
+    {
+        WorkflowBlockDescription.Describe(new DeclaredFactory(Rows.Value["wait-bound-on-an-int-input"])).WaitBoundFrom.Should().Be("Timeout");
+        WorkflowBlockDescription.Describe(new DeclaredFactory(Rows.Value["plain-block-without-parameters"])).WaitBoundFrom.Should().BeNull();
+        BlockShape.From(new DeclaredFactory(Rows.Value["wait-bound-on-an-int-input"])).WaitBoundFrom.Should().Be("Timeout");
+    }
+
+    [Fact]
     public void The_catalogue_publishes_no_type_parameters_for_a_block_that_declares_none()
     {
         var described = WorkflowBlockDescription.Describe(new DeclaredFactory(Rows.Value["plain-block-without-parameters"]));
@@ -229,6 +237,8 @@ public class BlockDeclarationTests
             ? [.. parameters.EnumerateArray().Select(p => new WorkflowTypeParameter(
                 p.GetProperty("name").GetString()!, [.. p.GetProperty("constraints").EnumerateArray().Select(c => c.GetString()!)]))]
             : [];
+
+        public string? WaitBoundFrom => row.TryGetProperty("waitBoundFrom", out var bound) ? bound.GetString() : null;
 
         public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema => [];
 

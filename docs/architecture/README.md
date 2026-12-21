@@ -36,7 +36,7 @@ The .NET packages:
 | `ReeveWorkflow.Abstractions` | The block SDK: block factories and contexts, port types and terms. A plugin that contributes blocks references this alone. |
 | `ReeveWorkflow.Core` | The engine: compiler, expression language, graph walk, admission, recovery, parking, the waker. |
 | `ReeveWorkflow.DependencyInjection` | The builder an add-on hangs its own `AddX()` on. |
-| `ReeveWorkflow.EntityFrameworkCore` | The library's own `DbContext`, the stores, `AddWorkflows`, the hosted service that resumes runs. Provider-agnostic. |
+| `ReeveWorkflow.EntityFrameworkCore` | The library's own `DbContext`, the stores, `AddWorkflows`, the hosted service that resumes runs, the writer that stages a machine run's history, and the machine run store with its budget. Provider-agnostic apart from the run store, which needs PostgreSQL. |
 | `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | The PostgreSQL schema and migrations, with a TimescaleDB hypertable for execution steps. |
 | `ReeveWorkflow.AspNetCore` | The executor's HTTP surface: reading and running workflows. |
 | `ReeveWorkflow.Editor` | The write side: create, version, draft, publish, roll back. The executor does not reference it. |
@@ -45,7 +45,7 @@ The .NET packages:
 | `ReeveWorkflow.Blocks` | The opt-in standard blocks: branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP, sub-workflow, waits. |
 | `ReeveWorkflow.Redis` | Cluster seams over Redis: run-slot gate, fire de-duplication, signal transport. |
 | `ReeveWorkflow.Npgsql` | Cluster seams over PostgreSQL advisory locks: the run lock and the leader gate. |
-| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: a compiled workflow as a flat program, a run as a plain-JSON image, and pure `Decide` and `Apply` functions over them; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
+| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: a compiled workflow as a flat program, a run as a plain-JSON image, pure `Decide` and `Apply` functions over them, the projection of their events to the history tables, and a host-neutral driver kernel that runs a run over the store; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
 | `ReeveWorkflow.Machine.Testing` | Experimental (`RWMACHINE001`), for tests only, no test framework: an in-memory reference driver on a fake clock, the cut-anywhere harness and the differential check against the 1.x executor; see [machine-testing.md](machine-testing.md). |
 
 Dependencies point one way, from the packages that do the work toward the ones that only describe it. `Abstractions`
@@ -74,8 +74,13 @@ to write.
 through with its diagnostics. A publish or rollback makes a version current only if it compiles. A run's start
 compiles the version and every version its pin manifest names, and is refused if one does not compile. The verdict
 (valid or not, with diagnostics) is stored. The compiled program is not stored; it is rebuilt when needed. The
-compiler never refuses a definition the run would execute as drawn, and it refuses what a run would silently
-ignore, such as a wire to a missing node.
+compiler never refuses a definition the run would execute as drawn, except a wait without a bound on a block a host
+declares one for (`wait-bound-required`), and it refuses what a run would silently
+ignore, such as a wire to a missing node. A block that waits for a trigger, a condition or a property declares its
+bound input in `WaitBoundFrom`; a node of it whose timeout is fed by nothing, or by a configured or mapped literal of zero or less, compiles
+with `wait-bound-required`, so a save keeps the draft with the finding and a publish, a rollback and a start refuse
+it. A bound has no upper limit. A bound fed by a wire or an expression is not checked at compile time; a run-time
+value of zero or less is the host block's to refuse.
 
 **Admit.** Admission checks the workflow's concurrency mode, the run budget, de-duplication and the host's
 admission policy, and writes the run's row. The four modes are:
@@ -134,6 +139,11 @@ has stated who may reach them (`RequireAuthorization` or `AllowAnonymous`), so a
 rather than the first request. Workflows are private to their creator unless the host's policy says otherwise.
 The published surfaces are `workflow-api-surface.json` and `workflow-editor-api-surface.json` beside each package's
 sources, and the typed client is generated from them.
+
+The execute endpoint of `MapWorkflowApi` runs a start on `IWorkflowEngine` unless the host registers an
+`IWorkflowExecuteStarter` (experimental, `RWMACHINE001`), which then receives every start after the library's own body
+and catalog checks. The exceptions the starter throws are answered as the engine's are; any other reaches the host's
+exception handling.
 
 The editor's write side saves a draft, publishes it as the current version, and rolls back to an earlier version.
 Publish and rollback only succeed for a version that compiles. Every successful write returns the verdict, so an

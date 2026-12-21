@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
@@ -167,20 +166,9 @@ public static class MachineLinker
 
     private static void RefuseRunPolicy(Discovered callee)
     {
-        var facts = new List<string>();
-        if (callee.RunPolicy.ExecutionTimeoutSeconds is > 0 and var seconds)
-            facts.Add($"an execution timeout of {seconds} seconds");
-        var attempts = WorkflowRunAttempt.AttemptsAllowed(
-            WorkflowRunAttempt.ParseRetryPolicy(callee.RunPolicy.RetryPolicyJson, WorkflowGraphHelpers.JsonOptions, NullLogger.Instance));
-        if (attempts > 1)
-            facts.Add($"a run retry policy of {attempts} attempts");
-        if (facts.Count == 0)
-            return;
         var caller = callee.Callers[0];
-        throw new MachineLinkException(MachineLinkRules.CalleeRunPolicy,
-            $"Workflow {callee.WorkflowId} (version {callee.Verdict.WorkflowVersionId}) sets {string.Join(" and ", facts)}, which does not apply when another workflow calls it. "
-            + $"Remove the setting from the callee, or set 'timeoutSeconds', 'retryCount' and 'retryEnabled' on the call node '{caller.Site}' of workflow {caller.WorkflowId} instead.",
-            caller.Site, callee.WorkflowId);
+        if (MachineCalleeRunPolicies.MessageFor(callee.WorkflowId, callee.Verdict.WorkflowVersionId, callee.RunPolicy, caller.Site, caller.WorkflowId) is { } message)
+            throw new MachineLinkException(MachineLinkRules.CalleeRunPolicy, message, caller.Site, callee.WorkflowId);
     }
 
     private static async Task AskGateAsync(

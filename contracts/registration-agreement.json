@@ -106,6 +106,16 @@
     {"name": "secret-values-on-a-collection-of-text", "inputs": {"H": "Collection<String>"}, "outputs": {}, "secretValues": ["H"], "expect": "block-port-declaration-invalid", "names": ["H", "SecretValues", "Collection<String>"]},
     {"name": "secret-values-on-a-text-input", "inputs": {"H": "String"}, "outputs": {}, "secretValues": ["H"], "expect": "block-port-declaration-invalid", "names": ["H", "SecretValues", "String"]},
     {"name": "secret-values-on-a-map-output", "inputs": {}, "outputs": {"H": "Map<String,String>"}, "secretValues": ["H"], "expect": "block-port-declaration-invalid", "names": ["H", "SecretValues", "not an input"]},
-    {"name": "secret-values-on-a-sub-canvas-map-input", "inputs": {}, "outputs": {}, "subCanvases": {"Body": {"inputs": {"H": "Map<String,String>"}, "outputs": {}}}, "secretValues": ["H"], "expect": "block-port-declaration-invalid", "names": ["Body", "H", "SecretValues", "not an input"]}
+    {"name": "secret-values-on-a-sub-canvas-map-input", "inputs": {}, "outputs": {}, "subCanvases": {"Body": {"inputs": {"H": "Map<String,String>"}, "outputs": {}}}, "secretValues": ["H"], "expect": "block-port-declaration-invalid", "names": ["Body", "H", "SecretValues", "not an input"]},
+    {"name": "wait-bound-on-an-int-input", "inputs": {"Timeout": "Int"}, "outputs": {}, "waitBoundFrom": "Timeout", "expect": true},
+    {"name": "wait-bound-on-a-nullable-number-input", "inputs": {"Timeout": "Number?"}, "outputs": {}, "waitBoundFrom": "Timeout", "expect": true},
+    {"name": "wait-bound-names-no-input", "inputs": {"Timeout": "Int"}, "outputs": {}, "waitBoundFrom": "Grace", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "Grace", "does not declare"]},
+    {"name": "wait-bound-names-an-output", "inputs": {}, "outputs": {"Timeout": "Int"}, "waitBoundFrom": "Timeout", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "Timeout", "does not declare"]},
+    {"name": "wait-bound-on-a-text-input", "inputs": {"Timeout": "String"}, "outputs": {}, "waitBoundFrom": "Timeout", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "Timeout", "String"]},
+    {"name": "wait-bound-on-a-collection-input", "inputs": {"Timeout": "Collection<Int>"}, "outputs": {}, "waitBoundFrom": "Timeout", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "Timeout", "Collection<Int>"]},
+    {"name": "wait-bound-on-a-resilience-key", "inputs": {"timeoutSeconds": "Int"}, "outputs": {}, "waitBoundFrom": "timeoutSeconds", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "timeoutSeconds", "no configuration value"]},
+    {"name": "wait-bound-on-a-retry-count", "inputs": {"retryCount": "Int"}, "outputs": {}, "waitBoundFrom": "retryCount", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "retryCount", "no configuration value"]},
+    {"name": "wait-bound-on-a-backoff", "inputs": {"retryBackoffSeconds": "Number"}, "outputs": {}, "waitBoundFrom": "retryBackoffSeconds", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "retryBackoffSeconds", "no configuration value"]},
+    {"name": "wait-bound-on-a-reserved-name", "inputs": {"__Timeout": "Int"}, "outputs": {}, "waitBoundFrom": "__Timeout", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "__Timeout", "no configuration value"]}
   ]
 }

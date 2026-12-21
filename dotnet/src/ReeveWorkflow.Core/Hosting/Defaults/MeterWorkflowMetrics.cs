@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 
 namespace ReeveWorkflow.Core.Hosting.Defaults;
@@ -21,6 +22,7 @@ public sealed class MeterWorkflowMetrics : IWorkflowMetrics, IDisposable
     private readonly Counter<long> suspensionsStarted;
     private readonly Counter<long> suspensionsResolved;
     private readonly Histogram<double> suspensionDuration;
+    private readonly Histogram<long> runImageSize;
 
     private static readonly InstrumentAdvice<double> RunBuckets = new()
     {
@@ -35,6 +37,11 @@ public sealed class MeterWorkflowMetrics : IWorkflowMetrics, IDisposable
     private static readonly InstrumentAdvice<double> ParkBuckets = new()
     {
         HistogramBucketBoundaries = [1, 60, 300, 900, 3600, 21600, 86400, 604800],
+    };
+
+    private static readonly InstrumentAdvice<long> ImageBuckets = new()
+    {
+        HistogramBucketBoundaries = [1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216],
     };
 
     /// <summary>Creates the meter and every instrument on it, under the names the host chose or the defaults.</summary>
@@ -54,6 +61,9 @@ public sealed class MeterWorkflowMetrics : IWorkflowMetrics, IDisposable
         suspensionsResolved = meter.CreateCounter<long>(names.SuspensionsResolved, unit: "{suspension}");
         suspensionDuration = meter.CreateHistogram<double>(
             names.SuspensionDuration, unit: "s", advice: ParkBuckets);
+#pragma warning disable RWMACHINE001
+        runImageSize = meter.CreateHistogram<long>(names.RunImageSize, unit: "By", advice: ImageBuckets);
+#pragma warning restore RWMACHINE001
     }
 
     /// <inheritdoc />
@@ -99,6 +109,10 @@ public sealed class MeterWorkflowMetrics : IWorkflowMetrics, IDisposable
         suspensionsResolved.Add(1, tags);
         suspensionDuration.Record(durationSeconds, tags);
     }
+
+    /// <inheritdoc />
+    [Experimental("RWMACHINE001")]
+    public void RecordRunImageSize(long bytes) => runImageSize.Record(bytes);
 
     /// <summary>Closes the meter, which is what stops a listener seeing this host's instruments.</summary>
     public void Dispose() => meter.Dispose();

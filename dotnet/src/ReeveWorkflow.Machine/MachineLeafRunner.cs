@@ -45,6 +45,12 @@ public sealed partial class MachineLeafRunner
         host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers, compilation);
     }
 
+    internal CompilationOptions? Compilation => host.Compilation;
+
+    internal TimeProvider Clock => host.Clock;
+
+    internal WorkflowGraphExecutorOptions Options => options;
+
     /// <summary>The host facts <see cref="MachineCore"/> reads for <paramref name="program"/>.</summary>
     /// <exception cref="MachineStepException"><see cref="MachineRules.CallVocabularyMissing"/>: <paramref name="program"/> calls another workflow and the runner was built without compilation options.</exception>
     public MachineBlockPolicy PolicyFor(MachineProgram program)

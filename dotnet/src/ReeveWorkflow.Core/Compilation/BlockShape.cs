@@ -108,6 +108,10 @@ public sealed record BlockShape
 
     public string? RunsWorkflowFrom { get; }
 
+    /// <summary>The input holding this wait block's bound, its timeout; null for a block that does not wait or is bounded by
+    /// itself. Hashed only when set, so a block that does not declare it keeps its dependency hash.</summary>
+    public string? WaitBoundFrom { get; }
+
     /// <summary>The type parameters the port types of this block may name, in declaration order. Empty for a block that is
     /// not generic.</summary>
     public IReadOnlyList<WorkflowTypeParameter> TypeParameters { get; }
@@ -116,7 +120,7 @@ public sealed record BlockShape
 
     internal BlockShape WithBlockTypeId(string blockTypeId) => new(
         blockTypeId, Inputs, Outputs, ConfigurationFields, Flags, SubCanvasInputs, SubCanvasOutputs,
-        Source, RunsWorkflowFrom, SubCanvasNames, TypeParameters, DisplayName);
+        Source, RunsWorkflowFrom, SubCanvasNames, TypeParameters, DisplayName, WaitBoundFrom);
 
     /// <summary>Every sub-canvas name this block declares, in DECLARATION order. Through <see cref="From"/>
     /// this is the factory's own <c>SubCanvasNames</c> order, frozen at the moment the shape was built; a
@@ -138,7 +142,8 @@ public sealed record BlockShape
         string? RunsWorkflowFrom = null,
         IReadOnlyList<string>? SubCanvasNames = null,
         IReadOnlyList<WorkflowTypeParameter>? TypeParameters = null,
-        string? DisplayName = null)
+        string? DisplayName = null,
+        string? WaitBoundFrom = null)
     {
         ArgumentNullException.ThrowIfNull(BlockTypeId);
         ArgumentNullException.ThrowIfNull(Inputs);
@@ -154,6 +159,7 @@ public sealed record BlockShape
         this.Flags = Flags;
         this.Source = Source;
         this.RunsWorkflowFrom = RunsWorkflowFrom;
+        this.WaitBoundFrom = WaitBoundFrom;
         this.DisplayName = DisplayName;
         this.TypeParameters = [.. (TypeParameters ?? []).Select(p => new WorkflowTypeParameter(p.Name, [.. p.Constraints ?? []]))];
 
@@ -238,7 +244,8 @@ public sealed record BlockShape
             factory.RunsWorkflowFrom,
             names,
             [.. factory.TypeParameters],
-            factory.DisplayName);
+            factory.DisplayName,
+            factory.WaitBoundFrom);
     }
 
     private static PortShape Shape(BlockPortDefinition port) =>
