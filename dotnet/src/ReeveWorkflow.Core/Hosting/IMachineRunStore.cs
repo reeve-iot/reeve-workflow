@@ -1,0 +1,38 @@
+using System.Diagnostics.CodeAnalysis;
+
+namespace ReeveWorkflow.Core.Hosting;
+
+/// <summary>The row each machine run keeps: its state machine, its image and its place in the workflow's budget. Every change is one
+/// transaction that also writes the run's history and wait index; the database serialises the budget of a workflow across processes.</summary>
+[Experimental("RWMACHINE001")]
+public interface IMachineRunStore
+{
+    /// <summary>Commits the row in state <see cref="MachineRunState.Admitted"/> at revision 1.</summary>
+    /// <exception cref="MachineRunStoreException"><see cref="MachineRunStoreRules.RunExists"/>: the execution id is stored already; nothing was written.</exception>
+    Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default);
+
+    /// <summary>Decides one admitted run against the workflow's budget. <paramref name="opening"/> is a pure function the store calls with the snapshot of the run it grants and stages the
+    /// returned history from, in the grant's transaction; if it throws, the transaction rolls back and the exception propagates.</summary>
+    Task<MachineRunDecision> DecideAsync(
+        Guid executionId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default);
+
+    /// <summary>Grants the places a workflow has free to its queued and restart-pending runs in admission order, opening each granted run's history as <see cref="DecideAsync"/> does.</summary>
+    Task<MachineRunPromotion> PromoteAsync(
+        Guid workflowId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default);
+
+    /// <summary>Moves a run on, writing its image, the wait index and the history in one transaction.</summary>
+    /// <exception cref="MachineRunStoreException"><see cref="MachineRunStoreRules.WaitKeysInvalid"/> or <see cref="MachineRunStoreRules.TransitionInvalid"/>; nothing was written.</exception>
+    Task<MachineRunCommitResult> CommitAsync(MachineRunCommit commit, CancellationToken cancellationToken = default);
+
+    /// <summary>Finishes a run that holds no place as cancelled, without history.</summary>
+    Task<MachineRunCancellation> CancelPendingAsync(Guid executionId, DateTimeOffset now, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads a run's row with its image and history cursor, or null.</summary>
+    Task<MachineRunSnapshot?> FindAsync(Guid executionId, CancellationToken cancellationToken = default);
+
+    /// <summary>Lists the rows that are not finished in admission order; null <paramref name="workflowId"/> lists every workflow's.</summary>
+    Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default);
+
+    /// <summary>Finds the parked runs waiting on any of <paramref name="keys"/>.</summary>
+    Task<IReadOnlyList<MachineRunWaiter>> FindWaitersAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+}

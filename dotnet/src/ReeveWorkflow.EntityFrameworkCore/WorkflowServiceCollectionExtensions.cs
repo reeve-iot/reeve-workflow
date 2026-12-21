@@ -63,6 +63,10 @@ public static class WorkflowServiceCollectionExtensions
         services.AddSingleton(options.Defaults);
 
         services.TryAddScoped<IWorkflowSchemaMigrator, EfWorkflowSchemaMigrator>();
+#pragma warning disable RWMACHINE001
+        services.TryAddSingleton<IMachineRunStore>(sp =>
+            new EfMachineRunStore(sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<IWorkflowMetrics>()));
+#pragma warning restore RWMACHINE001
 
         services.AddSingleton(sp =>
             new WorkflowClusterIdentity(sp.GetRequiredService<WorkflowHostDefaultsOptions>().ReplicaId));

@@ -36,7 +36,7 @@ The .NET packages:
 | `ReeveWorkflow.Abstractions` | The block SDK: block factories and contexts, port types and terms. A plugin that contributes blocks references this alone. |
 | `ReeveWorkflow.Core` | The engine: compiler, expression language, graph walk, admission, recovery, parking, the waker. |
 | `ReeveWorkflow.DependencyInjection` | The builder an add-on hangs its own `AddX()` on. |
-| `ReeveWorkflow.EntityFrameworkCore` | The library's own `DbContext`, the stores, `AddWorkflows`, the hosted service that resumes runs, and the writer that stages a machine run's history. Provider-agnostic. |
+| `ReeveWorkflow.EntityFrameworkCore` | The library's own `DbContext`, the stores, `AddWorkflows`, the hosted service that resumes runs, the writer that stages a machine run's history, and the machine run store with its budget. Provider-agnostic apart from the run store, which needs PostgreSQL. |
 | `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | The PostgreSQL schema and migrations, with a TimescaleDB hypertable for execution steps. |
 | `ReeveWorkflow.AspNetCore` | The executor's HTTP surface: reading and running workflows. |
 | `ReeveWorkflow.Editor` | The write side: create, version, draft, publish, roll back. The executor does not reference it. |

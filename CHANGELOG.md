@@ -73,6 +73,25 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   `WorkflowExecutionStep.AttemptNumber` and a 15-argument constructor that takes it;
   `WorkflowExecutionLogEntry.AttemptNumber` and an 11-argument constructor that takes it. Every existing constructor and
   signature is kept.
+- `IMachineRunStore` and `EfMachineRunStore` (experimental, `RWMACHINE001`, like every item below): the row each machine run
+  keeps as its single source of truth and state machine. It admits a run, decides it against the workflow's budget (Single,
+  Restart, Parallel and Queued, with their refusal reasons), promotes queued runs, commits every lifecycle change with
+  the image, the history batch and the wait index in one transaction under an ETag (`revision`), cancels a run that holds
+  no place and finds the runs waiting on a key. A transaction that changes places locks the workflow's budget row before
+  its run rows, so the database serialises the budget across processes. Closed results `MachineRunDecision`,
+  `MachineRunCommitResult` and `MachineRunCancellation`, `MachineRunPromotion`, and the contracts `MachineRunAdmission`,
+  `MachineRunRow`, `MachineRunSnapshot`, `MachineRunHistory`, `MachineRunTarget`, `MachineRunCommit`,
+  `MachineRunWaiter`, `MachineRunState`, `MachineRunParkedKind`, `MachineRunOutcome` and `MachineRunRefusal` in
+  `ReeveWorkflow.Core`. A refusal throws `MachineRunStoreException` with a code from `MachineRunStoreRules`
+  (`run_store_run_exists`, `run_store_workflow_missing`, `run_store_transition_invalid`, `run_store_wait_keys_invalid`,
+  `run_store_history_run_mismatch`, `run_store_opening_not_opened`). `AddWorkflows` registers the
+  store with `TryAddSingleton`. See [the run store](docs/architecture/machine.md#the-run-store).
+- The tables `automation.machine_runs`, `automation.machine_run_budgets` and `automation.machine_run_waits`, from the
+  migration `WorkflowMachineRunStore`.
+- `IWorkflowMetrics.RecordRunImageSize(long bytes)` (experimental), a default member that does nothing, so a host's own
+  implementation keeps working without a change; `MeterWorkflowMetrics` records it as the histogram
+  `workflow.run.image.size` in unit `By`, named by the new `WorkflowMetricsOptions.RunImageSize`. The store calls it for
+  every image it writes.
 
 ### Changed
 
@@ -98,6 +117,9 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   column, not null and defaulting to 1, to `automation.execution_node_log` and
   `automation.workflow_execution_log_entries`. An older replica keeps writing against the migrated schema, and the new
   columns read as null and 1 for every row it wrote. The read API is unchanged.
+- Apply the migration `WorkflowMachineRunStore` before a replica on this version serves. It only creates the three new
+  tables and their indexes; no existing table changes, and an older replica never reads them. A host that does not use
+  the run store has three empty tables.
 - A host on a provider other than PostgreSQL scaffolds a migration for these columns from its own provider; see
   [Schema ownership](docs/operations/upgrading.md#schema-ownership).
 - A deployment that turned TimescaleDB compression on for `automation.execution_node_log` may have the new column

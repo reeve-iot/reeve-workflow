@@ -16,7 +16,7 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221130907_WorkflowMachineRunHistory";
+    public override string LastMigrationId => "20261221145935_WorkflowMachineRunStore";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -754,6 +754,147 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("workflow_versions", "automation");
             });
 
+        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunBudgetEntity", b =>
+            {
+                b.Property<Guid>("WorkflowId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("workflow_id");
+
+                b.HasKey("WorkflowId");
+
+                b.ToTable("machine_run_budgets", "automation");
+            });
+
+        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunEntity", b =>
+            {
+                b.Property<Guid>("ExecutionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("execution_id");
+
+                var admissionOrder = b.Property<long>("AdmissionOrder")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("admission_order")
+                    .HasAnnotation("ReeveWorkflow:IdentityAlways", true);
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(admissionOrder);
+
+                b.Property<DateTimeOffset>("AdmittedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("admitted_at");
+
+                b.Property<Guid?>("AutomationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("automation_id");
+
+                b.Property<DateTimeOffset?>("FinishedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("finished_at");
+
+                b.Property<DateTimeOffset?>("GrantedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("granted_at");
+
+                b.Property<string>("HistoryCursor")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("history_cursor");
+
+                b.Property<byte[]>("Image")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("image");
+
+                b.Property<string>("Outcome")
+                    .HasColumnType("text")
+                    .HasColumnName("outcome");
+
+                b.Property<Guid>("OwnerUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("owner_user_id");
+
+                b.Property<string>("ParkedKind")
+                    .HasColumnType("text")
+                    .HasColumnName("parked_kind");
+
+                b.Property<bool>("RecordLogEntries")
+                    .HasColumnType("boolean")
+                    .HasColumnName("record_log_entries");
+
+                b.Property<long>("Revision")
+                    .HasColumnType("bigint")
+                    .HasColumnName("revision");
+
+                b.Property<int>("StartKind")
+                    .HasColumnType("integer")
+                    .HasColumnName("start_kind");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("state");
+
+                b.Property<int>("TraceMode")
+                    .HasColumnType("integer")
+                    .HasColumnName("trace_mode");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<long>("WaitSequence")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L)
+                    .HasColumnName("wait_sequence");
+
+                b.Property<Guid>("WorkflowId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("workflow_id");
+
+                b.HasKey("ExecutionId");
+
+                b.HasIndex("AdmissionOrder")
+                    .IsUnique();
+
+                b.HasIndex("WorkflowId", "AdmissionOrder")
+                    .HasFilter("state <> 'Finished'");
+
+                b.ToTable("machine_runs", "automation", t =>
+                    {
+                        t.HasCheckConstraint("ck_machine_runs_outcome", "outcome IN ('Completed', 'Failed', 'Cancelled', 'TimedOut')");
+
+                        t.HasCheckConstraint("ck_machine_runs_outcome_matches_state", "(state = 'Finished') = (outcome IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_machine_runs_parked_kind", "parked_kind IN ('Sleep', 'Trigger', 'Recheck')");
+
+                        t.HasCheckConstraint("ck_machine_runs_parked_kind_matches_state", "(state = 'Parked') = (parked_kind IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_machine_runs_state", "state IN ('Admitted', 'Queued', 'RestartPending', 'Running', 'Parked', 'Finished')");
+                    });
+            });
+
+        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunWaitEntity", b =>
+            {
+                b.Property<Guid>("ExecutionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("execution_id");
+
+                b.Property<long>("WaitSequence")
+                    .HasColumnType("bigint")
+                    .HasColumnName("wait_sequence");
+
+                b.Property<string>("Key")
+                    .HasColumnType("text")
+                    .HasColumnName("key");
+
+                b.HasKey("ExecutionId", "WaitSequence", "Key");
+
+                b.HasIndex("Key");
+
+                b.ToTable("machine_run_waits", "automation");
+            });
+
         modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.WorkflowSuspensionDependencyKey", b =>
             {
                 b.Property<Guid>("SuspensionId")
@@ -896,6 +1037,33 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Workflow");
+            });
+
+        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunBudgetEntity", b =>
+            {
+                b.HasOne("ReeveWorkflow.Core.Model.Workflow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkflowId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunEntity", b =>
+            {
+                b.HasOne("ReeveWorkflow.Core.Model.Workflow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkflowId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunWaitEntity", b =>
+            {
+                b.HasOne("ReeveWorkflow.EntityFrameworkCore.MachineRunEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ExecutionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.WorkflowSuspensionDependencyKey", b =>

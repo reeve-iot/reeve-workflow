@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace ReeveWorkflow.Core.Hosting;
 
 /// <summary>The meter's name and the name of every instrument on it. An instrument name is a series an
@@ -39,4 +41,8 @@ public sealed class WorkflowMetricsOptions
 
     /// <summary>How long a run stayed parked, in seconds, tagged as <see cref="SuspensionsResolved"/> is.</summary>
     public string SuspensionDuration { get; set; } = "workflow.suspension.duration";
+
+    /// <summary>The size in bytes of a machine run's image each time it is written.</summary>
+    [Experimental("RWMACHINE001")]
+    public string RunImageSize { get; set; } = "workflow.run.image.size";
 }
