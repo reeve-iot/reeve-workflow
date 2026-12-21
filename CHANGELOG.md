@@ -115,6 +115,9 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   store with `TryAddSingleton`. See [the run store](docs/architecture/machine.md#the-run-store).
 - The tables `automation.machine_runs`, `automation.machine_run_budgets`, `automation.machine_run_waits` and
   `automation.machine_run_pins`, from the migrations `WorkflowMachineRunStore` and `WorkflowMachineRunPins`.
+- The execution-history retention sweep also deletes finished rows of `automation.machine_runs` older than
+  `ExecutionHistory.RetentionDays`, never an unfinished one. The migration `WorkflowMachineRunRetention` adds the partial
+  index it reads.
 - `IWorkflowMetrics.RecordRunImageSize(long bytes)` (experimental), a default member that does nothing, so a host's own
   implementation keeps working without a change; `MeterWorkflowMetrics` records it as the histogram
   `workflow.run.image.size` in unit `By`, named by the new `WorkflowMetricsOptions.RunImageSize`. The store calls it for
@@ -150,6 +153,8 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
 - Apply the migrations `WorkflowMachineRunStore` and `WorkflowMachineRunPins` before a replica on this version serves. They
   only create the four new tables and their indexes; no existing table changes, and an older replica never reads them. A
   host that does not use the run store has four empty tables.
+- Apply the migration `WorkflowMachineRunRetention` with them. The execution-history retention sweep now reads
+  `automation.machine_runs` too, so a host on any provider that registers `AddWorkflowRetention` needs that table.
 - A host on a provider other than PostgreSQL scaffolds a migration for these columns from its own provider; see
   [Schema ownership](docs/operations/upgrading.md#schema-ownership).
 - A deployment that turned TimescaleDB compression on for `automation.execution_node_log` may have the new column

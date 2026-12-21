@@ -182,6 +182,9 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   issued after the lock returned, so it sees what earlier holders committed. Two processes that both believe they own a
   run, or a wake and a start, are therefore serialised by the database. A transaction that holds a run row never waits for
   a budget row, so no two wait for each other. A commit locks the budget only for a wake in Single or Restart.
+- **Retention.** The execution-history sweep (`AddWorkflowRetention`) deletes the rows of finished runs whose
+  `finished_at` is older than its `RetentionDays`, oldest first, in batches, and their waits and pins with them. An
+  unfinished run is never deleted, however old. A partial index on `finished_at` over finished rows serves the sweep.
 - **The ETag.** `revision` moves by one at every change. `CommitAsync` refuses wait keys and a history batch of another run
   before it reads anything. It then reads the row without a lock and answers `Conflict` at once when the stored revision is
   not the expected one; after the budget lock (a wake only) it locks the row and checks the revision again, so a matching
