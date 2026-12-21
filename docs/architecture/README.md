@@ -45,7 +45,7 @@ The .NET packages:
 | `ReeveWorkflow.Blocks` | The opt-in standard blocks: branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP, sub-workflow, waits. |
 | `ReeveWorkflow.Redis` | Cluster seams over Redis: run-slot gate, fire de-duplication, signal transport. |
 | `ReeveWorkflow.Npgsql` | Cluster seams over PostgreSQL advisory locks: the run lock and the leader gate. |
-| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: a compiled workflow as a flat program, a run as a plain-JSON image, pure `Decide` and `Apply` functions over them, and the projection of their events to the history tables; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
+| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: a compiled workflow as a flat program, a run as a plain-JSON image, pure `Decide` and `Apply` functions over them, the projection of their events to the history tables, and a host-neutral driver kernel that runs a run over the store; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
 | `ReeveWorkflow.Machine.Testing` | Experimental (`RWMACHINE001`), for tests only, no test framework: an in-memory reference driver on a fake clock, the cut-anywhere harness and the differential check against the 1.x executor; see [machine-testing.md](machine-testing.md). |
 
 Dependencies point one way, from the packages that do the work toward the ones that only describe it. `Abstractions`

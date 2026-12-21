@@ -1,0 +1,186 @@
+using AwesomeAssertions;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine.Kernel;
+using ReeveWorkflow.Machine.Testing;
+using ReeveWorkflow.Machine.Tests.Core;
+using static ReeveWorkflow.Machine.Tests.Kernel.KernelWorlds;
+
+namespace ReeveWorkflow.Machine.Tests.Kernel;
+
+public sealed class KernelWorkflowTests
+{
+    public static TheoryData<string> M4() => [.. M4Programs.Names];
+
+    public static TheoryData<string> Calls() => [.. CallPrograms.Names];
+
+    public static TheoryData<string> Waits() => WaitDifferentialTests.AllNames();
+
+    private static string Describe(MachineWorkflowAudit audit) => audit switch
+    {
+        MachineWorkflowAudit.StoodAside stoodAside => $"stood-aside:{stoodAside.Row.ExecutionId}",
+        MachineWorkflowAudit.Queued queued => $"queued:{queued.Row.ExecutionId}",
+        MachineWorkflowAudit.RestartPending pending => $"restart-pending:{pending.Row.ExecutionId}:{string.Join(",", pending.Superseding)}",
+        MachineWorkflowAudit.Refused refused => $"refused:{refused.Row.ExecutionId}:{refused.Refusal}:{refused.Reason}",
+        _ => throw new InvalidOperationException("Unknown audit."),
+    };
+
+    private static async Task<Guid> AdmitAnotherAsync(KernelRig rig)
+    {
+        var id = Guid.NewGuid();
+        var world = rig.World.WithStart(rig.World.Start with { ExecutionId = id });
+        var booted = world.BootForStart();
+        var started = MachineCore.Start(booted.Linked!, booted.Policy, world.Start, world.Clock.GetUtcNow());
+        await MachineRunAdmissions.AdmitAsync(
+            rig.Store, started, new MachineRunColumns(world.Start.UserId, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true), CancellationToken.None);
+        return id;
+    }
+
+    [Theory]
+    [MemberData(nameof(M4))]
+    public async Task The_opening_the_workflow_kernel_rebuilds_from_the_image_is_the_history_of_the_start_of_an_M4_program(string name) =>
+        await AssertOpeningAsync(M4Programs.Of(name));
+
+    [Theory]
+    [MemberData(nameof(Calls))]
+    public async Task The_opening_the_workflow_kernel_rebuilds_from_the_image_is_the_history_of_the_start_of_a_call_program(string name) =>
+        await AssertOpeningAsync(CallPrograms.Of(name));
+
+    [Theory]
+    [MemberData(nameof(Waits))]
+    public async Task The_opening_the_workflow_kernel_rebuilds_from_the_image_is_the_history_of_the_start_of_a_wait_program(string name) =>
+        await AssertOpeningAsync(WaitDifferentialTests.ScenarioOf(name));
+
+    private static async Task AssertOpeningAsync(MachineScenario scenario)
+    {
+        var rig = await KernelRig.GrantedAsync(scenario.Create());
+        var row = rig.Store.Row(rig.ExecutionId);
+        var runner = rig.World.BootForResume().Runner;
+        var options = new MachineHistoryOptions(row.OwnerUserId, row.AutomationId, row.StartKind, row.TraceMode, row.RecordLogEntries)
+        {
+            MaxRecordedSteps = runner.Options.MaxRecordedSteps,
+            MaxPayloadValueBytes = runner.Options.MaxPayloadValueBytes,
+        };
+
+        var expected = MachineHistoryProjection.Project(rig.Started.Events, MachineHistoryCursor.Initial, options);
+
+        rig.Store.Batches.Should().ContainSingle().Which.Should().BeEquivalentTo(expected.Batch);
+        (await rig.Store.FindAsync(rig.ExecutionId))!.HistoryCursorJson.Should().Be(expected.Cursor.ToJson());
+    }
+
+    [Fact]
+    public async Task Admitting_a_start_stores_its_image_an_initial_cursor_and_the_start_time_as_the_admission_time()
+    {
+        var rig = await KernelRig.AdmittedAsync(Chain());
+
+        var snapshot = (await rig.Store.FindAsync(rig.ExecutionId))!;
+
+        snapshot.Row.State.Should().Be(MachineRunState.Admitted);
+        snapshot.Row.AdmittedAt.Should().Be(T);
+        snapshot.HistoryCursorJson.Should().Be(MachineHistoryCursor.Initial.ToJson());
+        MachineCanonical.Image(RunImageSerializer.Deserialize(snapshot.Image)).Should().Be(MachineCanonical.Image(rig.Started.Image));
+        rig.Store.Batches.Should().BeEmpty("the history opens when the run is granted");
+    }
+
+    [Fact]
+    public async Task A_start_whose_events_are_not_the_single_run_started_event_is_refused_by_name()
+    {
+        var rig = await KernelRig.AdmittedAsync(Chain());
+        var extra = new NodeStarted(T, 1, MachineNodePath.Of("a"), "script", "a", 0, false);
+        var columns = new MachineRunColumns(Guid.NewGuid(), null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true);
+        var store = new FakeRunStore();
+
+        var more = () => MachineRunAdmissions.AdmitAsync(store, new MachineStep(rig.Started.Image, [.. rig.Started.Events, extra]), columns, CancellationToken.None);
+        var fewer = () => MachineRunAdmissions.AdmitAsync(store, new MachineStep(rig.Started.Image, []), columns, CancellationToken.None);
+
+        (await more.Should().ThrowAsync<MachineKernelException>()).Which.Code.Should().Be(MachineKernelRules.RunEndsAtStart);
+        (await fewer.Should().ThrowAsync<MachineKernelException>()).Which.Code.Should().Be(MachineKernelRules.RunEndsAtStart);
+        (await store.ListUnfinishedAsync(null)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Reconciling_decides_the_admitted_runs_in_admission_order_and_then_promotes()
+    {
+        var rig = await KernelRig.AdmittedAsync(Chain());
+        var second = await AdmitAnotherAsync(rig);
+        var third = await AdmitAnotherAsync(rig);
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        rig.Store.Calls.Should().Equal([$"decide:{rig.ExecutionId}", $"decide:{second}", $"decide:{third}", "promote"]);
+        actions.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId, second, third);
+        actions.Cancel.Should().BeEmpty();
+        actions.Audit.Should().BeEmpty();
+        actions.Backstop.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Every_decision_of_the_store_maps_to_what_the_host_does_and_a_waiting_run_keeps_the_backstop()
+    {
+        var rig = await KernelRig.AdmittedAsync(Chain());
+        var queued = await AdmitAnotherAsync(rig);
+        var restart = await AdmitAnotherAsync(rig);
+        var refused = await AdmitAnotherAsync(rig);
+        var decided = await AdmitAnotherAsync(rig);
+        var missing = await AdmitAnotherAsync(rig);
+        var aside = rig.Store.Row(rig.ExecutionId) with { ExecutionId = Guid.NewGuid() };
+        var asideToo = aside with { ExecutionId = Guid.NewGuid() };
+        rig.Store.DecideScript = id => id switch
+        {
+            _ when id == rig.ExecutionId => new MachineRunDecision.Granted(rig.Store.Row(id), [aside]),
+            _ when id == queued => new MachineRunDecision.Queued(rig.Store.Row(id)),
+            _ when id == restart => new MachineRunDecision.RestartPending(rig.Store.Row(id), [aside.ExecutionId], [asideToo]),
+            _ when id == refused => new MachineRunDecision.Refused(rig.Store.Row(id), MachineRunRefusal.Skipped, "busy"),
+            _ when id == decided => new MachineRunDecision.AlreadyDecided(rig.Store.Row(id)),
+            _ when id == missing => new MachineRunDecision.Missing(),
+            _ => null,
+        };
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        actions.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId);
+        actions.Cancel.Should().Equal(aside.ExecutionId, asideToo.ExecutionId);
+        actions.Audit.Select(Describe).Should().Equal(
+            $"stood-aside:{aside.ExecutionId}",
+            $"queued:{queued}",
+            $"restart-pending:{restart}:{aside.ExecutionId}",
+            $"stood-aside:{asideToo.ExecutionId}",
+            $"refused:{refused}:Skipped:busy");
+        actions.Backstop.Should().BeTrue("rows still wait for a place");
+    }
+
+    [Fact]
+    public async Task The_runs_a_promotion_grants_are_run_and_the_ones_it_stands_aside_are_cancelled()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var granted = rig.Store.Row(rig.ExecutionId) with { ExecutionId = Guid.NewGuid() };
+        var aside = granted with { ExecutionId = Guid.NewGuid() };
+        rig.Store.PromoteScript = () => new MachineRunPromotion([granted], [aside]);
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        actions.Run.Should().Equal(granted);
+        actions.Cancel.Should().Equal(aside.ExecutionId);
+        actions.Audit.Select(Describe).Should().Equal($"stood-aside:{aside.ExecutionId}");
+        actions.Backstop.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Cancelling_a_run_without_a_place_finishes_it_and_one_with_a_place_is_the_activations_to_cancel()
+    {
+        var waiting = await KernelRig.AdmittedAsync(Chain());
+        var running = await KernelRig.GrantedAsync(Chain());
+        var finished = await KernelRig.GrantedAsync(Chain());
+        await finished.RunToEndAsync();
+
+        var cancelled = await waiting.Workflow.CancelAsync(waiting.ExecutionId, CancellationToken.None);
+        var forward = await running.Workflow.CancelAsync(running.ExecutionId, CancellationToken.None);
+        var done = await finished.Workflow.CancelAsync(finished.ExecutionId, CancellationToken.None);
+        var absent = await running.Workflow.CancelAsync(Guid.NewGuid(), CancellationToken.None);
+
+        cancelled.Should().BeOfType<MachineWorkflowCancel.Cancelled>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        forward.Should().BeOfType<MachineWorkflowCancel.ForwardToRun>().Which.Row.State.Should().Be(MachineRunState.Running);
+        done.Should().BeOfType<MachineWorkflowCancel.Finished>();
+        absent.Should().BeOfType<MachineWorkflowCancel.Missing>();
+    }
+}

@@ -1,0 +1,231 @@
+using System.Diagnostics.CodeAnalysis;
+using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
+
+namespace ReeveWorkflow.Machine.Kernel;
+
+/// <summary>The loop over one run: it reads the run's row, decides, runs the leaves and wakes through the host's <see cref="IMachineLeafHost"/>, applies what they answer, and commits every change to the <see cref="IMachineRunStore"/> before it goes on. A host creates one kernel
+/// for each activation of a run and only schedules and routes: every result tells it what to do next (call again, wait for a signal, move the run, deactivate it), and none asks it to judge the run's or the budget's state. Memory is a cache that <see cref="ActivateAsync"/> rebuilds from the row.
+/// <para>The host calls <see cref="StepAsync"/> from one logical thread at a time and goes on while it answers <see cref="MachineRunStep.Continue"/>. The signals (<see cref="Wake"/>, <see cref="Deliver"/>, <see cref="Cancel"/>, <see cref="BeginDebug"/>, <see cref="SetBreakpoints"/>, <see cref="Command"/>) may be
+/// called at any time, also while a step awaits; they await nothing, change the kernel's state under a lock and answer whether a step must be started. A step chain is active from a signal that answered <see cref="MachineRunSignal.StartStepping"/>, or an activation that answered
+/// <see cref="MachineRunActivation.Step"/>, until a step answers anything but <see cref="MachineRunStep.Continue"/>; a step that would end the chain answers <see cref="MachineRunStep.Continue"/> instead when a signal arrived while it ran.</para>
+/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs it and the backstop tries again.</para></summary>
+[Experimental("RWMACHINE001")]
+public sealed partial class MachineRunKernel
+{
+    internal const int WakeLookupRetries = 3;
+
+    private enum Phase
+    {
+        Fresh,
+        Active,
+        Closed,
+    }
+
+    private readonly Lock gate = new();
+    private readonly Guid executionId;
+    private readonly MachineRunKernelServices services;
+    private readonly MachineKernelOptions options;
+    private readonly MachineKernelSchedule schedule;
+    private readonly CancellationTokenSource runCancel = new();
+    private readonly Queue<MachineRunDelivery> deliveries = new();
+
+    private Phase phase = Phase.Fresh;
+    private bool chainActive;
+    private bool stepRunning;
+    private bool activating;
+    private bool passNeeded;
+    private bool promote;
+    private MachineRunRow? row;
+    private MachineDebugState? debug;
+    private MachineDebugOptions debugOptions = new();
+    private GateKey? gated;
+
+    private RunImage? image;
+    private byte[] imageBytes = [];
+    private MachineProgram program = null!;
+    private MachineBlockPolicy policy = null!;
+    private MachineHistoryCursor? cursor;
+    private MachineHistoryOptions? historyOptions;
+    private DateTimeOffset? retryNotBefore;
+    private DateTimeOffset? unavailableSince;
+    private int lookupFailures;
+
+    /// <summary>Creates the kernel of one activation of the run <paramref name="executionId"/>.</summary>
+    public MachineRunKernel(Guid executionId, MachineRunKernelServices services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(services.Store);
+        ArgumentNullException.ThrowIfNull(services.Runner);
+        ArgumentNullException.ThrowIfNull(services.Leaves);
+        ArgumentNullException.ThrowIfNull(services.Scheduler);
+        ArgumentNullException.ThrowIfNull(services.Eligibility);
+        ArgumentNullException.ThrowIfNull(services.Programs);
+        ArgumentNullException.ThrowIfNull(services.Observer);
+        this.executionId = executionId;
+        this.services = services;
+        options = services.Options ?? new MachineKernelOptions();
+        schedule = new MachineKernelSchedule(services.Scheduler);
+    }
+
+    private readonly record struct GateKey(MachineNodePath Node, int RetryAttempt, bool Recovery)
+    {
+        public static GateKey Of(InvokeLeaf invoke) => new(invoke.Node, invoke.RetryAttempt, invoke.Recovery);
+    }
+
+    private DateTimeOffset Now() => services.Runner.Clock.GetUtcNow();
+
+    private MachineRunSignal StartOrNote()
+    {
+        if (chainActive || activating)
+            return MachineRunSignal.Noted;
+        chainActive = true;
+        return MachineRunSignal.StartStepping;
+    }
+
+    /// <summary>A backstop or a wake fired: the run is decided again. The kernel cannot tell which of the two fired, so it arms what the run needs afresh at the next step.</summary>
+    public MachineRunSignal Wake()
+    {
+        lock (gate)
+        {
+            if (phase != Phase.Active)
+                return MachineRunSignal.Dropped;
+            passNeeded = true;
+            schedule.Forget();
+            return StartOrNote();
+        }
+    }
+
+    /// <summary>An event for the wait the run is parked on. It is dropped unless the run is parked on a trigger or a recheck and <see cref="MachineRunDelivery.WaitSequence"/> is the run's current park, so a delivery that arrives after the wake finds the run running and is dropped; a duplicate that arrives
+    /// while the run is still parked is evaluated again, which is harmless. Deliveries are evaluated in the order they arrived.</summary>
+    public MachineRunSignal Deliver(MachineRunDelivery delivery)
+    {
+        ArgumentNullException.ThrowIfNull(delivery);
+        lock (gate)
+        {
+            if (phase != Phase.Active || !IsFenceOpen(delivery))
+                return MachineRunSignal.Dropped;
+            deliveries.Enqueue(delivery);
+            passNeeded = true;
+            return StartOrNote();
+        }
+    }
+
+    /// <summary>Cancels the run: the cancel reaches every leaf and every wake being built through their tokens, and the next step applies <see cref="ReeveWorkflow.Machine.Cancel"/>.</summary>
+    public MachineRunSignal Cancel()
+    {
+        lock (gate)
+        {
+            if (phase != Phase.Active)
+                return MachineRunSignal.Dropped;
+        }
+
+        runCancel.Cancel();
+        return Pass();
+    }
+
+    /// <summary>Starts debugging the run, stopping before the nodes whose ids are <paramref name="breakpointNodeIds"/>. Nothing needs a step: the breakpoints take effect at the next decision.</summary>
+    /// <exception cref="ArgumentException">An id is null or empty.</exception>
+    public MachineRunSignal BeginDebug(IEnumerable<string> breakpointNodeIds, MachineDebugOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var begun = MachineDebugger.Begin(breakpointNodeIds);
+        lock (gate)
+        {
+            if (phase != Phase.Active)
+                return MachineRunSignal.Dropped;
+            debug = begun;
+            debugOptions = options;
+            return MachineRunSignal.Noted;
+        }
+    }
+
+    /// <summary>Replaces the breakpoints of a debugged run; dropped for a run that is not debugged.</summary>
+    /// <exception cref="ArgumentException">An id is null or empty.</exception>
+    public MachineRunSignal SetBreakpoints(IEnumerable<string> breakpointNodeIds)
+    {
+        ArgumentNullException.ThrowIfNull(breakpointNodeIds);
+        var ids = breakpointNodeIds.ToList();
+        lock (gate)
+        {
+            if (phase != Phase.Active || debug is not { } state)
+                return MachineRunSignal.Dropped;
+            debug = MachineDebugger.SetBreakpoints(state, ids);
+            return MachineRunSignal.Noted;
+        }
+    }
+
+    /// <summary>Applies a debugger command. <see cref="MachineDebugCommand.Kill"/> cancels the run as <see cref="Cancel"/> does. A command for a run that is not debugged or not active is <see cref="MachineDebugCommandResult.WrongState"/> and its signal is <see cref="MachineRunSignal.Dropped"/>.</summary>
+    public (MachineDebugCommandResult Result, MachineRunSignal Signal) Command(MachineDebugCommand command)
+    {
+        MachineDebugCommandResult result;
+        lock (gate)
+        {
+            if (phase != Phase.Active || debug is not { } state)
+                return (new MachineDebugCommandResult.WrongState(MachineDebugStatus.Ended), MachineRunSignal.Dropped);
+            result = MachineDebugger.Command(state, command, Now());
+            switch (result)
+            {
+                case MachineDebugCommandResult.Applied applied:
+                    debug = applied.State;
+                    break;
+                case MachineDebugCommandResult.CancelRun cancel:
+                    debug = cancel.State;
+                    break;
+                default:
+                    return (result, MachineRunSignal.Dropped);
+            }
+        }
+
+        if (result is MachineDebugCommandResult.CancelRun)
+            runCancel.Cancel();
+        return (result, Pass());
+    }
+
+    private MachineRunSignal Pass()
+    {
+        lock (gate)
+        {
+            if (phase != Phase.Active)
+                return MachineRunSignal.Dropped;
+            passNeeded = true;
+            return StartOrNote();
+        }
+    }
+
+    private bool IsFenceOpen(MachineRunDelivery delivery) =>
+        row is { State: MachineRunState.Parked, ParkedKind: MachineRunParkedKind.Trigger or MachineRunParkedKind.Recheck } parked && parked.WaitSequence == delivery.WaitSequence;
+
+    private MachineRunDelivery? HeadDelivery()
+    {
+        lock (gate)
+        {
+            while (deliveries.TryPeek(out var head))
+            {
+                if (IsFenceOpen(head))
+                    return head;
+                DequeueDelivery();
+            }
+
+            return null;
+        }
+    }
+
+    private void DequeueDelivery()
+    {
+        lock (gate)
+        {
+            deliveries.Dequeue();
+            lookupFailures = 0;
+        }
+    }
+
+    private void Close()
+    {
+        lock (gate)
+        {
+            phase = Phase.Closed;
+            chainActive = false;
+        }
+    }
+}

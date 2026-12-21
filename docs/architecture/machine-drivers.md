@@ -28,11 +28,11 @@ machine cannot see: deliveries, a stop, a cancel.
 | Wake-build cancel rule | A host stop or cancel while a wake's outputs are built leaves the run parked, and the wake is delivered again; the run never ends `Cancelled` there. | The runner throws `OperationCanceledException` on the caller's token and nothing is applied. |
 | Held wakes | Buffer a delivery that arrives between `LeafStarted` and the applied `LeafWaits`, then replay it after the park lands, asked at the replay instant (at or after `Since`, at or before `now`). The core refuses one asked before the wait began (`machine_wake_asked_outside_the_wait`). | `RunImageWaiting.Since`. |
 | `machine_wake_lookup_failed` | Retry the wake later, or end the run by name. | The code; nothing is applied. |
-| Run history | Call `MachineHistoryProjection.Project` once per commit with that commit's events and the cursor the last commit returned, stage the batch with `WorkflowHistoryWriter.StageAsync` inside the transaction that persists the image, save and commit them together, and store the returned cursor (`ToJson`) with the run. When `Decide` answers `Finished` and the core emitted no final `RunFinished` (a cancel before the next attempt of a run that never parked), call `CloseAfterCancel`. A refusal of the projection or the writer is a defect of the driver; end the run by name. | The rows of the 1.x history tables from the events, one row per run, the cursor, and the refusals `machine_history_*` and `history_writer_*`; see [the history](machine.md#the-history). |
+| Run history | Call `MachineHistoryProjection.Project` once per commit with that commit's events and the cursor the last commit returned, stage the batch with `WorkflowHistoryWriter.StageAsync` inside the transaction that persists the image, save and commit them together, and store the returned cursor (`ToJson`) with the run. When `Decide` answers `Finished` and the core emitted no final `RunFinished` (a cancel before the next attempt of a run that never parked), call `CloseAfterCancel`. A run the driver ends by name is closed with `CloseWithFailure`. A refusal of the projection or the writer is a defect of the driver; end the run by name. | The rows of the 1.x history tables from the events, one row per run, the cursor, and the refusals `machine_history_*` and `history_writer_*`; see [the history](machine.md#the-history). |
 | Outcome across processes | The outputs as canonical JSON. | `Completed.Outputs`, `RunImageValues.ReadRunOutputs`. |
 | Script start chain | The host checks the cycle and the depth. | `StartChain` in the start, the image, `RunStarted` and the context. |
 | Placement and migration | Place by the next leaf's block type and move the image. | `InvokeLeaf.BlockTypeId`, `ResumeLeaf.BlockTypeId`. |
-| Debugger | Keep the `MachineDebugState` in memory (not persisted; a driver that loses it continues without the debugger) and the host alive while a run is held, at least for the orphan timeout. Every call on one run's state (`Gate`, `Observe`, `Command`, `SetBreakpoints`) reads the stored state and stores its result with no `await` between. A command or a wake changes nothing on the image: a command changes the state (`CancelRun` also cancels the run-level token linked into every leaf's token), then the command or wake sets the run's "pass needed" flag and starts the loop if no pass is running. At most one pass runs at a time: it clears the flag, then decides, gates and applies until the run parks, is held or ends; it never decides with a leaf in flight, checks the token after every `await` (on a cancelled token it applies `Cancel`, then decides, and never applies a leaf's result or invokes a decided leaf), and before it ends checks the flag and runs again if set. Arm one wake at `Pause.WakeAt` whenever `Gate` answers `Paused`; announce a pause when `IsNew`; call `Observe` with the events of every step, the start's too. How a host meets these is the host's; a later driver-kernel task owns the loop and tests the protocol. | `MachineDebugger`, `MachineDebugState`, `MachineDebugOptions`; pure, with no clock and no state of its own. |
+| Debugger | Keep the `MachineDebugState` in memory (not persisted; a driver that loses it continues without the debugger) and the host alive while a run is held, at least for the orphan timeout. Every call on one run's state (`Gate`, `Observe`, `Command`, `SetBreakpoints`) reads the stored state and stores its result with no `await` between. A command or a wake changes nothing on the image: a command changes the state (`CancelRun` also cancels the run-level token linked into every leaf's token), then the command or wake sets the run's "pass needed" flag and starts the loop if no pass is running. At most one pass runs at a time: it clears the flag, then decides, gates and applies until the run parks, is held or ends; it never decides with a leaf in flight, checks the token after every `await` (on a cancelled token it applies `Cancel` before it decides and invokes no decided leaf; a leaf that returned is applied as the reference driver applies it, and the next pass applies `Cancel`), and before it ends checks the flag and runs again if set. Arm one wake at `Pause.WakeAt` whenever `Gate` answers `Paused`; announce a pause when `IsNew`; call `Observe` with the events of every step, the start's too. `MachineRunKernel` runs this protocol, see [the driver kernel](#the-driver-kernel). | `MachineDebugger`, `MachineDebugState`, `MachineDebugOptions`; pure, with no clock and no state of its own. |
 | Observer, metrics, activity | Derive them from the events. | Node-level events. |
 | Run retry | The first retry's delay comes from the shared function; decide whether a run retry over non-idempotent blocks is refused. | `WorkflowRunAttempt.BackoffDelayMs`, `IsIdempotent`. |
 | Execute endpoint | Register `IWorkflowExecuteStarter` to route the starts of the `MapWorkflowApi` execute endpoint through the driver; throw the engine's exceptions for the same outcomes. | Nothing: the seam is `IWorkflowExecuteStarter` in `ReeveWorkflow.AspNetCore`; the machine has no HTTP entry. |
@@ -44,3 +44,94 @@ machine cannot see: deliveries, a stop, a cancel.
   parameters itself.
 - An entry that builds an image from a 1.x run.
 - A machine that is free of the executor: it still reuses 1.x helpers that live there.
+
+## The driver kernel
+
+`ReeveWorkflow.Machine.Kernel` carries out the rows above for any host. It references no actor framework and no database:
+it reads and writes runs through `IMachineRunStore` and reaches everything else through five seams. A host creates one
+`MachineRunKernel` for each activation of a run and one `MachineWorkflowKernel` for each decision about a workflow, and
+does only what their results say. Every public type is experimental (`RWMACHINE001`).
+
+| Seam | What the host supplies |
+|---|---|
+| `IMachineLeafHost` | Runs a leaf (`RunAsync`), builds the input of a due wake (`ResumeAsync`) or of a delivery (`DeliverAsync`) with the leaf runner, and gives up what it holds for the run (`ReleaseAsync`, called after a commit that parks or finishes the run). |
+| `IMachineWakeScheduler` | `SetBackstopAsync`: whether a periodic wake is armed. `SetWakeAsync`: the one wake of the run, `MachineWake(At, Durable)`, or none. |
+| `IMachineRunEligibility` | Answers `Eligible`, `HostIneligible` or `BlockUnavailable` for a block type, before a leaf or a wake runs. |
+| `IMachineProgramSource` | The `MachineLinkRoot` a run is linked from again when it is activated, built from the versions the image pins. |
+| `IMachineRunObserver` | Is told about every commit: the row, the events, the image size and whether the commit gave a place back. |
+
+The clock is the leaf runner's `TimeProvider`. `MachineKernelOptions` holds the two intervals: `RetryInterval` (one
+minute) and `BlockUnavailableGiveUp` (3600 seconds).
+
+**One run.** `ActivateAsync` reads the row and rebuilds everything from it: the image, the history cursor, the program
+linked again, and the schedule the stored state needs. It answers `Missing`, `Ended`, `NotGranted` (the row holds no place;
+the workflow kernel grants it), `Lost`, `Step` or `Idle`. `StepAsync(hostStop)` does one unit of work and answers
+`Continue` (call it again, as a call of its own), `Idle` (wait for a signal; the schedule is armed), `Held` (a debug pause
+with `IsNew` and the `Pause`), `Ended` (with the finished row), `Migrate`, `Lost` or `Stopped`. Every result carries
+`PromoteWorkflow`, true when a commit of the step gave a place back: the host then asks the workflow kernel to reconcile.
+`Migrate`, `Lost` and `Stopped` close the kernel: later signals answer `Dropped` and a later `StepAsync` throws
+`InvalidOperationException`, as does a second `StepAsync` while one runs.
+
+A step is one of: apply the run-level cancel; evaluate the delivery at the head of the queue; or decide. Decided actions are
+gated by the debugger, when the run is debugged, and then carried out: an `Advance` is applied and committed; an `InvokeLeaf`
+applies `LeafStarted` and commits it before the leaf runs, then applies the leaf's result and commits it; a `ResumeLeaf` goes
+to `ResumeAsync`; a `Wait` arms the schedule and answers `Idle`. A leaf's result is applied as the reference driver applies
+it: a cancel turns an `OperationCanceledException`, and a timeout or failure that would end or restart the run, into
+`Cancel`. A leaf in flight when the host stops is left started, which the pending-leaf rule meets at the next activation.
+
+**Signals.** `Wake`, `Deliver`, `Cancel`, `BeginDebug`, `SetBreakpoints` and `Command` await nothing and may be called at
+any time, also while a step awaits. Each answers `MachineRunSignal`: `Dropped` (nothing to do), `Noted` (a step chain is
+active and will see it) or `StartStepping` (the host starts one). A chain is active from a signal that answered
+`StartStepping`, or an activation that answered `Step`, until a step answers anything but `Continue`; a step that would end
+the chain answers `Continue` instead when a signal arrived while it ran (the "pass needed" flag of the debugger protocol).
+`Deliver` is fenced: it is dropped unless the row is parked on a trigger or a recheck and `WaitSequence` is the row's, and
+deliveries are evaluated in arrival order, each fenced again at its turn. `Cancel` cancels a token that reaches every leaf and
+every wake being built; the next step applies `Cancel`. `Command` returns the debugger's result with its signal; `Kill` is a
+`Cancel`.
+
+**What a commit does.** The events go through `MachineHistoryProjection.Project`, and the batch and cursor are committed with
+the image by `IMachineRunStore.CommitAsync` in one transaction. A cancel that ended a run before its next attempt emitted no
+event, so the kernel closes the history with `CloseAfterCancel`. After a commit that was accepted the kernel remembers the
+row, tells the observer, calls `ReleaseAsync` for a park or an end, and disarms what the new state no longer needs. A
+`PlaceTaken` answer leaves the run parked and arms a retry at `RetryInterval`; a `Conflict` or a `Missing` answer ends the
+kernel with `Lost`.
+
+**The schedule.** The kernel arms before the commit that needs a reminder and disarms after the commit that no longer does,
+so a crash between the two leaves a reminder rather than none. The backstop is armed while the run is running or parked on a
+sleep or a recheck, and not while it is parked on a trigger or finished. The wake is the earliest of the decided `Wait`'s
+`WakeAt`, a debug pause's `WakeAt` and a pending retry; it is durable exactly when the run is parked on a trigger, whose
+timeout must survive the host, and none when the run is finished.
+
+**Ending a run by name.** When the kernel finds a run it cannot go on with, it ends it failed with the refusal's code and
+closes its history with `MachineHistoryProjection.CloseWithFailure`: the image is rewritten as the core writes a failed ending
+and committed as `Finished(Failed)`. An image that does not read is written back byte for byte. The cases:
+
+| Code | When |
+|---|---|
+| `run_image_format_unknown` and the other codes of `RunImageException` | The image does not read, or its program does not verify. |
+| `run_image_program_mismatch` | The program the run is linked from again is not the one that wrote the image: a version, an owner, a block shape or the lowering changed. |
+| `machine-link-callee-unavailable`, the codes of `MachineLoweringException` | The program cannot be linked or lowered again. |
+| `machine_history_cursor_malformed` and the other `machine_history_*` codes | The stored cursor does not read, or the projection refuses an event. |
+| `machine_wake_lookup_failed` | The wake of a delivery could not look up what it needs in four attempts (the first and three retries). |
+| `machine_block_not_registered` | A block stayed `BlockUnavailable` for `BlockUnavailableGiveUp`, or the core refused it as not registered. |
+
+A wake that is due on the clock and cannot look up what it needs applies nothing, arms a retry at `RetryInterval` and answers
+`Idle`, without a limit, because the run does not go on until the lookup works. A host stop or a cancel while a wake is built
+applies nothing from it: the run stays parked and the delivery stays queued, and the next step applies a cancel; the run
+never ends cancelled from the wake itself. A `MachineRunStoreException` or a history writer exception from a commit is not
+repaired: it leaves the step, the host logs it and the backstop tries again.
+
+**Limits.** The give-up for an unavailable block counts from the first refusal of an activation, so a host that restarts
+restarts the count. A kernel does not observe the events of the start, which the history opening rebuilds. The debug state is
+kept in the kernel's memory and is lost with it. `MachineKernelRules.WakeNotAnswered` (`machine_kernel_wake_not_answered`)
+refuses a leaf host that answers nothing for a due wake.
+
+**One workflow.** `MachineWorkflowKernel.ReconcileAsync` lists the workflow's unfinished runs, decides every admitted run in
+admission order with `DecideAsync`, promotes the queued ones into the free places, and answers `MachineWorkflowActions`: the
+rows to run, the runs to cancel because they stood aside (the host cancels them through their kernels), the audit (`Refused`,
+`StoodAside`, `Queued`, `RestartPending`) and `Backstop`, true while any row still waits for a place. `CancelAsync` finishes a
+run that holds no place in the store (`Cancelled`) and leaves one that holds a place to its kernel (`ForwardToRun`), `Finished`
+or `Missing`. The history of a run opens when it is granted: the kernel rebuilds `RunStarted` from the image, so the row that
+opens is the one the start's events describe. `MachineRunAdmissions.AdmitAsync` stores a start as an admitted row and refuses,
+with `machine_run_ends_at_start`, a start whose events are not exactly that one `RunStarted` (a workflow that ends or fails
+while it starts): its outputs cannot be rebuilt without the program, so the front door answers such a start itself.

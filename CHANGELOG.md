@@ -12,6 +12,18 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
 
 ### Added
 
+- `ReeveWorkflow.Machine.Kernel` (experimental, `RWMACHINE001`) is a host-neutral driver kernel for the machine. A
+  `MachineRunKernel` runs one activation of one run over `IMachineRunStore`: `ActivateAsync` rebuilds it from the row,
+  `StepAsync` decides, runs leaves and wakes, applies and commits, and every result tells the host what to do next; `Wake`,
+  `Deliver`, `Cancel`, `BeginDebug`, `SetBreakpoints` and `Command` are signals that await nothing. A
+  `MachineWorkflowKernel` reconciles one workflow's admitted and queued runs and cancels a run that holds no place, and
+  `MachineRunAdmissions.AdmitAsync` stores a start. A host supplies five seams (`IMachineLeafHost`,
+  `IMachineWakeScheduler`, `IMachineRunEligibility`, `IMachineProgramSource`, `IMachineRunObserver`). A run the kernel
+  cannot go on with is ended by name, and a start that ends while it starts is refused as `machine_run_ends_at_start`. See
+  [the driver kernel](docs/architecture/machine-drivers.md#the-driver-kernel).
+- `MachineHistoryProjection.CloseWithFailure` (experimental, `RWMACHINE001`) closes the history of a run that a driver ends
+  by name: the row ends failed with the failure's message. It refuses a run whose history is closed already as
+  `machine_history_run_ended`.
 - `MachineStartAdmission.AdmitArgumentsAsync` (experimental, `RWMACHINE001`) asks the host's
   `IWorkflowStartArgumentValidator` for a machine root start as the 1.x admission does: after the parameters and the
   trigger payload read without findings, once, about the host-typed arguments. The compilation options come from the

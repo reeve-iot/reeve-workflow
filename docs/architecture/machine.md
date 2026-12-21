@@ -76,7 +76,10 @@ history and its state land together or not at all. A context with no open transa
   refused. `WillRetry` true leaves the row running and the cursor remembers the ending. A cancel before the next attempt
   of a run that never parked emits no event; the driver calls `MachineHistoryProjection.CloseAfterCancel`, which ends the
   row as the last attempt ended, with the instant that attempt ended as the completion time. A run that has parked is
-  refused (`machine_history_run_parked`): the core ends such a run with events of its own.
+  refused (`machine_history_run_parked`): the core ends such a run with events of its own. A run that is ended by name,
+  not by the core, is closed with `MachineHistoryProjection.CloseWithFailure(cursor, options, failure, at)`: the row ends
+  failed at `at` with the failure's message, the wait and the pending retry are forgotten, and no step or entry is
+  written. A cursor whose row was ended already is refused (`machine_history_run_ended`).
 - **Steps.** One step per `NodeFinished` that the options admit, with the attempt number, and a sort order that counts
   across every attempt of the run. A node is named by its own id, whether it sits
   in the root run, in a container or in a callee, as 1.x names a node inside a container. The callee's steps and entries
@@ -107,7 +110,7 @@ history and its state land together or not at all. A context with no open transa
 | `machine_history_attempt_mismatch` | An event of another attempt than the current one, or before the first `RunStarted`. |
 | `machine_history_attempt_out_of_order` | A `RunStarted` that is not the first attempt of a new run or the attempt after one that ended for a retry. |
 | `machine_history_run_mismatch` | A later attempt of another execution than the one the cursor follows. |
-| `machine_history_run_ended` | An event, an attempt or a close after the run's row was ended. |
+| `machine_history_run_ended` | An event, an attempt or a close (`CloseAfterCancel`, `CloseWithFailure`) after the run's row was ended. |
 | `machine_history_retry_pending` | An event other than `RunStarted` while the run waits for its next attempt. |
 | `machine_history_wake_without_wait` | A `NodeWoke` for a run that does not wait. |
 | `machine_history_no_ending_to_close` | `CloseAfterCancel` for a run whose last attempt did not end for a retry. |
@@ -352,8 +355,8 @@ admitted while `Running` or `Paused`, also at and after the orphan deadline, and
 `Ended`. The run ends `Cancelled`; a kill is not a failure. Every command in `Ended` is `WrongState`, so a `Kill` that races
 the last leaf of the run can find the run already `Completed`.
 
-**What a driver keeps.** The loop and its scheduler belong to the driver, and a later driver-kernel task owns the loop and tests this
-protocol. How a host meets it (timers, interleaving calls, keep-alive) is the host's.
+**What a driver keeps.** The loop and its scheduler belong to the driver; [the driver kernel](machine-drivers.md#the-driver-kernel) runs this
+protocol. How a host meets what the kernel asks of it (timers, interleaving calls, keep-alive) is the host's.
 
 - Every call on one run's debug state (`Gate`, `Observe`, `Command`, `SetBreakpoints`) reads the stored state and stores its
   result with no `await` in between.
