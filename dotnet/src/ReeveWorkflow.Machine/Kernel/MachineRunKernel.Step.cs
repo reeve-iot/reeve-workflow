@@ -137,7 +137,7 @@ public sealed partial class MachineRunKernel
             if (retryNotBefore is not null)
                 return await IdleAsync(null, stop).ConfigureAwait(false);
             var (node, blockTypeId) = action is InvokeLeaf toInvoke ? (toInvoke.Node, toInvoke.BlockTypeId) : (((ResumeLeaf)action).Node, ((ResumeLeaf)action).BlockTypeId);
-            if (await EligibleAsync(node.ToString()!, blockTypeId, now, stop).ConfigureAwait(false) is { } refused)
+            if (await EligibleAsync(node, blockTypeId, now, stop).ConfigureAwait(false) is { } refused)
                 return refused;
         }
 
@@ -205,7 +205,7 @@ public sealed partial class MachineRunKernel
         return new MachineRunStep.Idle(promote, keepAlive);
     }
 
-    private async Task<MachineRunStep?> EligibleAsync(string node, string blockTypeId, DateTimeOffset now, CancellationToken stop)
+    private async Task<MachineRunStep?> EligibleAsync(MachineNodePath? node, string blockTypeId, DateTimeOffset now, CancellationToken stop)
     {
         var eligibility = await services.Eligibility.CheckAsync(blockTypeId, stop).ConfigureAwait(false);
         switch (eligibility)

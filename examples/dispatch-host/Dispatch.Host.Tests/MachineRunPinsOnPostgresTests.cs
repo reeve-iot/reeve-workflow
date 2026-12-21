@@ -144,12 +144,14 @@ public sealed class MachineRunPinsOnPostgresTests(ClusterBackends backends)
     [Fact]
     public async Task The_pins_of_a_start_that_a_promotion_stands_aside_go_with_its_row()
     {
-        var world = await WorldAsync("dispatch_pins_stand_aside_promote", WorkflowMode.Restart);
+        var world = await WorldAsync("dispatch_pins_stand_aside_promote", WorkflowMode.Queued, concurrent: 1);
         var holder = await world.AdmitAsync();
         var older = await world.AdmitAsync();
         var newer = await world.AdmitAsync();
         var granted = (await world.Store.DecideAsync(holder, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Granted>().Subject;
-        await world.ExecuteAsync($"UPDATE automation.machine_runs SET state = 'RestartPending' WHERE execution_id IN ('{older}', '{newer}')");
+        (await world.Store.DecideAsync(older, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Queued>();
+        (await world.Store.DecideAsync(newer, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Queued>();
+        await world.ExecuteAsync($"UPDATE automation.workflows SET mode = {(int)WorkflowMode.Restart} WHERE id = '{world.WorkflowId}'");
         await CommitAsync(world, holder, granted.Row.Revision, new MachineRunTarget.Finished(MachineRunOutcome.Completed));
 
         var promotion = await world.Store.PromoteAsync(world.WorkflowId, Now, world.Opening);
@@ -180,7 +182,7 @@ public sealed class MachineRunPinsOnPostgresTests(ClusterBackends backends)
         (await world.Store.CommitAsync(new MachineRunCommit(id, revision, [1, 2, 3], target, null, Now)))
             .Should().BeOfType<MachineRunCommitResult.Committed>().Subject;
 
-    private async Task<World> WorldAsync(string database, WorkflowMode mode)
+    private async Task<World> WorldAsync(string database, WorkflowMode mode, int concurrent = 5)
     {
         var connectionString = await backends.CreateDatabaseAsync(database);
         var workflowId = Guid.NewGuid();
@@ -199,7 +201,7 @@ public sealed class MachineRunPinsOnPostgresTests(ClusterBackends backends)
         }
 
         await ExecuteAsync(connectionString, $"""
-            UPDATE automation.workflows SET mode = {(int)mode}, max_concurrent_runs = 5, max_queued_runs = 10, overflow_behavior = {(int)WorkflowOverflowBehavior.Drop}
+            UPDATE automation.workflows SET mode = {(int)mode}, max_concurrent_runs = {concurrent}, max_queued_runs = 10, overflow_behavior = {(int)WorkflowOverflowBehavior.Drop}
             WHERE id = '{workflowId}'
             """);
         await ExecuteAsync(connectionString, $"INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{workflowId}')");

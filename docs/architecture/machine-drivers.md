@@ -157,7 +157,9 @@ repaired: it leaves the step, the host logs it, and the armed wake or the backst
 **Limits.** The give-up for an unavailable block counts from the first refusal of an activation. While a block is
 unavailable every `Idle` carries `KeepAlive`, so the host never collects the activation as idle and the count survives; only
 a host restart, a `Migrate`, a `Lost` or a `Stopped` ends the activation and restarts it. The count belongs to the refused node: it starts again
-when another node is refused, and when the run decides anything but a leaf (a region deadline, a sleep) with no delivery queued. The wake-lookup retry count is per activation
+when another node is refused, and when the run decides anything but a leaf (a region deadline, a sleep) with no delivery queued.
+A region deadline shorter than the give-up therefore resets the count on every cycle, so such a run is bounded by its own
+region, loop or run policy and not by the give-up; the deadline of a refused leaf's region is noticed up to `RetryInterval` late. The wake-lookup retry count is per activation
 too: while deliveries are queued `KeepAlive` is true already, so it restarts only with a hand-back or a host restart. A kernel does not observe the events of the start, which the history opening rebuilds. The debug state is
 kept in the kernel's memory and is lost with it. `MachineKernelRules.WakeNotAnswered` (`machine_kernel_wake_not_answered`)
 refuses a leaf host that answers nothing for a due wake.
@@ -180,8 +182,9 @@ with `machine_run_ends_at_start`, a start whose events are not exactly that one 
 while it starts): its outputs cannot be rebuilt without the program, so the front door answers such a start itself, and it must make the refusal visible: a manual or API start returns the
 error to its caller, and a trigger start writes an admission audit entry carrying the code. `MachineRunAdmissions.AdmitAsync`
 also passes the versions the image pins (`RunImage.PinnedVersions`) as `MachineRunAdmission.PinnedVersions`, which the store
-keeps as pins while the run is unfinished. The plugin-uninstall check and the retention of workflow versions ask
-`IMachineRunStore.FindPinnedAsync` for the unfinished runs that pin the versions, or any version of the workflows, they are
-about to remove, which is a question to the database and never a reading of images. The answer is an unlocked snapshot: an admission that
+keeps as pins while the run is unfinished. `WorkflowVersionRetentionService` asks
+`IMachineRunStore.FindPinnedAsync` which of its candidate versions an unfinished run pins and keeps them, besides the versions the
+1.x run states pin. A host's plugin-uninstall check calls it too, for the versions and workflows the plugin's blocks belong to; that
+call is the host's (R7), and nothing in the library makes it. Both are questions to the database and never a reading of images. The answer is an unlocked snapshot: an admission that
 commits after the check still pins the version, and such a run later ends by name at link (`machine-link-callee-unavailable`);
 that is accepted.

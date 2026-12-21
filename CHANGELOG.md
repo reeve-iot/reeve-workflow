@@ -104,7 +104,8 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   (`run_store_run_exists`, `run_store_workflow_missing`, `run_store_transition_invalid`, `run_store_wait_keys_invalid`,
   `run_store_history_run_mismatch`, `run_store_opening_not_opened`, `run_store_pins_invalid`). `MachineRunAdmission` carries
   the versions the image pins as `PinnedVersions`; the store keeps them as rows while the run is unfinished, and
-  `FindPinnedAsync` answers which unfinished runs pin given versions or any version of given workflows. `AddWorkflows` registers the
+  `FindPinnedAsync` answers which unfinished runs pin given versions or any version of given workflows, and
+  `WorkflowVersionRetentionService` keeps every candidate version it names. `AddWorkflows` registers the
   store with `TryAddSingleton`. See [the run store](docs/architecture/machine.md#the-run-store).
 - The tables `automation.machine_runs`, `automation.machine_run_budgets`, `automation.machine_run_waits` and
   `automation.machine_run_pins`, from the migrations `WorkflowMachineRunStore` and `WorkflowMachineRunPins`.

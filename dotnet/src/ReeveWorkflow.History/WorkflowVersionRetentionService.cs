@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -15,7 +17,7 @@ namespace ReeveWorkflow.History;
 internal sealed partial class HistoryJsonContext : JsonSerializerContext;
 
 /// <summary>Deletes superseded workflow versions. A version goes only if no run that has not ended pins it in its
-/// manifest when the sweep reads the pins, and if, in the statement that deletes it, no workflow names it current or
+/// manifest and no unfinished machine run pins it (<see cref="IMachineRunStore.FindPinnedAsync"/>) when the sweep reads the pins, and if, in the statement that deletes it, no workflow names it current or
 /// draft and no run references it: a run's history would cascade away with its version.</summary>
 /// <remarks>A sweep lists every workflow's candidates by the rules of <see cref="WorkflowVersionRetentionOptions"/>,
 /// then reads the manifests of the runs that have not ended, once, then deletes workflow by workflow, each in a
@@ -101,7 +103,7 @@ public sealed class WorkflowVersionRetentionService(
             if (listed.Count == 0)
                 return;
 
-            var pinned = await PinnedAsync(cancellationToken);
+            var pinned = await PinnedAsync(listed.SelectMany(entry => entry.Candidates).ToList(), cancellationToken);
             int totalDeleted = 0;
 
             foreach (var (workflowId, candidates) in listed)
@@ -163,7 +165,7 @@ public sealed class WorkflowVersionRetentionService(
         return deleted;
     }
 
-    private async Task<HashSet<Guid>> PinnedAsync(CancellationToken cancellationToken)
+    private async Task<HashSet<Guid>> PinnedAsync(List<Guid> candidateIds, CancellationToken cancellationToken)
     {
         using var scope = scopeFactory.CreateScope();
         var manifests = await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionStates
@@ -180,6 +182,9 @@ public sealed class WorkflowVersionRetentionService(
             if (JsonSerializer.Deserialize(manifest, HistoryJsonContext.Default.DictionaryGuidGuid) is { } read)
                 pinned.UnionWith(read.Values);
         }
+
+        var machinePins = await scope.ServiceProvider.GetRequiredService<IMachineRunStore>().FindPinnedAsync(candidateIds, null, cancellationToken);
+        pinned.UnionWith(machinePins.Select(pin => pin.VersionId));
 
         return pinned;
     }

@@ -197,7 +197,9 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   `CancelPendingAsync` cancels it, so pins exist exactly while the run is unfinished. `FindPinnedAsync(versionIds,
   workflowIds)` answers one `MachineRunPinned` (execution id, workflow id, version id) per pinned version that is in
   `versionIds` or belongs to a workflow in `workflowIds`, in admission order; a null or empty list matches nothing. It is
-  the question behind a plugin-uninstall check and behind retaining the versions a run still needs.
+  what `WorkflowVersionRetentionService` asks to keep the versions an unfinished run still needs, and what a host's
+  plugin-uninstall check can ask; the answer is an unlocked snapshot, so an admission that commits after the check still pins
+  the version and its run later ends at link as `machine-link-callee-unavailable`.
 - **The wait index.** Parking from `Running` moves `wait_sequence` by one and writes one `machine_run_waits` row per key;
   leaving `Parked` for `Running` or `Finished` deletes the run's rows; parking again in the same kind keeps them.
   `FindWaitersAsync` answers the runs waiting on any of some keys. A sleep has no key, a trigger at least one, and a key is

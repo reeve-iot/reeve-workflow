@@ -49,7 +49,7 @@ public sealed partial class MachineRunKernel
     private MachineHistoryOptions? historyOptions;
     private DateTimeOffset? retryNotBefore;
     private DateTimeOffset? unavailableSince;
-    private string? unavailableNode;
+    private MachineNodePath? unavailableNode;
     private int lookupFailures;
     private bool wakeFired;
     private bool cancelAcknowledged;

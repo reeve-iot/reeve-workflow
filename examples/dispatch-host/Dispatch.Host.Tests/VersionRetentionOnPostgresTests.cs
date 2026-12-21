@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -144,6 +146,27 @@ public sealed class VersionRetentionOnPostgresTests(ClusterBackends backends)
         desk.Hooks.Fired.Should().Be(1);
         (await NumbersAsync(desk, id)).Should().Equal(2, 3, 4);
         (await RunsAsync(desk, id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_old_superseded_version_pinned_by_an_unfinished_machine_run_survives_the_sweep_and_goes_once_the_run_has_finished()
+    {
+        await using var desk = await DeskAsync("retention_machine_pin");
+        var id = await ShipAsync(desk);
+        var pinned = await VersionIdAsync(desk, id, 2);
+        var store = desk.Services.GetRequiredService<IMachineRunStore>();
+        var run = Guid.NewGuid();
+        await store.AdmitAsync(new MachineRunAdmission(
+            run, id, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, DateTimeOffset.UtcNow, [new MachineRunPin(id, pinned)]));
+
+        await Retention(desk.Services).CleanupUnderLeaderAsync(default);
+
+        (await NumbersAsync(desk, id)).Should().Equal(2, 3, 4);
+
+        (await store.CancelPendingAsync(run, DateTimeOffset.UtcNow)).Should().BeOfType<MachineRunCancellation.Cancelled>();
+        await Retention(desk.Services).CleanupUnderLeaderAsync(default);
+
+        (await NumbersAsync(desk, id)).Should().Equal(3, 4);
     }
 
     [Fact]
