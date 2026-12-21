@@ -1,3 +1,4 @@
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
@@ -62,7 +63,7 @@ public sealed partial class MachineRunKernel
         }
         else if (cursor is null)
         {
-            var ending = new WorkflowHistoryEnding(WorkflowExecutionStatus.Failed, now, failure.Message, null);
+            var ending = new WorkflowHistoryEnding(WorkflowExecutionStatus.Failed, now, WorkflowNodeFailureRules.CutMessage(failure.Message), null);
             next = MachineHistoryCursor.Initial with { ExecutionId = executionId, Attempt = 1, Ended = true };
             history = new MachineRunHistory(new WorkflowHistoryBatch(executionId, null, null, ending, [], []), next.ToJson());
         }

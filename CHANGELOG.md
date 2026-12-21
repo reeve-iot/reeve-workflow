@@ -34,7 +34,7 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   cannot go on with is ended by name, and a start that ends while it starts is refused as `machine_run_ends_at_start`. See
   [the driver kernel](docs/architecture/machine-drivers.md#the-driver-kernel).
 - `MachineHistoryProjection.CloseWithFailure` (experimental, `RWMACHINE001`) closes the history of a run that a driver ends
-  by name: the row ends failed with the failure's message. It refuses a run whose history is closed already as
+  by name: the row ends failed with the failure's message, cut to 2000 characters. It refuses a run whose history is closed already as
   `machine_history_run_ended`.
 - `MachineStartAdmission.AdmitArgumentsAsync` (experimental, `RWMACHINE001`) asks the host's
   `IWorkflowStartArgumentValidator` for a machine root start as the 1.x admission does: after the parameters and the
