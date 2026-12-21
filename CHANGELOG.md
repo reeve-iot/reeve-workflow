@@ -7,6 +7,22 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
+members sees no difference.
+
+### Added
+
+- `ReeveWorkflow.Machine` has a debugger API on `Decide` and `Apply`: `MachineDebugger` (`Begin`, `SetBreakpoints`,
+  `Gate`, `Observe`, `Command`), `MachineDebugState`, `MachineDebugStatus`, `MachineDebugCommand`, `MachineDebugPause`,
+  `MachineDebugSnapshot`, `MachineDebugOptions` and the closed results `MachineDebugGate` and `MachineDebugCommandResult`. The driver asks `Gate` about every action; a node that is a breakpoint, or that follows a
+  `Step`, is held once per visit before it runs, not again for its own retries, and a node inside a called workflow is
+  never held, as in 1.x. A container is held once; the nodes of its body are held again when its region restarts. Only
+  the first attempt of a run is debugged. A held run keeps the run's and the regions' deadlines, and ends `Cancelled` on
+  a `Kill`, which is the run's own cancel and answers `CancelRun`, or when no command comes within `OrphanTimeout` (300 seconds; a value outside 30 to 3600 seconds is refused
+  where 1.x clamps it). A snapshot holds the outputs of the finished nodes, masked and cut as 1.x cuts a debug payload.
+  The state lives in the driver's memory and is not persisted. There is no step into, no step over and no command that
+  changes a value.
+
 ## [1.7.2] - 2026-12-21
 
 The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
