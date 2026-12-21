@@ -16,7 +16,7 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221145935_WorkflowMachineRunStore";
+    public override string LastMigrationId => "20261221183059_WorkflowMachineRunPins";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -874,6 +874,29 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunPinEntity", b =>
+            {
+                b.Property<Guid>("ExecutionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("execution_id");
+
+                b.Property<Guid>("WorkflowId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("workflow_id");
+
+                b.Property<Guid>("VersionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("version_id");
+
+                b.HasKey("ExecutionId", "WorkflowId", "VersionId");
+
+                b.HasIndex("VersionId");
+
+                b.HasIndex("WorkflowId");
+
+                b.ToTable("machine_run_pins", "automation");
+            });
+
         modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunWaitEntity", b =>
             {
                 b.Property<Guid>("ExecutionId")
@@ -1053,6 +1076,15 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("ReeveWorkflow.Core.Model.Workflow", null)
                     .WithMany()
                     .HasForeignKey("WorkflowId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunPinEntity", b =>
+            {
+                b.HasOne("ReeveWorkflow.EntityFrameworkCore.MachineRunEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ExecutionId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

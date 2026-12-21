@@ -33,7 +33,7 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
         var id = Guid.NewGuid();
 
         await world.Store.AdmitAsync(new MachineRunAdmission(
-            id, world.WorkflowId, image, """{"cursor":1}""", Owner, automation, WorkflowStartKind.Trigger, WorkflowTraceMode.Errors, true, Now));
+            id, world.WorkflowId, image, """{"cursor":1}""", Owner, automation, WorkflowStartKind.Trigger, WorkflowTraceMode.Errors, true, Now, Pinned(world.WorkflowId)));
 
         var found = (await world.Store.FindAsync(id))!;
         found.Image.Should().Equal(image);
@@ -46,7 +46,7 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
             GrantedAt = (DateTimeOffset?)null, FinishedAt = (DateTimeOffset?)null,
         });
         var again = async () => await world.Store.AdmitAsync(new MachineRunAdmission(
-            id, world.WorkflowId, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, false, Now));
+            id, world.WorkflowId, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, false, Now, Pinned(world.WorkflowId)));
         (await again.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.RunExists);
         (await world.Store.FindAsync(id))!.Image.Should().Equal(image);
         (await world.Store.FindAsync(Guid.NewGuid())).Should().BeNull();
@@ -438,7 +438,7 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
         var id = Guid.NewGuid();
 
         var admit = async () => await world.Store.AdmitAsync(new MachineRunAdmission(
-            id, Guid.NewGuid(), [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, false, Now));
+            id, Guid.NewGuid(), [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, false, Now, Pinned(Guid.NewGuid())));
 
         (await admit.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.WorkflowMissing);
         (await world.Store.FindAsync(id)).Should().BeNull();
@@ -469,7 +469,7 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
         var world = await WorldAsync("dispatch_store_metric", WorkflowMode.Parallel, concurrent: 3);
         var id = Guid.NewGuid();
         await world.Store.AdmitAsync(new MachineRunAdmission(
-            id, world.WorkflowId, new byte[5], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, false, Now));
+            id, world.WorkflowId, new byte[5], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, false, Now, Pinned(world.WorkflowId)));
         var granted = (await world.Store.DecideAsync(id, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Granted>().Subject;
 
         await world.Store.CommitAsync(new MachineRunCommit(id, granted.Row.Revision, new byte[7], Walking, null, Now));
@@ -478,6 +478,8 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
 
         world.Metrics.ImageSizes.Should().Equal(5, 7);
     }
+
+    private static IReadOnlyList<MachineRunPin> Pinned(Guid workflowId) => [new MachineRunPin(workflowId, Guid.NewGuid())];
 
     private static byte[] Image(int index) => Encoding.UTF8.GetBytes($$"""{"run":{{index}}}""");
 
@@ -506,7 +508,7 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
         {
             var id = Guid.NewGuid();
             await world.Store.AdmitAsync(new MachineRunAdmission(
-                id, world.WorkflowId, Image(index), "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Now));
+                id, world.WorkflowId, Image(index), "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Now, Pinned(world.WorkflowId)));
             ids.Add(id);
         }
 

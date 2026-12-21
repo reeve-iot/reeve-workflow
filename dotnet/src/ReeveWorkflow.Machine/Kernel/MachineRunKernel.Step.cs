@@ -198,7 +198,7 @@ public sealed partial class MachineRunKernel
     {
         var current = image!;
         var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), Now(), false);
-        var keepAlive = HeadDelivery() is not null || IsPaused();
+        var keepAlive = HeadDelivery() is not null || IsPaused() || unavailableSince is not null;
         await ArmCurrentAsync(MachineRunTargets.Of(current), at, null, stop).ConfigureAwait(false);
         return new MachineRunStep.Idle(promote, keepAlive);
     }

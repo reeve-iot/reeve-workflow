@@ -127,6 +127,18 @@ public class WorkflowDbContext : DbContext
             builder.HasOne<MachineRunEntity>().WithMany().HasForeignKey(entity => entity.ExecutionId).OnDelete(DeleteBehavior.Cascade);
             builder.HasIndex(entity => entity.Key);
         });
+
+        modelBuilder.Entity<MachineRunPinEntity>(builder =>
+        {
+            builder.ToTable("machine_run_pins", "automation");
+            builder.HasKey(entity => new { entity.ExecutionId, entity.WorkflowId, entity.VersionId });
+            builder.Property(entity => entity.ExecutionId).HasColumnName("execution_id");
+            builder.Property(entity => entity.WorkflowId).HasColumnName("workflow_id");
+            builder.Property(entity => entity.VersionId).HasColumnName("version_id");
+            builder.HasOne<MachineRunEntity>().WithMany().HasForeignKey(entity => entity.ExecutionId).OnDelete(DeleteBehavior.Cascade);
+            builder.HasIndex(entity => entity.VersionId);
+            builder.HasIndex(entity => entity.WorkflowId);
+        });
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

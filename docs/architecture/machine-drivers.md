@@ -144,7 +144,7 @@ and committed as `Finished(Failed)`. An image that does not read is written back
 | `run_image_program_mismatch` | The program the run is linked from again is not the one that wrote the image: a version, an owner, a block shape or the lowering changed. |
 | `machine-link-callee-unavailable`, the codes of `MachineLoweringException` | The program cannot be linked or lowered again. |
 | `machine_history_cursor_malformed` and the other `machine_history_*` codes | The stored cursor does not read, or the projection refuses an event. A cursor that does not read ends the run with a history batch that holds the ending only, and a cursor that says the history ended is left alone. |
-| `machine_wake_lookup_failed` | The wake of a delivery could not look up what it needs in four attempts (the first and three retries). The count lives in the activation: a hand-back or a collection of the run restarts it, as it restarts the give-up for an unavailable block. |
+| `machine_wake_lookup_failed` | The wake of a delivery could not look up what it needs in four attempts (the first and three retries). The count lives in the activation: a hand-back or a host restart restarts it, and so does a collection of an idle run, which `KeepAlive` prevents while deliveries are queued. |
 | `machine_wait_block_changed` and every other `MachineStepException` of `DeliverAsync` or `ResumeAsync` except `machine_wake_lookup_failed` | The wait cannot be woken by this program; the same call would fail again, so the run ends by name. The leaf host must use the kernel's runner and clock, or a due wake is refused as `machine_wait_not_due`. A block that vanishes between the eligibility check and the creation of its scope ends the run with `machine_wait_block_changed` instead of waiting out `BlockUnavailableGiveUp`; that is accepted, because it is rare. |
 | `machine_block_not_registered` | A block stayed `BlockUnavailable` for `BlockUnavailableGiveUp`, or the core refused it as not registered. |
 
@@ -154,8 +154,10 @@ applies nothing from it: the run stays parked and the delivery stays queued, and
 never ends cancelled from the wake itself. A `MachineRunStoreException` or a history writer exception from a commit is not
 repaired: it leaves the step, the host logs it, and the armed wake or the backstop brings the run back. A `PromoteWorkflow` that such an exception loses, because the commit that gave the place back had succeeded, is recovered by the workflow backstop, which stays armed while a row is running or waiting.
 
-**Limits.** The give-up for an unavailable block counts from the first refusal of an activation, so a host that restarts
-restarts the count. A kernel does not observe the events of the start, which the history opening rebuilds. The debug state is
+**Limits.** The give-up for an unavailable block counts from the first refusal of an activation. While a block is
+unavailable every `Idle` carries `KeepAlive`, so the host never collects the activation as idle and the count survives; only
+a host restart, a `Migrate` or a `Stopped` ends the activation and restarts it. The wake-lookup retry count is per activation
+too: while deliveries are queued `KeepAlive` is true already, so it restarts only with a hand-back or a host restart. A kernel does not observe the events of the start, which the history opening rebuilds. The debug state is
 kept in the kernel's memory and is lost with it. `MachineKernelRules.WakeNotAnswered` (`machine_kernel_wake_not_answered`)
 refuses a leaf host that answers nothing for a due wake.
 
@@ -174,4 +176,9 @@ run that holds no place in the store (`Cancelled`) and leaves one that holds a p
 or `Missing`. The history of a run opens when it is granted: the kernel rebuilds `RunStarted` from the image, so the row that
 opens is the one the start's events describe. `MachineRunAdmissions.AdmitAsync` stores a start as an admitted row and refuses,
 with `machine_run_ends_at_start`, a start whose events are not exactly that one `RunStarted` (a workflow that ends or fails
-while it starts): its outputs cannot be rebuilt without the program, so the front door answers such a start itself.
+while it starts): its outputs cannot be rebuilt without the program, so the front door answers such a start itself, and it must make the refusal visible: a manual or API start returns the
+error to its caller, and a trigger start writes an admission audit entry carrying the code. `MachineRunAdmissions.AdmitAsync`
+also passes the versions the image pins (`RunImage.PinnedVersions`) as `MachineRunAdmission.PinnedVersions`, which the store
+keeps as pins while the run is unfinished. The plugin-uninstall check and the retention of workflow versions ask
+`IMachineRunStore.FindPinnedAsync` for the unfinished runs that pin the versions, or any version of the workflows, they are
+about to remove, which is a question to the database and never a reading of images.

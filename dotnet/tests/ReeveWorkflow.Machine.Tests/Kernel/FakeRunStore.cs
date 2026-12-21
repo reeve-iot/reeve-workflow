@@ -35,6 +35,8 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
         public string Cursor { get; set; } = cursor;
 
         public IReadOnlyList<string> Keys { get; set; } = [];
+
+        public IReadOnlyList<MachineRunPin> Pins { get; set; } = [];
     }
 
     public MachineRunRow Row(Guid executionId) => runs[executionId].Row;
@@ -54,7 +56,7 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
         var row = new MachineRunRow(
             admission.ExecutionId, admission.WorkflowId, MachineRunState.Admitted, null, null, 0, 0, ++order, admission.OwnerUserId, admission.AutomationId,
             admission.StartKind, admission.TraceMode, admission.RecordLogEntries, admission.AdmittedAt, null, null);
-        runs.Add(admission.ExecutionId, new Stored(row, admission.Image, admission.HistoryCursorJson));
+        runs.Add(admission.ExecutionId, new Stored(row, admission.Image, admission.HistoryCursorJson) { Pins = admission.PinnedVersions });
         journal?.Add("admit");
         return Task.CompletedTask;
     }
@@ -172,6 +174,17 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
     public Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<MachineRunRow>>(
             [.. runs.Values.Select(stored => stored.Row).Where(row => row.State != MachineRunState.Finished && (workflowId is null || row.WorkflowId == workflowId)).OrderBy(row => row.AdmissionOrder)]);
+
+    public IReadOnlyList<MachineRunPin> PinsOf(Guid executionId) => runs[executionId].Pins;
+
+    public Task<IReadOnlyList<MachineRunPinned>> FindPinnedAsync(
+        IReadOnlyCollection<Guid>? versionIds, IReadOnlyCollection<Guid>? workflowIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<MachineRunPinned>>(
+            [.. runs.Values
+                .Where(stored => stored.Row.State != MachineRunState.Finished)
+                .SelectMany(stored => stored.Pins
+                    .Where(pin => versionIds?.Contains(pin.VersionId) == true || workflowIds?.Contains(pin.WorkflowId) == true)
+                    .Select(pin => new MachineRunPinned(stored.Row.ExecutionId, pin.WorkflowId, pin.VersionId)))]);
 
     public Task<IReadOnlyList<MachineRunWaiter>> FindWaitersAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<MachineRunWaiter>>(

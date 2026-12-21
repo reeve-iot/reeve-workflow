@@ -211,7 +211,7 @@ public sealed class KernelFailureTests
         for (var tick = 0; tick < 3; tick++)
         {
             last = (await kernel.SettleAsync()).Last;
-            last.Should().BeOfType<MachineRunStep.Idle>();
+            last.Should().BeOfType<MachineRunStep.Idle>().Which.KeepAlive.Should().BeTrue();
             rig.Scheduler.Wake!.At.Should().Be(rig.World.Clock.GetUtcNow() + TimeSpan.FromMinutes(1));
             rig.Leaves!.Runs.Should().Be(0);
             AdvanceToTheWake(rig, kernel);
@@ -229,13 +229,18 @@ public sealed class KernelFailureTests
         await kernel.ActivateAsync(CancellationToken.None);
         MachineRunStep last = new MachineRunStep.Idle();
 
+        var idles = 0;
         for (var tick = 0; tick < 100 && last is MachineRunStep.Idle; tick++)
         {
             last = (await kernel.SettleAsync()).Last;
-            if (last is MachineRunStep.Idle)
-                AdvanceToTheWake(rig, kernel);
+            if (last is not MachineRunStep.Idle idle)
+                continue;
+            idle.KeepAlive.Should().BeTrue("the give-up counts in the kernel, and a collection would restart it");
+            idles++;
+            AdvanceToTheWake(rig, kernel);
         }
 
+        idles.Should().BeGreaterThan(1);
         last.Should().BeOfType<MachineRunStep.Ended>();
         rig.World.Clock.GetUtcNow().Should().Be(T.AddSeconds(3600));
         rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRules.BlockNotRegistered);

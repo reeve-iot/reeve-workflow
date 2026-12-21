@@ -68,6 +68,15 @@ internal sealed class MachineRunWaitEntity
     public string Key { get; set; } = "";
 }
 
+internal sealed class MachineRunPinEntity
+{
+    public Guid ExecutionId { get; set; }
+
+    public Guid WorkflowId { get; set; }
+
+    public Guid VersionId { get; set; }
+}
+
 internal static class MachineRunColumns
 {
     public const string IdentityAlways = "ReeveWorkflow:IdentityAlways";

@@ -86,7 +86,7 @@ public abstract record MachineRunStep
     [Experimental("RWMACHINE001")]
     public sealed record Continue(bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
 
-    /// <summary>Nothing to do until a signal; the schedule is armed. <paramref name="KeepAlive"/> is true while deliveries are queued that the run has not applied yet (a retry holds them) and while a debug run is paused (its debug state lives in the kernel): the host keeps the activation alive instead of collecting it as idle.</summary>
+    /// <summary>Nothing to do until a signal; the schedule is armed. <paramref name="KeepAlive"/> is true while deliveries are queued that the run has not applied yet (a retry holds them), while a debug run is paused (its debug state lives in the kernel) and while a block of the run is unavailable (the give-up counts in the kernel, and a collection would restart it): the host keeps the activation alive instead of collecting it as idle.</summary>
     [Experimental("RWMACHINE001")]
     public sealed record Idle(bool PromoteWorkflow = false, bool KeepAlive = false, MachineDebugPause? Announce = null) : MachineRunStep;
 

@@ -82,11 +82,25 @@ public enum MachineRunRefusal
 /// <param name="TraceMode">The trace mode of its history.</param>
 /// <param name="RecordLogEntries">Whether its log entries are recorded.</param>
 /// <param name="AdmittedAt">When it was admitted.</param>
+/// <param name="PinnedVersions">The workflow versions the image pins, which the store keeps as rows of their own while the run is unfinished; at least one, none repeated.</param>
 [Experimental("RWMACHINE001")]
 public sealed record MachineRunAdmission(
     Guid ExecutionId, Guid WorkflowId, byte[] Image, string HistoryCursorJson,
     Guid OwnerUserId, Guid? AutomationId, WorkflowStartKind StartKind, WorkflowTraceMode TraceMode, bool RecordLogEntries,
-    DateTimeOffset AdmittedAt);
+    DateTimeOffset AdmittedAt, IReadOnlyList<MachineRunPin> PinnedVersions);
+
+/// <summary>One workflow version a run's image pins.</summary>
+/// <param name="WorkflowId">The workflow.</param>
+/// <param name="VersionId">The version of it the run was started with.</param>
+[Experimental("RWMACHINE001")]
+public sealed record MachineRunPin(Guid WorkflowId, Guid VersionId);
+
+/// <summary>An unfinished run that pins a workflow version, as <see cref="IMachineRunStore.FindPinnedAsync"/> finds it.</summary>
+/// <param name="ExecutionId">The run.</param>
+/// <param name="WorkflowId">The pinned workflow.</param>
+/// <param name="VersionId">The pinned version of it.</param>
+[Experimental("RWMACHINE001")]
+public sealed record MachineRunPinned(Guid ExecutionId, Guid WorkflowId, Guid VersionId);
 
 /// <summary>A run's row without its image and history cursor, cheap to list.</summary>
 /// <param name="ExecutionId">The run's id.</param>

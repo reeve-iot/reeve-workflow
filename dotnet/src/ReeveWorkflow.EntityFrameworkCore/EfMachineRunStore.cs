@@ -9,7 +9,7 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.EntityFrameworkCore;
 
-/// <summary>The machine run store over the workflow context's <c>machine_runs</c>, <c>machine_run_budgets</c> and <c>machine_run_waits</c> tables, which need PostgreSQL.</summary>
+/// <summary>The machine run store over the workflow context's <c>machine_runs</c>, <c>machine_run_budgets</c>, <c>machine_run_waits</c> and <c>machine_run_pins</c> tables, which need PostgreSQL.</summary>
 /// <remarks>Every operation is one transaction on a context of its own. A workflow's budget row is locked before any of its run rows, so the database serialises the places of a workflow
 /// across processes and no two transactions wait for each other. A scope is opened per call, as the run-state store does.</remarks>
 /// <param name="scopeFactory">Where each call's workflow context comes from.</param>
@@ -27,10 +27,20 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
     public async Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(admission);
+        if (admission.PinnedVersions is not { Count: > 0 } pins || pins.Distinct().Count() != pins.Count)
+            throw new MachineRunStoreException(MachineRunStoreRules.PinsInvalid,
+                $"Run {admission.ExecutionId} is admitted with no pinned version or with the same workflow version twice. "
+                + "Pass the versions the run image pins, each once: MachineRunAdmissions.AdmitAsync fills them from the image.");
         using (var scope = scopeFactory.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
             db.Set<MachineRunEntity>().Add(Admitted(admission));
+            db.Set<MachineRunPinEntity>().AddRange(admission.PinnedVersions.Select(pin => new MachineRunPinEntity
+            {
+                ExecutionId = admission.ExecutionId,
+                WorkflowId = pin.WorkflowId,
+                VersionId = pin.VersionId,
+            }));
             try
             {
                 await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -69,6 +79,24 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<MachineRunPinned>> FindPinnedAsync(
+        IReadOnlyCollection<Guid>? versionIds, IReadOnlyCollection<Guid>? workflowIds, CancellationToken cancellationToken = default)
+    {
+        var versions = versionIds?.ToArray() ?? [];
+        var workflows = workflowIds?.ToArray() ?? [];
+        if (versions.Length == 0 && workflows.Length == 0)
+            return [];
+        using var scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+        return await db.Set<MachineRunPinEntity>().AsNoTracking()
+            .Where(pin => versions.Contains(pin.VersionId) || workflows.Contains(pin.WorkflowId))
+            .Join(db.Set<MachineRunEntity>(), pin => pin.ExecutionId, run => run.ExecutionId, (pin, run) => new { pin, run })
+            .OrderBy(pair => pair.run.AdmissionOrder).ThenBy(pair => pair.pin.WorkflowId).ThenBy(pair => pair.pin.VersionId)
+            .Select(pair => new MachineRunPinned(pair.pin.ExecutionId, pair.pin.WorkflowId, pair.pin.VersionId))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<MachineRunWaiter>> FindWaitersAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(keys);
@@ -94,6 +122,7 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
             if (run.State is not (MachineRunState.Admitted or MachineRunState.Queued or MachineRunState.RestartPending))
                 return new MachineRunCancellation.NotPending(run.ToRow());
             Finish(run, MachineRunOutcome.Cancelled, now);
+            await DeletePinsAsync(db, run.ExecutionId, cancellationToken).ConfigureAwait(false);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return (MachineRunCancellation)new MachineRunCancellation.Cancelled(run.ToRow());
         }, cancellationToken).ConfigureAwait(false);
@@ -138,6 +167,9 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
         AdmittedAt = admission.AdmittedAt.ToUniversalTime(),
         UpdatedAt = admission.AdmittedAt.ToUniversalTime(),
     };
+
+    private static async Task DeletePinsAsync(WorkflowDbContext db, Guid executionId, CancellationToken cancellationToken) =>
+        await db.Set<MachineRunPinEntity>().Where(pin => pin.ExecutionId == executionId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
     private static void Finish(MachineRunEntity run, MachineRunOutcome outcome, DateTimeOffset now)
     {
