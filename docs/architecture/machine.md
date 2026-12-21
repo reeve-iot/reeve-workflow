@@ -56,6 +56,75 @@ goes to the nearest enclosing handler or region. A handler is dropped when a reg
 reaches a Try is caught by that TryCatch's Catch, and its Finally runs. A run deadline or a cancel inside Try ends the
 run without Catch or Finally.
 
+## The history
+
+The events a transition emits are the vocabulary of the 1.x history tables, and the library turns them into rows without a
+driver reading them. `MachineHistoryProjection.Project` takes the events of one commit, the `MachineHistoryCursor` the
+previous commit returned (`MachineHistoryCursor.Initial` for the first) and a `MachineHistoryOptions`, and answers a
+`WorkflowHistoryBatch` and the next cursor. It does no I/O. `WorkflowHistoryWriter.StageAsync` in
+`ReeveWorkflow.EntityFrameworkCore` adds the batch to the caller's `WorkflowDbContext`. The batch type lives in
+`ReeveWorkflow.Core`, so the persistence package does not reference the experimental one. The writer saves and commits
+nothing: the caller opens the transaction, stages the history beside the run's image, saves and commits, so a run's
+history and its state land together or not at all. A context with no open transaction is refused with
+`history_writer_transaction_required` before anything is touched, and a batch whose rows belong to another run than the batch names with `history_writer_batch_inconsistent` before anything is staged.
+
+- **One row per run.** `workflow_execution_logs.id` is the execution id. The first `RunStarted` opens it as running at
+  the instant the run was admitted, with the owner, the start chain (a JSON array of workflow ids) and the start kind,
+  which the options carry because the events do not; a later `RunStarted` moves its `attempt_number`. Its steps and entries carry an `AttemptNumber` column, named as the other columns of those two tables are. `RunFinished` with
+  `WillRetry` false ends it the way 1.x ends a run: status, completion time, the message as the error message and, for a
+  succeeded run, the outputs cut as 1.x cuts them. There is never a failure reason, which 1.x sets only for a start it
+  refused. `WillRetry` true leaves the row running and the cursor remembers the ending. A cancel before the next attempt
+  of a run that never parked emits no event; the driver calls `MachineHistoryProjection.CloseAfterCancel`, which ends the
+  row as the last attempt ended, with the instant that attempt ended as the completion time. A run that has parked is
+  refused (`machine_history_run_parked`): the core ends such a run with events of its own.
+- **Steps.** One step per `NodeFinished` that the options admit, with the attempt number, and a sort order that counts
+  across every attempt of the run. A node is named by its own id, whether it sits
+  in the root run, in a container or in a callee, as 1.x names a node inside a container. The callee's steps and entries
+  sit under the root run's row, and its log entries tell callees apart by `call_stack_json`. `NodeWaiting` of a wait that
+  parks writes no step: the node writes one when it wakes, with the instants it started and ended at. A durable sleep
+  writes its step at its wake too. `NodeStarted` and `CallEntered`
+  write nothing.
+- **Recording rules** are those of the 1.x executor. With trace mode `None` only a step that carries an error is written,
+  and only `Full` writes a step's inputs and outputs. The inputs were masked and cut once when the event was built and are
+  written as they are; the outputs are cut per value at `MaxPayloadValueBytes`. Log entries are written only when
+  `RecordLogEntries` is true, and none once the run has parked, because 1.x records no entry of a resumed segment. The entries
+  of one transition share the instant of the transition, and the read API orders entries by that timestamp alone, so their
+  order within a transition is not guaranteed on read.
+  `MaxRecordedSteps` bounds the steps and the entries of one segment, and a step or entry carrying an error is admitted up
+  to twice the bound. A segment begins with every attempt and when a wait that parks the run ends, whether it ended in a wake or a failed
+  wake, as 1.x counts afresh at a start and at a resume. A durable sleep is not a park: a 1.x run that records log entries
+  sleeps in process, so the sleep neither begins a segment nor stops the entries. 1.x parks a sleep only in a root run
+  that does not record log entries, has no execution timeout and one attempt, is in mode Single or Restart, and sleeps at
+  least `ParkSleepWhenAtLeast`. There it counts afresh at the resume and the history does not, so the two differ only for
+  a run of more than `MaxRecordedSteps` steps. A callee's steps count in the root run's segment.
+- **The cursor** holds the next sort order, the counts of the current segment, the current attempt, whether a node waits, whether
+  the wait parks the run and whether the run has ever parked, the ending of an attempt that a retry follows, and whether the row is ended. It
+  round-trips through `ToJson` and `FromJson` with source-generated serialization; `FromJson` refuses text that does not
+  read, names an unknown member or describes no run's cursor with `machine_history_cursor_malformed`.
+
+| Code | Refused |
+|---|---|
+| `machine_history_attempt_mismatch` | An event of another attempt than the current one, or before the first `RunStarted`. |
+| `machine_history_attempt_out_of_order` | A `RunStarted` that is not the first attempt of a new run or the attempt after one that ended for a retry. |
+| `machine_history_run_mismatch` | A later attempt of another execution than the one the cursor follows. |
+| `machine_history_run_ended` | An event, an attempt or a close after the run's row was ended. |
+| `machine_history_retry_pending` | An event other than `RunStarted` while the run waits for its next attempt. |
+| `machine_history_wake_without_wait` | A `NodeWoke` for a run that does not wait. |
+| `machine_history_no_ending_to_close` | `CloseAfterCancel` for a run whose last attempt did not end for a retry. |
+| `machine_history_run_parked` | `CloseAfterCancel` for a run that has parked. |
+| `machine_history_event_unknown` | An event of a type the history does not know. |
+| `machine_history_cursor_malformed` | A stored cursor that does not read. |
+| `history_writer_batch_inconsistent` | The row a batch opens, or one of its steps or entries, belongs to another run than the batch names. |
+| `history_writer_transaction_required` | The context has no open transaction. |
+| `history_writer_run_missing` | A batch writes to the row of a run that has none, including a batch that only adds steps or entries. |
+| `history_writer_run_not_running` | A batch writes to a row that something else already ended. |
+
+The projection refuses by throwing `MachineHistoryException` and the writer `WorkflowHistoryWriteException`; each holds
+the code. Every `machine_history_*` refusal and `history_writer_batch_inconsistent` is a defect of the driver, which hands
+over events out of order, a cursor it did not get from the projection, or a batch it changed. `history_writer_run_missing`
+means the batch that opens the run was never saved, and `history_writer_run_not_running` means something else, such as a
+retention sweep or an operator, already ended the run. None is repaired: end the run by name.
+
 ## Linking and its refusals
 
 `MachineLinker` builds a program. `LinkStartAsync` links a run that starts and returns the `MachineLinkedStart` that

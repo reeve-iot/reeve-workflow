@@ -57,6 +57,22 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   definition, before `MachineLinker.LinkStartAsync`, which refuses the same calls with the same message. `Refuse` names
   the first refusing site in definition order, which can differ from the node `LinkStartAsync` names when several calls
   refuse.
+- `MachineHistoryProjection` (experimental, `RWMACHINE001`, like every history item below), `MachineHistoryResult`, `MachineHistoryCursor`, `MachineHistoryEnding`,
+  `MachineHistoryOptions`, `MachineHistoryRules` and `MachineHistoryException` in `ReeveWorkflow.Machine`: the events of
+  a commit become the rows of the 1.x history tables, one run row for every attempt, with the recording rules of the
+  1.x executor. See [the history](docs/architecture/machine.md#the-history).
+- `WorkflowHistoryWriter`, `WorkflowHistoryWriteRules` and `WorkflowHistoryWriteException` in
+  `ReeveWorkflow.EntityFrameworkCore`: the writer stages a `WorkflowHistoryBatch` on the caller's context inside the
+  caller's transaction, and refuses a batch whose rows belong to another run than the batch names
+  (`history_writer_batch_inconsistent`), a context with no transaction (`history_writer_transaction_required`), a batch for a run that
+  has no row (`history_writer_run_missing`) and a batch for a row that is no longer running
+  (`history_writer_run_not_running`).
+- `WorkflowHistoryBatch` and `WorkflowHistoryEnding` in `ReeveWorkflow.Core`, and these additive members of the history
+  entities, each marked on the member: `WorkflowExecutionLog.OwnerUserId`, `StartChainJson`, `StartKind`,
+  `MoveToAttempt` and an 11-argument constructor that takes the owner, the start chain and the start kind;
+  `WorkflowExecutionStep.AttemptNumber` and a 15-argument constructor that takes it;
+  `WorkflowExecutionLogEntry.AttemptNumber` and an 11-argument constructor that takes it. Every existing constructor and
+  signature is kept.
 
 ### Changed
 
@@ -77,6 +93,16 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   or a Try can catch that.
 - Let parked machine runs finish, or accept that they are refused with `run_image_program_mismatch`, before moving
   to this release. See [Upgrading](docs/operations/upgrading.md#declaring-a-wait-bound).
+- Apply the migration `WorkflowMachineRunHistory` before a replica on this version serves. It adds three nullable
+  columns (`owner_user_id`, `start_chain`, `start_kind`) to `automation.workflow_execution_logs`, and an `AttemptNumber`
+  column, not null and defaulting to 1, to `automation.execution_node_log` and
+  `automation.workflow_execution_log_entries`. An older replica keeps writing against the migrated schema, and the new
+  columns read as null and 1 for every row it wrote. The read API is unchanged.
+- A host on a provider other than PostgreSQL scaffolds a migration for these columns from its own provider; see
+  [Schema ownership](docs/operations/upgrading.md#schema-ownership).
+- A deployment that turned TimescaleDB compression on for `automation.execution_node_log` may have the new column
+  refused on the compressed hypertable; see the [TimescaleDB notes](docs/operations/upgrading.md#timescaledb) before
+  applying the migration.
 
 ## [1.7.2] - 2026-12-21
 
