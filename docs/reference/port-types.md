@@ -621,7 +621,7 @@ Codes a port type can produce, and where each appears.
 | `port-type-registration-invalid` | A registration record breaks a rule of its own (names, reserved words, references, literal form, `JsonTypeInfo`, `JsonSerializable` claim). |
 | `port-type-name-clash` | A registered name, alias or constructor is already held. |
 | `capability-claim-invalid` | A claim the type does not bear out, or one only the library makes. |
-| `block-port-declaration-invalid` | A block's declaration breaks a rule above, or its `WaitBoundFrom` names no input of the block or an input that is not an `Int` or a `Number`; the library's own blocks included. |
+| `block-port-declaration-invalid` | A block's declaration breaks a rule above, or its `WaitBoundFrom` names no input of the block an input that is not an `Int` or a `Number`, or a name no configuration value can feed (`timeoutSeconds`, `retryCount`, `retryEnabled`, `retryBackoffSeconds` or a `__` name); the library's own blocks included. |
 | `literal-port-value-invalid` | A literal does not fit the port. |
 | `expression-result-type-mismatch` | An `expr:` result does not feed the port. |
 | `expression-type-mismatch` | An expression joins types that have no join. |

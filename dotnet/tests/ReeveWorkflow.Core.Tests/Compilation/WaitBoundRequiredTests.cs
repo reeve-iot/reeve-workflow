@@ -12,6 +12,7 @@ public class WaitBoundRequiredTests
         Shape(WorkflowGraphHelpers.WorkflowInputBlockTypeId),
         Shape("waits", inputs: [("Timeout", PortValueType.Int, false)], waitBoundFrom: "Timeout"),
         Shape("waits.required", inputs: [("Timeout", PortValueType.Int, true)], waitBoundFrom: "Timeout"),
+        Shape("waits.nullable", inputs: [("Timeout", PortValueType.Of("Int?"), false)], waitBoundFrom: "Timeout"),
         Shape("sleeps", inputs: [("Timeout", PortValueType.Int, false)]),
         Shape("source", outputs: [("Seconds", PortValueType.Int)]),
         Shape("box", subCanvasNames: ["Body"]));
@@ -24,6 +25,11 @@ public class WaitBoundRequiredTests
     private static IReadOnlyList<CompilationDiagnostic> CompileMapped(object literal) =>
         WorkflowCompiler.Compile(
             Graph([StartNode(), Node("w", "waits")], [LiteralEdge("e0", "start", "w", "Timeout", literal)]),
+            Blocks(), CanvasSignature.Empty).Diagnostics;
+
+    private static IReadOnlyList<CompilationDiagnostic> CompileMapped(string block, object? literal) =>
+        WorkflowCompiler.Compile(
+            Graph([StartNode(), Node("w", block)], [LiteralEdge("e0", "start", "w", "Timeout", literal)]),
             Blocks(), CanvasSignature.Empty).Diagnostics;
 
     private static IReadOnlyList<CompilationDiagnostic> Compile(string block, object? config) => Compile(Node("w", block, config));
@@ -136,5 +142,20 @@ public class WaitBoundRequiredTests
     public void A_block_that_declares_no_bound_is_not_checked()
     {
         Compile("sleeps", null).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_null_literal_mapped_into_a_nullable_bound_is_refused_by_the_reader_before_any_bound_is_read()
+    {
+        CompileMapped("waits.nullable", null).Select(d => d.RuleId).Should().Equal(CompilationRules.DefinitionUnreadable);
+    }
+
+    [Fact]
+    public void A_wire_that_names_an_output_its_source_lacks_is_the_wire_rules_to_report_and_adds_no_bound_finding()
+    {
+        var diagnostics = Compile(Node("w", "waits"), Edge("e2", "src", "w", ("Nope", "Timeout")));
+
+        diagnostics.Should().NotContain(d => d.RuleId == CompilationRules.WaitBoundRequired);
+        diagnostics.Should().Contain(d => d.RuleId == CompilationRules.WirePortUnknown);
     }
 }

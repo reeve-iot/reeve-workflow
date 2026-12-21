@@ -74,9 +74,10 @@ to write.
 through with its diagnostics. A publish or rollback makes a version current only if it compiles. A run's start
 compiles the version and every version its pin manifest names, and is refused if one does not compile. The verdict
 (valid or not, with diagnostics) is stored. The compiled program is not stored; it is rebuilt when needed. The
-compiler never refuses a definition the run would execute as drawn, and it refuses what a run would silently
+compiler never refuses a definition the run would execute as drawn, except a wait without a bound on a block a host
+declares one for (`wait-bound-required`), and it refuses what a run would silently
 ignore, such as a wire to a missing node. A block that waits for a trigger, a condition or a property declares its
-bound input in `WaitBoundFrom`; a node of it whose timeout is fed by nothing, or configured as zero or less, compiles
+bound input in `WaitBoundFrom`; a node of it whose timeout is fed by nothing, or by a configured or mapped literal of zero or less, compiles
 with `wait-bound-required`, so a save keeps the draft with the finding and a publish, a rollback and a start refuse
 it. A bound has no upper limit. A bound fed by a wire or an expression is not checked at compile time; a run-time
 value of zero or less is the host block's to refuse.

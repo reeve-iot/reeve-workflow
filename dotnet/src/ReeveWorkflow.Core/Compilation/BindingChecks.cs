@@ -235,23 +235,24 @@ internal sealed class BindingChecks(CompilationContext context, BindingTerms ter
         if (binding.Shape.WaitBoundFrom is not { } name)
             return;
         var label = terms.Named(binding.Frame, binding.Node.Id);
-        var fed = WorkflowCompiler.WiredInputNames(binding.Frame.Canvas, binding.Node.Id, binding.NodesById).Contains(name) || binding.ConfigSites.Feeds(name);
-        var message = fed
-            ? NonPositiveBound(binding, name) is { } written
+        var feeds = EffectivePorts.MappingsInto(binding.Frame.Canvas, binding.Node.Id)
+            .Where(entry => entry.Mapping.TargetInput == name && (entry.Mapping.IsLiteral || binding.NodesById.ContainsKey(entry.SourceNodeId)))
+            .ToList();
+        var message = feeds.Count == 0 && !binding.ConfigSites.Feeds(name)
+            ? $"Input '{name}' of node {label} is its wait bound and is fed by neither a connection nor a configuration value; set a timeout on the node, a number greater than zero."
+            : UnusableBound(binding, name, feeds.Select(entry => entry.Mapping).ToList()) is { } written
                 ? $"Input '{name}' of node {label} is its wait bound and is set to {written}; a bound is greater than zero, so set a timeout above zero on the node."
-                : null
-            : $"Input '{name}' of node {label} is its wait bound and is fed by neither a connection nor a configuration value; set a timeout on the node, a number greater than zero.";
+                : null;
         if (message is not null)
             context.Diagnostics.Add(binding.Diagnostic(CompilationRules.WaitBoundRequired, message, name));
     }
 
-    private string? NonPositiveBound(NodeBinding binding, string name)
+    private string? UnusableBound(NodeBinding binding, string name, List<WorkflowMappingDefinition> mappings)
     {
-        var sites = binding.SitesOf(name).ToList();
-        if (sites.Any(site => site.Kind is SiteKind.Wire or SiteKind.Projection or SiteKind.Expression)
+        if (mappings.Any(mapping => !mapping.IsLiteral)
             || binding.Inputs.FirstOrDefault(p => p.Name == name) is not { State: PortState.Typed } port)
             return null;
-        var value = sites.FirstOrDefault(site => site.Kind == SiteKind.Literal)?.Value ?? binding.ConfigValue(name);
+        var value = mappings.Count > 0 ? mappings[0].LiteralValue : binding.ConfigValue(name);
         return value is not null && terms.Vocabulary.IsLiteralOf(value, port.Type) && NumberOf(value) is { } number && number <= 0
             ? (value is JsonElement element ? element.GetRawText() : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture))
             : null;

@@ -68,6 +68,7 @@ public sealed class MachineCalleeRunPoliciesTests
         var linked = await Record.ExceptionAsync(() => root.StartedAsync());
 
         var refused = linked.Should().BeOfType<MachineLinkException>().Which;
+        Assert.NotNull(refused.Node);
         found.Should().ContainSingle().Which.Site.Should().Be(refused.Node);
         found[0].Site.ToString().Should().Be("f/k@Body");
         found[0].Message.Should().Be(refused.Message.Replace($"Workflow {A} (version {VersionOf(A)})", $"Workflow {A}"));
@@ -89,7 +90,9 @@ public sealed class MachineCalleeRunPoliciesTests
         var found = MachineCalleeRunPolicies.Find(root.WorkflowId, root.Definition!, Policies((A, policy)));
         var linked = await Record.ExceptionAsync(() => root.StartedAsync());
 
-        found.Should().ContainSingle().Which.Site.Should().Be(linked.Should().BeOfType<MachineLinkException>().Which.Node);
+        var refused = linked.Should().BeOfType<MachineLinkException>().Which;
+        Assert.NotNull(refused.Node);
+        found.Should().ContainSingle().Which.Site.Should().Be(refused.Node);
         found[0].Site.ToString().Should().Be("f/g@Body/k@Body");
     }
 

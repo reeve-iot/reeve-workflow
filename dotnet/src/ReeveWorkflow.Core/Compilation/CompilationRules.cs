@@ -37,7 +37,7 @@ public static class CompilationRules
     public const string RequiredInputUnfed = "required-input-unfed";
 
     /// <summary>A node of a block that waits has no bound: the input its block names in <c>WaitBoundFrom</c>, the timeout,
-    /// is fed by no wire, mapping or configuration value, or is configured as zero or less. There is no upper limit.
+    /// is fed by no wire, mapping or configuration value, or only by a configured or mapped literal of zero or less. There is no upper limit.
     /// Names the node and the input; a bound that is also a required input is reported only here, not as
     /// <see cref="RequiredInputUnfed"/>.</summary>
     public const string WaitBoundRequired = "wait-bound-required";

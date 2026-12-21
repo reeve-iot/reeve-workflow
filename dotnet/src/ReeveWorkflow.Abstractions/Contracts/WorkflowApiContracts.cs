@@ -349,7 +349,7 @@ public sealed record WorkflowBlockTypeResponse(
     public string? RunsWorkflowFrom { get; init; }
 
     /// <summary>The input holding the bound of a block that waits, its timeout; null for a block that does not wait or is
-    /// bounded by itself. A node of the block whose bound is unfed, or configured as zero or less, is refused with
+    /// bounded by itself. A node of the block whose bound is unfed, or fed by a configured or mapped literal of zero or less, is refused with
     /// <c>wait-bound-required</c>; an editor shows the same finding.</summary>
     public string? WaitBoundFrom { get; init; }
 

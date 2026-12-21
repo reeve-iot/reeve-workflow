@@ -153,7 +153,8 @@ function nonPositiveBound(node: WorkflowNode, blockType: BlockTypeDescriptor, na
   if (literals.length < reads.length) return false
   const value = literals[0] ? literals[0].value : own(node.configuration, name)
   const type = (blockType.inputs ?? []).find((p) => p.name === name)?.type
-  return typeof value === 'number' && value <= 0 && type !== undefined && check.portTypes.isLiteralOf(value, type as PortTypeName)
+  if (type === undefined) return false
+  return typeof value === 'number' && value <= 0 && check.portTypes.isLiteralOf(value, type as PortTypeName)
 }
 
 function waitBoundFindings(node: WorkflowNode, blockType: BlockTypeDescriptor, label: string, check: NodeCheck): ValidationFinding[] {

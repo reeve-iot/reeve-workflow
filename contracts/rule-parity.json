@@ -98,7 +98,7 @@
       "class": "editor",
       "depth": "every",
       "agreement": "contracts/rule-agreement.json",
-      "why": "Reads the block's declared wait-bound input, and what feeds it: a connection, a mapping or a configuration value, and a configured number above zero."
+      "why": "Reads the block's declared wait-bound input, and what feeds it: a connection, a mapping or a configuration value, and a configured or mapped number above zero."
     },
     {
       "id": "required-config-missing",

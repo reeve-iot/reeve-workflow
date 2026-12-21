@@ -41,10 +41,14 @@ version number. Removing or renaming a public member is a major change.
 
 ### Upgrading
 
-- Before you declare `WaitBoundFrom` on a block, compile the current version and every pinned version of the workflows
-  that use it, and set a timeout on each node that waits without one. A 1.x resume compiles the version a run pinned
-  and the versions of its pinned callees, so a run parked on a version that still holds an unbounded wait of that block
-  is abandoned at its next wake with `pinned_version_uncompilable`, whichever wait it is parked in.
+- Before the serving replicas run a build that declares `WaitBoundFrom` on a block, check the workflows that use it with a
+  build of the host that already declares it (a separate process or staging): nothing reports the rule without the
+  declaration. Check the current versions and the versions parked runs pin separately, and set a timeout on each node
+  that waits without one. A 1.x resume compiles only the run's own pinned version, so a parked run whose pinned version
+  holds an unbounded wait of that block is abandoned at its next wake with `pinned_version_uncompilable`, whichever wait
+  it is parked in. A root whose pinned callee version holds one does not fail at the resume: it fails later at the
+  SubWorkflow node, when the child's start is refused because the child does not compile, and the node's error policy
+  or a Try can catch that.
 - Let parked machine runs finish, or accept that they are refused with `run_image_program_mismatch`, before moving
   to this release. See [Upgrading](docs/operations/upgrading.md#declaring-a-wait-bound).
 

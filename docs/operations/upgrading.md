@@ -135,12 +135,15 @@ workflows it is not a substitute.
 ### Declaring a wait bound
 
 A host that declares `WaitBoundFrom` on a wait block makes every node of that block without a bound a compile
-failure, and a version that holds one stops compiling. A 1.x resume compiles the version a parked run pinned, and
-every callee version the run pinned, so a parked run whose pinned version holds such a node is abandoned at its next
-wake with `pinned_version_uncompilable`, whichever wait the run is parked in. Before you declare it:
+failure, and a version that holds one stops compiling. A 1.x resume compiles only the version the parked run itself
+pinned, so a parked run whose own pinned version holds such a node is abandoned at its next wake with
+`pinned_version_uncompilable`, whichever wait the run is parked in. A root whose pinned callee version holds one does
+not fail at the resume: it fails later at the SubWorkflow node, when the child's start is refused because the child
+does not compile, and the node's error policy or a Try can catch that. Before the serving replicas run it:
 
-1. Compile the current version, and every version a parked run pins, of each workflow that uses the block (the
-   [compilation sweep](#after-the-upgrade) lists the current versions that fail).
+1. Nothing reports the rule without the declaration, so check with a build of the host that already declares
+   `WaitBoundFrom`, in a separate process or staging. Check the current versions (the
+   [compilation sweep](#after-the-upgrade) lists those that fail) and the versions parked runs pin separately.
 2. Set a timeout on each node it names. There is no upper limit.
 3. Expect the runs parked on a version that still holds an unbounded wait to end at their next wake.
 

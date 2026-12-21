@@ -29,6 +29,7 @@ interface BlockRow {
   displayName: string
   inputs: PortRow[]
   outputs: string[]
+  outputTypes?: Record<string, string>
   requiredConfigFields: string[]
   enumFields?: { name: string; values: string[]; required?: boolean; defaultValue?: string }[]
   typeParameters?: { name: string; constraints: string[] }[]
@@ -78,6 +79,7 @@ const VARIANTS = [
   'collect-shadow', 'collect-json', 'collect-default-array', 'collect-default-scalar',
   'wait-unfed', 'wait-mapped', 'wait-configured', 'wait-zero', 'wait-negative', 'wait-expression', 'wait-text', 'wait-required-unfed',
   'wait-mapped-zero', 'wait-mapped-negative', 'wait-fraction', 'wait-mapped-fraction',
+  'wait-wired', 'wait-wired-over-zero-config', 'wait-mapped-over-zero-config',
 ] as const
 const RESERVED = { entry: '__workflow_input__', exit: '__workflow_output__' }
 const ID_SETS = [{ entry: 'start', exit: 'wo' }, { entry: 'in-7', exit: 'out-7' }] as const
@@ -117,6 +119,7 @@ const BLOCKS: BlockRow[] = [
   row({ blockTypeId: 'decl', displayName: 'Declares', subCanvases: ['Body'], supportsDeclaredOutputs: true }),
   row({ blockTypeId: 'loop.collect', displayName: 'Collecting loop', outputs: ['Iterations'], subCanvases: ['Body'], supportsDeclaredOutputs: true, declaredOutputsCollect: true }),
   row({ blockTypeId: 'wait.node', displayName: 'Wait', inputs: [port('Timeout', false, 'Int')], waitBoundFrom: 'Timeout' }),
+  row({ blockTypeId: 'tick', displayName: 'Tick', outputs: ['Seconds'], outputTypes: { Seconds: 'Int' } }),
   row({ blockTypeId: 'wait.required', displayName: 'Wait required', inputs: [port('Timeout', true, 'Int')], waitBoundFrom: 'Timeout' }),
   row({ blockTypeId: 'generic', displayName: 'Generic', typeParameters: [{ name: 'T', constraints: [] }] }),
 ]
@@ -654,16 +657,28 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
       break
     }
     case 'wait-unfed': case 'wait-mapped': case 'wait-configured': case 'wait-zero': case 'wait-negative': case 'wait-expression': case 'wait-text': case 'wait-required-unfed':
+    case 'wait-wired': case 'wait-wired-over-zero-config': case 'wait-mapped-over-zero-config':
     case 'wait-mapped-zero': case 'wait-mapped-negative': case 'wait-fraction': case 'wait-mapped-fraction': {
       const timeout = {
         'wait-configured': 30, 'wait-zero': 0, 'wait-negative': -5, 'wait-expression': 'expr: 30', 'wait-text': 'soon', 'wait-fraction': -0.5,
+        'wait-wired-over-zero-config': 0, 'wait-mapped-over-zero-config': 0,
       }[variant as string]
-      const mapped = { 'wait-mapped': 30, 'wait-mapped-zero': 0, 'wait-mapped-negative': -5, 'wait-mapped-fraction': -0.5 }[variant as string]
-      const into: Record<string, VariableMapping> = mapped === undefined ? {} : { Timeout: { type: 'literal', literalValue: mapped } }
+      const mappedValues: Record<string, number> = {
+        'wait-mapped': 30, 'wait-mapped-zero': 0, 'wait-mapped-negative': -5, 'wait-mapped-fraction': -0.5,
+        'wait-mapped-over-zero-config': 30,
+      }
+      const into: Record<string, VariableMapping> = variant in mappedValues ? { Timeout: { type: 'literal', literalValue: mappedValues[variant] as number } } : {}
       const waitConfig: WorkflowNode['configuration'] = timeout === undefined ? {} : { Timeout: timeout }
+      const waitBlock = variant === 'wait-required-unfed' ? 'wait.required' : 'wait.node'
+      const wiredIn = variant.startsWith('wait-wired')
       later.push(() => {
-        c.nodes.push(node('w', variant === 'wait-required-unfed' ? 'wait.required' : 'wait.node', waitConfig))
-        c.edges.push(wire(`${depth}-w`, INPUT, 'w', into))
+        c.nodes.push(node('w', waitBlock, waitConfig))
+        if (wiredIn) {
+          c.nodes.push(node('tk', 'tick'))
+          c.edges.push(wire(`${depth}-tk`, INPUT, 'tk'), wire(`${depth}-w`, 'tk', 'w', { Timeout: { type: 'direct', sourceOutputName: 'Seconds' } }))
+        } else {
+          c.edges.push(wire(`${depth}-w`, INPUT, 'w', into))
+        }
       })
       if (['wait-unfed', 'wait-zero', 'wait-negative', 'wait-required-unfed', 'wait-mapped-zero', 'wait-mapped-negative'].includes(variant)) expectRules(`wait-bound-required ${at} w Timeout`)
       if (['wait-text', 'wait-fraction', 'wait-mapped-fraction'].includes(variant)) expectRules(`literal-port-value-invalid ${at} w Timeout`)
@@ -953,7 +968,7 @@ const descriptor = (b: BlockRow): BlockTypeDescriptor => ({
   blockTypeId: b.blockTypeId,
   displayName: b.displayName,
   inputs: b.inputs.map((p) => ({ name: p.name, displayName: p.name, type: p.type ?? 'String', isRequired: p.isRequired })),
-  outputs: b.outputs.map((name) => ({ name, displayName: name, type: 'String', isRequired: false })),
+  outputs: b.outputs.map((name) => ({ name, displayName: name, type: b.outputTypes?.[name] ?? 'String', isRequired: false })),
   ...(b.typeParameters === undefined ? {} : { typeParameters: b.typeParameters }),
   configurationSchema: [
     ...b.requiredConfigFields.map((name) => ({ name, label: name, type: 'string', required: true })),
