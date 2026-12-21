@@ -102,7 +102,7 @@ public abstract record MachineRunStep
     [Experimental("RWMACHINE001")]
     public sealed record Migrate(IReadOnlyList<MachineRunDelivery> Undelivered, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
 
-    /// <summary>A commit answered that another writer owns the run (<paramref name="Current"/> is its row, or null when the run is gone): the host deactivates it. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived, and <paramref name="CancelPending"/> is an acknowledged run cancel that was not applied; the host sends both to the run again.</summary>
+    /// <summary>The kernel no longer holds the run's current row: a commit answered that another writer owns the run, or a step began with a queued delivery for a park newer than the row the kernel remembers. <paramref name="Current"/> is the run's row, or null when the run is gone: the host deactivates the kernel, and activates the run again if it is unfinished. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived, and <paramref name="CancelPending"/> is an acknowledged run cancel that was not applied; the host sends both to the run again.</summary>
     [Experimental("RWMACHINE001")]
     public sealed record Lost(MachineRunRow? Current, IReadOnlyList<MachineRunDelivery> Undelivered, bool CancelPending, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
 

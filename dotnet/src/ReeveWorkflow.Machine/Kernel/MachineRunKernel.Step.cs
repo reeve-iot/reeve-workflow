@@ -82,9 +82,18 @@ public sealed partial class MachineRunKernel
             retryNotBefore = null;
         if (CancelRequested && image!.Ending is null)
             return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
+        if (RowIsOutdated())
+            return await LostToANewerParkAsync(stop).ConfigureAwait(false);
         if (retryNotBefore is null && HeadDelivery() is { } delivery && !WaitIsDue(now))
             return await DeliverAsync(delivery, now, stop).ConfigureAwait(false);
         return await DecideAsync(now, stop).ConfigureAwait(false);
+    }
+
+    private async Task<MachineRunStep> LostToANewerParkAsync(CancellationToken stop)
+    {
+        var snapshot = await services.Store.FindAsync(executionId, stop).ConfigureAwait(false);
+        Close();
+        return new MachineRunStep.Lost(snapshot?.Row, Undelivered(), CancelPending(), promote);
     }
 
     private bool IsPaused()
@@ -154,7 +163,7 @@ public sealed partial class MachineRunKernel
                             : debug;
                 return new MachineRunStep.Held(paused.Pause, promote, paused.IsNew ? paused.Pause : null);
             case MachineDebugGate.Abandoned:
-                return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
+                return Continue();
         }
 
         switch (action)
@@ -188,6 +197,8 @@ public sealed partial class MachineRunKernel
                 MachineDebugGate.Abandoned abandoned => abandoned.State,
                 _ => throw new InvalidOperationException("The debugger answered a verdict the kernel does not know."),
             };
+            if (verdict is MachineDebugGate.Abandoned)
+                cancelAcknowledged = true;
             return verdict;
         }
     }

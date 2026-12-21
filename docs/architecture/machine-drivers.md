@@ -87,7 +87,8 @@ that would answer `Held` but finds that a signal arrived answers `Continue` carr
 by the step that found it, and the `Held` that follows announces nothing.
 
 A step is one of: apply the run-level cancel; evaluate the delivery at the head of the queue; or decide. For an `InvokeLeaf` or a `ResumeLeaf` the eligibility check comes first, and a retry that is not due answers `Idle` before it. Decided actions are then
-gated by the debugger, when the run is debugged, and carried out: an `Advance` is applied and committed; an `InvokeLeaf`
+gated by the debugger, when the run is debugged (a pause abandoned at its orphan deadline
+is recorded as a run cancel and answers `Continue`, so that the next step applies it as any cancel), and carried out: an `Advance` is applied and committed; an `InvokeLeaf`
 applies `LeafStarted` and commits it before the leaf runs, then applies the leaf's result and commits it; a `ResumeLeaf` goes
 to `ResumeAsync`; a `Wait` arms the schedule and answers `Idle`. A leaf's result is applied as the reference driver applies
 it: a leaf result that arrived is applied; a cancel turns an `OperationCanceledException`, and a timeout or failure that
@@ -104,8 +105,11 @@ A signal that arrives before `ActivateAsync` has answered is dropped, and so is 
 A wait that is due on the clock is resumed before a queued delivery is evaluated, so a delivery that waited past the timeout cannot wedge the run. `Deliver` is fenced: it is dropped unless the row is parked on a trigger or a recheck, `WaitSequence` is the row's and the key
 is one the wait names (a key it does not name would be refused by the leaf host and wedge the queue). A delivery whose
 `WaitSequence` is newer than the row the kernel remembers is queued, because the store committed a park that the kernel has
-not remembered yet. Deliveries are evaluated in arrival order, each fenced again at its turn, where a sequence that is still
-not a parked row's is dropped. `Cancel` cancels a token that reaches every leaf and
+not remembered yet. Only the kernel's own commits move the sequence, and none is in flight when a step begins, so a step that
+begins with such a delivery queued knows that the answer of a commit was lost: it reads the row again, closes the kernel and
+answers `Lost` with the delivery in `Undelivered`. A pending run cancel goes first, and its commit answers `Lost` by itself.
+Deliveries are evaluated in arrival order, each fenced again at its turn, where one whose sequence is older than the row's,
+or whose row is no longer parked on it, is dropped, and one that arrives during a step with a newer sequence stays queued. `Cancel` cancels a token that reaches every leaf and
 every wake being built; the next step applies `Cancel`. `Command` returns the debugger's result with its signal; `Kill` is a
 `Cancel`.
 

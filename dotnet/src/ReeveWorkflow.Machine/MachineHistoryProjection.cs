@@ -46,7 +46,7 @@ public static class MachineHistoryProjection
         return projector.Result();
     }
 
-    /// <summary>Ends the row of a run that the driver ends by name, as failed with <paramref name="failure"/>'s message at <paramref name="at"/>, from any state that is not ended: an attempt running, a node waiting, an attempt that a retry follows. It writes no step.</summary>
+    /// <summary>Ends the row of a run that the driver ends by name, as failed with <paramref name="failure"/>'s message, cut to the 2000 characters the row holds, at <paramref name="at"/>, from any state that is not ended: an attempt running, a node waiting, an attempt that a retry follows. It writes no step.</summary>
     /// <param name="cursor">The cursor the last commit returned.</param>
     /// <param name="options">What to record.</param>
     /// <param name="failure">Why the run is ended.</param>

@@ -232,7 +232,8 @@ The members of `r.Versions` and `r.ExecutionHistory` are init-only: assign a who
 | `SweepIntervalHours` | 24 | 1 to 8 760 | Hours between sweeps. |
 
 `r.ExecutionHistory` (`WorkflowExecutionHistoryRetentionOptions`): execution logs, their entries and node
-steps, wait suspensions, and ended run-state rows.
+steps, wait suspensions, ended run-state rows, and the rows of finished machine runs (`automation.machine_runs`, aged by
+`finished_at`). An unfinished machine run is never deleted.
 
 | Property | Default | Range | Effect |
 | --- | --- | --- | --- |

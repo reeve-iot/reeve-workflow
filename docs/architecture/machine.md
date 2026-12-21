@@ -125,8 +125,12 @@ history and its state land together or not at all. A context with no open transa
 The projection refuses by throwing `MachineHistoryException` and the writer `WorkflowHistoryWriteException`; each holds
 the code. Every `machine_history_*` refusal and `history_writer_batch_inconsistent` is a defect of the driver, which hands
 over events out of order, a cursor it did not get from the projection, or a batch it changed. `history_writer_run_missing`
-means the batch that opens the run was never saved, and `history_writer_run_not_running` means something else, such as a
-retention sweep or an operator, already ended the run. None is repaired: end the run by name.
+means the batch that opens the run was never saved or its row was deleted, and `history_writer_run_not_running` means
+something else, such as a change made by hand, already ended the row. None is repaired. For those two, ending the run by
+name is refused as well, because it writes to the same row: every commit that writes history is refused and the run keeps
+its row and its place, while a commit with nothing to write still goes through, so an idempotent leaf may run again.
+Delete the run's row from `automation.machine_runs`: its waits and pins go with it, its place is free at the next
+reconcile, and the kernel answers `Lost` or `Missing`. For every other refusal, end the run by name.
 
 ## The run store
 
@@ -182,6 +186,9 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   issued after the lock returned, so it sees what earlier holders committed. Two processes that both believe they own a
   run, or a wake and a start, are therefore serialised by the database. A transaction that holds a run row never waits for
   a budget row, so no two wait for each other. A commit locks the budget only for a wake in Single or Restart.
+- **Retention.** The execution-history sweep (`AddWorkflowRetention`) deletes the rows of finished runs whose
+  `finished_at` is older than its `RetentionDays`, oldest first, in batches, and their waits and pins with them. An
+  unfinished run is never deleted, however old. A partial index on `finished_at` over finished rows serves the sweep.
 - **The ETag.** `revision` moves by one at every change. `CommitAsync` refuses wait keys and a history batch of another run
   before it reads anything. It then reads the row without a lock and answers `Conflict` at once when the stored revision is
   not the expected one; after the budget lock (a wake only) it locks the row and checks the revision again, so a matching
@@ -511,6 +518,7 @@ The differential harness names each of these; the entry says what each side show
 | `node-timeout-during-catch-or-finally-is-retried` | The timeout of a TryCatch node that first fires in Catch or Finally fails the node's region with its timeout, which is retried under the node's policy; 1.x gives an aggregate of the cancellations, which retry does not handle. |
 | `own-timeout-inside-a-nested-try` | The timeout of a TryCatch node that fires inside a TryCatch nested in its Try is the node's own Try error, which drops the nested handler and runs the node's Catch and Finally; 1.x lets the nested Try call catch the cancellation first. |
 | `suspend-config-invalid` | A trigger wait with no key, or a timeout that is not positive, is refused. |
+| `queued-time-counts-toward-the-run-deadline` | The run's execution timeout counts from the admission, so the time a run spends `Queued` or `RestartPending` counts, and a run that gets its place after the deadline ends `TimedOut` before a leaf runs; 1.x starts the timeout of an attempt after the admission has given the run its place. An attempt that a run retry begins gets a new deadline on both. |
 
 The failure texts, limits and note of a node's error policy, the walk's texts and the TryCatch verdict are shared with
 `ReeveWorkflow.Core`, which the 1.x walk and blocks call too.

@@ -66,7 +66,7 @@ internal sealed class MachineHistoryProjector(MachineHistoryCursor start, Machin
     {
         if (cursor.Ended)
             throw Refuse(MachineHistoryRules.RunEnded, "The run's history is already closed.");
-        ending = new WorkflowHistoryEnding(WorkflowExecutionStatus.Failed, at, failure.Message, null);
+        ending = new WorkflowHistoryEnding(WorkflowExecutionStatus.Failed, at, WorkflowNodeFailureRules.CutMessage(failure.Message), null);
         cursor = cursor with { Ended = true, RetryEnding = null, Waiting = false, Resuming = false };
     }
 

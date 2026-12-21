@@ -107,6 +107,8 @@ public class WorkflowDbContext : DbContext
             builder.HasIndex(entity => entity.AdmissionOrder).IsUnique();
             builder.HasIndex(entity => new { entity.WorkflowId, entity.AdmissionOrder })
                 .HasFilter("state <> 'Finished'");
+            builder.HasIndex(entity => entity.FinishedAt)
+                .HasFilter("state = 'Finished'");
         });
 
         modelBuilder.Entity<MachineRunBudgetEntity>(builder =>

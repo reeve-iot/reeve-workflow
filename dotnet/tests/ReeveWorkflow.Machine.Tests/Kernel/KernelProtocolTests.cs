@@ -111,18 +111,40 @@ public sealed class KernelProtocolTests
         rig.Journal.Count(entry => entry == "deliver:k").Should().Be(1);
     }
 
-    [Fact]
-    public async Task A_queued_delivery_for_a_park_that_never_came_is_dropped_at_its_turn()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_delivery_for_a_park_whose_commit_answer_was_lost_loses_the_run_and_the_next_activation_applies_it(bool arrivesDuringTheStep)
     {
         using var rig = await KernelRig.GrantedAsync(Trigger());
-        var (kernel, _) = await rig.ActiveAsync();
-        var parked = rig.Store.Row(rig.ExecutionId);
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        var parked = rig.Store.Row(rig.ExecutionId).WaitSequence + 1;
+        var delivery = rig.Delivery(sequence: parked);
+        rig.Store.BeforeCommit = commit =>
+        {
+            if (arrivesDuringTheStep && commit.Target is MachineRunTarget.Parked)
+                kernel.Deliver(delivery).Should().Be(MachineRunSignal.Noted);
+            return Task.CompletedTask;
+        };
+        rig.Store.LostAnswer = commit => commit.Target is MachineRunTarget.Parked ? new KernelCrash() : null;
+        await kernel.Invoking(k => k.SettleAsync()).Should().ThrowAsync<KernelCrash>();
+        rig.Store.BeforeCommit = null;
+        rig.Store.LostAnswer = null;
+        if (arrivesDuringTheStep)
+            kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+        else
+            kernel.Deliver(delivery).Should().Be(MachineRunSignal.StartStepping);
 
-        kernel.Deliver(rig.Delivery(sequence: parked.WaitSequence + 1)).Should().Be(MachineRunSignal.StartStepping);
         var (last, _) = await kernel.SettleAsync();
 
-        last.Should().BeOfType<MachineRunStep.Idle>().Which.KeepAlive.Should().BeFalse();
-        rig.Journal.Should().NotContain("deliver:k");
+        var lost = last.Should().BeOfType<MachineRunStep.Lost>().Which;
+        lost.Current.Should().Be(rig.Store.Row(rig.ExecutionId));
+        lost.Undelivered.Should().Equal(delivery);
+        var next = rig.NewKernel();
+        await next.ActivateAsync(CancellationToken.None);
+        next.Deliver(lost.Undelivered[0]).Should().Be(MachineRunSignal.StartStepping);
+        (await next.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
     }
 
     [Fact]

@@ -22,17 +22,21 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   `Deliver`, `Cancel`, `BeginDebug`, `SetBreakpoints` and `Command` are signals that await nothing. A
   `MachineWorkflowKernel` reconciles one workflow's admitted and queued runs, lists the running ones each time so that a
   run whose activation was lost comes back, names the runs a restart supersedes for the host to cancel, and cancels a run
-  that holds no place. A step that leaves a run (`Migrate`, `Stopped`, `Lost`) hands back the deliveries it did not apply, and
-  an idle step says whether to keep the activation (also while a block is unavailable, so a collection never restarts the give-up); a pause is announced through `Announce` of the step that found it. A wake
+  that holds no place. A step that leaves a run (`Migrate`, `Stopped`, `Lost`) hands back the deliveries it did not apply, also the
+  delivery for a park whose commit answer was lost, which makes the next step answer `Lost`, and
+  an idle step says whether to keep the activation (also while a block is unavailable, so a collection never restarts the give-up); a pause is announced through `Announce` of the step that found it, and a pause abandoned at its orphan
+  deadline is kept as a run cancel until a commit applies it, so a failed commit never lets the held node run. A wake
   armed through `IMachineWakeScheduler` is level-triggered: it stays armed and fires again every `RetryInterval` until the
   kernel replaces or clears it. The backstop is held while a delivery is queued or a cancel is pending, and a failure of the observer, the
   release or the disarm after a commit never interrupts the run: every result carries it in `Failures`, and `Lost` and
-  `Stopped` also carry `CancelPending`, except that an `OperationCanceledException` from a post-commit duty while the host is stopping skips the remaining duties and answers `Stopped`, also after a commit that finished the run (the next activation answers `Ended`). `MachineRunAdmissions.AdmitAsync` stores a start. A host supplies five seams (`IMachineLeafHost`,
+  `Stopped` also carry `CancelPending`, except that an `OperationCanceledException` from a post-commit duty while the host is stopping skips the remaining duties and answers `Stopped`, also after a commit that finished the run (the next activation answers `Ended`). `MachineRunAdmissions.AdmitAsync` stores a start, and the run's execution timeout counts from that admission, queued time
+  included, unlike 1.x (`queued-time-counts-toward-the-run-deadline` in
+  [machine.md](docs/architecture/machine.md#intended-differences-from-the-1x-executor)). A host supplies five seams (`IMachineLeafHost`,
   `IMachineWakeScheduler`, `IMachineRunEligibility`, `IMachineProgramSource`, `IMachineRunObserver`). A run the kernel
   cannot go on with is ended by name, and a start that ends while it starts is refused as `machine_run_ends_at_start`. See
   [the driver kernel](docs/architecture/machine-drivers.md#the-driver-kernel).
 - `MachineHistoryProjection.CloseWithFailure` (experimental, `RWMACHINE001`) closes the history of a run that a driver ends
-  by name: the row ends failed with the failure's message. It refuses a run whose history is closed already as
+  by name: the row ends failed with the failure's message, cut to 2000 characters. It refuses a run whose history is closed already as
   `machine_history_run_ended`.
 - `MachineStartAdmission.AdmitArgumentsAsync` (experimental, `RWMACHINE001`) asks the host's
   `IWorkflowStartArgumentValidator` for a machine root start as the 1.x admission does: after the parameters and the
@@ -113,6 +117,9 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   store with `TryAddSingleton`. See [the run store](docs/architecture/machine.md#the-run-store).
 - The tables `automation.machine_runs`, `automation.machine_run_budgets`, `automation.machine_run_waits` and
   `automation.machine_run_pins`, from the migrations `WorkflowMachineRunStore` and `WorkflowMachineRunPins`.
+- The execution-history retention sweep also deletes finished rows of `automation.machine_runs` older than
+  `ExecutionHistory.RetentionDays`, never an unfinished one. The migration `WorkflowMachineRunRetention` adds the partial
+  index it reads.
 - `IWorkflowMetrics.RecordRunImageSize(long bytes)` (experimental), a default member that does nothing, so a host's own
   implementation keeps working without a change; `MeterWorkflowMetrics` records it as the histogram
   `workflow.run.image.size` in unit `By`, named by the new `WorkflowMetricsOptions.RunImageSize`. The store calls it for
@@ -148,6 +155,8 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
 - Apply the migrations `WorkflowMachineRunStore` and `WorkflowMachineRunPins` before a replica on this version serves. They
   only create the four new tables and their indexes; no existing table changes, and an older replica never reads them. A
   host that does not use the run store has four empty tables.
+- Apply the migration `WorkflowMachineRunRetention` with them. The execution-history retention sweep now reads
+  `automation.machine_runs` too, so a host on any provider that registers `AddWorkflowRetention` needs that table.
 - A host on a provider other than PostgreSQL scaffolds a migration for these columns from its own provider; see
   [Schema ownership](docs/operations/upgrading.md#schema-ownership).
 - A deployment that turned TimescaleDB compression on for `automation.execution_node_log` may have the new column
