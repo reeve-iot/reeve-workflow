@@ -135,6 +135,11 @@ rather than the first request. Workflows are private to their creator unless the
 The published surfaces are `workflow-api-surface.json` and `workflow-editor-api-surface.json` beside each package's
 sources, and the typed client is generated from them.
 
+The execute endpoint of `MapWorkflowApi` runs a start on `IWorkflowEngine` unless the host registers an
+`IWorkflowExecuteStarter` (experimental, `RWMACHINE001`), which then receives every start after the library's own body
+and catalog checks. The exceptions the starter throws are answered as the engine's are; any other reaches the host's
+exception handling.
+
 The editor's write side saves a draft, publishes it as the current version, and rolls back to an earlier version.
 Publish and rollback only succeed for a version that compiles. Every successful write returns the verdict, so an
 editor can show findings as soon as a save completes.

@@ -7,6 +7,14 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Added
+
+- The execute endpoint of `MapWorkflowApi` calls a host's `IWorkflowExecuteStarter` when one is registered, with the
+  workflow, the authenticated caller, the input parameters and the request's `debugMode`, after the library's own body
+  and catalog checks. It answers the exceptions the starter throws as it answers the engine's, and any other reaches
+  the host's exception handling. When none is registered the endpoint runs on `IWorkflowEngine` as before. The seam is
+  experimental (`RWMACHINE001`).
+
 ## [1.7.2] - 2026-12-21
 
 The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
