@@ -1489,6 +1489,11 @@
       "test": "dropping an unconnected block reports its editor findings"
     },
     {
+      "id": "wait-bound-required",
+      "state": "deferred",
+      "why": "no library block declares WaitBoundFrom, because the wait blocks are a host's, so no block of the playground can reach the rule; the wait-* cases of rule-agreement.json grade it in both halves"
+    },
+    {
       "id": "required-config-missing",
       "state": "clicked",
       "test": "a required configuration field is reported when left empty"

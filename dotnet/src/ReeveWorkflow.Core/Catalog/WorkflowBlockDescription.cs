@@ -33,6 +33,7 @@ public static class WorkflowBlockDescription
             snapshot.SupportsDeclaredOutputs)
         {
             RunsWorkflowFrom = snapshot.RunsWorkflowFrom,
+            WaitBoundFrom = snapshot.WaitBoundFrom,
             TypeParameters = snapshot.TypeParameters
                 .Select(p => new BlockTypeParameterResponse(p.Name, p.Constraints.ToArray()))
                 .ToArray(),
@@ -61,6 +62,7 @@ public static class WorkflowBlockDescription
             SupportsDeclaredOutputs = factory.SupportsDeclaredOutputs;
             DeclaredOutputsCollect = factory.DeclaredOutputsCollect;
             RunsWorkflowFrom = factory.RunsWorkflowFrom;
+            WaitBoundFrom = factory.WaitBoundFrom;
             TypeParameters = factory.TypeParameters.ToArray();
         }
 
@@ -76,6 +78,7 @@ public static class WorkflowBlockDescription
         public bool SupportsDeclaredOutputs { get; }
         public bool DeclaredOutputsCollect { get; }
         public string? RunsWorkflowFrom { get; }
+        public string? WaitBoundFrom { get; }
         public IReadOnlyList<WorkflowTypeParameter> TypeParameters { get; }
         public IReadOnlyCollection<BlockPortDefinition> GetSubCanvasInputs(string subCanvasName) => inputs[subCanvasName];
         public IReadOnlyCollection<BlockPortDefinition> GetSubCanvasOutputs(string subCanvasName) => outputs[subCanvasName];

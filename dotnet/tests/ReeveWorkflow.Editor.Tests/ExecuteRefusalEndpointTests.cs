@@ -39,6 +39,7 @@ public sealed class ExecuteRefusalEndpointTests : IAsyncLifetime
         builder.Logging.SetMinimumLevel(LogLevel.Error);
         builder.WebHost.UseSetting("urls", "http://127.0.0.1:0");
         builder.Services.AddSingleton<IWorkflowBlockFactory>(new PortlessBlock("noop"));
+        builder.Services.AddSingleton<IWorkflowBlockFactory>(new WaitingBlock());
         builder.Services.AddWorkflows(options =>
             {
                 options.ConfigureDbContext(db => db.UseSqlite(connection));
@@ -91,6 +92,26 @@ public sealed class ExecuteRefusalEndpointTests : IAsyncLifetime
             .Should().Be((version, WorkflowExecutionStatus.Failed, WorkflowFailureReasons.DidNotCompile));
         (await db.WorkflowExecutionLogEntries.AsNoTracking().Where(e => e.ExecutionLogId == row.Id).Select(e => e.NodeId).ToListAsync())
             .Should().Equal("gone");
+    }
+
+    [Fact]
+    public async Task A_start_of_a_wait_without_a_bound_is_a_400_naming_the_rule_and_the_node_and_leaves_its_row()
+    {
+        var (id, version) = await SeedAsync(Graph("w", WaitingBlock.Id, configuration: null));
+
+        using var response = await client.PostAsync($"/api/workflows/{id}/execute", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var diagnostic = body.RootElement.GetProperty(WorkflowDoesNotCompileException.ProblemExtension).EnumerateArray().Should().ContainSingle().Which;
+        (diagnostic.GetProperty("ruleId").GetString(), diagnostic.GetProperty("nodeId").GetString(), diagnostic.GetProperty("portName").GetString())
+            .Should().Be((CompilationRules.WaitBoundRequired, "w", "Timeout"));
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+        var row = await db.WorkflowExecutionLogs.AsNoTracking().SingleAsync(l => l.WorkflowId == id);
+        (row.WorkflowVersionId, row.Status, row.FailureReason)
+            .Should().Be((version, WorkflowExecutionStatus.Failed, WorkflowFailureReasons.DidNotCompile));
     }
 
     [Fact]

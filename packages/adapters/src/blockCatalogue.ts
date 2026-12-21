@@ -112,6 +112,7 @@ function describe(response: WorkflowBlockTypeResponse, normalize: (type: string)
     subCanvasInputs: readSubCanvases(response.subCanvasInputs, normalize),
     subCanvasOutputs: readSubCanvases(response.subCanvasOutputs, normalize),
     ...(response.runsWorkflowFrom === null ? {} : { runsWorkflowFrom: response.runsWorkflowFrom }),
+    ...(response.waitBoundFrom === null ? {} : { waitBoundFrom: response.waitBoundFrom }),
     ...(response.typeParameters.length === 0
       ? {}
       : { typeParameters: response.typeParameters.map((p) => ({ name: p.name, constraints: [...p.constraints] })) }),

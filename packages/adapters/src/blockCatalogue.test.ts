@@ -35,6 +35,7 @@ function block(overrides: Partial<WorkflowBlockTypeResponse> = {}): WorkflowBloc
     supportsDeclaredOutputs: false,
     declaredOutputsCollect: false,
     runsWorkflowFrom: null,
+    waitBoundFrom: null,
     typeParameters: [],
     ...overrides,
   }
@@ -258,6 +259,11 @@ describe('readBlockType', () => {
   it('carries the input a block runs a workflow from, and leaves it unset for a block that runs none', () => {
     expect(readBlockType(block({ runsWorkflowFrom: 'WorkflowId' }), portTypes).runsWorkflowFrom).toBe('WorkflowId')
     expect('runsWorkflowFrom' in readBlockType(block(), portTypes)).toBe(false)
+  })
+
+  it('carries the input that holds a wait block\'s bound, and leaves it unset for a block that waits on nothing', () => {
+    expect(readBlockType(block({ waitBoundFrom: 'Timeout' }), portTypes).waitBoundFrom).toBe('Timeout')
+    expect('waitBoundFrom' in readBlockType(block(), portTypes)).toBe(false)
   })
 
   it('refuses a port that declares a relation, and reads one whose relation is null', () => {

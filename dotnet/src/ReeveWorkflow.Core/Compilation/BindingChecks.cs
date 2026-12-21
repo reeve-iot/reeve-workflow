@@ -108,6 +108,7 @@ internal sealed class BindingChecks(CompilationContext context, BindingTerms ter
         GradeConfigExpressions(binding);
         GradePassthroughConfig(binding);
         ReportUnfed(binding, types);
+        ReportWaitBound(binding);
     }
 
     private static IEnumerable<EffectivePort> UndeclaredTyped(NodeBinding binding) =>
@@ -219,6 +220,8 @@ internal sealed class BindingChecks(CompilationContext context, BindingTerms ter
         {
             if (unresolved && name == binding.Shape.RunsWorkflowFrom)
                 continue;
+            if (name == binding.Shape.WaitBoundFrom)
+                continue;
             if (wired.Contains(name) || binding.ConfigSites.Feeds(name))
                 continue;
             context.Diagnostics.Add(binding.Diagnostic(CompilationRules.RequiredInputUnfed,
@@ -226,6 +229,42 @@ internal sealed class BindingChecks(CompilationContext context, BindingTerms ter
                 name));
         }
     }
+
+    private void ReportWaitBound(NodeBinding binding)
+    {
+        if (binding.Shape.WaitBoundFrom is not { } name)
+            return;
+        var label = terms.Named(binding.Frame, binding.Node.Id);
+        var feeds = EffectivePorts.MappingsInto(binding.Frame.Canvas, binding.Node.Id)
+            .Where(entry => entry.Mapping.TargetInput == name && (entry.Mapping.IsLiteral || binding.NodesById.ContainsKey(entry.SourceNodeId)))
+            .ToList();
+        var message = feeds.Count == 0 && !binding.ConfigSites.Feeds(name)
+            ? $"Input '{name}' of node {label} is its wait bound and is fed by neither a connection nor a configuration value; set a timeout on the node, a number greater than zero."
+            : UnusableBound(binding, name, feeds.Select(entry => entry.Mapping).ToList()) is { } written
+                ? $"Input '{name}' of node {label} is its wait bound and is set to {written}; a bound is greater than zero, so set a timeout above zero on the node."
+                : null;
+        if (message is not null)
+            context.Diagnostics.Add(binding.Diagnostic(CompilationRules.WaitBoundRequired, message, name));
+    }
+
+    private string? UnusableBound(NodeBinding binding, string name, List<WorkflowMappingDefinition> mappings)
+    {
+        if (mappings.Any(mapping => !mapping.IsLiteral)
+            || binding.Inputs.FirstOrDefault(p => p.Name == name) is not { State: PortState.Typed } port)
+            return null;
+        var value = mappings.Count > 0 ? mappings[0].LiteralValue : binding.ConfigValue(name);
+        return value is not null && terms.Vocabulary.IsLiteralOf(value, port.Type) && NumberOf(value) is { } number && number <= 0
+            ? (value is JsonElement element ? element.GetRawText() : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture))
+            : null;
+    }
+
+    private static double? NumberOf(object value) => value switch
+    {
+        JsonElement { ValueKind: JsonValueKind.Number } element => element.GetDouble(),
+        JsonElement => null,
+        sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal => Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture),
+        _ => null,
+    };
 
     private static (string Key, int Row)? InvalidKeyRow(object? value)
     {

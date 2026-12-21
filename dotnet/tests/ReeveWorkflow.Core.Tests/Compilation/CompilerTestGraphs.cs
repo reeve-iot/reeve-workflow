@@ -27,7 +27,8 @@ internal static class CompilerTestGraphs
         IReadOnlyList<string>? subCanvasNames = null,
         IReadOnlyDictionary<string, ExpressionScopeVariable[]>? scopeVariables = null,
         string? secretInput = null,
-        string? displayName = null) =>
+        string? displayName = null,
+        string? waitBoundFrom = null) =>
         new(id,
             [.. (inputs ?? []).Select(i => new PortShape(i.Name, i.Type, i.Required)
                 { ScopeVariables = scopeVariables?.GetValueOrDefault(i.Name) ?? [], SecretValues = i.Name == secretInput })],
@@ -47,7 +48,8 @@ internal static class CompilerTestGraphs
             runsWorkflowFrom,
             subCanvasNames,
             typeParameters,
-            displayName);
+            displayName,
+            waitBoundFrom);
 
     private static readonly IReadOnlyDictionary<string, (string Name, PortValueType Type, bool Required)[]> NoSubCanvasPorts =
         new Dictionary<string, (string Name, PortValueType Type, bool Required)[]>();

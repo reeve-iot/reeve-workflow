@@ -683,6 +683,10 @@
         {
           "name": "typeParameters",
           "type": "#BlockTypeParameterResponse[]"
+        },
+        {
+          "name": "waitBoundFrom",
+          "type": "string?"
         }
       ]
     },

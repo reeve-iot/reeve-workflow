@@ -1,5 +1,5 @@
 import type { BlockPort, BlockTypeDescriptor } from '../model/blockType.js'
-import type { ValidationFinding, WorkflowEdge, WorkflowNode, WorkflowParameter } from '../model/workflow.js'
+import type { ValidationFinding, WorkflowEdge, WorkflowNode, VariableMapping, WorkflowParameter } from '../model/workflow.js'
 import { ERROR_OUTPUT_NAME, offersErrorOutput, readMapping, WORKFLOW_INPUT_BLOCK_TYPE_ID, WORKFLOW_OUTPUT_BLOCK_TYPE_ID } from '../model/workflow.js'
 import { INPUT_PORTS_KEY, OUTPUT_PORTS_KEY } from '../model/storedDocument.js'
 import { isGradableTerm } from '../portTypes/closedTerm.js'
@@ -108,6 +108,7 @@ interface NodeCheck {
   readonly nodeLabel: (node: WorkflowNode) => string
   readonly bound: ReadonlyMap<string, BlockTypeDescriptor>
   readonly isFed: (node: WorkflowNode, port: string) => boolean
+  readonly nodeIds: ReadonlySet<string>
 }
 
 function boundaryFindings(node: WorkflowNode, check: NodeCheck): ValidationFinding[] {
@@ -138,10 +139,34 @@ function requiredInputFindings(node: WorkflowNode, blockType: BlockTypeDescripto
   const findings: ValidationFinding[] = []
   if (!check.portsKnown) return findings
   for (const port of [...(blockType.inputs ?? []), ...dynamicPorts(node, blockType, INPUT_PORTS_KEY)]) {
-    if (!port.isRequired || port.name === reference || check.isFed(node, port.name)) continue
+    if (!port.isRequired || port.name === reference || port.name === blockType.waitBoundFrom || check.isFed(node, port.name)) continue
     findings.push({ code: 'required-input-unfed', ruleId: 'required-input-unfed', params: { nodeLabel: label, portName: port.name, portLabel: port.displayName }, nodeId: node.id, portName: port.name, message: `Node '${label}' is missing required mapping for '${port.displayName}'` })
   }
   return findings
+}
+
+function nonPositiveBound(node: WorkflowNode, blockType: BlockTypeDescriptor, name: string, check: NodeCheck): boolean {
+  const reads = check.edges
+    .filter((e) => e.targetNodeId === node.id && feedsInput(e, name, check.nodeIds))
+    .map((e) => readMapping(e.mappings[name] as VariableMapping))
+  const literals = reads.flatMap((read) => (read.literal ? [read] : []))
+  if (literals.length < reads.length) return false
+  const value = literals[0] ? literals[0].value : own(node.configuration, name)
+  const type = (blockType.inputs ?? []).find((p) => p.name === name)?.type
+  if (type === undefined) return false
+  return typeof value === 'number' && value <= 0 && check.portTypes.isLiteralOf(value, type as PortTypeName)
+}
+
+function waitBoundFindings(node: WorkflowNode, blockType: BlockTypeDescriptor, label: string, check: NodeCheck): ValidationFinding[] {
+  const name = blockType.waitBoundFrom
+  if (!name || !check.portsKnown) return []
+  const fed = check.edges.some((e) => e.targetNodeId === node.id && feedsInput(e, name, check.nodeIds)) || isFedByConfigValue(node, name)
+  if (fed && !nonPositiveBound(node, blockType, name, check)) return []
+  const portLabel = (blockType.inputs ?? []).find((p) => p.name === name)?.displayName ?? name
+  return [{
+    code: 'wait-bound-required', ruleId: 'wait-bound-required', params: { nodeLabel: label, portName: name, portLabel }, nodeId: node.id, portName: name,
+    message: `Node '${label}' waits with no bound: set '${portLabel}' to a number greater than zero`,
+  }]
 }
 
 function branchNameFindings(node: WorkflowNode, blockType: BlockTypeDescriptor, label: string, signatureKnown: boolean): ValidationFinding[] {
@@ -254,6 +279,7 @@ function nodeFindings(node: WorkflowNode, check: NodeCheck): ValidationFinding[]
   findings.push(
     ...referenceFindings(node, label, reference, check.edges),
     ...requiredInputFindings(node, blockType, label, reference, check),
+    ...waitBoundFindings(node, blockType, label, check),
     ...branchNameFindings(node, blockType, label, check.signatureKnown),
     ...requiredConfigFindings(node, blockType, label),
     ...configurationLiteralFindings(node, blockType, label, check),
@@ -296,7 +322,7 @@ export function validateNodes(input: {
   const isFed = (node: WorkflowNode, port: string) =>
     edges.some((e) => e.targetNodeId === node.id && feedsInput(e, port, nodeIds)) || isFedByConfigValue(node, port)
 
-  const check: NodeCheck = { edges, blockTypes, workflowOutputParams, portTypes, resolveOutputType, rules, signatureKnown, portsKnown, exitNoun, nodeLabel, bound, isFed }
+  const check: NodeCheck = { edges, blockTypes, workflowOutputParams, portTypes, resolveOutputType, rules, signatureKnown, portsKnown, exitNoun, nodeLabel, bound, isFed, nodeIds }
   for (const node of nodes) errors.push(...nodeFindings(node, check))
 
   if (portsKnown && canvasPorts) errors.push(...wirePortFindings(nodes, edges, nodeLabel, bound, canvasPorts, workflowOutputParams, portTypes))

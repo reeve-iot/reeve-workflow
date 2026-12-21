@@ -7,8 +7,8 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
-The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
-members sees no difference.
+The 1.x executor's behaviour is unchanged. A host that declares no `WaitBoundFrom`, and does not reference the machine
+packages or the `RWMACHINE001` members, sees no difference beyond its stored verdicts being compiled again (see Changed).
 
 ### Added
 
@@ -35,6 +35,48 @@ members sees no difference.
   where 1.x clamps it). A snapshot holds the outputs of the finished nodes, masked and cut as 1.x cuts a debug payload.
   The state lives in the driver's memory and is not persisted. There is no step into, no step over and no command that
   changes a value.
+- `IWorkflowBlockFactory.WaitBoundFrom`, a default member that is null, and the compile rule `wait-bound-required`
+  (`CompilationRules.WaitBoundRequired`). A host declares `WaitBoundFrom` on each wait block that waits for a trigger,
+  a condition or a property, naming the `Int` or `Number` input that holds its timeout. A node of such a block is then
+  refused with `wait-bound-required` when that input is fed by nothing, or by a configured or mapped number of zero or
+  less. Set a timeout on the node; there is no upper limit. A save keeps the draft with the finding, and a publish, a
+  rollback and a start refuse it. A bound fed by a wire or an expression is not checked at compile time; a run-time
+  value of zero or less is the block's to refuse. A value that is not a literal of the input's type is left to
+  `literal-port-value-invalid` alone. A block that declares no `WaitBoundFrom`, `WaitForDuration` included, is not
+  checked.
+- A `WaitBoundFrom` that names no input of the block, an input that is neither `Int` nor `Number`, or a name no
+  configuration value can feed (`timeoutSeconds`, `retryCount`, `retryEnabled`, `retryBackoffSeconds`, or a name that
+  starts with `__`) is refused when the catalogue is read, as `block-port-declaration-invalid`.
+- The same declaration on the other surfaces: `BlockShape.WaitBoundFrom`, `WorkflowBlockTypeResponse.WaitBoundFrom`,
+  `BlockTypeDescriptor.waitBoundFrom` in `@reeve-iot/workflow-core`, and `waitBoundFrom` on the generated client's block
+  type. The editor shows the same finding. TypeScript code that builds catalogue responses by hand adds
+  `waitBoundFrom: null` to each block.
+- `MachineCalleeRunPolicies` (experimental, `RWMACHINE001`): `Find` and `Refuse` answer the callee run-policy refusal
+  (`subworkflow-callee-run-policy`) from a stored definition without linking, with the new `MachineCalleeRunPolicyRefusal`.
+  A host calls `Find` at save, as a finding, and `Refuse` at admission over the root definition and each pinned callee
+  definition, before `MachineLinker.LinkStartAsync`, which refuses the same calls with the same message. `Refuse` names
+  the first refusing site in definition order, which can differ from the node `LinkStartAsync` names when several calls
+  refuse.
+
+### Changed
+
+- Adding `wait-bound-required` moves `DependencyFingerprint.CompilerVersion`. Every stored verdict is compiled again when
+  it is next read, and every dependency hash differs from the earlier release's, including for blocks that declare
+  nothing new. `MachineFingerprint` includes the compiler version, so a machine run image parked before this release is
+  refused with `run_image_program_mismatch` when it resumes.
+
+### Upgrading
+
+- Before the serving replicas run a build that declares `WaitBoundFrom` on a block, check the workflows that use it with a
+  build of the host that already declares it (a separate process or staging): nothing reports the rule without the
+  declaration. Check the current versions and the versions parked runs pin separately, and set a timeout on each node
+  that waits without one. A 1.x resume compiles only the run's own pinned version, so a parked run whose pinned version
+  holds an unbounded wait of that block is abandoned at its next wake with `pinned_version_uncompilable`, whichever wait
+  it is parked in. A root whose pinned callee version holds one does not fail at the resume: it fails later at the
+  SubWorkflow node, when the child's start is refused because the child does not compile, and the node's error policy
+  or a Try can catch that.
+- Let parked machine runs finish, or accept that they are refused with `run_image_program_mismatch`, before moving
+  to this release. See [Upgrading](docs/operations/upgrading.md#declaring-a-wait-bound).
 
 ## [1.7.2] - 2026-12-21
 
