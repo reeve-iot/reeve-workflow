@@ -23,7 +23,8 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   `MachineWorkflowKernel` reconciles one workflow's admitted and queued runs, lists the running ones each time so that a
   run whose activation was lost comes back, names the runs a restart supersedes for the host to cancel, and cancels a run
   that holds no place. A step that leaves a run (`Migrate`, `Stopped`, `Lost`) hands back the deliveries it did not apply, and
-  an idle step says whether to keep the activation (also while a block is unavailable, so a collection never restarts the give-up); a pause is announced through `Announce` of the step that found it. A wake
+  an idle step says whether to keep the activation (also while a block is unavailable, so a collection never restarts the give-up); a pause is announced through `Announce` of the step that found it, and a pause abandoned at its orphan
+  deadline is kept as a run cancel until a commit applies it, so a failed commit never lets the held node run. A wake
   armed through `IMachineWakeScheduler` is level-triggered: it stays armed and fires again every `RetryInterval` until the
   kernel replaces or clears it. The backstop is held while a delivery is queued or a cancel is pending, and a failure of the observer, the
   release or the disarm after a commit never interrupts the run: every result carries it in `Failures`, and `Lost` and

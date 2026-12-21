@@ -201,6 +201,28 @@ public sealed class KernelCancelTests
     }
 
     [Fact]
+    public async Task A_cancel_of_an_abandoned_pause_whose_commit_fails_is_applied_by_the_next_step_and_the_held_leaf_never_runs()
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        kernel.BeginDebug(["b"], new MachineDebugOptions { OrphanTimeout = TimeSpan.FromSeconds(60) });
+        var (first, _) = await kernel.SettleAsync();
+        var ran = rig.Leaves!.Runs;
+        var failures = 1;
+        rig.Store.BeforeCommit = _ => failures-- > 0 ? throw new KernelCrash() : Task.CompletedTask;
+        rig.World.Clock.SetUtcNow(((MachineRunStep.Held)first).Pause.OrphanDeadline);
+        rig.Scheduler.Fired();
+        kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+
+        await kernel.Invoking(k => k.SettleAsync()).Should().ThrowAsync<KernelCrash>();
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        rig.Leaves.Runs.Should().Be(ran);
+    }
+
+    [Fact]
     public async Task Breakpoints_set_while_a_leaf_runs_take_effect_at_the_next_decision()
     {
         using var rig = await KernelRig.GrantedAsync(Chain());

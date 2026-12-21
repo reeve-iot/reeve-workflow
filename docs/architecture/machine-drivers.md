@@ -87,7 +87,8 @@ that would answer `Held` but finds that a signal arrived answers `Continue` carr
 by the step that found it, and the `Held` that follows announces nothing.
 
 A step is one of: apply the run-level cancel; evaluate the delivery at the head of the queue; or decide. For an `InvokeLeaf` or a `ResumeLeaf` the eligibility check comes first, and a retry that is not due answers `Idle` before it. Decided actions are then
-gated by the debugger, when the run is debugged, and carried out: an `Advance` is applied and committed; an `InvokeLeaf`
+gated by the debugger, when the run is debugged (a pause abandoned at its orphan deadline
+is recorded as a run cancel and answers `Continue`, so that the next step applies it as any cancel), and carried out: an `Advance` is applied and committed; an `InvokeLeaf`
 applies `LeafStarted` and commits it before the leaf runs, then applies the leaf's result and commits it; a `ResumeLeaf` goes
 to `ResumeAsync`; a `Wait` arms the schedule and answers `Idle`. A leaf's result is applied as the reference driver applies
 it: a leaf result that arrived is applied; a cancel turns an `OperationCanceledException`, and a timeout or failure that

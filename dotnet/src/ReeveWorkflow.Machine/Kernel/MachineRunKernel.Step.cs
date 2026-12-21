@@ -154,7 +154,7 @@ public sealed partial class MachineRunKernel
                             : debug;
                 return new MachineRunStep.Held(paused.Pause, promote, paused.IsNew ? paused.Pause : null);
             case MachineDebugGate.Abandoned:
-                return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
+                return Continue();
         }
 
         switch (action)
@@ -188,6 +188,8 @@ public sealed partial class MachineRunKernel
                 MachineDebugGate.Abandoned abandoned => abandoned.State,
                 _ => throw new InvalidOperationException("The debugger answered a verdict the kernel does not know."),
             };
+            if (verdict is MachineDebugGate.Abandoned)
+                cancelAcknowledged = true;
             return verdict;
         }
     }
