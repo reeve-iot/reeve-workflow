@@ -125,6 +125,91 @@ with the 1.x backoff. It refuses to replay a started leaf whose block is not ide
 (`block_not_idempotent_during_recovery`). Inputs, events and the outcome are plain data; outputs are canonical JSON
 that `RunImageValues.ReadRunOutputs` reads back as typed values.
 
+## The debugger
+
+`MachineDebugger` is a set of pure functions over an immutable `MachineDebugState`, in the same style as `MachineCore`: no
+I/O, no clock read (the time is an argument), no state of its own and no thread. A driver keeps the state in memory next to
+the run image, serialises every call with its step loop, schedules the wake of a pause and applies `Cancel`. Only
+`MachineDebugger` builds a state (`Begin` is the way in) and its constructors are not public, so a state that is `Paused`
+with no pause cannot exist. The state is not persisted and has no serializer: a driver that loses it (a deactivation, a
+lost process) continues the run without the debugger, as a 1.x run recovered on another replica has no hook.
+
+- `Begin(breakpointNodeIds)` makes the first state; `SetBreakpoints(state, nodeIds)` replaces the breakpoints in any
+  status. Breakpoints are node ids, compared ordinally; a null or empty id is an `ArgumentException`.
+- `Gate(program, image, action, state, options, now)` is asked about every action `Decide` answers, before the driver acts
+  on it, and answers `Proceed`, `Paused` (with `IsNew`, true at the first gate of a pause, so a driver announces it once)
+  or `Abandoned` (the pause was not answered in time). A driver never gates a stored action again: when a pause is to be looked at again it calls `Decide` and then
+  `Gate`.
+- `Observe(state, program, events)` follows the events of every step, the start's too. It keeps the outputs of each node
+  that finished, the last of each, and drops what a node that starts makes stale (see the snapshot below). Nodes of a
+  called workflow are not kept; the call node is. A `RunFinished`, whether or not the run is attempted again, ends the
+  debugging: the status is `Ended`, the gate answers `Proceed` to every action and every command is `WrongState`. 1.x binds
+  its debug session to the first attempt of a run, and the machine matches it.
+- `Command(state, command, now)` applies `Step`, `Resume` or `Kill` and answers `Applied` (a step or a resume), `CancelRun`
+  (a kill), `WrongState` (names the status) or `Expired` (a `Step` or `Resume` that arrives at or after the orphan
+  deadline); nothing changes unless it is `Applied` or `CancelRun`. A command never acts on the image: it changes the
+  state the driver holds (`CancelRun` also cancels the run's token) and sets the run's "pass needed" flag.
+  There is no step into, no step over (a host maps them to `Step`) and no command that changes a value.
+
+A run is `Running`, `Paused` or `Ended`: it finished, or it was killed or abandoned and the driver cancels it.
+
+**Where a run pauses.** The gate pauses an `InvokeLeaf` when the node is a breakpoint, or when the last `Step` asked to stop
+at the next node, and the visit is the first one: not a retry of the leaf (`RetryAttempt` above zero), not a recovery, and
+not a leaf of a called workflow. A node is held once per visit, before it binds its inputs and before its own retries, as
+the 1.x debug hook is asked once per visit. A container node is held once, at its evaluation leaf, which a restart of its
+region does not reach again; the nodes of its body are visited again when the region restarts (1.x walks the body again), so
+a breakpoint in the body holds them again. A node in a loop body is held in each iteration. A call node is held; nothing
+inside the callee is, as 1.x runs a callee with no debug session. The boundary nodes are no leaves, and the nodes a run
+skips are never invoked, so neither is held. A pause clears the stop-at-next-node flag.
+
+**Holding.** `Paused` carries a `MachineDebugPause`: the node path, the block type, `Since`, `OrphanDeadline` (`Since` plus
+`OrphanTimeout`), `WakeAt` and a `MachineDebugSnapshot`. The driver does not act on the action and does not touch the
+image. `WakeAt` is the earliest of the orphan deadline, the run's deadline and the deadline of every open region, because
+those keep running while the run is held. Only the held leaf is judged against the orphan deadline: while paused, the same
+`InvokeLeaf` is `Paused` again until the deadline and then `Abandoned`: the state is `Ended` and the driver applies `Cancel`. Any other action means the core has
+moved past the pause, for the run's deadline or a region's: the pause ends, the status is `Running`, and the action goes
+through the rules of a running run, so `Advance(RunDeadlineReached)` ends the run `TimedOut` even at or after the orphan
+deadline. `Decide` does not answer another `InvokeLeaf` for an image it has already answered one for, so the gate says nothing
+more about that case than that the action goes through the running rules. The pause point and the snapshot cut-off come from
+the node of the `InvokeLeaf`.
+
+**The snapshot** holds the node, the block type, `Since`, the run attempt and the last outputs of the finished nodes as
+canonical JSON by node path and port, with no inputs. Each node's outputs go through `PayloadSanitizer`: names the sanitizer
+treats as sensitive show `***`, and a value is cut at `MachineDebugger.SnapshotValueBudgetBytes` (16,384, the budget 1.x gives
+a debug payload). Cutting the whole snapshot (1.x cuts at 1 MiB) is a transport concern of the host. When a node starts, and
+at a pause before it, the outputs of that node and of every node after it in program order are dropped, because program order
+is execution order and what they hold is from an earlier iteration, an arm of an IfElse or a region attempt; every leaf,
+a container's evaluation leaf and a call included, emits `NodeStarted`.
+
+**Commands.** `Step` and `Resume` are admitted only while `Paused` and before the orphan deadline (`Expired` after it: the run is
+abandoned at the next gate unless a deadline ends it first). `Step` lets the held leaf run and holds the run at the next
+node, whatever the breakpoints; `Resume` lets it run to the next breakpoint. The released leaf proceeds at the next gate on that
+same `InvokeLeaf`. `Kill` is the run's own cancel, as in 1.x, where the kill token is linked into the run's token. It is
+admitted while `Running` or `Paused`, also at and after the orphan deadline, and answers `CancelRun` with the state already
+`Ended`. The run ends `Cancelled`; a kill is not a failure. Every command in `Ended` is `WrongState`, so a `Kill` that races
+the last leaf of the run can find the run already `Completed`.
+
+**What a driver keeps.** The loop and its scheduler belong to the driver, and a later driver-kernel task owns the loop and tests this
+protocol. How a host meets it (timers, interleaving calls, keep-alive) is the host's.
+
+- Every call on one run's debug state (`Gate`, `Observe`, `Command`, `SetBreakpoints`) reads the stored state and stores its
+  result with no `await` in between.
+- A command or a wake changes nothing on the image. A command changes the debug state (`CancelRun` also cancels the run-level
+  token linked into every leaf's token); then the command or the wake sets the run's "pass needed" flag and starts the loop if
+  no pass is running.
+- At most one pass of the loop runs at a time. A pass clears the flag, then decides, gates and applies until the run parks, is
+  held or ends. It never decides with a leaf in flight and checks the token after every `await`: on a cancelled token it applies
+  `Cancel` (a no-op on an ended image) and then decides, which answers `Finished`, and it never applies a leaf's result, or
+  invokes a decided leaf, after the cancel. Before it ends it checks the flag and runs again if it is set, so a command or a
+  wake that arrives while a pass is running is never lost.
+- Whenever `Gate` answers `Paused`, new or not, one wake is armed at `Pause.WakeAt`.
+- The run's host stays alive while the run is held, at least for the orphan timeout. A driver that loses the debug state
+  continues the run without the debugger.
+
+**Refusals.** `MachineDebugOptions.OrphanTimeout` is 300 seconds unless set, and a value outside 30 to 3600 seconds is an
+`ArgumentOutOfRangeException` that says the range; 1.x clamps it. The API validates nothing else: a driver that gives
+the gate an image that is not the one `action` was decided for gets no help from it.
+
 ## The leaf runner
 
 `MachineLeafRunner` runs one leaf. It binds the inputs from the image and the program through the binding the 1.x walk

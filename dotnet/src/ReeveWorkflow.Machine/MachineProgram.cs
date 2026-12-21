@@ -19,6 +19,7 @@ internal sealed record MachineLiveness(IReadOnlyList<MachineValueKey> LiveIn, IR
 public sealed class MachineProgram : IEquatable<MachineProgram>
 {
     private readonly Dictionary<MachineNodePath, MachineLeaf> leaves;
+    private readonly Dictionary<MachineNodePath, int> leafIndexes = [];
     private readonly Dictionary<MachineNodePath, MachineValueSchema> schemas = [];
     private readonly Dictionary<MachineNodePath, int> regionEnters = [];
     private readonly Dictionary<MachineNodePath, int> loopEnters = [];
@@ -35,6 +36,11 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
         ParameterNode = parameterNode;
         ParameterSignature = parameterSignature;
         leaves = instructions.OfType<MachineLeaf>().ToDictionary(leaf => leaf.Node);
+        for (var position = 0; position < instructions.Count; position++)
+        {
+            if (instructions[position] is MachineLeaf first)
+                leafIndexes.Add(first.Node, position);
+        }
         foreach (var instruction in instructions)
         {
             foreach (var (path, schema) in instruction.Schemas)
@@ -96,6 +102,8 @@ public sealed class MachineProgram : IEquatable<MachineProgram>
     internal MachineValueSchema? Parameters { get; }
 
     internal MachineLeaf? LeafOf(MachineNodePath node) => leaves.GetValueOrDefault(node);
+
+    internal int? LeafIndexOf(MachineNodePath node) => leafIndexes.TryGetValue(node, out var index) ? index : null;
 
     internal MachineValueSchema? SchemaOf(MachineNodePath path) => schemas.GetValueOrDefault(path);
 
