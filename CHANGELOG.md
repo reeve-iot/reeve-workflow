@@ -14,6 +14,8 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
 
 ### Added
 
+- `MachineRunKernel` is `IDisposable`: the host disposes a kernel it discards, once its last `ActivateAsync` or `StepAsync`
+  call has returned.
 - `ReeveWorkflow.Machine.Kernel` (experimental, `RWMACHINE001`) is a host-neutral driver kernel for the machine. A
   `MachineRunKernel` runs one activation of one run over `IMachineRunStore`: `ActivateAsync` rebuilds it from the row,
   `StepAsync` decides, runs leaves and wakes, applies and commits, and every result tells the host what to do next; `Wake`,

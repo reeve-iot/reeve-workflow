@@ -178,9 +178,10 @@ internal enum KernelEnd
 
 internal sealed record KernelRun(KernelEnd End, MachineRunRow? Row);
 
-internal sealed class KernelRig
+internal sealed class KernelRig : IDisposable
 {
     private readonly HashSet<MachineDelivery> consumed = [];
+    private readonly List<MachineRunKernel> kernels = [];
 
     private KernelRig(MachineWorld world)
     {
@@ -244,7 +245,14 @@ internal sealed class KernelRig
 
     public MachineWorkflowKernelServices WorkflowServices() => new(Store, World.Clock);
 
-    public MachineRunKernel NewKernel() => new(ExecutionId, NewKernelServices());
+    public MachineRunKernel NewKernel()
+    {
+        var kernel = new MachineRunKernel(ExecutionId, NewKernelServices());
+        kernels.Add(kernel);
+        return kernel;
+    }
+
+    public void Dispose() => kernels.ForEach(kernel => kernel.Dispose());
 
     public MachineRunKernelServices NewKernelServices()
     {

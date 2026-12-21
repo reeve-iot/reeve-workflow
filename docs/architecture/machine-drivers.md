@@ -50,7 +50,8 @@ machine cannot see: deliveries, a stop, a cancel.
 `ReeveWorkflow.Machine.Kernel` carries out the rows above for any host. It references no actor framework and no database:
 it reads and writes runs through `IMachineRunStore` and reaches everything else through five seams. A host creates one
 `MachineRunKernel` for each activation of a run and one `MachineWorkflowKernel` for each decision about a workflow, and
-does only what their results say. Every public type is experimental (`RWMACHINE001`).
+does only what their results say. The host disposes a `MachineRunKernel` it discards, once its last `ActivateAsync` or
+`StepAsync` call has returned. Every public type is experimental (`RWMACHINE001`).
 
 | Seam | What the host supplies |
 |---|---|

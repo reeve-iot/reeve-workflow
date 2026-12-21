@@ -9,11 +9,13 @@ public sealed partial class MachineRunKernel
     /// a leaf is started and committed before it runs, and a leaf's result is applied and committed after.</summary>
     /// <param name="hostStop">Cancelled when the host stops. Nothing more is applied then, and the step answers <see cref="MachineRunStep.Stopped"/>.</param>
     /// <exception cref="InvalidOperationException">The kernel is not active, or another step is running: the host calls <see cref="StepAsync"/> from one logical thread at a time.</exception>
+    /// <exception cref="ObjectDisposedException">The kernel was disposed.</exception>
     /// <exception cref="MachineRunStoreException">A commit was refused; the host logs it, and the armed wake or the backstop brings the run back.</exception>
     public async Task<MachineRunStep> StepAsync(CancellationToken hostStop)
     {
         lock (gate)
         {
+            ObjectDisposedException.ThrowIf(phase == Phase.Disposed, this);
             if (phase != Phase.Active)
                 throw new InvalidOperationException("The kernel is not active: activate it and call StepAsync only while it answers Step, Continue or StartStepping, and not after it ended, lost the run or stopped.");
             if (stepRunning)
@@ -218,7 +220,7 @@ public sealed partial class MachineRunKernel
                 {
                     if (cancelAcknowledged)
                         return Continue();
-                    phase = Phase.Closed;
+                    MoveTo(Phase.Closed);
                     chainActive = false;
                     return new MachineRunStep.Migrate(Undelivered(), promote);
                 }

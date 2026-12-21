@@ -37,7 +37,7 @@ public sealed class MachineKernelOnPostgresTests(ClusterBackends backends)
         var id = await world.AdmitAsync();
 
         var actions = await world.Workflow.ReconcileAsync(CancellationToken.None);
-        var kernel = world.NewKernel(id);
+        using var kernel = world.NewKernel(id);
         await kernel.ActivateAsync(CancellationToken.None);
         var last = await SettleAsync(kernel);
 
@@ -55,12 +55,12 @@ public sealed class MachineKernelOnPostgresTests(ClusterBackends backends)
         var world = await WorldAsync("dispatch_kernel_single", WorkflowMode.Single, waits: true);
         var parked = await world.AdmitAsync();
         await world.Workflow.ReconcileAsync(CancellationToken.None);
-        var first = world.NewKernel(parked);
+        using var first = world.NewKernel(parked);
         await first.ActivateAsync(CancellationToken.None);
         (await SettleAsync(first)).Should().BeOfType<MachineRunStep.Idle>();
         var other = await world.AdmitAsync();
         await world.Workflow.ReconcileAsync(CancellationToken.None);
-        var second = world.NewKernel(other);
+        using var second = world.NewKernel(other);
         await second.ActivateAsync(CancellationToken.None);
         var row = (await world.Store.FindAsync(parked))!.Row;
 
@@ -87,14 +87,14 @@ public sealed class MachineKernelOnPostgresTests(ClusterBackends backends)
         var id = await world.AdmitAsync();
         await world.Workflow.ReconcileAsync(CancellationToken.None);
         world.Observer.CrashInLeafAfterStarts = 2;
-        var dropped = world.NewKernel(id);
+        using var dropped = world.NewKernel(id);
         await dropped.ActivateAsync(CancellationToken.None);
 
         var crash = () => SettleAsync(dropped);
 
         await crash.Should().ThrowAsync<CrashedException>();
         world.Observer.CrashInLeafAfterStarts = null;
-        var next = world.NewKernel(id);
+        using var next = world.NewKernel(id);
         await next.ActivateAsync(CancellationToken.None);
         var last = await SettleAsync(next);
 
@@ -110,8 +110,8 @@ public sealed class MachineKernelOnPostgresTests(ClusterBackends backends)
         var world = await WorldAsync("dispatch_kernel_two", WorkflowMode.Parallel, waits: false);
         var id = await world.AdmitAsync();
         await world.Workflow.ReconcileAsync(CancellationToken.None);
-        var first = world.NewKernel(id);
-        var second = world.NewKernel(id);
+        using var first = world.NewKernel(id);
+        using var second = world.NewKernel(id);
         await first.ActivateAsync(CancellationToken.None);
         await second.ActivateAsync(CancellationToken.None);
 

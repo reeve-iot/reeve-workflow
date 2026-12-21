@@ -116,7 +116,7 @@ public sealed partial class MachineRunKernel
                 debug = MachineDebugger.Observe(state, program, events);
             if (target is MachineRunTarget.Finished)
             {
-                phase = Phase.Closed;
+                MoveTo(Phase.Closed);
                 chainActive = false;
             }
         }
