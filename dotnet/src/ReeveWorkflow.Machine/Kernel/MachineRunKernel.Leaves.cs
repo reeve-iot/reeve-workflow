@@ -8,7 +8,7 @@ public sealed partial class MachineRunKernel
     private async Task<MachineRunStep> InvokeAsync(InvokeLeaf invoke, DateTimeOffset now, CancellationToken stop)
     {
         var started = await CommitInputAsync(new LeafStarted(invoke.Node), stop).ConfigureAwait(false);
-        if (started.Kind != CommitKind.Committed)
+        if (started.Kind != CommitKind.Committed || started.Row is { State: MachineRunState.Finished })
             return Concluded(started);
         if (runCancel.IsCancellationRequested)
             return Continue();
@@ -55,6 +55,10 @@ public sealed partial class MachineRunKernel
             retryNotBefore = now + options.RetryInterval;
             return await IdleAsync(null, stop).ConfigureAwait(false);
         }
+        catch (MachineStepException ex)
+        {
+            return Concluded(await EndByNameAsync(MachineRunEndings.Named(ex.Code, ex.Message), stop).ConfigureAwait(false));
+        }
         catch (OperationCanceledException) when (!stop.IsCancellationRequested && runCancel.IsCancellationRequested)
         {
             return Continue();
@@ -85,6 +89,10 @@ public sealed partial class MachineRunKernel
         catch (MachineStepException ex) when (ex.Code == MachineRules.WakeLookupFailed)
         {
             return await DeliveryLookupFailedAsync(ex, now, stop).ConfigureAwait(false);
+        }
+        catch (MachineStepException ex)
+        {
+            return Concluded(await EndByNameAsync(MachineRunEndings.Named(ex.Code, ex.Message), stop).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (!stop.IsCancellationRequested && runCancel.IsCancellationRequested)
         {

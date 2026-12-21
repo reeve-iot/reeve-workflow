@@ -74,25 +74,18 @@ public sealed partial class MachineRunKernel
         RunImage? next, byte[] bytes, MachineRunTarget target, MachineRunHistory? history, MachineHistoryCursor? nextCursor, IReadOnlyList<MachineEvent> events,
         DateTimeOffset now, CancellationToken stop)
     {
-        var backstop = MachineRunTargets.HoldsBackstop(target);
         var wake = WakeFor(target, next, now);
-        await schedule.ArmAsync(backstop, wake, stop).ConfigureAwait(false);
+        await schedule.ArmAsync(NeedsBackstop(target), wake, stop).ConfigureAwait(false);
         var result = await services.Store.CommitAsync(new MachineRunCommit(executionId, row!.Revision, bytes, target, history, now), stop).ConfigureAwait(false);
         switch (result)
         {
             case MachineRunCommitResult.Committed committed:
                 Remember(committed, next, bytes, nextCursor, events, target);
-                try
-                {
-                    await services.Observer.CommittedAsync(new MachineRunCommitted(committed.Row, events, bytes.Length, committed.PlaceReleased), stop).ConfigureAwait(false);
-                }
-                finally
-                {
-                    if (target is not MachineRunTarget.Running)
-                        await services.Leaves.ReleaseAsync(stop).ConfigureAwait(false);
-                    await schedule.DisarmAsync(backstop, wake, stop).ConfigureAwait(false);
-                }
-
+                await HoldAsync(async () => await services.Observer.CommittedAsync(
+                    new MachineRunCommitted(committed.Row, events, bytes.Length, committed.PlaceReleased), stop).ConfigureAwait(false)).ConfigureAwait(false);
+                if (target is not MachineRunTarget.Running)
+                    await HoldAsync(async () => await services.Leaves.ReleaseAsync(stop).ConfigureAwait(false)).ConfigureAwait(false);
+                await HoldAsync(async () => await schedule.DisarmAsync(NeedsBackstop(target), wake, stop).ConfigureAwait(false)).ConfigureAwait(false);
                 return new CommitResult(CommitKind.Committed, committed.Row);
             case MachineRunCommitResult.PlaceTaken taken:
                 lock (gate)
@@ -155,8 +148,9 @@ public sealed partial class MachineRunKernel
     {
         var at = Earliest(Earliest(decided, retryNotBefore), pauseWake);
         var wake = at is { } when && target is not MachineRunTarget.Finished ? new MachineWake(when, MachineRunTargets.IsDurable(target)) : null;
-        var backstop = MachineRunTargets.HoldsBackstop(target);
-        await schedule.ArmAsync(backstop, wake, stop).ConfigureAwait(false);
+        var backstop = NeedsBackstop(target);
+        var early = TakeWakeFired() && wake is { } armed && armed.At > Now();
+        await schedule.ArmAsync(backstop, wake, stop, early).ConfigureAwait(false);
         await schedule.DisarmAsync(backstop, wake, stop).ConfigureAwait(false);
     }
 

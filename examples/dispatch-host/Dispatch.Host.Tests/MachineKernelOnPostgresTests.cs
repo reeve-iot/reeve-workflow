@@ -86,14 +86,14 @@ public sealed class MachineKernelOnPostgresTests(ClusterBackends backends)
         var world = await WorldAsync("dispatch_kernel_crash", WorkflowMode.Parallel, waits: false);
         var id = await world.AdmitAsync();
         await world.Workflow.ReconcileAsync(CancellationToken.None);
-        world.Observer.CrashAfterCommits = 3;
+        world.Observer.CrashInLeafAfterStarts = 2;
         var dropped = world.NewKernel(id);
         await dropped.ActivateAsync(CancellationToken.None);
 
         var crash = () => SettleAsync(dropped);
 
         await crash.Should().ThrowAsync<CrashedException>();
-        world.Observer.CrashAfterCommits = null;
+        world.Observer.CrashInLeafAfterStarts = null;
         var next = world.NewKernel(id);
         await next.ActivateAsync(CancellationToken.None);
         var last = await SettleAsync(next);
@@ -209,16 +209,14 @@ public sealed class MachineKernelOnPostgresTests(ClusterBackends backends)
     {
         private readonly List<NodeStarted> started = [];
 
-        public int? CrashAfterCommits { get; set; }
-
-        private int commits;
+        public int? CrashInLeafAfterStarts { get; set; }
 
         public IReadOnlyList<NodeStarted> Started => started;
 
         public ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken)
         {
             started.AddRange(committed.Events.OfType<NodeStarted>());
-            return ++commits == CrashAfterCommits ? throw new CrashedException() : ValueTask.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 
@@ -243,10 +241,10 @@ public sealed class MachineKernelOnPostgresTests(ClusterBackends backends)
                 new Dictionary<Guid, Guid> { [compiled.WorkflowId] = compiled.Verdict.WorkflowVersionId }, new NoCallees()));
     }
 
-    private sealed class Leaves(MachineLeafRunner runner, IServiceProvider services) : IMachineLeafHost
+    private sealed class Leaves(MachineLeafRunner runner, IServiceProvider services, Observer observer) : IMachineLeafHost
     {
         public Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken) =>
-            runner.RunAsync(program, image, invoke, services, cancellationToken);
+            observer.Started.Count == observer.CrashInLeafAfterStarts ? throw new CrashedException() : runner.RunAsync(program, image, invoke, services, cancellationToken);
 
         public Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken) =>
             runner.ResumeAsync(program, image, due, services, cancellationToken);
@@ -320,7 +318,7 @@ public sealed class MachineKernelOnPostgresTests(ClusterBackends backends)
             var runner = NewRunner();
             return new MachineRunKernel(
                 id, new MachineRunKernelServices(
-                    Store, runner, new Leaves(runner, new ServiceCollection().BuildServiceProvider()), new Scheduler(), new Eligible(), new Programs(compiled), Observer));
+                    Store, runner, new Leaves(runner, new ServiceCollection().BuildServiceProvider(), Observer), new Scheduler(), new Eligible(), new Programs(compiled), Observer));
         }
 
         public async Task<WorkflowExecutionLog> LogAsync(Guid id)

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 
@@ -9,7 +10,7 @@ namespace ReeveWorkflow.Machine.Kernel;
 /// <para>The host calls <see cref="StepAsync"/> from one logical thread at a time and goes on while it answers <see cref="MachineRunStep.Continue"/>. The signals (<see cref="Wake"/>, <see cref="Deliver"/>, <see cref="Cancel"/>, <see cref="BeginDebug"/>, <see cref="SetBreakpoints"/>, <see cref="Command"/>) may be
 /// called at any time, also while a step awaits; they await nothing, change the kernel's state under a lock and answer whether a step must be started. A step chain is active from a signal that answered <see cref="MachineRunSignal.StartStepping"/>, or an activation that answered
 /// <see cref="MachineRunActivation.Step"/>, until a step answers anything but <see cref="MachineRunStep.Continue"/>; a step that would end the chain answers <see cref="MachineRunStep.Continue"/> instead when a signal arrived while it ran.</para>
-/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs the exception, and the armed wake, which stays armed and fires again, or the backstop brings the run back.</para></summary>
+/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs the exception, and the armed wake, which stays armed and fires again, or the backstop brings the run back. The backstop is held while a delivery is queued or a run cancel is pending, and the kernel arms it at the start of the step that handles one, before anything awaits, so a step that throws before it commits leaves the signal to the backstop. A duty that follows a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the disarm) never stops the run's progress: its exceptions are held and thrown, aggregated when several, when the step's unit is done, which for a leaf is after its result is committed.</para></summary>
 [Experimental("RWMACHINE001")]
 public sealed partial class MachineRunKernel
 {
@@ -50,6 +51,8 @@ public sealed partial class MachineRunKernel
     private DateTimeOffset? retryNotBefore;
     private DateTimeOffset? unavailableSince;
     private int lookupFailures;
+    private bool wakeFired;
+    private readonly List<Exception> deferred = [];
 
     /// <summary>Creates the kernel of one activation of the run <paramref name="executionId"/>.</summary>
     public MachineRunKernel(Guid executionId, MachineRunKernelServices services)
@@ -86,6 +89,7 @@ public sealed partial class MachineRunKernel
             if (phase != Phase.Active)
                 return MachineRunSignal.Dropped;
             passNeeded = true;
+            wakeFired = true;
             return StartOrNote();
         }
     }
@@ -231,6 +235,59 @@ public sealed partial class MachineRunKernel
             deliveries.Dequeue();
             lookupFailures = 0;
         }
+    }
+
+    private bool SignalsPending()
+    {
+        lock (gate)
+            return runCancel.IsCancellationRequested || deliveries.Count > 0;
+    }
+
+    private bool NeedsBackstop(MachineRunTarget target) =>
+        target is not MachineRunTarget.Finished && (MachineRunTargets.HoldsBackstop(target) || SignalsPending());
+
+    private bool TakeWakeFired()
+    {
+        lock (gate)
+        {
+            var fired = wakeFired;
+            wakeFired = false;
+            return fired;
+        }
+    }
+
+    private async Task HoldAsync(Func<Task> duty)
+    {
+        try
+        {
+            await duty().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            lock (gate)
+                deferred.Add(ex);
+        }
+    }
+
+    private void ThrowDeferred(Exception? primary = null)
+    {
+        List<Exception> held;
+        lock (gate)
+        {
+            held = [.. deferred];
+            deferred.Clear();
+        }
+
+        if (held.Count == 0)
+        {
+            if (primary is not null)
+                ExceptionDispatchInfo.Capture(primary).Throw();
+            return;
+        }
+
+        if (primary is null && held.Count == 1)
+            ExceptionDispatchInfo.Capture(held[0]).Throw();
+        throw new AggregateException(primary is null ? held : [primary, .. held]);
     }
 
     private void Close()

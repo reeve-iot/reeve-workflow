@@ -31,7 +31,7 @@ public sealed record MachineWake(DateTimeOffset At, bool Durable);
 [Experimental("RWMACHINE001")]
 public interface IMachineWakeScheduler
 {
-    /// <summary>Arms or disarms the periodic backstop that finds a run whose activation was lost.</summary>
+    /// <summary>Arms or disarms the periodic backstop that finds a run whose activation was lost. The kernel holds it armed while the run is running or parked on a sleep or a recheck, and also while a delivery is queued or a run cancel is pending, which nothing else would bring back.</summary>
     ValueTask SetBackstopAsync(bool armed, CancellationToken cancellationToken);
 
     /// <summary>Replaces the single wake; null cancels it. A wake is level-triggered: once armed it stays armed, fires at <see cref="MachineWake.At"/> and again every <see cref="MachineKernelOptions.RetryInterval"/> after that, until the kernel replaces it or clears it with null. A firing the kernel could not act on (a step that threw, a stop, an activation that failed) is therefore repeated, and the kernel keeps no state for it. A durable wake is a reminder due at <see cref="MachineWake.At"/> with that period, and a volatile one a periodic timer.</summary>

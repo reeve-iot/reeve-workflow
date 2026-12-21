@@ -56,6 +56,7 @@ public sealed class KernelFailureTests
         {
             var (last, _) = await kernel.SettleAsync();
             last.Should().BeOfType<MachineRunStep.Idle>().Which.KeepAlive.Should().BeTrue("a delivery is queued, so the host keeps the activation");
+            rig.Scheduler.Backstop.Should().BeTrue("a queued delivery is held by the backstop, which a trigger park does not otherwise keep");
             rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Parked);
             AdvanceToTheWake(rig, kernel);
         }
@@ -520,7 +521,7 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
-    public async Task A_firing_the_kernel_has_nothing_to_change_does_not_arm_the_same_wake_again()
+    public async Task A_wake_that_fires_before_its_instant_is_set_again_so_that_it_fires_at_its_instant()
     {
         var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
         var (kernel, _) = await rig.ActiveAsync();
@@ -529,10 +530,174 @@ public sealed class KernelFailureTests
         kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
         (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
 
-        rig.Scheduler.WakeCalls.Should().Be(calls);
+        rig.Scheduler.WakeCalls.Should().Be(calls + 1);
         rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(10), true));
+        rig.Scheduler.Due.Should().Be(T.AddMinutes(10));
     }
 
+    [Fact]
+    public async Task A_delivery_whose_eligibility_check_throws_once_keeps_the_backstop_and_a_later_firing_delivers_it()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.Scheduler.Backstop.Should().BeFalse("a trigger park without a timeout holds nothing");
+        var failing = true;
+        rig.Eligibility.Answer = _ => failing ? throw new InvalidOperationException("the pool is unreachable") : new MachineEligibility.Eligible();
+        kernel.Deliver(rig.Delivery());
+
+        await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+
+        rig.Scheduler.Backstop.Should().BeTrue("a delivery is queued");
+        failing = false;
+        kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>();
+        rig.Scheduler.Backstop.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_delivery_that_the_leaf_host_fails_on_once_keeps_the_backstop_and_a_later_firing_delivers_it()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var (kernel, _) = await rig.ActiveAsync();
+        var failing = true;
+        rig.Leaves!.BeforeDeliver = (_, _) => failing ? throw new InvalidOperationException("the pool dropped the call") : Task.CompletedTask;
+        kernel.Deliver(rig.Delivery());
+
+        await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+
+        rig.Scheduler.Backstop.Should().BeTrue();
+        failing = false;
+        kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>();
+    }
+
+    [Fact]
+    public async Task A_cancel_whose_commit_throws_keeps_the_backstop_of_a_trigger_park_and_a_later_firing_applies_it()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var (kernel, _) = await rig.ActiveAsync();
+        var failing = true;
+        rig.Store.Script = _ => failing ? throw new InvalidOperationException("the store is down") : null;
+        kernel.Cancel().Should().Be(MachineRunSignal.StartStepping);
+
+        await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+
+        rig.Scheduler.Backstop.Should().BeTrue("a cancel is pending");
+        failing = false;
+        kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        rig.Scheduler.Backstop.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_delivery_whose_wait_block_changed_ends_the_run_by_name_instead_of_repeating()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.Leaves!.BeforeDeliver = (_, _) => throw new MachineStepException(MachineRules.WaitBlockChanged, "the block of the wait changed");
+        kernel.Deliver(rig.Delivery());
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRules.WaitBlockChanged);
+    }
+
+    [Fact]
+    public async Task A_wake_whose_wait_block_changed_ends_the_run_by_name_instead_of_repeating()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.Leaves!.BeforeResume = (_, _) => throw new MachineStepException(MachineRules.WaitBlockChanged, "the block of the wait changed");
+        rig.World.Clock.SetUtcNow(T.AddMinutes(10));
+        kernel.Wake();
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRules.WaitBlockChanged);
+    }
+
+    [Fact]
+    public async Task An_observer_that_throws_on_the_leaf_started_commit_does_not_stop_the_leaf_and_the_exception_is_rethrown_when_the_step_is_done()
+    {
+        var rig = await KernelRig.GrantedAsync(Of(CoreWorld.Chain(["a", "b"], idempotent: false)));
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        rig.Observer.CrashAfterCommits = 1;
+
+        await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<KernelCrash>();
+
+        rig.Leaves!.Runs.Should().Be(1, "the leaf ran although the observer failed after it was started");
+        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Running);
+        var (last, _) = await kernel.SettleAsync();
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+        rig.Observer.Events.OfType<NodeStarted>().Should().NotContain(started => started.Recovered);
+        rig.Journal.Count(entry => entry == "leaf:a").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Several_post_commit_failures_of_one_step_are_rethrown_together_and_the_run_is_parked()
+    {
+        var reference = await KernelRig.GrantedAsync(Trigger());
+        await reference.ActiveAsync();
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        rig.WrapLeaves = leaves => new ReleaseThrows(leaves);
+        rig.Observer.CrashAfterCommits = reference.Observer.Commits.Count;
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+
+        var thrown = await kernel.Invoking(k => k.SettleAsync()).Should().ThrowAsync<AggregateException>();
+
+        thrown.Which.InnerExceptions.Select(ex => ex.GetType()).Should().BeEquivalentTo([typeof(KernelCrash), typeof(InvalidOperationException)]);
+        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Parked);
+    }
+
+    private sealed class ReleaseThrows(IMachineLeafHost inner) : IMachineLeafHost
+    {
+        public Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken) =>
+            inner.RunAsync(program, image, invoke, cancellationToken);
+
+        public Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken) =>
+            inner.ResumeAsync(program, image, due, cancellationToken);
+
+        public Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken) =>
+            inner.DeliverAsync(program, image, delivery, cancellationToken);
+
+        public ValueTask ReleaseAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("the pool scope would not close");
+    }
+
+    [Fact]
+    public async Task A_paused_debug_run_that_meets_an_unavailable_block_says_to_keep_the_activation()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        kernel.BeginDebug(["b"], new MachineDebugOptions());
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Held>();
+        rig.Eligibility.Answer = _ => new MachineEligibility.BlockUnavailable();
+        kernel.Wake();
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Idle>().Which.KeepAlive.Should().BeTrue("the debug state would be collected with the activation");
+    }
+
+    [Fact]
+    public async Task A_leaf_started_commit_that_ended_the_run_by_name_runs_no_leaf()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var ended = MachineHistoryCursor.Initial with { ExecutionId = rig.ExecutionId, Attempt = 1, Ended = true };
+        rig.Store.OverwriteCursor(rig.ExecutionId, ended.ToJson());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
+        rig.Leaves!.Runs.Should().Be(0);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineHistoryRules.RunEnded);
+    }
     [Fact]
     public async Task An_observer_that_throws_after_a_park_still_releases_the_leaves_and_disarms_the_backstop()
     {

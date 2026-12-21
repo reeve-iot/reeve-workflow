@@ -33,7 +33,7 @@ public sealed partial class MachineRunKernel
             Close();
             result = new MachineRunStep.Stopped(Undelivered(), promote);
         }
-        catch
+        catch (Exception ex)
         {
             lock (gate)
             {
@@ -41,14 +41,21 @@ public sealed partial class MachineRunKernel
                 chainActive = false;
             }
 
+            ThrowDeferred(ex);
             throw;
         }
 
+        MachineRunStep chained;
         lock (gate)
         {
             stepRunning = false;
-            return Chained(result);
+            chained = Chained(result);
+            if (deferred.Count > 0)
+                chainActive = false;
         }
+
+        ThrowDeferred();
+        return chained;
     }
 
     private MachineRunStep Chained(MachineRunStep result)
@@ -70,6 +77,8 @@ public sealed partial class MachineRunKernel
     private async Task<MachineRunStep> StepCoreAsync(CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
+        if (SignalsPending())
+            await schedule.ArmAsync(true, null, stop).ConfigureAwait(false);
         var now = Now();
         if (retryNotBefore is { } due && now >= due)
             retryNotBefore = null;
@@ -78,6 +87,12 @@ public sealed partial class MachineRunKernel
         if (retryNotBefore is null && HeadDelivery() is { } delivery && !WaitIsDue(now))
             return await DeliverAsync(delivery, now, stop).ConfigureAwait(false);
         return await DecideAsync(now, stop).ConfigureAwait(false);
+    }
+
+    private bool IsPaused()
+    {
+        lock (gate)
+            return debug is { Status: MachineDebugStatus.Paused };
     }
 
     private bool WaitIsDue(DateTimeOffset now)
@@ -182,8 +197,9 @@ public sealed partial class MachineRunKernel
     {
         var current = image!;
         var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), Now(), false);
+        var keepAlive = HeadDelivery() is not null || IsPaused();
         await ArmCurrentAsync(MachineRunTargets.Of(current), at, null, stop).ConfigureAwait(false);
-        return new MachineRunStep.Idle(promote, HeadDelivery() is not null);
+        return new MachineRunStep.Idle(promote, keepAlive);
     }
 
     private async Task<MachineRunStep?> EligibleAsync(string blockTypeId, DateTimeOffset now, CancellationToken stop)

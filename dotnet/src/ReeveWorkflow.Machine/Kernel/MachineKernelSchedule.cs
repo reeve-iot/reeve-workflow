@@ -7,7 +7,7 @@ internal sealed class MachineKernelSchedule(IMachineWakeScheduler scheduler)
     private bool wakeKnown;
     private MachineWake? wake;
 
-    public async ValueTask ArmAsync(bool wantBackstop, MachineWake? wantWake, CancellationToken cancellationToken)
+    public async ValueTask ArmAsync(bool wantBackstop, MachineWake? wantWake, CancellationToken cancellationToken, bool resetWake = false)
     {
         if (wantBackstop && Backstop() != true)
         {
@@ -16,7 +16,7 @@ internal sealed class MachineKernelSchedule(IMachineWakeScheduler scheduler)
                 backstop = true;
         }
 
-        if (wantWake is not null && !IsArmed(wantWake))
+        if (wantWake is not null && (resetWake || !IsArmed(wantWake)))
             await SetWakeAsync(wantWake, cancellationToken).ConfigureAwait(false);
     }
 

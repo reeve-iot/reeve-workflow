@@ -19,14 +19,24 @@ public sealed partial class MachineRunKernel
 
         try
         {
-            return await ActivateCoreAsync(cancellationToken).ConfigureAwait(false);
+            var activation = await ActivateCoreAsync(cancellationToken).ConfigureAwait(false);
+            ThrowDeferred();
+            return activation;
+        }
+        catch (Exception ex)
+        {
+            ThrowDeferred(ex);
+            throw;
         }
         finally
         {
             lock (gate)
             {
-                stepRunning = false;
-                activating = false;
+                if (activating)
+                {
+                    stepRunning = false;
+                    activating = false;
+                }
             }
         }
     }

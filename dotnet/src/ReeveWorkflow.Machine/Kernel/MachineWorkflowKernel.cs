@@ -3,7 +3,7 @@ using ReeveWorkflow.Core.Hosting;
 
 namespace ReeveWorkflow.Machine.Kernel;
 
-/// <summary>What <see cref="MachineWorkflowKernel"/> needs: the store, the clock the rows are stamped with, and the history limits of the options the runs were admitted under.</summary>
+/// <summary>What <see cref="MachineWorkflowKernel"/> needs: the store and the clock the rows are stamped with.</summary>
 /// <param name="Store">The run store.</param>
 /// <param name="Clock">The clock; the same one the host's leaf runner reads.</param>
 [Experimental("RWMACHINE001")]

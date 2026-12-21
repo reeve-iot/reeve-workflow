@@ -75,7 +75,7 @@ kernel: later signals answer `Dropped` and a later `StepAsync` throws `InvalidOp
 
 What the host does with a result: `Continue` calls `StepAsync` again. `Idle` keeps the activation while `KeepAlive` is true
 (deliveries are queued, held back by a retry) and may collect it otherwise, because the schedule is armed. `Held` always
-keeps the activation. `Migrate` means this host may not run the next leaf or wake, and no cancel is pending (a pending cancel
+keeps the activation, and so does an `Idle` of a paused debug run. `Migrate` means this host may not run the next leaf or wake, and no cancel is pending (a pending cancel
 needs no leaf host, so the step answers `Continue` and the cancel is applied here): the host moves the run. `Migrate`,
 `Stopped` and `Lost` carry `Undelivered`, the queued deliveries that were not applied, in the order they arrived; the host
 sends them to the run again, and the fence of the next activation judges each. A delivery that only the kernel's memory
@@ -110,18 +110,23 @@ every wake being built; the next step applies `Cancel`. `Command` returns the de
 the image by `IMachineRunStore.CommitAsync` in one transaction. A cancel that ended a run before its next attempt emitted no
 event, so the kernel closes the history with `CloseAfterCancel`. After a commit that was accepted the kernel remembers the
 row, tells the observer, calls `ReleaseAsync` for a park or an end, and disarms what the new state no longer needs; the last
-two happen also when the observer throws. A
+two happen also when the observer throws. The failures of the observer, of `ReleaseAsync` and of the disarm after a commit never stop the
+run's progress: they are held and thrown when the step's unit is done, aggregated when several, and for an `InvokeLeaf` that is
+after the leaf's result is committed, so the leaf that was started is run. A
 `PlaceTaken` answer leaves the run parked and arms a retry at `RetryInterval`; a `Conflict` or a `Missing` answer ends the
 kernel with `Lost`.
 
 **The schedule.** The kernel arms before the commit that needs a reminder and disarms after the commit that no longer does,
 so a crash between the two leaves a reminder rather than none. The backstop is armed while the run is running or parked on a
-sleep or a recheck, and not while it is parked on a trigger or finished. The wake is the earliest of the decided `Wait`'s
+sleep or a recheck, and also while a delivery is queued or a run cancel is pending, because a step that throws before it
+commits arms nothing else; the kernel arms it at the start of the step that handles a delivery or a cancel, and disarms it
+only after a commit whose target no longer needs it with no delivery or cancel pending. It is not armed while the run is
+parked on a trigger with nothing pending, nor when finished. The wake is the earliest of the decided `Wait`'s
 `WakeAt`, a due `ResumeLeaf` (armed at once, also by the activation), a debug pause's `WakeAt` and a pending retry; it is
 durable exactly when the run is parked on a trigger, whose timeout must survive the host, and none when the run is finished.
 A wake is level-triggered, so the kernel keeps nothing for a firing it could not act on: after a step that threw, a stop
 or an activation that failed, the armed wake fires again one `RetryInterval` later, and the backstop does the same for a
-running run. A firing changes nothing in the kernel's own record of the schedule; the step that follows replaces the wake
+running run. A firing that comes before the wake's instant (the host's clock runs ahead) makes the next idle step set the same wake again, so that it fires at its instant rather than one `RetryInterval` later; a firing changes nothing else in the kernel's own record of the schedule; the step that follows replaces the wake
 when the run needs another and clears it when it needs none. An activation that answers `Missing`, `Ended` or `NotGranted` disarms the backstop and the wake an earlier
 activation left.
 
@@ -136,7 +141,8 @@ and committed as `Finished(Failed)`. An image that does not read is written back
 | `run_image_program_mismatch` | The program the run is linked from again is not the one that wrote the image: a version, an owner, a block shape or the lowering changed. |
 | `machine-link-callee-unavailable`, the codes of `MachineLoweringException` | The program cannot be linked or lowered again. |
 | `machine_history_cursor_malformed` and the other `machine_history_*` codes | The stored cursor does not read, or the projection refuses an event. A cursor that does not read ends the run with a history batch that holds the ending only, and a cursor that says the history ended is left alone. |
-| `machine_wake_lookup_failed` | The wake of a delivery could not look up what it needs in four attempts (the first and three retries). |
+| `machine_wake_lookup_failed` | The wake of a delivery could not look up what it needs in four attempts (the first and three retries). The count lives in the activation: a hand-back or a collection of the run restarts it, as it restarts the give-up for an unavailable block. |
+| `machine_wait_block_changed` and every other `MachineStepException` of `DeliverAsync` or `ResumeAsync` except `machine_wake_lookup_failed` | The wait cannot be woken by this program; the same call would fail again, so the run ends by name. |
 | `machine_block_not_registered` | A block stayed `BlockUnavailable` for `BlockUnavailableGiveUp`, or the core refused it as not registered. |
 
 A wake that is due on the clock and cannot look up what it needs applies nothing, arms a retry at `RetryInterval` and answers
