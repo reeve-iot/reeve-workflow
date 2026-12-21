@@ -66,7 +66,7 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
     public Task<MachineLinkedStart> LinkStartAsync(ILinkGate gate, MachineLinkStartChecks checks, CancellationToken cancellationToken) =>
         MachineLinker.LinkStartAsync(Root(), gate, checks, cancellationToken);
 
-    private MachineLinkRoot Root() => new(
+    internal MachineLinkRoot Root() => new(
         Program, Verdict, WorkflowId, OwnerId, RunPolicy,
         Callees.Values.ToDictionary(entry => entry.WorkflowId, entry => entry.Verdict.WorkflowVersionId).Append(new KeyValuePair<Guid, Guid>(WorkflowId, Verdict.WorkflowVersionId)).ToDictionary(),
         new CalleeTable(Callees));

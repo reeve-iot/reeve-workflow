@@ -151,9 +151,18 @@ outputs and maps a failure to its 1.x code.
   The machine writes no row for a refusal: the host that started the run records it. A runner built without
   compilation options can read neither parameters nor a payload, so a start of a workflow that declares parameters, or
   that carries arguments or a payload, is refused as `run_image_constant_not_canonical`; build the leaf runner with
-  the `CompilationOptions` the host compiles with. A machine root start does not ask the host's
-  `IWorkflowStartArgumentValidator`, which 1.x asks after the check passes; the public API gives a driver no way to
-  read the host-typed arguments, so this is a known gap (see [what a driver must provide](machine-drivers.md)).
+  the `CompilationOptions` the host compiles with. A root start asks the host's
+  `IWorkflowStartArgumentValidator` as 1.x admission does, through `MachineStartAdmission.AdmitArgumentsAsync`. A driver
+  calls it before `MachineLinker.LinkStartAsync`, with the leaf runner that runs the program's leaves, the root, the
+  start, the same `WorkflowStartRequest` it gave `IWorkflowStartAdmission` and the services it gives the runner's
+  `RunAsync`, and so refuses arguments in 1.x order. The call reads the parameters against the root canvas's signature
+  and the payload through the runner's compilation options, exactly as `Start` does. When that finds no problem, a
+  validator is registered in the services and at least one argument holds a host-typed value, it asks the validator
+  once. The validator's findings are refused as `WorkflowStartFindingsException` (`start-arguments-invalid`); a
+  validator that throws or answers nothing is a `WorkflowStartRefusedException` with `start-admission-faulted`; the
+  caller's cancellation propagates. A runner built without compilation options is refused as `Start` refuses it. A
+  request that names another workflow, version or trigger than the root and the start is an `ArgumentException`
+  (`ParamName` is `request`). `Start` asks no validator.
 - **One clock.** The runner requires a `TimeProvider` in its options and stamps wake instants with it. The driver
   applies them with its own clock, which must be the same one (`machine_wake_asked_outside_the_wait`).
 - **Driver defects are thrown before the leaf runs.** A node that is no leaf of the program is

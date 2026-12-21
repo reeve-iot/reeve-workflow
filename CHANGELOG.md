@@ -7,6 +7,20 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
+members sees no difference.
+
+### Added
+
+- `MachineStartAdmission.AdmitArgumentsAsync` (experimental, `RWMACHINE001`) asks the host's
+  `IWorkflowStartArgumentValidator` for a machine root start as the 1.x admission does: after the parameters and the
+  trigger payload read without findings, once, about the host-typed arguments. The compilation options come from the
+  leaf runner and the validator from the services the driver gives the runner. A driver calls it before
+  `MachineLinker.LinkStartAsync` with the `WorkflowStartRequest` it gave `IWorkflowStartAdmission`; the validator's
+  findings refuse as `WorkflowStartFindingsException`, a validator that throws or answers nothing as
+  `WorkflowStartRefusedException` with `start-admission-faulted`, and a request that names another workflow, version or
+  trigger as `ArgumentException`. `MachineCore.Start` is unchanged and asks no validator.
+
 ## [1.7.2] - 2026-12-21
 
 The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`
