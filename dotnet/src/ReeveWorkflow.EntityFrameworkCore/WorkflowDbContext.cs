@@ -170,6 +170,11 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.ResultOutputsJson).HasColumnName("result_outputs_json").HasColumnType("jsonb");
             builder.Property(entity => entity.FailureReason).HasColumnName("failure_reason").HasMaxLength(64);
             builder.Property(entity => entity.AutomationId).HasColumnName("automation_id");
+#pragma warning disable RWMACHINE001
+            builder.Property(entity => entity.OwnerUserId).HasColumnName("owner_user_id");
+            builder.Property(entity => entity.StartChainJson).HasColumnName("start_chain").HasColumnType("jsonb");
+            builder.Property(entity => entity.StartKind).HasColumnName("start_kind").HasConversion<int>();
+#pragma warning restore RWMACHINE001
 
             builder.HasOne(entity => entity.Workflow)
                 .WithMany()
@@ -201,6 +206,9 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.DataJson).HasColumnType("jsonb");
             builder.Property(entity => entity.CallStackJson).HasColumnType("jsonb");
             builder.Property(entity => entity.Timestamp).IsRequired();
+#pragma warning disable RWMACHINE001
+            builder.Property(entity => entity.AttemptNumber).IsRequired().HasDefaultValue(1);
+#pragma warning restore RWMACHINE001
             builder.HasOne(entity => entity.ExecutionLog)
                 .WithMany(entity => entity.Entries)
                 .HasForeignKey(entity => entity.ExecutionLogId)
@@ -224,6 +232,9 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.ErrorMessage).HasMaxLength(2000);
             builder.Property(entity => entity.ErrorStackTrace).HasMaxLength(8000);
             builder.Property(entity => entity.ErrorJson).HasColumnType("jsonb");
+#pragma warning disable RWMACHINE001
+            builder.Property(entity => entity.AttemptNumber).IsRequired().HasDefaultValue(1);
+#pragma warning restore RWMACHINE001
             builder.HasOne(entity => entity.ExecutionLog)
                 .WithMany(entity => entity.Steps)
                 .HasForeignKey(entity => entity.ExecutionLogId)

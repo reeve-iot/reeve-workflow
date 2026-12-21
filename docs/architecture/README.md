@@ -36,7 +36,7 @@ The .NET packages:
 | `ReeveWorkflow.Abstractions` | The block SDK: block factories and contexts, port types and terms. A plugin that contributes blocks references this alone. |
 | `ReeveWorkflow.Core` | The engine: compiler, expression language, graph walk, admission, recovery, parking, the waker. |
 | `ReeveWorkflow.DependencyInjection` | The builder an add-on hangs its own `AddX()` on. |
-| `ReeveWorkflow.EntityFrameworkCore` | The library's own `DbContext`, the stores, `AddWorkflows`, the hosted service that resumes runs. Provider-agnostic. |
+| `ReeveWorkflow.EntityFrameworkCore` | The library's own `DbContext`, the stores, `AddWorkflows`, the hosted service that resumes runs, and the writer that stages a machine run's history. Provider-agnostic. |
 | `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | The PostgreSQL schema and migrations, with a TimescaleDB hypertable for execution steps. |
 | `ReeveWorkflow.AspNetCore` | The executor's HTTP surface: reading and running workflows. |
 | `ReeveWorkflow.Editor` | The write side: create, version, draft, publish, roll back. The executor does not reference it. |
@@ -45,7 +45,7 @@ The .NET packages:
 | `ReeveWorkflow.Blocks` | The opt-in standard blocks: branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP, sub-workflow, waits. |
 | `ReeveWorkflow.Redis` | Cluster seams over Redis: run-slot gate, fire de-duplication, signal transport. |
 | `ReeveWorkflow.Npgsql` | Cluster seams over PostgreSQL advisory locks: the run lock and the leader gate. |
-| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: a compiled workflow as a flat program, a run as a plain-JSON image, and pure `Decide` and `Apply` functions over them; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
+| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: a compiled workflow as a flat program, a run as a plain-JSON image, pure `Decide` and `Apply` functions over them, and the projection of their events to the history tables; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
 | `ReeveWorkflow.Machine.Testing` | Experimental (`RWMACHINE001`), for tests only, no test framework: an in-memory reference driver on a fake clock, the cut-anywhere harness and the differential check against the 1.x executor; see [machine-testing.md](machine-testing.md). |
 
 Dependencies point one way, from the packages that do the work toward the ones that only describe it. `Abstractions`
