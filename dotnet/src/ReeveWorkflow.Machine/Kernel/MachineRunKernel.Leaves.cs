@@ -10,14 +10,14 @@ public sealed partial class MachineRunKernel
         var started = await CommitInputAsync(new LeafStarted(invoke.Node), stop).ConfigureAwait(false);
         if (started.Kind != CommitKind.Committed || started.Row is { State: MachineRunState.Finished })
             return Concluded(started);
-        if (runCancel.IsCancellationRequested)
+        if (CancelRequested)
             return Continue();
 
         var answer = await RunLeafAsync(invoke, stop).ConfigureAwait(false);
         stop.ThrowIfCancellationRequested();
         var answered = Now();
         var applied = MachineCore.Apply(program, policy, image!, answer, answered);
-        if (runCancel.IsCancellationRequested && (answer is LeafTimedOut || answer is LeafFailed && EndsOrRestartsTheRun(applied.Image)))
+        if (CancelRequested && (answer is LeafTimedOut || answer is LeafFailed && EndsOrRestartsTheRun(applied.Image)))
         {
             answer = new MachineCancel();
             applied = MachineCore.Apply(program, policy, image!, answer, answered);
@@ -68,7 +68,7 @@ public sealed partial class MachineRunKernel
         if (input is null)
             throw new MachineKernelException(MachineKernelRules.WakeNotAnswered,
                 $"The leaf host answered nothing for the wake of '{resume.Node}', which is due ({resume.Due}). A leaf runner answers an input for a wake that is due; fix the host's IMachineLeafHost.ResumeAsync.");
-        if (runCancel.IsCancellationRequested)
+        if (CancelRequested)
             return Continue();
         return await AfterWakeCommitAsync(await CommitInputAsync(input, stop).ConfigureAwait(false), stop).ConfigureAwait(false);
     }
@@ -102,7 +102,7 @@ public sealed partial class MachineRunKernel
         lock (gate)
             lookupFailures = 0;
         stop.ThrowIfCancellationRequested();
-        if (runCancel.IsCancellationRequested)
+        if (CancelRequested)
             return Continue();
         if (input is null)
         {

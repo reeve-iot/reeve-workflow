@@ -82,10 +82,10 @@ public sealed partial class MachineRunKernel
             case MachineRunCommitResult.Committed committed:
                 Remember(committed, next, bytes, nextCursor, events, target);
                 await HoldAsync(async () => await services.Observer.CommittedAsync(
-                    new MachineRunCommitted(committed.Row, events, bytes.Length, committed.PlaceReleased), stop).ConfigureAwait(false)).ConfigureAwait(false);
+                    new MachineRunCommitted(committed.Row, events, bytes.Length, committed.PlaceReleased), stop).ConfigureAwait(false), stop).ConfigureAwait(false);
                 if (target is not MachineRunTarget.Running)
-                    await HoldAsync(async () => await services.Leaves.ReleaseAsync(stop).ConfigureAwait(false)).ConfigureAwait(false);
-                await HoldAsync(async () => await schedule.DisarmAsync(NeedsBackstop(target), wake, stop).ConfigureAwait(false)).ConfigureAwait(false);
+                    await HoldAsync(async () => await services.Leaves.ReleaseAsync(stop).ConfigureAwait(false), stop).ConfigureAwait(false);
+                await HoldAsync(async () => await schedule.DisarmAsync(NeedsBackstop(target), wake, stop).ConfigureAwait(false), stop).ConfigureAwait(false);
                 return new CommitResult(CommitKind.Committed, committed.Row);
             case MachineRunCommitResult.PlaceTaken taken:
                 lock (gate)

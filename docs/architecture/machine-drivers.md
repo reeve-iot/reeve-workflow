@@ -90,7 +90,9 @@ gated by the debugger, when the run is debugged, and carried out: an `Advance` i
 applies `LeafStarted` and commits it before the leaf runs, then applies the leaf's result and commits it; a `ResumeLeaf` goes
 to `ResumeAsync`; a `Wait` arms the schedule and answers `Idle`. A leaf's result is applied as the reference driver applies
 it: a leaf result that arrived is applied; a cancel turns an `OperationCanceledException`, and a timeout or failure that
-would end or restart the run, into `Cancel`. After the gate proceeds, which consumes the debugger's release of a node, only the commit of `LeafStarted` is awaited before the leaf runs, so a node the user released with Resume or Step is not paused again by an unavailable block; a store exception from that one commit may pause the node again at the next try. A leaf in flight when the host stops is left started, which the pending-leaf rule meets at the next activation.
+would end or restart the run, into `Cancel`. After the gate proceeds, which consumes the debugger's release of a node, what is awaited before the leaf runs is the arming before the commit, the commit of `LeafStarted` and the duties after it, and none of their failures stops the leaf, so a node the user released with Resume or Step is not paused again by an unavailable block; a store exception from that commit may pause the node again at the next try. A leaf in flight when the host stops is left started, which the pending-leaf rule meets at the next activation.
+
+**After a throw.** `StepAsync` and `ActivateAsync` throw only for their own failure before a result exists: a store exception, an eligibility or leaf-host exception before a commit, or a defect. After a throw from a step the kernel stays usable and keeps its signals and the failures it had collected, so the host keeps the activation and steps again on the next firing of the wake or the backstop. A result that closes the kernel (`Ended`, `Migrate`, `Lost`, `Stopped`, and an activation that answers `Missing`, `Ended`, `NotGranted` or `Lost`) is followed by the host discarding the kernel: a signal that answers `Dropped` after one means the kernel is closed. `Migrate`, `Lost` and `Stopped` carry `CancelPending` (an acknowledged cancel that was not applied) as well as `Undelivered`, and the host forwards both again. A `HostIneligible` answer is judged together with the cancel under one lock: it either continues, so that the cancel is applied here, or closes the kernel, and a cancel that arrives after that answers `Dropped`.
 
 **Signals.** `Wake`, `Deliver`, `Cancel`, `BeginDebug`, `SetBreakpoints` and `Command` await nothing and may be called at
 any time, also while a step awaits. Each answers `MachineRunSignal`: `Dropped` (nothing to do), `Noted` (a step chain is
@@ -110,9 +112,10 @@ every wake being built; the next step applies `Cancel`. `Command` returns the de
 the image by `IMachineRunStore.CommitAsync` in one transaction. A cancel that ended a run before its next attempt emitted no
 event, so the kernel closes the history with `CloseAfterCancel`. After a commit that was accepted the kernel remembers the
 row, tells the observer, calls `ReleaseAsync` for a park or an end, and disarms what the new state no longer needs; the last
-two happen also when the observer throws. The failures of the observer, of `ReleaseAsync` and of the disarm after a commit never stop the
-run's progress: they are held and thrown when the step's unit is done, aggregated when several, and for an `InvokeLeaf` that is
-after the leaf's result is committed, so the leaf that was started is run. A
+two happen also when the observer fails. A failure of a host seam that the kernel calls after a commit (the observer,
+`ReleaseAsync`, the disarm), of any exception type, is never thrown: it never stops the run's progress, and the kernel collects it in `Failures`
+of the step's or the activation's result, for the host to log. The one exception is an `OperationCanceledException` while the host's stop token is cancelled, which
+makes the step answer `Stopped`, with the failures collected so far. A
 `PlaceTaken` answer leaves the run parked and arms a retry at `RetryInterval`; a `Conflict` or a `Missing` answer ends the
 kernel with `Lost`.
 
@@ -142,7 +145,7 @@ and committed as `Finished(Failed)`. An image that does not read is written back
 | `machine-link-callee-unavailable`, the codes of `MachineLoweringException` | The program cannot be linked or lowered again. |
 | `machine_history_cursor_malformed` and the other `machine_history_*` codes | The stored cursor does not read, or the projection refuses an event. A cursor that does not read ends the run with a history batch that holds the ending only, and a cursor that says the history ended is left alone. |
 | `machine_wake_lookup_failed` | The wake of a delivery could not look up what it needs in four attempts (the first and three retries). The count lives in the activation: a hand-back or a collection of the run restarts it, as it restarts the give-up for an unavailable block. |
-| `machine_wait_block_changed` and every other `MachineStepException` of `DeliverAsync` or `ResumeAsync` except `machine_wake_lookup_failed` | The wait cannot be woken by this program; the same call would fail again, so the run ends by name. |
+| `machine_wait_block_changed` and every other `MachineStepException` of `DeliverAsync` or `ResumeAsync` except `machine_wake_lookup_failed` | The wait cannot be woken by this program; the same call would fail again, so the run ends by name. The leaf host must use the kernel's runner and clock, or a due wake is refused as `machine_wait_not_due`. A block that vanishes between the eligibility check and the creation of its scope ends the run with `machine_wait_block_changed` instead of waiting out `BlockUnavailableGiveUp`; that is accepted, because it is rare. |
 | `machine_block_not_registered` | A block stayed `BlockUnavailable` for `BlockUnavailableGiveUp`, or the core refused it as not registered. |
 
 A wake that is due on the clock and cannot look up what it needs applies nothing, arms a retry at `RetryInterval` and answers

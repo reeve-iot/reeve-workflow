@@ -20,13 +20,7 @@ public sealed partial class MachineRunKernel
         try
         {
             var activation = await ActivateCoreAsync(cancellationToken).ConfigureAwait(false);
-            ThrowDeferred();
-            return activation;
-        }
-        catch (Exception ex)
-        {
-            ThrowDeferred(ex);
-            throw;
+            return activation with { Failures = TakeFailures() };
         }
         finally
         {
@@ -165,7 +159,7 @@ public sealed partial class MachineRunKernel
         return committed.Kind switch
         {
             CommitKind.Committed => new MachineRunActivation.Ended(committed.Row!, promote),
-            _ => new MachineRunActivation.Lost(committed.Row, promote),
+            _ => new MachineRunActivation.Lost(committed.Row, Undelivered(), CancelPending(), promote),
         };
     }
 }

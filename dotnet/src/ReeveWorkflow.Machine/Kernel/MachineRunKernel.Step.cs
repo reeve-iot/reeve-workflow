@@ -31,9 +31,9 @@ public sealed partial class MachineRunKernel
         catch (OperationCanceledException) when (hostStop.IsCancellationRequested)
         {
             Close();
-            result = new MachineRunStep.Stopped(Undelivered(), promote);
+            result = new MachineRunStep.Stopped(Undelivered(), CancelPending(), promote);
         }
-        catch (Exception ex)
+        catch
         {
             lock (gate)
             {
@@ -41,7 +41,6 @@ public sealed partial class MachineRunKernel
                 chainActive = false;
             }
 
-            ThrowDeferred(ex);
             throw;
         }
 
@@ -50,12 +49,9 @@ public sealed partial class MachineRunKernel
         {
             stepRunning = false;
             chained = Chained(result);
-            if (deferred.Count > 0)
-                chainActive = false;
         }
 
-        ThrowDeferred();
-        return chained;
+        return chained with { Failures = TakeFailures() };
     }
 
     private MachineRunStep Chained(MachineRunStep result)
@@ -82,7 +78,7 @@ public sealed partial class MachineRunKernel
         var now = Now();
         if (retryNotBefore is { } due && now >= due)
             retryNotBefore = null;
-        if (runCancel.IsCancellationRequested && image!.Ending is null)
+        if (CancelRequested && image!.Ending is null)
             return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
         if (retryNotBefore is null && HeadDelivery() is { } delivery && !WaitIsDue(now))
             return await DeliverAsync(delivery, now, stop).ConfigureAwait(false);
@@ -112,7 +108,7 @@ public sealed partial class MachineRunKernel
         CommitKind.Committed when result.Row is { State: MachineRunState.Finished } finished => new MachineRunStep.Ended(finished, promote),
         CommitKind.Committed => Continue(),
         CommitKind.PlaceTaken => throw new InvalidOperationException("A place-taken answer is handled where the wake is committed."),
-        _ => new MachineRunStep.Lost(result.Row, Undelivered(), promote),
+        _ => new MachineRunStep.Lost(result.Row, Undelivered(), CancelPending(), promote),
     };
 
     private async Task<MachineRunStep> AfterWakeCommitAsync(CommitResult result, CancellationToken stop) =>
@@ -209,12 +205,16 @@ public sealed partial class MachineRunKernel
         {
             case MachineEligibility.Eligible:
                 unavailableSince = null;
-                return runCancel.IsCancellationRequested ? Continue() : null;
-            case MachineEligibility.HostIneligible when runCancel.IsCancellationRequested:
-                return Continue();
+                return CancelRequested ? Continue() : null;
             case MachineEligibility.HostIneligible:
-                Close();
-                return new MachineRunStep.Migrate(Undelivered(), promote);
+                lock (gate)
+                {
+                    if (cancelAcknowledged)
+                        return Continue();
+                    phase = Phase.Closed;
+                    chainActive = false;
+                    return new MachineRunStep.Migrate(Undelivered(), false, promote);
+                }
             case MachineEligibility.BlockUnavailable:
                 unavailableSince ??= now;
                 if (now - unavailableSince >= options.BlockUnavailableGiveUp)

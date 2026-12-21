@@ -24,6 +24,8 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
 
     public Func<MachineRunCommit, Task>? BeforeCommit { get; set; }
 
+    public KernelCrashSwitch? Crash { get; set; }
+
     private sealed class Stored(MachineRunRow row, byte[] image, string cursor)
     {
         public MachineRunRow Row { get; set; } = row;
@@ -87,6 +89,7 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
 
     public async Task<MachineRunCommitResult> CommitAsync(MachineRunCommit commit, CancellationToken cancellationToken = default)
     {
+        Crash?.Check();
         Commits.Add(commit);
         if (BeforeCommit is { } before)
             await before(commit).ConfigureAwait(false);

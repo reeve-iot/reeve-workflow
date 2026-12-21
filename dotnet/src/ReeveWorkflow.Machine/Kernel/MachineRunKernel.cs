@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.ExceptionServices;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 
@@ -10,7 +9,7 @@ namespace ReeveWorkflow.Machine.Kernel;
 /// <para>The host calls <see cref="StepAsync"/> from one logical thread at a time and goes on while it answers <see cref="MachineRunStep.Continue"/>. The signals (<see cref="Wake"/>, <see cref="Deliver"/>, <see cref="Cancel"/>, <see cref="BeginDebug"/>, <see cref="SetBreakpoints"/>, <see cref="Command"/>) may be
 /// called at any time, also while a step awaits; they await nothing, change the kernel's state under a lock and answer whether a step must be started. A step chain is active from a signal that answered <see cref="MachineRunSignal.StartStepping"/>, or an activation that answered
 /// <see cref="MachineRunActivation.Step"/>, until a step answers anything but <see cref="MachineRunStep.Continue"/>; a step that would end the chain answers <see cref="MachineRunStep.Continue"/> instead when a signal arrived while it ran.</para>
-/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs the exception, and the armed wake, which stays armed and fires again, or the backstop brings the run back. The backstop is held while a delivery is queued or a run cancel is pending, and the kernel arms it at the start of the step that handles one, before anything awaits, so a step that throws before it commits leaves the signal to the backstop. A duty that follows a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the disarm) never stops the run's progress: its exceptions are held and thrown, aggregated when several, when the step's unit is done, which for a leaf is after its result is committed.</para></summary>
+/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs the exception, and the armed wake, which stays armed and fires again, or the backstop brings the run back. The backstop is held while a delivery is queued or a run cancel is pending, and the kernel arms it at the start of the step that handles one, before anything awaits, so a step that throws before it commits leaves the signal to the backstop. A duty that follows a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the disarm) never stops the run's progress: its failures, of any type, are collected in <see cref="MachineRunStep.Failures"/> of the result for the host to log, except an <see cref="OperationCanceledException"/> while the host's stop token is cancelled, which makes the step answer <see cref="MachineRunStep.Stopped"/>. <see cref="StepAsync"/> and <see cref="ActivateAsync"/> throw only for their own failure before a result exists; after a throw from a step the kernel stays usable with its signals kept, and the host keeps the activation and steps again on the next firing. A signal that answers <see cref="MachineRunSignal.Dropped"/> after a closing result means the kernel is closed, and the host discards it.</para></summary>
 [Experimental("RWMACHINE001")]
 public sealed partial class MachineRunKernel
 {
@@ -52,7 +51,8 @@ public sealed partial class MachineRunKernel
     private DateTimeOffset? unavailableSince;
     private int lookupFailures;
     private bool wakeFired;
-    private readonly List<Exception> deferred = [];
+    private bool cancelAcknowledged;
+    private readonly List<Exception> failures = [];
 
     /// <summary>Creates the kernel of one activation of the run <paramref name="executionId"/>.</summary>
     public MachineRunKernel(Guid executionId, MachineRunKernelServices services)
@@ -81,7 +81,7 @@ public sealed partial class MachineRunKernel
         return MachineRunSignal.StartStepping;
     }
 
-    /// <summary>A backstop or a wake fired: the run is decided again. The kernel cannot tell which of the two fired. An armed wake stays armed and fires again every <see cref="MachineKernelOptions.RetryInterval"/>, so the kernel arms nothing afresh: the next step replaces the wake when the run needs another and clears it when it needs none.</summary>
+    /// <summary>A backstop or a wake fired: the run is decided again. The kernel cannot tell which of the two fired. An armed wake stays armed and fires again every <see cref="MachineKernelOptions.RetryInterval"/>, so the kernel arms nothing afresh: the next step replaces the wake when the run needs another and clears it when it needs none. A firing that comes before the armed wake's instant makes the idle step set that wake again, so it fires at its instant; because the two firings are not told apart, a backstop tick before the instant does that too, which changes nothing.</summary>
     public MachineRunSignal Wake()
     {
         lock (gate)
@@ -116,6 +116,7 @@ public sealed partial class MachineRunKernel
         {
             if (phase != Phase.Active)
                 return MachineRunSignal.Dropped;
+            cancelAcknowledged = true;
         }
 
         runCancel.Cancel();
@@ -169,6 +170,7 @@ public sealed partial class MachineRunKernel
                     break;
                 case MachineDebugCommandResult.CancelRun cancel:
                     debug = cancel.State;
+                    cancelAcknowledged = true;
                     break;
                 default:
                     return (result, MachineRunSignal.Dropped);
@@ -240,7 +242,7 @@ public sealed partial class MachineRunKernel
     private bool SignalsPending()
     {
         lock (gate)
-            return runCancel.IsCancellationRequested || deliveries.Count > 0;
+            return cancelAcknowledged || deliveries.Count > 0;
     }
 
     private bool NeedsBackstop(MachineRunTarget target) =>
@@ -256,38 +258,42 @@ public sealed partial class MachineRunKernel
         }
     }
 
-    private async Task HoldAsync(Func<Task> duty)
+    private bool CancelRequested
+    {
+        get
+        {
+            lock (gate)
+                return cancelAcknowledged;
+        }
+    }
+
+    private bool CancelPending()
+    {
+        lock (gate)
+            return cancelAcknowledged && image?.Ending is null;
+    }
+
+    private async Task HoldAsync(Func<Task> duty, CancellationToken stop)
     {
         try
         {
             await duty().ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !stop.IsCancellationRequested)
         {
             lock (gate)
-                deferred.Add(ex);
+                failures.Add(ex);
         }
     }
 
-    private void ThrowDeferred(Exception? primary = null)
+    private IReadOnlyList<Exception> TakeFailures()
     {
-        List<Exception> held;
         lock (gate)
         {
-            held = [.. deferred];
-            deferred.Clear();
+            var taken = failures.ToArray();
+            failures.Clear();
+            return taken;
         }
-
-        if (held.Count == 0)
-        {
-            if (primary is not null)
-                ExceptionDispatchInfo.Capture(primary).Throw();
-            return;
-        }
-
-        if (primary is null && held.Count == 1)
-            ExceptionDispatchInfo.Capture(held[0]).Throw();
-        throw new AggregateException(primary is null ? held : [primary, .. held]);
     }
 
     private void Close()

@@ -42,6 +42,20 @@ internal static class KernelWorlds
         throw new InvalidOperationException("The kernel kept answering Continue.");
     }
 
+    public static async Task<(MachineRunStep Last, IReadOnlyList<Exception> Failures)> SettleAllAsync(this MachineRunKernel kernel, CancellationToken stop = default)
+    {
+        var failures = new List<Exception>();
+        for (var turn = 0; turn < 1000; turn++)
+        {
+            var step = await kernel.StepAsync(stop);
+            failures.AddRange(step.Failures);
+            if (step is not MachineRunStep.Continue)
+                return (step, failures);
+        }
+
+        throw new InvalidOperationException("The kernel kept answering Continue.");
+    }
+
     public static async Task<(MachineRunKernel Kernel, MachineRunStep Last)> ActiveAsync(this KernelRig rig)
     {
         var kernel = rig.NewKernel();

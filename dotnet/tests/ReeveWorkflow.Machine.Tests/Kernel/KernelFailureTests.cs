@@ -619,55 +619,6 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
-    public async Task An_observer_that_throws_on_the_leaf_started_commit_does_not_stop_the_leaf_and_the_exception_is_rethrown_when_the_step_is_done()
-    {
-        var rig = await KernelRig.GrantedAsync(Of(CoreWorld.Chain(["a", "b"], idempotent: false)));
-        var kernel = rig.NewKernel();
-        await kernel.ActivateAsync(CancellationToken.None);
-        rig.Observer.CrashAfterCommits = 1;
-
-        await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<KernelCrash>();
-
-        rig.Leaves!.Runs.Should().Be(1, "the leaf ran although the observer failed after it was started");
-        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Running);
-        var (last, _) = await kernel.SettleAsync();
-        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
-        rig.Observer.Events.OfType<NodeStarted>().Should().NotContain(started => started.Recovered);
-        rig.Journal.Count(entry => entry == "leaf:a").Should().Be(1);
-    }
-
-    [Fact]
-    public async Task Several_post_commit_failures_of_one_step_are_rethrown_together_and_the_run_is_parked()
-    {
-        var reference = await KernelRig.GrantedAsync(Trigger());
-        await reference.ActiveAsync();
-        var rig = await KernelRig.GrantedAsync(Trigger());
-        rig.WrapLeaves = leaves => new ReleaseThrows(leaves);
-        rig.Observer.CrashAfterCommits = reference.Observer.Commits.Count;
-        var kernel = rig.NewKernel();
-        await kernel.ActivateAsync(CancellationToken.None);
-
-        var thrown = await kernel.Invoking(k => k.SettleAsync()).Should().ThrowAsync<AggregateException>();
-
-        thrown.Which.InnerExceptions.Select(ex => ex.GetType()).Should().BeEquivalentTo([typeof(KernelCrash), typeof(InvalidOperationException)]);
-        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Parked);
-    }
-
-    private sealed class ReleaseThrows(IMachineLeafHost inner) : IMachineLeafHost
-    {
-        public Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken) =>
-            inner.RunAsync(program, image, invoke, cancellationToken);
-
-        public Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken) =>
-            inner.ResumeAsync(program, image, due, cancellationToken);
-
-        public Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken) =>
-            inner.DeliverAsync(program, image, delivery, cancellationToken);
-
-        public ValueTask ReleaseAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("the pool scope would not close");
-    }
-
-    [Fact]
     public async Task A_paused_debug_run_that_meets_an_unavailable_block_says_to_keep_the_activation()
     {
         var rig = await KernelRig.GrantedAsync(Chain());
@@ -697,40 +648,6 @@ public sealed class KernelFailureTests
         last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
         rig.Leaves!.Runs.Should().Be(0);
         rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineHistoryRules.RunEnded);
-    }
-    [Fact]
-    public async Task An_observer_that_throws_after_a_park_still_releases_the_leaves_and_disarms_the_backstop()
-    {
-        var reference = await KernelRig.GrantedAsync(Trigger());
-        await reference.ActiveAsync();
-        var rig = await KernelRig.GrantedAsync(Trigger());
-        var kernel = rig.NewKernel();
-        await kernel.ActivateAsync(CancellationToken.None);
-        rig.Observer.CrashAfterCommits = reference.Observer.Commits.Count;
-
-        await kernel.Invoking(k => k.SettleAsync()).Should().ThrowAsync<KernelCrash>();
-
-        rig.Leaves!.Released.Should().Be(1);
-        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Parked);
-        rig.Scheduler.Backstop.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task An_observer_that_throws_after_the_run_ends_still_releases_the_leaves_and_disarms_the_schedule()
-    {
-        var reference = await KernelRig.GrantedAsync(Chain());
-        await reference.RunToEndAsync();
-        var rig = await KernelRig.GrantedAsync(Chain());
-        var kernel = rig.NewKernel();
-        await kernel.ActivateAsync(CancellationToken.None);
-        rig.Observer.CrashAfterCommits = reference.Observer.Commits.Count;
-
-        await kernel.Invoking(k => k.SettleAsync()).Should().ThrowAsync<KernelCrash>();
-
-        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Finished);
-        rig.Leaves!.Released.Should().Be(1);
-        rig.Scheduler.Backstop.Should().BeFalse();
-        rig.Scheduler.Wake.Should().BeNull();
     }
 
     [Fact]
@@ -779,5 +696,151 @@ public sealed class KernelFailureTests
 
         asked.Should().Be(1);
         rig.Leaves!.Runs.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_observer_that_is_cancelled_on_the_leaf_started_commit_does_not_stop_the_leaf_and_the_failure_is_reported_as_data()
+    {
+        var rig = await KernelRig.GrantedAsync(Of(CoreWorld.Chain(["a", "b"], idempotent: false)));
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        var timeout = new TaskCanceledException("the observer timed out");
+        rig.Observer.FailAtCommit = 1;
+        rig.Observer.Failure = timeout;
+
+        var (last, failures) = await kernel.SettleAllAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+        failures.Should().Equal([timeout]);
+        rig.Journal.Count(entry => entry == "leaf:a").Should().Be(1);
+        rig.Observer.Events.OfType<NodeStarted>().Should().NotContain(started => started.Recovered);
+    }
+
+    [Fact]
+    public async Task Failures_of_the_observer_and_of_the_release_after_a_park_are_reported_together_and_the_run_is_parked()
+    {
+        var reference = await KernelRig.GrantedAsync(Trigger());
+        await reference.ActiveAsync();
+        var rig = await KernelRig.GrantedAsync(Trigger());
+        rig.WrapLeaves = leaves => new ReleaseThrows(leaves);
+        rig.Observer.FailAtCommit = reference.Observer.Commits.Count;
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+
+        var (last, failures) = await kernel.SettleAllAsync();
+
+        last.Should().BeOfType<MachineRunStep.Idle>();
+        failures.Select(failure => failure.GetType()).Should().BeEquivalentTo([typeof(KernelCrash), typeof(InvalidOperationException)]);
+        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Parked);
+        rig.Scheduler.Backstop.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_post_commit_disarm_that_throws_on_the_commit_that_ends_the_run_still_answers_ended_with_the_failure()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var fault = new InvalidOperationException("the reminder service is down");
+        rig.Scheduler.BackstopFault = armed => armed ? null : fault;
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+
+        var (last, failures) = await kernel.SettleAllAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+        failures.Should().Equal([fault]);
+        rig.Leaves!.Released.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_observer_failure_followed_by_a_host_stop_in_the_leaf_answers_stopped_with_the_deliveries_the_cancel_and_the_failure()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        var failure = new InvalidOperationException("the observer failed");
+        rig.Observer.FailAtCommit = 1;
+        rig.Observer.Failure = failure;
+        using var stop = new CancellationTokenSource();
+        var delivery = new MachineRunDelivery("k", 1);
+        rig.Leaves!.BeforeLeaf = async (_, token) =>
+        {
+            kernel.Deliver(delivery);
+            kernel.Cancel();
+            await stop.CancelAsync();
+            await Task.Delay(Timeout.Infinite, token);
+        };
+
+        var step = await kernel.StepAsync(stop.Token);
+
+        var stopped = step.Should().BeOfType<MachineRunStep.Stopped>().Subject;
+        stopped.Undelivered.Should().Equal([delivery]);
+        stopped.CancelPending.Should().BeTrue();
+        stopped.Failures.Should().Equal([failure]);
+    }
+
+    [Fact]
+    public async Task An_observer_failure_followed_by_a_conflict_answers_lost_with_the_deliveries_the_cancel_and_the_failure()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        var failure = new InvalidOperationException("the observer failed");
+        rig.Observer.FailAtCommit = 1;
+        rig.Observer.Failure = failure;
+        var delivery = new MachineRunDelivery("k", 1);
+        rig.Leaves!.BeforeLeaf = (_, _) =>
+        {
+            kernel.Deliver(delivery);
+            rig.Store.Replace(rig.ExecutionId, row => row with { Revision = row.Revision + 1 });
+            return Task.CompletedTask;
+        };
+
+        var (last, failures) = await kernel.SettleAllAsync();
+
+        var lost = last.Should().BeOfType<MachineRunStep.Lost>().Subject;
+        lost.Undelivered.Should().Equal([delivery]);
+        failures.Should().Equal([failure]);
+    }
+
+    [Fact]
+    public async Task A_cancel_that_was_acknowledged_and_not_applied_is_carried_by_the_lost_result()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        rig.Store.Replace(rig.ExecutionId, row => row with { Revision = row.Revision + 1 });
+        kernel.Cancel().Should().Be(MachineRunSignal.Noted);
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Lost>().Which.CancelPending.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_cancel_that_arrives_after_a_migrate_answers_dropped_because_the_kernel_is_closed()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        rig.Eligibility.Answer = _ => new MachineEligibility.HostIneligible();
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Migrate>().Which.CancelPending.Should().BeFalse();
+        kernel.Cancel().Should().Be(MachineRunSignal.Dropped);
+    }
+
+    private sealed class ReleaseThrows(IMachineLeafHost inner) : IMachineLeafHost
+    {
+        public Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken) =>
+            inner.RunAsync(program, image, invoke, cancellationToken);
+
+        public Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken) =>
+            inner.ResumeAsync(program, image, due, cancellationToken);
+
+        public Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken) =>
+            inner.DeliverAsync(program, image, delivery, cancellationToken);
+
+        public ValueTask ReleaseAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("the pool scope would not close");
     }
 }

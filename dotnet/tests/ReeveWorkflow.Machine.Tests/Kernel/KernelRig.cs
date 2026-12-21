@@ -21,8 +21,12 @@ internal sealed class RecordingScheduler(List<string> journal) : IMachineWakeSch
 
     public Action<MachineWake?>? OnSetWake { get; set; }
 
+    public Func<bool, Exception?>? BackstopFault { get; set; }
+
     public ValueTask SetBackstopAsync(bool armed, CancellationToken cancellationToken)
     {
+        if (BackstopFault?.Invoke(armed) is { } fault)
+            throw fault;
         Backstop = armed;
         BackstopCalls++;
         journal.Add($"backstop:{armed}");
@@ -55,16 +59,46 @@ internal sealed class RecordingObserver : IMachineRunObserver
 
     public IEnumerable<MachineEvent> Events => Commits.SelectMany(commit => commit.Events);
 
-    public int? CrashAfterCommits { get; set; }
+    public KernelCrashSwitch? Switch { get; set; }
+
+    private int? crashAfterCommits;
+
+    public int? CrashAfterCommits
+    {
+        get => crashAfterCommits;
+        set
+        {
+            crashAfterCommits = value;
+            if (value is null && Switch is { } crash)
+                crash.Armed = false;
+        }
+    }
+
+    public int? FailAtCommit { get; set; }
+
+    public Exception Failure { get; set; } = new KernelCrash();
 
     public ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken)
     {
         Commits.Add(committed);
-        return CrashAfterCommits == Commits.Count ? throw new KernelCrash() : ValueTask.CompletedTask;
+        if (CrashAfterCommits == Commits.Count && Switch is { } crash)
+            crash.Armed = true;
+        return FailAtCommit == Commits.Count ? throw Failure : ValueTask.CompletedTask;
     }
 }
 
 internal sealed class KernelCrash : Exception;
+
+internal sealed class KernelCrashSwitch
+{
+    public bool Armed { get; set; }
+
+    public void Check()
+    {
+        if (Armed)
+            throw new KernelCrash();
+    }
+}
 
 internal sealed class WorldPrograms(MachineWorld world) : IMachineProgramSource
 {
@@ -74,7 +108,7 @@ internal sealed class WorldPrograms(MachineWorld world) : IMachineProgramSource
         Task.FromResult(Root?.Invoke(image) ?? world.Compiled.Root());
 }
 
-internal sealed class WorldLeaves(MachineWorld world, MachineProcess process, List<string> journal) : IMachineLeafHost
+internal sealed class WorldLeaves(MachineWorld world, MachineProcess process, List<string> journal, KernelCrashSwitch crash) : IMachineLeafHost
 {
     public int Released { get; private set; }
 
@@ -90,6 +124,7 @@ internal sealed class WorldLeaves(MachineWorld world, MachineProcess process, Li
 
     public async Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken)
     {
+        crash.Check();
         Runs++;
         journal.Add($"leaf:{invoke.Node}");
         if (BeforeLeaf is { } before)
@@ -103,6 +138,7 @@ internal sealed class WorldLeaves(MachineWorld world, MachineProcess process, Li
 
     public async Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken)
     {
+        crash.Check();
         journal.Add($"resume:{due}");
         if (BeforeResume is { } before)
             await before(due, cancellationToken).ConfigureAwait(false);
@@ -112,6 +148,7 @@ internal sealed class WorldLeaves(MachineWorld world, MachineProcess process, Li
 
     public async Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken)
     {
+        crash.Check();
         journal.Add($"deliver:{delivery.Key}");
         if (BeforeDeliver is { } before)
             await before(delivery, cancellationToken).ConfigureAwait(false);
@@ -150,6 +187,9 @@ internal sealed class KernelRig
         World = world;
         Store = new FakeRunStore(Journal);
         Scheduler = new RecordingScheduler(Journal);
+        Crash = new KernelCrashSwitch();
+        Observer.Switch = Crash;
+        Store.Crash = Crash;
         Programs = new WorldPrograms(world);
     }
 
@@ -164,6 +204,8 @@ internal sealed class KernelRig
     public ScriptedEligibility Eligibility { get; } = new();
 
     public RecordingObserver Observer { get; } = new();
+
+    public KernelCrashSwitch Crash { get; }
 
     public WorldPrograms Programs { get; }
 
@@ -207,7 +249,7 @@ internal sealed class KernelRig
     public MachineRunKernelServices NewKernelServices()
     {
         Process = World.BootForResume();
-        Leaves = new WorldLeaves(World, Process, Journal);
+        Leaves = new WorldLeaves(World, Process, Journal, Crash);
         IMachineLeafHost leaves = WrapLeaves?.Invoke(Leaves) ?? Leaves;
         return new MachineRunKernelServices(Store, Process.Runner, leaves, Scheduler, Eligibility, Programs, Observer, Options);
     }
@@ -250,6 +292,7 @@ internal sealed class KernelRig
         var stepping = activation is MachineRunActivation.Step;
         for (var guard = 0; guard < 20000; guard++)
         {
+            Crash.Check();
             if (stepping)
             {
                 var step = await kernel.StepAsync(hostStop).ConfigureAwait(false);

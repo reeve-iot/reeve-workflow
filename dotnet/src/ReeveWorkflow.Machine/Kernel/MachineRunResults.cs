@@ -37,6 +37,9 @@ public abstract record MachineRunActivation
     /// <summary>A commit of the activation gave a place back; the host reports it to the workflow kernel.</summary>
     public abstract bool PromoteWorkflow { get; init; }
 
+    /// <summary>The failures of the host seams that the kernel called after a commit of the activation; see <see cref="MachineRunStep.Failures"/>.</summary>
+    public IReadOnlyList<Exception> Failures { get; init; } = [];
+
     /// <summary>There is no such run.</summary>
     [Experimental("RWMACHINE001")]
     public sealed record Missing(bool PromoteWorkflow = false) : MachineRunActivation;
@@ -57,9 +60,9 @@ public abstract record MachineRunActivation
     [Experimental("RWMACHINE001")]
     public sealed record Idle(bool PromoteWorkflow = false) : MachineRunActivation;
 
-    /// <summary>The commit that ended the run by name answered that another writer owns it: the host deactivates it. No delivery was queued before the activation finished, so nothing is undelivered.</summary>
+    /// <summary>The commit that ended the run by name answered that another writer owns it: the host deactivates it. <paramref name="Undelivered"/> are the deliveries that were queued while the activation ran (signals are accepted from the moment the run is loaded) and <paramref name="CancelPending"/> is an acknowledged cancel that was not applied; the host sends them to the run again.</summary>
     [Experimental("RWMACHINE001")]
-    public sealed record Lost(MachineRunRow? Current, bool PromoteWorkflow = false) : MachineRunActivation;
+    public sealed record Lost(MachineRunRow? Current, IReadOnlyList<MachineRunDelivery> Undelivered, bool CancelPending, bool PromoteWorkflow = false) : MachineRunActivation;
 }
 
 /// <summary>What one <see cref="MachineRunKernel.StepAsync"/> did, and what the host does next. Every result says whether the workflow kernel must hear about a place the run gave back.</summary>
@@ -73,6 +76,9 @@ public abstract record MachineRunStep
     /// <summary>A commit of the step answered that the run gave a place back: the host reports it to the workflow kernel, which reconciles. When an exception leaves the step after such a commit the result is lost with it; the workflow backstop, which stays armed while a row is running or waiting, reconciles at its next tick.</summary>
     public abstract bool PromoteWorkflow { get; init; }
 
+    /// <summary>The failures of the host seams that the kernel called after a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the schedule): they never stop the run's progress, so the kernel collects them here and the host logs them; empty when there were none.</summary>
+    public IReadOnlyList<Exception> Failures { get; init; } = [];
+
     /// <summary>A pause the debug gate answered as new in this step, which the host announces; null otherwise. A step that would answer <see cref="Held"/> but finds that a signal arrived answers <see cref="Continue"/> and carries the pause here, so a pause is announced exactly once, by the step that found it.</summary>
     public abstract MachineDebugPause? Announce { get; init; }
 
@@ -80,7 +86,7 @@ public abstract record MachineRunStep
     [Experimental("RWMACHINE001")]
     public sealed record Continue(bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
 
-    /// <summary>Nothing to do until a signal; the schedule is armed. <paramref name="KeepAlive"/> is true while deliveries are queued that the run has not applied yet (a retry holds them): the host keeps the activation alive instead of collecting it as idle.</summary>
+    /// <summary>Nothing to do until a signal; the schedule is armed. <paramref name="KeepAlive"/> is true while deliveries are queued that the run has not applied yet (a retry holds them) and while a debug run is paused (its debug state lives in the kernel): the host keeps the activation alive instead of collecting it as idle.</summary>
     [Experimental("RWMACHINE001")]
     public sealed record Idle(bool PromoteWorkflow = false, bool KeepAlive = false, MachineDebugPause? Announce = null) : MachineRunStep;
 
@@ -92,15 +98,15 @@ public abstract record MachineRunStep
     [Experimental("RWMACHINE001")]
     public sealed record Ended(MachineRunRow Row, bool PromoteWorkflow, MachineDebugPause? Announce = null) : MachineRunStep;
 
-    /// <summary>This host may not run the next leaf or wake. Nothing was committed; the host moves the run and deactivates it. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived: the host sends them to the run again, and the next activation's fence judges them.</summary>
+    /// <summary>This host may not run the next leaf or wake. Nothing was committed; the host moves the run and deactivates it. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived: the host sends them to the run again, and the next activation's fence judges them. <paramref name="CancelPending"/> is an acknowledged run cancel that was not applied, which the host forwards to the run again.</summary>
     [Experimental("RWMACHINE001")]
-    public sealed record Migrate(IReadOnlyList<MachineRunDelivery> Undelivered, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
+    public sealed record Migrate(IReadOnlyList<MachineRunDelivery> Undelivered, bool CancelPending, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
 
-    /// <summary>A commit answered that another writer owns the run (<paramref name="Current"/> is its row, or null when the run is gone): the host deactivates it. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived; the host sends them to the run again.</summary>
+    /// <summary>A commit answered that another writer owns the run (<paramref name="Current"/> is its row, or null when the run is gone): the host deactivates it. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived, and <paramref name="CancelPending"/> is an acknowledged run cancel that was not applied; the host sends both to the run again.</summary>
     [Experimental("RWMACHINE001")]
-    public sealed record Lost(MachineRunRow? Current, IReadOnlyList<MachineRunDelivery> Undelivered, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
+    public sealed record Lost(MachineRunRow? Current, IReadOnlyList<MachineRunDelivery> Undelivered, bool CancelPending, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
 
-    /// <summary>The host's stop token was cancelled. Nothing more was applied: a leaf in flight is left started, which the pending-leaf rule meets at the next activation, and a wake being built is left unapplied. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived: the host sends them to the run again.</summary>
+    /// <summary>The host's stop token was cancelled. Nothing more was applied: a leaf in flight is left started, which the pending-leaf rule meets at the next activation, and a wake being built is left unapplied. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived, and <paramref name="CancelPending"/> is an acknowledged run cancel that was not applied: the host sends both to the run again.</summary>
     [Experimental("RWMACHINE001")]
-    public sealed record Stopped(IReadOnlyList<MachineRunDelivery> Undelivered, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
+    public sealed record Stopped(IReadOnlyList<MachineRunDelivery> Undelivered, bool CancelPending, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
 }
