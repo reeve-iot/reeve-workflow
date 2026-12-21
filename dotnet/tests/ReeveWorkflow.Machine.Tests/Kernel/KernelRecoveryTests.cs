@@ -44,6 +44,7 @@ public sealed class KernelRecoveryTests
             (await rig.RunToEndAsync()).End.Should().Be(KernelEnd.Crashed, $"cut {cut}");
             rig.Observer.CrashAfterCommits = null;
             var atCut = rig.Store.ImageOf(rig.ExecutionId);
+            AssertScheduled(rig, atCut, cut);
             var cumulative = rig.Started.Events.Count + rig.Observer.Events.Count();
             var cutAt = rig.World.Clock.GetUtcNow();
 
@@ -60,6 +61,16 @@ public sealed class KernelRecoveryTests
 
             AssertCrashInTheLeaf(rig, scenario, expected, actual, cumulative, pending, atCut, cutAt, cut);
         }
+    }
+
+    private static void AssertScheduled(KernelRig rig, RunImage atCut, int cut)
+    {
+        if (rig.Store.Row(rig.ExecutionId).State == MachineRunState.Finished)
+            return;
+        var parkedWithoutTimeout = atCut.Pending is RunImageWaiting { Spec: RunImageWaitTrigger { Timeout: null } };
+        if (parkedWithoutTimeout)
+            return;
+        (rig.Scheduler.Backstop || rig.Scheduler.Wake is not null).Should().BeTrue($"cut {cut}: an unfinished run needs a backstop or a wake");
     }
 
     private static void Same(IReadOnlyList<string> actual, IReadOnlyList<string> expected, string because)

@@ -112,15 +112,18 @@ public sealed partial class MachineRunKernel
     /// <summary>Cancels the run: the cancel reaches every leaf and every wake being built through their tokens, and the next step applies <see cref="ReeveWorkflow.Machine.Cancel"/>.</summary>
     public MachineRunSignal Cancel()
     {
+        MachineRunSignal signal;
         lock (gate)
         {
             if (phase != Phase.Active)
                 return MachineRunSignal.Dropped;
             cancelAcknowledged = true;
+            passNeeded = true;
+            signal = StartOrNote();
         }
 
         runCancel.Cancel();
-        return Pass();
+        return signal;
     }
 
     /// <summary>Starts debugging the run, stopping before the nodes whose ids are <paramref name="breakpointNodeIds"/>. Nothing needs a step: the breakpoints take effect at the next decision.</summary>
@@ -158,6 +161,7 @@ public sealed partial class MachineRunKernel
     public (MachineDebugCommandResult Result, MachineRunSignal Signal) Command(MachineDebugCommand command)
     {
         MachineDebugCommandResult result;
+        MachineRunSignal? cancelSignal = null;
         lock (gate)
         {
             if (phase != Phase.Active || debug is not { } state)
@@ -171,14 +175,20 @@ public sealed partial class MachineRunKernel
                 case MachineDebugCommandResult.CancelRun cancel:
                     debug = cancel.State;
                     cancelAcknowledged = true;
+                    passNeeded = true;
+                    cancelSignal = StartOrNote();
                     break;
                 default:
                     return (result, MachineRunSignal.Dropped);
             }
         }
 
-        if (result is MachineDebugCommandResult.CancelRun)
+        if (cancelSignal is { } signal)
+        {
             runCancel.Cancel();
+            return (result, signal);
+        }
+
         return (result, Pass());
     }
 

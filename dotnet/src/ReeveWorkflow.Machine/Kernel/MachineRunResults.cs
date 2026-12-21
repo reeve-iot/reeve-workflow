@@ -60,9 +60,9 @@ public abstract record MachineRunActivation
     [Experimental("RWMACHINE001")]
     public sealed record Idle(bool PromoteWorkflow = false) : MachineRunActivation;
 
-    /// <summary>The commit that ended the run by name answered that another writer owns it: the host deactivates it. <paramref name="Undelivered"/> are the deliveries that were queued while the activation ran (signals are accepted from the moment the run is loaded) and <paramref name="CancelPending"/> is an acknowledged cancel that was not applied; the host sends them to the run again.</summary>
+    /// <summary>The commit that ended the run by name answered that another writer owns it: the host deactivates it.</summary>
     [Experimental("RWMACHINE001")]
-    public sealed record Lost(MachineRunRow? Current, IReadOnlyList<MachineRunDelivery> Undelivered, bool CancelPending, bool PromoteWorkflow = false) : MachineRunActivation;
+    public sealed record Lost(MachineRunRow? Current, bool PromoteWorkflow = false) : MachineRunActivation;
 }
 
 /// <summary>What one <see cref="MachineRunKernel.StepAsync"/> did, and what the host does next. Every result says whether the workflow kernel must hear about a place the run gave back.</summary>
@@ -98,15 +98,15 @@ public abstract record MachineRunStep
     [Experimental("RWMACHINE001")]
     public sealed record Ended(MachineRunRow Row, bool PromoteWorkflow, MachineDebugPause? Announce = null) : MachineRunStep;
 
-    /// <summary>This host may not run the next leaf or wake. Nothing was committed; the host moves the run and deactivates it. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived: the host sends them to the run again, and the next activation's fence judges them. <paramref name="CancelPending"/> is an acknowledged run cancel that was not applied, which the host forwards to the run again.</summary>
+    /// <summary>This host may not run the next leaf or wake. Nothing was committed; the host moves the run and deactivates it. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived: the host sends them to the run again, and the next activation's fence judges them.</summary>
     [Experimental("RWMACHINE001")]
-    public sealed record Migrate(IReadOnlyList<MachineRunDelivery> Undelivered, bool CancelPending, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
+    public sealed record Migrate(IReadOnlyList<MachineRunDelivery> Undelivered, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
 
     /// <summary>A commit answered that another writer owns the run (<paramref name="Current"/> is its row, or null when the run is gone): the host deactivates it. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived, and <paramref name="CancelPending"/> is an acknowledged run cancel that was not applied; the host sends both to the run again.</summary>
     [Experimental("RWMACHINE001")]
     public sealed record Lost(MachineRunRow? Current, IReadOnlyList<MachineRunDelivery> Undelivered, bool CancelPending, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
 
-    /// <summary>The host's stop token was cancelled. Nothing more was applied: a leaf in flight is left started, which the pending-leaf rule meets at the next activation, and a wake being built is left unapplied. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived, and <paramref name="CancelPending"/> is an acknowledged run cancel that was not applied: the host sends both to the run again.</summary>
+    /// <summary>The host's stop token was cancelled. Nothing more was applied: a leaf in flight is left started, which the pending-leaf rule meets at the next activation, and a wake being built is left unapplied. <paramref name="Undelivered"/> are the queued deliveries that were not applied, in the order they arrived, and <paramref name="CancelPending"/> is an acknowledged run cancel that was not applied: the host sends both to the run again. One exception: an <see cref="OperationCanceledException"/> thrown by a post-commit duty while the host is stopping skips the remaining duties and answers this result, also after a commit that finished the run; the next activation answers <see cref="MachineRunActivation.Ended"/>.</summary>
     [Experimental("RWMACHINE001")]
     public sealed record Stopped(IReadOnlyList<MachineRunDelivery> Undelivered, bool CancelPending, bool PromoteWorkflow = false, MachineDebugPause? Announce = null) : MachineRunStep;
 }

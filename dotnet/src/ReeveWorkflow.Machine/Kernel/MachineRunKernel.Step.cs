@@ -143,6 +143,11 @@ public sealed partial class MachineRunKernel
         {
             case MachineDebugGate.Paused paused:
                 await ArmCurrentAsync(MachineRunTargets.Of(image!), null, paused.Pause.WakeAt, stop).ConfigureAwait(false);
+                if (paused.IsNew)
+                    lock (gate)
+                        debug = debug is { Status: MachineDebugStatus.Running } running
+                            ? running with { Status = MachineDebugStatus.Paused, SingleStep = false, Pause = paused.Pause }
+                            : debug;
                 return new MachineRunStep.Held(paused.Pause, promote, paused.IsNew ? paused.Pause : null);
             case MachineDebugGate.Abandoned:
                 return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
@@ -175,7 +180,7 @@ public sealed partial class MachineRunKernel
             debug = verdict switch
             {
                 MachineDebugGate.Proceed proceed => proceed.State,
-                MachineDebugGate.Paused paused => paused.State,
+                MachineDebugGate.Paused paused => paused.IsNew ? state : paused.State,
                 MachineDebugGate.Abandoned abandoned => abandoned.State,
                 _ => throw new InvalidOperationException("The debugger answered a verdict the kernel does not know."),
             };
@@ -213,7 +218,7 @@ public sealed partial class MachineRunKernel
                         return Continue();
                     phase = Phase.Closed;
                     chainActive = false;
-                    return new MachineRunStep.Migrate(Undelivered(), false, promote);
+                    return new MachineRunStep.Migrate(Undelivered(), promote);
                 }
             case MachineEligibility.BlockUnavailable:
                 unavailableSince ??= now;

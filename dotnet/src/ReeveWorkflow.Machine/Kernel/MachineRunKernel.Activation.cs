@@ -77,8 +77,6 @@ public sealed partial class MachineRunKernel
         if (refusal is not null)
             return await EndedByNameAsync(refusal, cancellationToken).ConfigureAwait(false);
 
-        lock (gate)
-            phase = Phase.Active;
         return await ArmActivatedAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -144,6 +142,7 @@ public sealed partial class MachineRunKernel
         await ArmCurrentAsync(target, wake, null, cancellationToken).ConfigureAwait(false);
         lock (gate)
         {
+            phase = Phase.Active;
             activating = false;
             stepRunning = false;
             if (row!.State == MachineRunState.Parked && action is Wait && !passNeeded)
@@ -159,7 +158,7 @@ public sealed partial class MachineRunKernel
         return committed.Kind switch
         {
             CommitKind.Committed => new MachineRunActivation.Ended(committed.Row!, promote),
-            _ => new MachineRunActivation.Lost(committed.Row, Undelivered(), CancelPending(), promote),
+            _ => new MachineRunActivation.Lost(committed.Row, promote),
         };
     }
 }

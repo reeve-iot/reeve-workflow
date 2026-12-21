@@ -22,8 +22,8 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   an idle step says whether to keep the activation; a pause is announced through `Announce` of the step that found it. A wake
   armed through `IMachineWakeScheduler` is level-triggered: it stays armed and fires again every `RetryInterval` until the
   kernel replaces or clears it. The backstop is held while a delivery is queued or a cancel is pending, and a failure of the observer, the
-  release or the disarm after a commit never interrupts the run: every result carries it in `Failures`, and `Migrate`, `Lost` and
-  `Stopped` also carry `CancelPending`. `MachineRunAdmissions.AdmitAsync` stores a start. A host supplies five seams (`IMachineLeafHost`,
+  release or the disarm after a commit never interrupts the run: every result carries it in `Failures`, and `Lost` and
+  `Stopped` also carry `CancelPending`, except that an `OperationCanceledException` from a post-commit duty while the host is stopping skips the remaining duties and answers `Stopped`, also after a commit that finished the run (the next activation answers `Ended`). `MachineRunAdmissions.AdmitAsync` stores a start. A host supplies five seams (`IMachineLeafHost`,
   `IMachineWakeScheduler`, `IMachineRunEligibility`, `IMachineProgramSource`, `IMachineRunObserver`). A run the kernel
   cannot go on with is ended by name, and a start that ends while it starts is refused as `machine_run_ends_at_start`. See
   [the driver kernel](docs/architecture/machine-drivers.md#the-driver-kernel).

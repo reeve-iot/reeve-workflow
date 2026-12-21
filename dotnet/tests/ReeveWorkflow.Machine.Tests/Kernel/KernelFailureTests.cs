@@ -635,6 +635,56 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
+    public async Task A_pause_whose_arming_throws_is_announced_by_the_step_that_succeeds()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        kernel.BeginDebug(["b"], new MachineDebugOptions());
+        var fault = new InvalidOperationException("the scheduler is down");
+        rig.Scheduler.OnSetWake = _ => throw fault;
+        rig.Scheduler.BackstopFault = _ => fault;
+        MachineRunStep? first = null;
+        Exception? thrown = null;
+        try
+        {
+            while (first is null or MachineRunStep.Continue)
+                first = await kernel.StepAsync(CancellationToken.None);
+        }
+        catch (InvalidOperationException ex)
+        {
+            thrown = ex;
+        }
+
+        thrown.Should().BeSameAs(fault);
+        rig.Scheduler.OnSetWake = null;
+        rig.Scheduler.BackstopFault = null;
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Held>().Which.Announce.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_signal_that_arrives_while_the_activation_arms_the_schedule_is_dropped()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        var kernel = rig.NewKernel();
+        MachineRunSignal? cancel = null;
+        MachineRunSignal? wake = null;
+        rig.Scheduler.OnSetWake = _ =>
+        {
+            cancel = kernel.Cancel();
+            wake = kernel.Wake();
+        };
+
+        await kernel.ActivateAsync(CancellationToken.None);
+
+        cancel.Should().Be(MachineRunSignal.Dropped);
+        wake.Should().Be(MachineRunSignal.Dropped);
+    }
+
+    [Fact]
     public async Task A_leaf_started_commit_that_ended_the_run_by_name_runs_no_leaf()
     {
         var rig = await KernelRig.GrantedAsync(Chain());
@@ -791,6 +841,7 @@ public sealed class KernelFailureTests
         rig.Leaves!.BeforeLeaf = (_, _) =>
         {
             kernel.Deliver(delivery);
+            kernel.Cancel();
             rig.Store.Replace(rig.ExecutionId, row => row with { Revision = row.Revision + 1 });
             return Task.CompletedTask;
         };
@@ -799,6 +850,7 @@ public sealed class KernelFailureTests
 
         var lost = last.Should().BeOfType<MachineRunStep.Lost>().Subject;
         lost.Undelivered.Should().Equal([delivery]);
+        lost.CancelPending.Should().BeTrue();
         failures.Should().Equal([failure]);
     }
 
@@ -826,7 +878,7 @@ public sealed class KernelFailureTests
 
         var (last, _) = await kernel.SettleAsync();
 
-        last.Should().BeOfType<MachineRunStep.Migrate>().Which.CancelPending.Should().BeFalse();
+        last.Should().BeOfType<MachineRunStep.Migrate>();
         kernel.Cancel().Should().Be(MachineRunSignal.Dropped);
     }
 
