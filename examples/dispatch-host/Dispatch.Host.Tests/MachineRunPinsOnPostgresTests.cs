@@ -123,6 +123,59 @@ public sealed class MachineRunPinsOnPostgresTests(ClusterBackends backends)
         (await world.Store.FindPinnedAsync([Guid.NewGuid()], [Guid.NewGuid()])).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task The_pins_of_a_start_that_a_newer_restart_stands_aside_at_its_decision_go_with_its_row()
+    {
+        var world = await WorldAsync("dispatch_pins_stand_aside_decide", WorkflowMode.Restart);
+        var holder = await world.AdmitAsync();
+        var older = await world.AdmitAsync();
+        var newer = await world.AdmitAsync();
+        await world.Store.DecideAsync(holder, Now, world.Opening);
+        await world.Store.DecideAsync(older, Now, world.Opening);
+
+        var decision = await world.Store.DecideAsync(newer, Now, world.Opening);
+
+        decision.Should().BeOfType<MachineRunDecision.RestartPending>().Which.StoodAside.Select(row => row.ExecutionId).Should().Equal(older);
+        (await world.PinCountAsync(older)).Should().Be(0);
+        (await world.PinCountAsync(newer)).Should().Be(1);
+        (await world.PinCountAsync(holder)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_pins_of_a_start_that_a_promotion_stands_aside_go_with_its_row()
+    {
+        var world = await WorldAsync("dispatch_pins_stand_aside_promote", WorkflowMode.Restart);
+        var holder = await world.AdmitAsync();
+        var older = await world.AdmitAsync();
+        var newer = await world.AdmitAsync();
+        var granted = (await world.Store.DecideAsync(holder, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Granted>().Subject;
+        await world.ExecuteAsync($"UPDATE automation.machine_runs SET state = 'RestartPending' WHERE execution_id IN ('{older}', '{newer}')");
+        await CommitAsync(world, holder, granted.Row.Revision, new MachineRunTarget.Finished(MachineRunOutcome.Completed));
+
+        var promotion = await world.Store.PromoteAsync(world.WorkflowId, Now, world.Opening);
+
+        promotion.StoodAside.Select(row => row.ExecutionId).Should().Equal(older);
+        promotion.Granted.Select(row => row.ExecutionId).Should().Equal(newer);
+        (await world.PinCountAsync(older)).Should().Be(0);
+        (await world.PinCountAsync(newer)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Deleting_a_workflow_removes_the_pins_of_its_own_runs_and_leaves_the_pins_that_name_it_as_a_callee()
+    {
+        var world = await WorldAsync("dispatch_pins_workflow_delete", WorkflowMode.Parallel);
+        var other = await world.NewWorkflowAsync();
+        var own = await world.AdmitAsync();
+        var caller = await world.AdmitAsync(otherWorkflow: other, pins: [new MachineRunPin(other, Guid.NewGuid()), new MachineRunPin(world.WorkflowId, world.VersionId)]);
+
+        await world.ExecuteAsync($"DELETE FROM automation.workflows WHERE id = '{world.WorkflowId}'");
+
+        (await world.CountAsync("SELECT count(*) FROM automation.machine_runs")).Should().Be(1);
+        (await world.PinCountAsync(own)).Should().Be(0);
+        (await world.PinCountAsync(caller)).Should().Be(2);
+        (await world.Store.FindPinnedAsync(null, [world.WorkflowId])).Select(pinned => pinned.ExecutionId).Should().Equal(caller);
+    }
+
     private static async Task<MachineRunCommitResult.Committed> CommitAsync(World world, Guid id, long revision, MachineRunTarget target) =>
         (await world.Store.CommitAsync(new MachineRunCommit(id, revision, [1, 2, 3], target, null, Now)))
             .Should().BeOfType<MachineRunCommitResult.Committed>().Subject;
@@ -150,7 +203,7 @@ public sealed class MachineRunPinsOnPostgresTests(ClusterBackends backends)
             WHERE id = '{workflowId}'
             """);
         await ExecuteAsync(connectionString, $"INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{workflowId}')");
-        return new World(connectionString, workflowId, versionId, new EfMachineRunStore(services.GetRequiredService<IServiceScopeFactory>()));
+        return new World(connectionString, workflowId, versionId, new EfMachineRunStore(services.GetRequiredService<IServiceScopeFactory>()), services);
     }
 
     private static async Task<string?> ScalarAsync(string connectionString, string sql)
@@ -169,7 +222,7 @@ public sealed class MachineRunPinsOnPostgresTests(ClusterBackends backends)
         await command.ExecuteNonQueryAsync();
     }
 
-    private sealed record World(string ConnectionString, Guid WorkflowId, Guid VersionId, EfMachineRunStore Store)
+    private sealed record World(string ConnectionString, Guid WorkflowId, Guid VersionId, EfMachineRunStore Store, IServiceProvider Services)
     {
         public MachineRunHistory Opening(MachineRunSnapshot snapshot)
         {
@@ -177,11 +230,23 @@ public sealed class MachineRunPinsOnPostgresTests(ClusterBackends backends)
             return new MachineRunHistory(new WorkflowHistoryBatch(snapshot.Row.ExecutionId, log, null, null, [], []), "opened");
         }
 
-        public async Task<Guid> AdmitAsync(IReadOnlyList<MachineRunPin>? pins = null)
+        public async Task<Guid> NewWorkflowAsync()
+        {
+            var id = Guid.NewGuid();
+            await using var scope = Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            db.Workflows.Add(new Workflow(id, "caller", null, Guid.NewGuid(), Now));
+            await db.SaveChangesAsync();
+            return id;
+        }
+
+        public Task ExecuteAsync(string sql) => MachineRunPinsOnPostgresTests.ExecuteAsync(ConnectionString, sql);
+
+        public async Task<Guid> AdmitAsync(IReadOnlyList<MachineRunPin>? pins = null, Guid? otherWorkflow = null)
         {
             var id = Guid.NewGuid();
             await Store.AdmitAsync(new MachineRunAdmission(
-                id, WorkflowId, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Now,
+                id, otherWorkflow ?? WorkflowId, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Now,
                 pins ?? [new MachineRunPin(WorkflowId, VersionId)]));
             return id;
         }

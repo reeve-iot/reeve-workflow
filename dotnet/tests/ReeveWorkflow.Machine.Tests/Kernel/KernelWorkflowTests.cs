@@ -91,7 +91,6 @@ public sealed class KernelWorkflowTests
 
         pins.Should().NotBeEmpty();
         pins.Should().BeEquivalentTo(rig.Started.Image.PinnedVersions);
-        (await rig.Store.FindPinnedAsync([pins[0].VersionId], null)).Select(pinned => pinned.ExecutionId).Should().Equal(rig.ExecutionId);
     }
 
     [Fact]

@@ -145,7 +145,8 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   once it is `Finished`. `machine_run_budgets` has one row per workflow and exists only to be locked; it is created on first use.
   `machine_run_waits` is the wait index. `machine_run_pins` holds one row per workflow version the run's image pins
   (`execution_id`, `workflow_id`, `version_id`; primary key over the three, indexes on `version_id` and on `workflow_id`).
-  Deleting a workflow deletes its rows.
+  Deleting a workflow deletes its own runs' rows and so their pins. A pin that names the workflow as a callee in another
+  workflow's run stays, because the table has no foreign key to workflows or versions.
 - **States.** `Admitted` is what the front door commits (`AdmitAsync`, revision 1, no budget lock, no history). The budget
   decides it (`DecideAsync`) into `Running` (granted: the history is opened), `Queued`, `RestartPending`, or refused, which
   deletes the row and returns its last state for the caller's audit. `PromoteAsync` grants places to `Queued` and

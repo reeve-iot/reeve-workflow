@@ -74,7 +74,7 @@ kernel: later signals answer `Dropped` and a later `StepAsync` throws `InvalidOp
 `StepAsync` while one runs.
 
 What the host does with a result: `Continue` calls `StepAsync` again. `Idle` keeps the activation while `KeepAlive` is true
-(deliveries are queued, held back by a retry) and may collect it otherwise, because the schedule is armed. `Held` always
+(deliveries are queued, held back by a retry; or a block of the run is unavailable, which a collection would forget) and may collect it otherwise, because the schedule is armed. `Held` always
 keeps the activation, and so does an `Idle` of a paused debug run. `Migrate` means this host may not run the next leaf or wake, and no cancel is pending (a pending cancel
 needs no leaf host, so the step answers `Continue` and the cancel is applied here): the host moves the run. `Migrate`,
 `Stopped` and `Lost` carry `Undelivered`, the queued deliveries that were not applied, in the order they arrived; the host
@@ -156,7 +156,8 @@ repaired: it leaves the step, the host logs it, and the armed wake or the backst
 
 **Limits.** The give-up for an unavailable block counts from the first refusal of an activation. While a block is
 unavailable every `Idle` carries `KeepAlive`, so the host never collects the activation as idle and the count survives; only
-a host restart, a `Migrate` or a `Stopped` ends the activation and restarts it. The wake-lookup retry count is per activation
+a host restart, a `Migrate`, a `Lost` or a `Stopped` ends the activation and restarts it. The count belongs to the refused node: it starts again
+when another node is refused, and when the run decides anything but a leaf (a region deadline, a sleep) with no delivery queued. The wake-lookup retry count is per activation
 too: while deliveries are queued `KeepAlive` is true already, so it restarts only with a hand-back or a host restart. A kernel does not observe the events of the start, which the history opening rebuilds. The debug state is
 kept in the kernel's memory and is lost with it. `MachineKernelRules.WakeNotAnswered` (`machine_kernel_wake_not_answered`)
 refuses a leaf host that answers nothing for a due wake.
@@ -181,4 +182,6 @@ error to its caller, and a trigger start writes an admission audit entry carryin
 also passes the versions the image pins (`RunImage.PinnedVersions`) as `MachineRunAdmission.PinnedVersions`, which the store
 keeps as pins while the run is unfinished. The plugin-uninstall check and the retention of workflow versions ask
 `IMachineRunStore.FindPinnedAsync` for the unfinished runs that pin the versions, or any version of the workflows, they are
-about to remove, which is a question to the database and never a reading of images.
+about to remove, which is a question to the database and never a reading of images. The answer is an unlocked snapshot: an admission that
+commits after the check still pins the version, and such a run later ends by name at link (`machine-link-callee-unavailable`);
+that is accepted.

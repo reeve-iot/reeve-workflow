@@ -77,7 +77,7 @@ public sealed partial class MachineRunKernel
     {
         var waiting = (RunImageWaiting)image!.Pending;
         var blockTypeId = program.LeafOf(waiting.Node.ToMachine())!.BlockTypeId;
-        if (await EligibleAsync(blockTypeId, now, stop).ConfigureAwait(false) is { } refused)
+        if (await EligibleAsync(waiting.Node.ToMachine().ToString()!, blockTypeId, now, stop).ConfigureAwait(false) is { } refused)
             return refused;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(runCancel.Token, stop);
         MachineInput? input;
