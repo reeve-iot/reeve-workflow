@@ -28,6 +28,7 @@ public sealed class SqliteEditorDatabase : IDisposable
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Warning));
         services.AddSingleton<TimeProvider>(clock ?? Clock);
         services.AddSingleton<IWorkflowBlockFactory>(new PortlessBlock("noop"));
+        services.AddSingleton<IWorkflowBlockFactory>(new WaitingBlock());
         var workflows = services.AddWorkflows(options =>
         {
             options.ConfigureDbContext(builder =>
@@ -285,5 +286,18 @@ internal sealed class PortlessBlock(string blockTypeId) : IWorkflowBlockFactory
     public string Category => "test";
     public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
     public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+    public IWorkflowBlockPlugin Create() => throw new NotSupportedException();
+}
+
+internal sealed class WaitingBlock : IWorkflowBlockFactory
+{
+    public const string Id = "waits";
+    public string BlockTypeId => Id;
+    public string DisplayName => Id;
+    public string Description => string.Empty;
+    public string Category => "test";
+    public IReadOnlyCollection<BlockPortDefinition> Inputs => [new("Timeout", "Timeout", PortValueType.Int, false)];
+    public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+    public string? WaitBoundFrom => "Timeout";
     public IWorkflowBlockPlugin Create() => throw new NotSupportedException();
 }

@@ -94,6 +94,13 @@
       "part": "The inputs a host resolver files for a node whose ports are resolved elsewhere are compiler-only: the resolver answers on the server."
     },
     {
+      "id": "wait-bound-required",
+      "class": "editor",
+      "depth": "every",
+      "agreement": "contracts/rule-agreement.json",
+      "why": "Reads the block's declared wait-bound input, and what feeds it: a connection, a mapping or a configuration value, and a configured number above zero."
+    },
+    {
       "id": "required-config-missing",
       "class": "editor",
       "depth": "every",

@@ -25,7 +25,7 @@ public sealed partial class RuleAgreementTests
 
     [Fact]
     public void The_file_covers_every_depth_and_variant() =>
-        File.GetProperty("cases").GetArrayLength().Should().Be(3 * 134 + 3 + 7 + 9 + 14 + 6 + 6 * 5 * 2 + 2 * (3 * 23 + 2 + 6 + 1));
+        File.GetProperty("cases").GetArrayLength().Should().Be(3 * 142 + 3 + 7 + 9 + 14 + 6 + 6 * 5 * 2 + 2 * (3 * 23 + 2 + 6 + 1));
 
     [Theory]
     [MemberData(nameof(CaseNames))]
@@ -102,6 +102,7 @@ public sealed partial class RuleAgreementTests
         {
             var branches = Names(row.GetProperty("subCanvases"));
             var reference = row.GetProperty("runsWorkflowFrom").GetString();
+            var waitBound = row.GetProperty("waitBoundFrom").GetString();
             var enumFields = row.TryGetProperty("enumFields", out var declared) ? declared.EnumerateArray().ToList() : [];
             shapes.Add(Shape(
                 row.GetProperty("blockTypeId").GetString()!,
@@ -115,6 +116,7 @@ public sealed partial class RuleAgreementTests
                 declaredOutputsCollect: row.TryGetProperty("declaredOutputsCollect", out var collects) && collects.GetBoolean(),
                 portsAreResolvedElsewhere: reference is not null,
                 runsWorkflowFrom: reference,
+                waitBoundFrom: waitBound,
                 subCanvasInputs: branches.ToDictionary(b => b, b =>
                     row.GetProperty("subCanvasInputs").TryGetProperty(b, out var ports) ? Ports(ports) : []),
                 subCanvasOutputs: branches.ToDictionary(b => b, b =>

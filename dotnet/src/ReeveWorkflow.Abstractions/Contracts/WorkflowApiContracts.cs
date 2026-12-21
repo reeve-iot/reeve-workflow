@@ -348,6 +348,11 @@ public sealed record WorkflowBlockTypeResponse(
     /// parameters; null for a block that runs none. An editor offers no wire into it: the compiler refuses one.</summary>
     public string? RunsWorkflowFrom { get; init; }
 
+    /// <summary>The input holding the bound of a block that waits, its timeout; null for a block that does not wait or is
+    /// bounded by itself. A node of the block whose bound is unfed, or configured as zero or less, is refused with
+    /// <c>wait-bound-required</c>; an editor shows the same finding.</summary>
+    public string? WaitBoundFrom { get; init; }
+
     /// <summary>The type parameters the block's port types name as <c>$Name</c>, in declaration order; empty for a block
     /// that is not generic.</summary>
     public IReadOnlyCollection<BlockTypeParameterResponse> TypeParameters { get; init; } = [];

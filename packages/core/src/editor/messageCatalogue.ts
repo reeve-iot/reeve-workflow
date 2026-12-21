@@ -36,6 +36,8 @@ const ENTRIES: readonly ValidationCatalogueEntry[] = [
   entry('duplicate-node-id', ['duplicateId', 'location'], (p) => `Node id '${str(p, 'duplicateId')}' is used by more than one node${str(p, 'location')}`),
   entry('required-input-unfed', ['nodeLabel', 'portLabel'], (p) => `Node '${str(p, 'nodeLabel')}' is missing required mapping for '${str(p, 'portLabel')}'`),
   entry('required-input-unfed.exit', ['exitNoun', 'portLabel'], (p) => `${str(p, 'exitNoun')} '${str(p, 'portLabel')}' is not connected`),
+  entry('wait-bound-required', ['nodeLabel', 'portLabel'], (p) =>
+    `Node '${str(p, 'nodeLabel')}' waits with no bound: set '${str(p, 'portLabel')}' to a number greater than zero`),
   entry('reference-input-mapped', ['nodeLabel', 'reference'], (p) =>
     `Node '${str(p, 'nodeLabel')}' takes the workflow it runs from its '${str(p, 'reference')}' setting only; a mapping into it is refused`),
   entry('node-ports-unresolved', ['nodeLabel', 'reference'], (p) => `Node '${str(p, 'nodeLabel')}' names no workflow to run in '${str(p, 'reference')}'`),

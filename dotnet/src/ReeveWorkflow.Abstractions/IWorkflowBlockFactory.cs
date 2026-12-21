@@ -81,5 +81,13 @@ public interface IWorkflowBlockFactory
     /// for a block resolved some other way, such as a host's discovery seam with no such input to check.</summary>
     string? RunsWorkflowFrom => null;
 
+    /// <summary>The input that holds this wait block's bound, its timeout. A node of the block is refused with
+    /// <c>wait-bound-required</c> unless that input is fed by a wire, a mapping or a configuration value, and a
+    /// configured literal must be greater than zero; there is no upper limit. Null for a block that does not wait, or
+    /// whose wait is bounded by itself, such as a sleep's duration. Refused when the catalogue is read
+    /// (<c>block-port-declaration-invalid</c>) if it names no input of the block or an input that is not an
+    /// <c>Int</c> or a <c>Number</c>.</summary>
+    string? WaitBoundFrom => null;
+
     IWorkflowBlockPlugin Create();
 }

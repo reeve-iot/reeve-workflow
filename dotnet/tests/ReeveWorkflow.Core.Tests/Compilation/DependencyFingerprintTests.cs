@@ -198,8 +198,18 @@ public class DependencyFingerprintTests
     public void The_golden_fixture_hashes_to_its_recorded_digest()
     {
         var digest = Golden();
-        digest.Should().Be("741768246fc517a799a20bf0072ebf0fe0dd299a95ffee5f26e2740fd1ea1c04",
+        digest.Should().Be("a4409efece416c1645c1c76c413485f961a4ed95ac47f081efed5302df92915d",
             "the fixture's full digest for re-recording is {0}", digest);
+    }
+
+    [Fact]
+    public void A_shape_that_declares_no_wait_bound_renders_as_it_always_did_and_a_declared_one_only_adds_to_it()
+    {
+        var without = DependencyFingerprint.RenderShape(Raw(runsWorkflowFrom: "WorkflowId", typeParameters: [new("T")]));
+        var declared = DependencyFingerprint.RenderShape(Raw(runsWorkflowFrom: "WorkflowId", typeParameters: [new("T")], waitBoundFrom: "Timeout"));
+
+        declared.Should().StartWith(without).And.NotBe(without);
+        without.Should().NotContain("Timeout").And.NotContain("waitBoundFrom");
     }
 
     private static string Golden()
@@ -693,6 +703,10 @@ public class DependencyFingerprintTests
             (() => Hash(Raw(runsWorkflowFrom: "WorkflowId")), () => Hash(Raw(runsWorkflowFrom: "TemplateId"))),
         ["BlockShape.RunsWorkflowFrom null vs empty"] =
             (() => Hash(Raw(runsWorkflowFrom: null)), () => Hash(Raw(runsWorkflowFrom: ""))),
+        ["BlockShape.WaitBoundFrom"] =
+            (() => Hash(Raw(waitBoundFrom: "Timeout")), () => Hash(Raw(waitBoundFrom: "Grace"))),
+        ["BlockShape.WaitBoundFrom declared vs not"] =
+            (() => Hash(Raw()), () => Hash(Raw(waitBoundFrom: "Timeout"))),
         ["BlockShape.TypeParameters"] =
             (() => Hash(Raw(typeParameters: [new("T")])), () => Hash(Raw(typeParameters: []))),
         ["WorkflowTypeParameter.Name"] =
@@ -922,12 +936,13 @@ public class DependencyFingerprintTests
         IReadOnlyDictionary<string, IReadOnlyList<PortShape>>? subOut = null,
         string? source = null,
         string? runsWorkflowFrom = null,
-        IReadOnlyList<WorkflowTypeParameter>? typeParameters = null)
+        IReadOnlyList<WorkflowTypeParameter>? typeParameters = null,
+        string? waitBoundFrom = null)
     {
         var names = (subIn?.Keys ?? []).Union(subOut?.Keys ?? [], StringComparer.Ordinal).ToList();
         return new(id, inputs ?? [], outputs ?? [], fields ?? [], flags,
             Filled(subIn, names), Filled(subOut, names), source, runsWorkflowFrom,
-            names.Count == 0 ? null : names, typeParameters);
+            names.Count == 0 ? null : names, typeParameters, WaitBoundFrom: waitBoundFrom);
     }
 
     private static IReadOnlyDictionary<string, IReadOnlyList<PortShape>> Filled(
@@ -1030,6 +1045,7 @@ public class DependencyFingerprintTests
             "diagnostics only (type's own remarks): a plugin re-published under a new Source with no shape "
             + "change must invalidate nothing, so hashing it would over-invalidate on every republish."),
         ["BlockShape.RunsWorkflowFrom"] = Hashed(DifferingTerms["BlockShape.RunsWorkflowFrom"]),
+        ["BlockShape.WaitBoundFrom"] = Hashed(DifferingTerms["BlockShape.WaitBoundFrom"]),
         ["BlockShape.TypeParameters"] = Hashed(DifferingTerms["BlockShape.TypeParameters"]),
         ["WorkflowTypeParameter.Name"] = Hashed(DifferingTerms["WorkflowTypeParameter.Name"]),
         ["WorkflowTypeParameter.Constraints"] = Hashed(DifferingTerms["WorkflowTypeParameter.Constraints"]),

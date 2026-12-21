@@ -7,6 +7,26 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Added
+
+- `IWorkflowBlockFactory.WaitBoundFrom`, a default member that is null, and the compile rule `wait-bound-required`. A host
+  declares `WaitBoundFrom` on each wait block that waits for a trigger, a condition or a property, naming the `Int` or
+  `Number` input that holds its timeout. From then on a node of such a block whose timeout is fed by nothing, or is set
+  to zero or less, compiles with `wait-bound-required`: a save keeps the draft with the finding, and a publish, a
+  rollback and a start refuse it. Set a timeout on the node; there is no upper limit. A block that declares no
+  `WaitBoundFrom`, `WaitForDuration` included, is not checked. A `WaitBoundFrom` that names no input of the block, or an
+  input that is neither `Int` nor `Number`, is refused when the catalogue is read, as `block-port-declaration-invalid`.
+  The catalogue answers it as `waitBoundFrom` on a block type, and the editor shows the same finding.
+- `MachineCalleeRunPolicies` (experimental, `RWMACHINE001`): `Find` and `Refuse` answer the callee run-policy refusal
+  (`subworkflow-callee-run-policy`) from a stored definition without linking, with the new `MachineCalleeRunPolicyRefusal`.
+  A host calls `Find` at save, as a finding, and `Refuse` at admission over the root definition and each pinned callee
+  definition, before `MachineLinker.LinkStartAsync`, which refuses the same calls with the same message.
+
+### Changed
+
+- `DependencyFingerprint.CompilerVersion` moves, because it follows the rule ids: a stored verdict from the earlier compiler is compiled again,
+  as a verdict from another compiler always is. A block shape that declares no `WaitBoundFrom` hashes as before.
+
 ## [1.7.2] - 2026-12-21
 
 The 1.x executor's behaviour is unchanged. A host that does not reference the machine packages or the `RWMACHINE001`

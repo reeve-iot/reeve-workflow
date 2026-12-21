@@ -104,6 +104,57 @@ public sealed class PublishGateTests
             saved.VersionId.Should().Be(earlier.VersionId, "an existing draft is rewritten in place");
     }
 
+    private static string Waiting(object? configuration) => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        nodes = new object[]
+        {
+            new { id = "start", blockTypeId = "WorkflowInput", position = new { x = 0, y = 0 }, configuration = new { } },
+            new { id = "w", blockTypeId = WaitingBlock.Id, position = new { x = 0, y = 0 }, configuration = configuration ?? new { } },
+        },
+        edges = new object[] { new { id = "e", sourceNodeId = "start", targetNodeId = "w", mappings = new { } } },
+    });
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task A_wait_without_a_bound_is_saved_as_a_draft_with_the_finding_and_refused_at_publish_and_rollback(int? timeout)
+    {
+        using var db = new SqliteEditorDatabase();
+        var created = await CreateAsync(db, Valid);
+        var unbounded = Waiting(timeout is null ? null : new { Timeout = timeout });
+
+        var saved = await SaveAsync(db, created.Workflow.Id, unbounded, autoPublish: true);
+
+        saved.VersionPublished.Should().BeFalse();
+        saved.Diagnostics.Should().ContainSingle().Which.Should().Match<CompilationDiagnostic>(d =>
+            d.RuleId == CompilationRules.WaitBoundRequired && d.NodeId == "w" && d.PortName == "Timeout");
+        var row = await RowAsync(db, created.Workflow.Id);
+        row.CurrentVersionId.Should().Be(created.VersionId);
+        row.DraftVersion!.DefinitionJson.Should().Be(unbounded);
+        var publish = () => db.EditAsync(e => e.PublishAsync(Owner, created.Workflow.Id));
+        (await publish.Should().ThrowAsync<WorkflowDoesNotCompileException>())
+            .Which.Diagnostics.Should().Contain(d => d.RuleId == CompilationRules.WaitBoundRequired);
+        await SaveAsync(db, created.Workflow.Id, ValidB, autoPublish: true);
+        await db.ReadAsync(c => c.WorkflowVersions.Where(v => v.Id == created.VersionId)
+            .ExecuteUpdateAsync(set => set.SetProperty(v => v.DefinitionJson, unbounded)));
+        var rollback = () => db.EditAsync(e => e.RollbackAsync(Owner, created.Workflow.Id, 1));
+        (await rollback.Should().ThrowAsync<WorkflowDoesNotCompileException>())
+            .Which.Diagnostics.Should().Contain(d => d.RuleId == CompilationRules.WaitBoundRequired);
+    }
+
+    [Fact]
+    public async Task A_wait_with_a_bound_greater_than_zero_is_published()
+    {
+        using var db = new SqliteEditorDatabase();
+        var created = await CreateAsync(db, Valid);
+
+        var saved = await SaveAsync(db, created.Workflow.Id, Waiting(new { Timeout = 30 }), autoPublish: true);
+
+        saved.VersionPublished.Should().BeTrue();
+        saved.Diagnostics.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

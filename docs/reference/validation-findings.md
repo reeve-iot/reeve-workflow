@@ -106,6 +106,7 @@ come from a save the Editor API refuses with a 400, not from the compiler.
 | `literal-port-value-invalid.enum` | `nodeLabel`, `portName`, `allowedValues` | none | `Node '{nodeLabel}' must set '{portName}' to one of {allowedValues}.` |
 | `required-input-unfed` | `nodeLabel`, `portLabel` | `portName` | `Node '{nodeLabel}' is missing required mapping for '{portLabel}'` |
 | `required-input-unfed.exit` | `exitNoun`, `portLabel` | `portName` | `{exitNoun} '{portLabel}' is not connected` |
+| `wait-bound-required` | `nodeLabel`, `portLabel` | `portName` | `Node '{nodeLabel}' waits with no bound: set '{portLabel}' to a number greater than zero` |
 | `reference-input-mapped` | `nodeLabel`, `reference` | none | `Node '{nodeLabel}' takes the workflow it runs from its '{reference}' setting only; a mapping into it is refused` |
 | `node-ports-unresolved` | `nodeLabel`, `reference` | none | `Node '{nodeLabel}' names no workflow to run in '{reference}'` |
 | `sub-canvas-name-unknown` | `nodeLabel`, `branchName` | none | `Node '{nodeLabel}' has a branch '{branchName}' its block does not declare` |

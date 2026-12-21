@@ -23,6 +23,7 @@ function server() {
       supportsDeclaredOutputs: false,
       declaredOutputsCollect: false,
       runsWorkflowFrom: null,
+      waitBoundFrom: null,
       typeParameters: [],
     },
     {
@@ -40,6 +41,7 @@ function server() {
       supportsDeclaredOutputs: false,
       declaredOutputsCollect: false,
       runsWorkflowFrom: 'WorkflowId',
+      waitBoundFrom: null,
       typeParameters: [],
     },
   ]

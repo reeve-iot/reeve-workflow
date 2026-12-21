@@ -110,6 +110,7 @@ export interface WorkflowBlockTypeResponse {
   readonly subCanvasOutputs: Readonly<Record<string, ReadonlyArray<BlockPortResponse>>>
   readonly supportsDeclaredOutputs: boolean
   readonly typeParameters: ReadonlyArray<BlockTypeParameterResponse>
+  readonly waitBoundFrom: string | null
 }
 
 export interface WorkflowConcurrencyConflictResponse {

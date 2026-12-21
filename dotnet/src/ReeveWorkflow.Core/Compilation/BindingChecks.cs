@@ -108,6 +108,7 @@ internal sealed class BindingChecks(CompilationContext context, BindingTerms ter
         GradeConfigExpressions(binding);
         GradePassthroughConfig(binding);
         ReportUnfed(binding, types);
+        ReportWaitBound(binding);
     }
 
     private static IEnumerable<EffectivePort> UndeclaredTyped(NodeBinding binding) =>
@@ -219,12 +220,31 @@ internal sealed class BindingChecks(CompilationContext context, BindingTerms ter
         {
             if (unresolved && name == binding.Shape.RunsWorkflowFrom)
                 continue;
+            if (name == binding.Shape.WaitBoundFrom)
+                continue;
             if (wired.Contains(name) || binding.ConfigSites.Feeds(name))
                 continue;
             context.Diagnostics.Add(binding.Diagnostic(CompilationRules.RequiredInputUnfed,
                 $"Input '{name}' of node {terms.Named(binding.Frame, binding.Node.Id)} is fed by neither a connection nor a configuration value.",
                 name));
         }
+    }
+
+    private void ReportWaitBound(NodeBinding binding)
+    {
+        if (binding.Shape.WaitBoundFrom is not { } name)
+            return;
+        var wired = WorkflowCompiler.WiredInputNames(binding.Frame.Canvas, binding.Node.Id, binding.NodesById);
+        var message = (wired.Contains(name), binding.ConfigSites.Feeds(name)) switch
+        {
+            (true, _) => null,
+            (false, false) => $"Input '{name}' of node {terms.Named(binding.Frame, binding.Node.Id)} is its wait bound and is fed by neither a connection nor a configuration value; set a timeout on the node, a number greater than zero.",
+            _ when binding.ConfigValue(name) is { ValueKind: JsonValueKind.Number } number && number.GetDouble() <= 0 =>
+                $"Input '{name}' of node {terms.Named(binding.Frame, binding.Node.Id)} is its wait bound and is set to {number.GetRawText()}; a bound is greater than zero, so set a timeout above zero on the node.",
+            _ => null,
+        };
+        if (message is not null)
+            context.Diagnostics.Add(binding.Diagnostic(CompilationRules.WaitBoundRequired, message, name));
     }
 
     private static (string Key, int Row)? InvalidKeyRow(object? value)

@@ -18,6 +18,9 @@ internal static class BlockDeclarationRules
         if (shape.Flags.DeclaredOutputsCollect && shape.SubCanvasNames.Count != 1)
             return new("DeclaredOutputsCollect", $"is set on a block with {shape.SubCanvasNames.Count} sub-canvases, and it collects across the calls of exactly one");
 
+        if (WaitBoundFault(shape) is { } waitFault)
+            return waitFault;
+
         var bodyBound = BodyBound(shape);
         foreach (var (branch, port, position) in DeclaredPorts(shape))
         {
@@ -27,6 +30,17 @@ internal static class BlockDeclarationRules
         }
 
         return null;
+    }
+
+    private static DeclarationFault? WaitBoundFault(BlockShape shape)
+    {
+        if (shape.WaitBoundFrom is not { } name)
+            return null;
+        if (shape.Inputs.FirstOrDefault(p => p.Name == name) is not { } input)
+            return new("WaitBoundFrom", $"names the input '{name}', which the block does not declare");
+        return Parse(input) is { Kind: PortTermKind.Atom, Name: "Int" or "Number" }
+            ? null
+            : new("WaitBoundFrom", $"names the input '{name}' of type '{input.Type.Name}', and a bound is an Int or a Number");
     }
 
     private static DeclarationFault? TypeParameterFault(BlockShape shape, HashSet<string> declared)

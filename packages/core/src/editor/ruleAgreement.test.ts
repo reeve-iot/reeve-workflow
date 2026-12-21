@@ -36,6 +36,7 @@ interface BlockRow {
   subCanvasInputs: Record<string, PortRow[]>
   subCanvasOutputs: Record<string, PortRow[]>
   runsWorkflowFrom: string | null
+  waitBoundFrom: string | null
   hasDynamicPorts: boolean
   supportsDeclaredOutputs: boolean
   declaredOutputsCollect?: boolean
@@ -75,6 +76,7 @@ const VARIANTS = [
   'type-argument-unknown', 'type-argument-malformed', 'type-argument-declared',
   'default-output-text', 'default-output-number', 'default-output-null', 'default-output-declared-int', 'default-output-declared-fraction', 'default-output-unknown', 'default-output-passthrough',
   'collect-shadow', 'collect-json', 'collect-default-array', 'collect-default-scalar',
+  'wait-unfed', 'wait-mapped', 'wait-configured', 'wait-zero', 'wait-negative', 'wait-expression', 'wait-text', 'wait-required-unfed',
 ] as const
 const RESERVED = { entry: '__workflow_input__', exit: '__workflow_output__' }
 const ID_SETS = [{ entry: 'start', exit: 'wo' }, { entry: 'in-7', exit: 'out-7' }] as const
@@ -95,7 +97,7 @@ const DYNAMIC_P = JSON.stringify([{ name: 'P', displayName: 'P', type: 'String',
 
 const port = (name: string, isRequired = true, type?: string): PortRow => ({ name, isRequired, ...(type && { type }) })
 const row = (o: Partial<BlockRow> & Pick<BlockRow, 'blockTypeId' | 'displayName'>): BlockRow => ({
-  inputs: [], outputs: [], requiredConfigFields: [], subCanvases: [], subCanvasInputs: {}, subCanvasOutputs: {}, runsWorkflowFrom: null,
+  inputs: [], outputs: [], requiredConfigFields: [], subCanvases: [], subCanvasInputs: {}, subCanvasOutputs: {}, runsWorkflowFrom: null, waitBoundFrom: null,
   hasDynamicPorts: false, supportsDeclaredOutputs: false, ...o,
 })
 const BLOCKS: BlockRow[] = [
@@ -113,6 +115,8 @@ const BLOCKS: BlockRow[] = [
   row({ blockTypeId: 'setter.required', displayName: 'Setter required', enumFields: [{ name: 'Kind', values: ['Toggle', 'Dim', 'Scene'], required: true }] }),
   row({ blockTypeId: 'decl', displayName: 'Declares', subCanvases: ['Body'], supportsDeclaredOutputs: true }),
   row({ blockTypeId: 'loop.collect', displayName: 'Collecting loop', outputs: ['Iterations'], subCanvases: ['Body'], supportsDeclaredOutputs: true, declaredOutputsCollect: true }),
+  row({ blockTypeId: 'wait.node', displayName: 'Wait', inputs: [port('Timeout', false, 'Int')], waitBoundFrom: 'Timeout' }),
+  row({ blockTypeId: 'wait.required', displayName: 'Wait required', inputs: [port('Timeout', true, 'Int')], waitBoundFrom: 'Timeout' }),
   row({ blockTypeId: 'generic', displayName: 'Generic', typeParameters: [{ name: 'T', constraints: [] }] }),
 ]
 
@@ -648,6 +652,20 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
       if (variant === 'collect-default-scalar') compilerOnly(`literal-port-value-invalid ${at} col Rows`)
       break
     }
+    case 'wait-unfed': case 'wait-mapped': case 'wait-configured': case 'wait-zero': case 'wait-negative': case 'wait-expression': case 'wait-text': case 'wait-required-unfed': {
+      const timeout = {
+        'wait-configured': 30, 'wait-zero': 0, 'wait-negative': -5, 'wait-expression': 'expr: 30', 'wait-text': 'soon',
+      }[variant as string]
+      const into: Record<string, VariableMapping> = variant === 'wait-mapped' ? { Timeout: { type: 'literal', literalValue: 30 } } : {}
+      const waitConfig: WorkflowNode['configuration'] = timeout === undefined ? {} : { Timeout: timeout }
+      later.push(() => {
+        c.nodes.push(node('w', variant === 'wait-required-unfed' ? 'wait.required' : 'wait.node', waitConfig))
+        c.edges.push(wire(`${depth}-w`, INPUT, 'w', into))
+      })
+      if (['wait-unfed', 'wait-zero', 'wait-negative', 'wait-required-unfed'].includes(variant)) expectRules(`wait-bound-required ${at} w Timeout`)
+      if (variant === 'wait-text') expectRules(`literal-port-value-invalid ${at} w Timeout`)
+      break
+    }
     case 'dynamic-unfed': case 'dynamic-fed': case 'dynamic-unknown': {
       const dynConfig: WorkflowNode['configuration'] = { InputPorts: DYNAMIC_P, ...(variant === 'dynamic-unknown' ? { P: 'p' } : {}) }
       const into: Record<string, VariableMapping> = variant === 'dynamic-fed' ? { P: { type: 'literal', literalValue: 'p' } }
@@ -944,6 +962,7 @@ const descriptor = (b: BlockRow): BlockTypeDescriptor => ({
   subCanvasOutputs: Object.fromEntries(Object.entries(b.subCanvasOutputs).map(([s, ports]) =>
     [s, ports.map((p) => ({ name: p.name, displayName: p.name, type: 'String', isRequired: p.isRequired }))])),
   runsWorkflowFrom: b.runsWorkflowFrom,
+  waitBoundFrom: b.waitBoundFrom,
   hasDynamicPorts: b.hasDynamicPorts,
   supportsDeclaredOutputs: b.supportsDeclaredOutputs,
   ...(b.declaredOutputsCollect === true ? { declaredOutputsCollect: true } : {}),

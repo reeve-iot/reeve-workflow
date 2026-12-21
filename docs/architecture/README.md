@@ -75,7 +75,10 @@ through with its diagnostics. A publish or rollback makes a version current only
 compiles the version and every version its pin manifest names, and is refused if one does not compile. The verdict
 (valid or not, with diagnostics) is stored. The compiled program is not stored; it is rebuilt when needed. The
 compiler never refuses a definition the run would execute as drawn, and it refuses what a run would silently
-ignore, such as a wire to a missing node.
+ignore, such as a wire to a missing node. A block that waits for a trigger, a condition or a property declares its
+bound input in `WaitBoundFrom`; a node of it whose timeout is fed by nothing, or configured as zero or less, compiles
+with `wait-bound-required`, so a save keeps the draft with the finding and a publish, a rollback and a start refuse
+it. A bound has no upper limit.
 
 **Admit.** Admission checks the workflow's concurrency mode, the run budget, de-duplication and the host's
 admission policy, and writes the run's row. The four modes are:

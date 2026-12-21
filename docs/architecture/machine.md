@@ -74,12 +74,21 @@ linked program, then asks the host's `ILinkGate` once per distinct callee, last.
 | `machine-node-id-reserved` | A node id starts with the character reserved for the inputs of a container. |
 | `machine-try-layout-malformed` | The try instructions do not form handlers. |
 | `machine-call-layout-malformed` | The call instructions do not form calls. |
-| `subworkflow-callee-run-policy` | A callee sets its own execution timeout or run retry; refused at start. |
+| `subworkflow-callee-run-policy` | A callee sets its own execution timeout or run retry; refused at start, and by `MachineCalleeRunPolicies` without linking. |
 | `machine-link-gate-refused` | The `ILinkGate` refused a callee. |
 | `machine-link-gate-unanswered` | The gate answered nothing for a callee. |
 | `machine-link-callee-unavailable` | A callee is not available, or its declared outputs differ from the ports its call node was compiled against. |
 
 A lowering refusal is a `MachineLoweringException`, and a link refusal a `MachineLinkException`; both carry the code.
+
+`MachineCalleeRunPolicies` answers the run-policy refusal from a stored definition, without linking: `Find` gives one
+`MachineCalleeRunPolicyRefusal` for each SubWorkflow node, at every sub-canvas depth and in definition order, whose
+callee sets an execution timeout above zero or a run retry policy of more than one attempt, and `Refuse` throws the
+first as a `MachineLinkException` with the same code, node and callee. The caller passes the run policy of each callee
+it chooses to check, by workflow id; a node whose callee is not among them, or whose reference is not a workflow id, is
+skipped. The site is the `MachineNodePath` the linker gives the same node. A host calls `Find` at save, as a finding,
+and `Refuse` at admission over the root definition and each pinned callee definition, before `LinkStartAsync`. The
+message is the linker's, without the callee version, which the run policy does not carry.
 
 ## The run image
 
@@ -183,6 +192,11 @@ A wait's timeout and a recheck's `NextCheck` are judged at the instant the wake 
 instant the driver applies it. A recheck is asked again an interval after the last check began, at once when that has
 passed, as 1.x passes run at a fixed rate. `Since` is when the wait began; a wake asked before it is refused
 (`machine_wake_asked_outside_the_wait`).
+
+A wait is bounded by its node's timeout. A block that waits for a trigger, a condition or a property declares the input
+that holds the bound in `WaitBoundFrom`, and a node of it with no bound is refused at compile as `wait-bound-required`;
+a sleep is bounded by its duration. Nothing is promised beyond the bound: a long wait is best effort, and ends by name
+when the program changes.
 
 A wake takes one of four forms: `Woken`, `WaitTimedOut`, `WaitRechecked` (the check was false) or `WakeFailed`.
 `MachineLeafRunner.ResumeAsync` answers a time, a timeout or a recheck that is due, and `DeliverAsync` a delivery by

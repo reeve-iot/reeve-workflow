@@ -31,6 +31,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": true,
       "blockTypeId": "notify",
@@ -46,6 +47,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": false,
       "blockTypeId": "loop.for",
@@ -79,6 +81,7 @@
         ]
       },
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": true,
       "blockTypeId": "loop.req",
@@ -97,6 +100,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": "Ref",
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": false,
       "blockTypeId": "run.ref",
@@ -110,6 +114,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": true,
       "supportsDeclaredOutputs": false,
       "blockTypeId": "dyn",
@@ -129,6 +134,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": false,
       "blockTypeId": "gather",
@@ -148,6 +154,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": false,
       "blockTypeId": "predicate",
@@ -161,6 +168,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": false,
       "blockTypeId": "plain",
@@ -174,6 +182,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": false,
       "blockTypeId": "setter",
@@ -202,6 +211,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": false,
       "blockTypeId": "setter.port",
@@ -225,6 +235,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": false,
       "blockTypeId": "setter.required",
@@ -251,6 +262,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": true,
       "blockTypeId": "decl",
@@ -268,11 +280,52 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": true,
       "blockTypeId": "loop.collect",
       "displayName": "Collecting loop",
       "declaredOutputsCollect": true
+    },
+    {
+      "inputs": [
+        {
+          "name": "Timeout",
+          "isRequired": false,
+          "type": "Int"
+        }
+      ],
+      "outputs": [],
+      "requiredConfigFields": [],
+      "subCanvases": [],
+      "subCanvasInputs": {},
+      "subCanvasOutputs": {},
+      "runsWorkflowFrom": null,
+      "waitBoundFrom": "Timeout",
+      "hasDynamicPorts": false,
+      "supportsDeclaredOutputs": false,
+      "blockTypeId": "wait.node",
+      "displayName": "Wait"
+    },
+    {
+      "inputs": [
+        {
+          "name": "Timeout",
+          "isRequired": true,
+          "type": "Int"
+        }
+      ],
+      "outputs": [],
+      "requiredConfigFields": [],
+      "subCanvases": [],
+      "subCanvasInputs": {},
+      "subCanvasOutputs": {},
+      "runsWorkflowFrom": null,
+      "waitBoundFrom": "Timeout",
+      "hasDynamicPorts": false,
+      "supportsDeclaredOutputs": false,
+      "blockTypeId": "wait.required",
+      "displayName": "Wait required"
     },
     {
       "inputs": [],
@@ -282,6 +335,7 @@
       "subCanvasInputs": {},
       "subCanvasOutputs": {},
       "runsWorkflowFrom": null,
+      "waitBoundFrom": null,
       "hasDynamicPorts": false,
       "supportsDeclaredOutputs": false,
       "blockTypeId": "generic",
@@ -34263,6 +34317,1985 @@
       "editor": []
     },
     {
+      "name": "root-wait-unfed",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "w",
+            "blockTypeId": "wait.node",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          },
+          {
+            "id": "root-w",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "w",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required root w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required root w Timeout | Node 'Wait' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
+    },
+    {
+      "name": "root-wait-mapped",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "w",
+            "blockTypeId": "wait.node",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          },
+          {
+            "id": "root-w",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "w",
+            "mappings": {
+              "Timeout": {
+                "type": "literal",
+                "literalValue": 30
+              }
+            }
+          }
+        ]
+      },
+      "expect": [],
+      "editor": []
+    },
+    {
+      "name": "root-wait-configured",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "w",
+            "blockTypeId": "wait.node",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Timeout": 30
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          },
+          {
+            "id": "root-w",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "w",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [],
+      "editor": []
+    },
+    {
+      "name": "root-wait-zero",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "w",
+            "blockTypeId": "wait.node",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Timeout": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          },
+          {
+            "id": "root-w",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "w",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required root w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required root w Timeout | Node 'Wait' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
+    },
+    {
+      "name": "root-wait-negative",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "w",
+            "blockTypeId": "wait.node",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Timeout": -5
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          },
+          {
+            "id": "root-w",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "w",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required root w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required root w Timeout | Node 'Wait' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
+    },
+    {
+      "name": "root-wait-expression",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "w",
+            "blockTypeId": "wait.node",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Timeout": "expr: 30"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          },
+          {
+            "id": "root-w",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "w",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [],
+      "editor": []
+    },
+    {
+      "name": "root-wait-text",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "w",
+            "blockTypeId": "wait.node",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Timeout": "soon"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          },
+          {
+            "id": "root-w",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "w",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "literal-port-value-invalid root w Timeout"
+      ],
+      "editor": [
+        "literal-port-value-invalid root w Timeout | Node 'Wait' has a value for 'Timeout' that cannot be read as Int."
+      ]
+    },
+    {
+      "name": "root-wait-required-unfed",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "w",
+            "blockTypeId": "wait.required",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          },
+          {
+            "id": "root-w",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "w",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required root w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required root w Timeout | Node 'Wait required' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
+    },
+    {
       "name": "body-unfed",
       "definition": {
         "nodes": [
@@ -68212,6 +70245,1985 @@
         "literal-port-value-invalid loop/Body col Rows"
       ],
       "editor": []
+    },
+    {
+      "name": "body-wait-unfed",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "id": "w",
+                    "blockTypeId": "wait.node",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-w",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "w",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required loop/Body w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required loop/Body w Timeout | Node 'Wait' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
+    },
+    {
+      "name": "body-wait-mapped",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "id": "w",
+                    "blockTypeId": "wait.node",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-w",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "w",
+                    "mappings": {
+                      "Timeout": {
+                        "type": "literal",
+                        "literalValue": 30
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [],
+      "editor": []
+    },
+    {
+      "name": "body-wait-configured",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "id": "w",
+                    "blockTypeId": "wait.node",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Timeout": 30
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-w",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "w",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [],
+      "editor": []
+    },
+    {
+      "name": "body-wait-zero",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "id": "w",
+                    "blockTypeId": "wait.node",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Timeout": 0
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-w",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "w",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required loop/Body w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required loop/Body w Timeout | Node 'Wait' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
+    },
+    {
+      "name": "body-wait-negative",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "id": "w",
+                    "blockTypeId": "wait.node",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Timeout": -5
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-w",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "w",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required loop/Body w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required loop/Body w Timeout | Node 'Wait' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
+    },
+    {
+      "name": "body-wait-expression",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "id": "w",
+                    "blockTypeId": "wait.node",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Timeout": "expr: 30"
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-w",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "w",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [],
+      "editor": []
+    },
+    {
+      "name": "body-wait-text",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "id": "w",
+                    "blockTypeId": "wait.node",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Timeout": "soon"
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-w",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "w",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "literal-port-value-invalid loop/Body w Timeout"
+      ],
+      "editor": [
+        "literal-port-value-invalid loop/Body w Timeout | Node 'Wait' has a value for 'Timeout' that cannot be read as Int."
+      ]
+    },
+    {
+      "name": "body-wait-required-unfed",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "id": "w",
+                    "blockTypeId": "wait.required",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-w",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "w",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required loop/Body w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required loop/Body w Timeout | Node 'Wait required' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
     },
     {
       "name": "nested-unfed",
@@ -102169,6 +106181,1985 @@
         "literal-port-value-invalid loop/Body>loop2/Body col Rows"
       ],
       "editor": []
+    },
+    {
+      "name": "nested-wait-unfed",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "w",
+                            "blockTypeId": "wait.node",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-w",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "w",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required loop/Body>loop2/Body w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required loop/Body>loop2/Body w Timeout | Node 'Wait' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
+    },
+    {
+      "name": "nested-wait-mapped",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "w",
+                            "blockTypeId": "wait.node",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-w",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "w",
+                            "mappings": {
+                              "Timeout": {
+                                "type": "literal",
+                                "literalValue": 30
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [],
+      "editor": []
+    },
+    {
+      "name": "nested-wait-configured",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "w",
+                            "blockTypeId": "wait.node",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Timeout": 30
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-w",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "w",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [],
+      "editor": []
+    },
+    {
+      "name": "nested-wait-zero",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "w",
+                            "blockTypeId": "wait.node",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Timeout": 0
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-w",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "w",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required loop/Body>loop2/Body w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required loop/Body>loop2/Body w Timeout | Node 'Wait' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
+    },
+    {
+      "name": "nested-wait-negative",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "w",
+                            "blockTypeId": "wait.node",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Timeout": -5
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-w",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "w",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required loop/Body>loop2/Body w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required loop/Body>loop2/Body w Timeout | Node 'Wait' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
+    },
+    {
+      "name": "nested-wait-expression",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "w",
+                            "blockTypeId": "wait.node",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Timeout": "expr: 30"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-w",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "w",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [],
+      "editor": []
+    },
+    {
+      "name": "nested-wait-text",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "w",
+                            "blockTypeId": "wait.node",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Timeout": "soon"
+                            }
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-w",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "w",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "literal-port-value-invalid loop/Body>loop2/Body w Timeout"
+      ],
+      "editor": [
+        "literal-port-value-invalid loop/Body>loop2/Body w Timeout | Node 'Wait' has a value for 'Timeout' that cannot be read as Int."
+      ]
+    },
+    {
+      "name": "nested-wait-required-unfed",
+      "definition": {
+        "nodes": [
+          {
+            "id": "__workflow_input__",
+            "blockTypeId": "WorkflowInput",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {}
+          },
+          {
+            "id": "src",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "n1",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "away",
+            "blockTypeId": "notify",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {
+              "Message": "configured",
+              "Channel": "c"
+            }
+          },
+          {
+            "id": "loop",
+            "blockTypeId": "loop.for",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "configuration": {},
+            "subCanvases": {
+              "Body": {
+                "nodes": [
+                  {
+                    "id": "__workflow_input__",
+                    "blockTypeId": "WorkflowInput",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {}
+                  },
+                  {
+                    "id": "src",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "n1",
+                    "blockTypeId": "notify",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {
+                      "Message": "configured",
+                      "Channel": "c"
+                    }
+                  },
+                  {
+                    "id": "loop2",
+                    "blockTypeId": "loop.for",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "configuration": {},
+                    "subCanvases": {
+                      "Body": {
+                        "nodes": [
+                          {
+                            "id": "__workflow_input__",
+                            "blockTypeId": "WorkflowInput",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          },
+                          {
+                            "id": "src",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "n1",
+                            "blockTypeId": "notify",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {
+                              "Message": "configured",
+                              "Channel": "c"
+                            }
+                          },
+                          {
+                            "id": "w",
+                            "blockTypeId": "wait.required",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "configuration": {}
+                          }
+                        ],
+                        "edges": [
+                          {
+                            "id": "nested-start",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "src",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-reach",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-feed",
+                            "sourceNodeId": "src",
+                            "targetNodeId": "n1",
+                            "mappings": {}
+                          },
+                          {
+                            "id": "nested-w",
+                            "sourceNodeId": "__workflow_input__",
+                            "targetNodeId": "w",
+                            "mappings": {}
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "edges": [
+                  {
+                    "id": "body-start",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "src",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-reach",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-feed",
+                    "sourceNodeId": "src",
+                    "targetNodeId": "n1",
+                    "mappings": {}
+                  },
+                  {
+                    "id": "body-enter",
+                    "sourceNodeId": "__workflow_input__",
+                    "targetNodeId": "loop2",
+                    "mappings": {}
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "root-start",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "src",
+            "mappings": {}
+          },
+          {
+            "id": "root-reach",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-feed",
+            "sourceNodeId": "src",
+            "targetNodeId": "n1",
+            "mappings": {}
+          },
+          {
+            "id": "root-away",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "away",
+            "mappings": {}
+          },
+          {
+            "id": "root-enter",
+            "sourceNodeId": "__workflow_input__",
+            "targetNodeId": "loop",
+            "mappings": {}
+          }
+        ]
+      },
+      "expect": [
+        "wait-bound-required loop/Body>loop2/Body w Timeout"
+      ],
+      "editor": [
+        "wait-bound-required loop/Body>loop2/Body w Timeout | Node 'Wait required' waits with no bound: set 'Timeout' to a number greater than zero"
+      ]
     },
     {
       "name": "three-canvases-at-once-a",

@@ -35,6 +35,12 @@ public static class CompilationRules
     /// <summary>A name split by expression path syntax contains a dot.</summary>
     public const string DottedName = "dotted-name";
     public const string RequiredInputUnfed = "required-input-unfed";
+
+    /// <summary>A node of a block that waits has no bound: the input its block names in <c>WaitBoundFrom</c>, the timeout,
+    /// is fed by no wire, mapping or configuration value, or is configured as zero or less. There is no upper limit.
+    /// Names the node and the input; a bound that is also a required input is reported only here, not as
+    /// <see cref="RequiredInputUnfed"/>.</summary>
+    public const string WaitBoundRequired = "wait-bound-required";
     public const string RequiredConfigMissing = "required-config-missing";
     public const string WirePortUnknown = "wire-port-unknown";
     public const string DeclaredOutputShadowsStatic = "declared-output-shadows-static";
