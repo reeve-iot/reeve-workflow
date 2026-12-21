@@ -128,7 +128,11 @@ internal sealed class MachineOneXJournal
                 if (index < 0)
                     opened.Add(Copy(log));
                 else
-                    Merge(opened[index], log, before);
+                {
+                    var merged = Copy(opened[index]);
+                    Merge(merged, log, before);
+                    opened[index] = merged;
+                }
             }
 
             if (saveDetails && executionId is { } id)
@@ -151,7 +155,11 @@ internal sealed class MachineOneXJournal
     }
 
     private static readonly System.Reflection.PropertyInfo[] Fields =
-        [.. new[] { "Status", "CompletedAtUtc", "ErrorMessage", "OutputsJson", "ResultOutputsJson", "FailureReason" }.Select(name =>
+        [.. new[]
+        {
+            nameof(WorkflowExecutionLog.Status), nameof(WorkflowExecutionLog.CompletedAtUtc), nameof(WorkflowExecutionLog.ErrorMessage),
+            nameof(WorkflowExecutionLog.OutputsJson), nameof(WorkflowExecutionLog.ResultOutputsJson), nameof(WorkflowExecutionLog.FailureReason),
+        }.Select(name =>
             typeof(WorkflowExecutionLog).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)!)];
 
     internal static object?[] Fingerprint(WorkflowExecutionLog log) => [.. Fields.Select(field => field.GetValue(log))];
