@@ -28,7 +28,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_wake_that_is_due_and_cannot_look_up_what_it_needs_applies_nothing_and_is_retried_without_a_limit()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromSeconds(60)));
+        using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromSeconds(60)));
         var (kernel, _) = await rig.ActiveAsync();
         var failures = 8;
         rig.Leaves!.BeforeResume = (_, _) => failures-- > 0 ? throw LookupFailed() : Task.CompletedTask;
@@ -50,7 +50,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_delivery_that_cannot_look_up_what_it_needs_stays_queued_and_is_retried_at_each_tick_until_it_succeeds()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         var failures = 3;
         rig.Leaves!.BeforeDeliver = (_, _) => failures-- > 0 ? throw LookupFailed() : Task.CompletedTask;
@@ -71,7 +71,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_delivery_whose_lookup_fails_four_times_ends_the_run_failed_with_the_lookup_code()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         rig.Leaves!.BeforeDeliver = (_, _) => throw LookupFailed();
         kernel.Deliver(rig.Delivery());
@@ -92,7 +92,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_cancel_while_a_wake_is_built_applies_nothing_from_it_and_the_next_step_applies_the_cancel()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         var reached = new TaskCompletionSource();
         rig.Leaves!.BeforeDeliver = async (_, token) =>
@@ -118,7 +118,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_host_stop_while_a_wake_is_built_answers_stopped_and_leaves_the_run_parked_for_the_next_activation()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         using var stop = new CancellationTokenSource();
         var reached = new TaskCompletionSource();
@@ -142,7 +142,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_host_stop_in_the_middle_of_an_idempotent_leaf_is_recovered_by_the_next_activation_with_one_recovered_start()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         using var stop = new CancellationTokenSource();
@@ -165,7 +165,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_host_stop_in_the_middle_of_a_leaf_that_is_not_idempotent_ends_the_run_failed_at_the_next_activation_without_running_the_leaf_again()
     {
-        var rig = await KernelRig.GrantedAsync(Of(CoreWorld.Chain(["a", "b"], idempotent: false)));
+        using var rig = await KernelRig.GrantedAsync(Of(CoreWorld.Chain(["a", "b"], idempotent: false)));
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         using var stop = new CancellationTokenSource();
@@ -187,7 +187,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_block_this_host_may_not_run_moves_the_run_without_committing_and_closes_the_kernel()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         rig.Eligibility.Answer = _ => new MachineEligibility.HostIneligible();
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
@@ -205,7 +205,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_block_that_is_unavailable_is_retried_at_the_retry_interval_and_runs_once_it_is_back()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var unavailable = 3;
         rig.Eligibility.Answer = _ => unavailable-- > 0 ? new MachineEligibility.BlockUnavailable() : new MachineEligibility.Eligible();
         var kernel = rig.NewKernel();
@@ -227,7 +227,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_block_that_stays_unavailable_for_the_give_up_time_ends_the_run_failed_as_not_registered()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         rig.Eligibility.Answer = _ => new MachineEligibility.BlockUnavailable();
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
@@ -260,7 +260,7 @@ public sealed class KernelFailureTests
             [loop, ContainerPrograms.Lib("g", CountBlock.Id), ContainerPrograms.Output()],
             [Edge("e0", "start", "f"), Edge("e1", "f", "g"), Edge("o1", "g", "out")],
             ContainerPrograms.Out());
-        var rig = await KernelRig.GrantedAsync(Of(world));
+        using var rig = await KernelRig.GrantedAsync(Of(world));
         rig.Eligibility.Answer = id => id == CountBlock.Id ? new MachineEligibility.BlockUnavailable() : new MachineEligibility.Eligible();
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
@@ -293,7 +293,7 @@ public sealed class KernelFailureTests
             Graph([StartNode(), loop, sleep, ContainerPrograms.Lib("g", CountBlock.Id), ContainerPrograms.Output()],
                 [Edge("e0", "start", "f"), Edge("e1", "f", "s"), Edge("e2", "s", "g"), Edge("o1", "g", "out")]),
             ContainerPrograms.Out(), ledger, [new SourceBlock(), new CountBlock(ledger, true)], durableSleeps: ["WaitForDuration"], clock: clock);
-        var rig = await KernelRig.GrantedAsync(Of(world));
+        using var rig = await KernelRig.GrantedAsync(Of(world));
         rig.Eligibility.Answer = id => id == CountBlock.Id ? new MachineEligibility.BlockUnavailable() : new MachineEligibility.Eligible();
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
@@ -321,7 +321,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task An_image_of_another_program_ends_the_run_by_name_and_closes_its_history()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         rig.Programs.Root = _ => Of(CoreWorld.Chain(["x", "y"])).Compiled.Root();
 
         var activation = await rig.NewKernel().ActivateAsync(CancellationToken.None);
@@ -337,7 +337,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task An_image_that_does_not_read_ends_the_run_by_name_and_is_written_back_byte_for_byte()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var garbage = "{}"u8.ToArray();
         rig.Store.Overwrite(rig.ExecutionId, garbage);
 
@@ -352,7 +352,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_history_cursor_that_does_not_read_ends_the_run_by_name_with_an_ending_only_history_batch()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         rig.Store.OverwriteCursor(rig.ExecutionId, "not a cursor");
 
         var activation = await rig.NewKernel().ActivateAsync(CancellationToken.None);
@@ -372,7 +372,7 @@ public sealed class KernelFailureTests
     public async Task A_callee_whose_owner_changed_is_another_program_and_ends_the_run_by_name()
     {
         var world = CallPrograms.Of("call: a callee of one leaf").Create();
-        var rig = await KernelRig.GrantedAsync(world);
+        using var rig = await KernelRig.GrantedAsync(world);
         rig.Programs.Root = _ => ProgramChange.WithAnotherCalleeOwner(world.Compiled).Root();
 
         var activation = await rig.NewKernel().ActivateAsync(CancellationToken.None);
@@ -385,7 +385,7 @@ public sealed class KernelFailureTests
     public async Task A_callee_that_the_source_no_longer_has_ends_the_run_by_name_when_the_program_is_linked_again()
     {
         var world = CallPrograms.Of("call: a callee of one leaf").Create();
-        var rig = await KernelRig.GrantedAsync(world);
+        using var rig = await KernelRig.GrantedAsync(world);
         rig.Programs.Root = _ => world.Compiled.Root() with { Callees = new NoCallees() };
 
         var activation = await rig.NewKernel().ActivateAsync(CancellationToken.None);
@@ -402,7 +402,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_commit_that_ends_by_name_and_finds_another_writer_loses_the_run()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         rig.Store.Overwrite(rig.ExecutionId, "{}"u8.ToArray());
         rig.Store.Script = _ => new MachineRunCommitResult.Conflict(rig.Store.Row(rig.ExecutionId));
 
@@ -414,7 +414,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_leaf_host_that_answers_nothing_to_a_due_wake_is_refused_by_name()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromSeconds(60)));
+        using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromSeconds(60)));
         rig.WrapLeaves = inner => new NullResumeHost(inner);
         var (kernel, _) = await rig.ActiveAsync();
         AdvanceToTheWake(rig, kernel);
@@ -442,7 +442,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_delivery_lookup_that_succeeds_resets_the_count_of_failures_in_a_row_even_when_the_commit_then_finds_the_place_taken()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         var failures = 3;
         var refuse = true;
@@ -472,7 +472,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_block_this_host_may_not_run_hands_back_the_deliveries_it_did_not_apply()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         rig.Eligibility.Answer = _ => new MachineEligibility.HostIneligible();
         var first = rig.Delivery();
@@ -488,7 +488,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_block_this_host_may_not_run_does_not_move_a_run_that_is_cancelled_because_the_cancel_needs_no_leaf_host()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         rig.Eligibility.Answer = _ =>
@@ -506,7 +506,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_commit_that_loses_the_run_hands_back_the_deliveries_it_did_not_apply()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         rig.Store.Replace(rig.ExecutionId, row => row with { Revision = row.Revision + 1 });
         var delivery = rig.Delivery();
@@ -520,7 +520,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_step_that_throws_leaves_the_backstop_of_a_running_run_armed_and_sets_no_wake_of_its_own()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         rig.Store.Script = _ => throw new InvalidOperationException("the store is down");
@@ -534,7 +534,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_step_that_throws_in_a_trigger_park_keeps_the_durable_timeout_wake_and_the_next_firing_steps_again()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
         var (kernel, _) = await rig.ActiveAsync();
         var failing = true;
         rig.Store.Script = _ => failing ? throw new InvalidOperationException("the store is down") : null;
@@ -551,7 +551,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_stop_while_a_due_timeout_is_built_keeps_the_wake_armed_and_the_next_activation_applies_the_timeout()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
         var (kernel, _) = await rig.ActiveAsync();
         using var stop = new CancellationTokenSource();
         rig.Leaves!.BeforeResume = async (_, token) =>
@@ -577,7 +577,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task An_activation_that_throws_on_a_parked_trigger_with_a_due_timeout_is_repeated_by_the_next_firing_of_the_wake()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
         await rig.ActiveAsync();
         rig.World.Clock.SetUtcNow(T.AddMinutes(10));
         rig.Scheduler.Fired();
@@ -598,7 +598,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_wake_that_fires_before_its_instant_is_set_again_so_that_it_fires_at_its_instant()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
         var (kernel, _) = await rig.ActiveAsync();
         var calls = rig.Scheduler.WakeCalls;
 
@@ -613,7 +613,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_delivery_whose_eligibility_check_throws_once_keeps_the_backstop_and_a_later_firing_delivers_it()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         rig.Scheduler.Backstop.Should().BeFalse("a trigger park without a timeout holds nothing");
         var failing = true;
@@ -632,7 +632,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_delivery_that_the_leaf_host_fails_on_once_keeps_the_backstop_and_a_later_firing_delivers_it()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         var failing = true;
         rig.Leaves!.BeforeDeliver = (_, _) => failing ? throw new InvalidOperationException("the pool dropped the call") : Task.CompletedTask;
@@ -649,7 +649,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_cancel_whose_commit_throws_keeps_the_backstop_of_a_trigger_park_and_a_later_firing_applies_it()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         var failing = true;
         rig.Store.Script = _ => failing ? throw new InvalidOperationException("the store is down") : null;
@@ -667,7 +667,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_delivery_whose_wait_block_changed_ends_the_run_by_name_instead_of_repeating()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
         rig.Leaves!.BeforeDeliver = (_, _) => throw new MachineStepException(MachineRules.WaitBlockChanged, "the block of the wait changed");
         kernel.Deliver(rig.Delivery());
@@ -681,7 +681,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_wake_whose_wait_block_changed_ends_the_run_by_name_instead_of_repeating()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
         var (kernel, _) = await rig.ActiveAsync();
         rig.Leaves!.BeforeResume = (_, _) => throw new MachineStepException(MachineRules.WaitBlockChanged, "the block of the wait changed");
         rig.World.Clock.SetUtcNow(T.AddMinutes(10));
@@ -696,7 +696,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_paused_debug_run_that_meets_an_unavailable_block_says_to_keep_the_activation()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b"], new MachineDebugOptions());
@@ -712,7 +712,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_pause_whose_arming_throws_is_announced_by_the_step_that_succeeds()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b"], new MachineDebugOptions());
@@ -743,7 +743,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_signal_that_arrives_while_the_activation_arms_the_schedule_is_dropped()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
         var kernel = rig.NewKernel();
         MachineRunSignal? cancel = null;
         MachineRunSignal? wake = null;
@@ -762,7 +762,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_leaf_started_commit_that_ended_the_run_by_name_runs_no_leaf()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var ended = MachineHistoryCursor.Initial with { ExecutionId = rig.ExecutionId, Attempt = 1, Ended = true };
         rig.Store.OverwriteCursor(rig.ExecutionId, ended.ToJson());
         var kernel = rig.NewKernel();
@@ -778,7 +778,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_stored_ip_outside_the_program_ends_the_run_by_name_at_the_activation()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var image = rig.Store.ImageOf(rig.ExecutionId);
         rig.Store.Overwrite(rig.ExecutionId, RunImageSerializer.Serialize(image with { Ip = 9999 }).Utf8Json);
 
@@ -791,7 +791,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_stored_image_whose_pending_leaf_is_not_the_one_at_the_instruction_pointer_ends_the_run_by_name_at_the_activation()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var image = rig.Store.ImageOf(rig.ExecutionId);
         var started = image with { Pending = new RunImageStarted(RunImageNodePath.Of(MachineNodePath.Of("c")), T) };
         rig.Store.Overwrite(rig.ExecutionId, RunImageSerializer.Serialize(started).Utf8Json);
@@ -805,7 +805,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_firing_before_the_retry_of_an_unavailable_block_is_due_does_not_ask_again_and_runs_nothing()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var asked = 0;
         rig.Eligibility.Answer = _ =>
         {
@@ -826,7 +826,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task An_observer_that_is_cancelled_on_the_leaf_started_commit_does_not_stop_the_leaf_and_the_failure_is_reported_as_data()
     {
-        var rig = await KernelRig.GrantedAsync(Of(CoreWorld.Chain(["a", "b"], idempotent: false)));
+        using var rig = await KernelRig.GrantedAsync(Of(CoreWorld.Chain(["a", "b"], idempotent: false)));
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         var timeout = new TaskCanceledException("the observer timed out");
@@ -844,9 +844,9 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task Failures_of_the_observer_and_of_the_release_after_a_park_are_reported_together_and_the_run_is_parked()
     {
-        var reference = await KernelRig.GrantedAsync(Trigger());
+        using var reference = await KernelRig.GrantedAsync(Trigger());
         await reference.ActiveAsync();
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         rig.WrapLeaves = leaves => new ReleaseThrows(leaves);
         rig.Observer.FailAtCommit = reference.Observer.Commits.Count;
         var kernel = rig.NewKernel();
@@ -863,7 +863,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_post_commit_disarm_that_throws_on_the_commit_that_ends_the_run_still_answers_ended_with_the_failure()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var fault = new InvalidOperationException("the reminder service is down");
         rig.Scheduler.BackstopFault = armed => armed ? null : fault;
         var kernel = rig.NewKernel();
@@ -879,7 +879,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task An_observer_failure_followed_by_a_host_stop_in_the_leaf_answers_stopped_with_the_deliveries_the_cancel_and_the_failure()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         var failure = new InvalidOperationException("the observer failed");
@@ -906,7 +906,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task An_observer_failure_followed_by_a_conflict_answers_lost_with_the_deliveries_the_cancel_and_the_failure()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         var failure = new InvalidOperationException("the observer failed");
@@ -932,7 +932,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_cancel_that_was_acknowledged_and_not_applied_is_carried_by_the_lost_result()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         rig.Store.Replace(rig.ExecutionId, row => row with { Revision = row.Revision + 1 });
@@ -946,7 +946,7 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_cancel_that_arrives_after_a_migrate_answers_dropped_because_the_kernel_is_closed()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         rig.Eligibility.Answer = _ => new MachineEligibility.HostIneligible();

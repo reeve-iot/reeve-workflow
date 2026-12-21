@@ -33,7 +33,7 @@ public sealed class KernelEquivalenceTests
         var referenceWorld = scenario.Create();
         var reference = await new MachineReferenceDriver(referenceWorld).RunAsync();
 
-        var rig = await KernelRig.GrantedAsync(scenario.Create());
+        using var rig = await KernelRig.GrantedAsync(scenario.Create());
         var run = await rig.RunToEndAsync();
 
         run.End.Should().Be(KernelEnd.Ended);

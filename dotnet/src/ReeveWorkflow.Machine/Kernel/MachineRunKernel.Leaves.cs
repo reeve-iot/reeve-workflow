@@ -28,12 +28,12 @@ public sealed partial class MachineRunKernel
 
     private async Task<MachineInput> RunLeafAsync(InvokeLeaf invoke, CancellationToken stop)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(runCancel.Token, stop);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(runToken, stop);
         try
         {
             return await services.Leaves.RunAsync(program, image!, invoke, linked.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested && runCancel.IsCancellationRequested)
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested && runToken.IsCancellationRequested)
         {
             return new MachineCancel();
         }
@@ -44,7 +44,7 @@ public sealed partial class MachineRunKernel
 
     private async Task<MachineRunStep> ResumeAsync(ResumeLeaf resume, DateTimeOffset now, CancellationToken stop)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(runCancel.Token, stop);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(runToken, stop);
         MachineInput? input;
         try
         {
@@ -59,7 +59,7 @@ public sealed partial class MachineRunKernel
         {
             return Concluded(await EndByNameAsync(MachineRunEndings.Named(ex.Code, ex.Message), stop).ConfigureAwait(false));
         }
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested && runCancel.IsCancellationRequested)
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested && runToken.IsCancellationRequested)
         {
             return Continue();
         }
@@ -79,7 +79,7 @@ public sealed partial class MachineRunKernel
         var blockTypeId = program.LeafOf(waiting.Node.ToMachine())!.BlockTypeId;
         if (await EligibleAsync(waiting.Node.ToMachine(), blockTypeId, now, stop).ConfigureAwait(false) is { } refused)
             return refused;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(runCancel.Token, stop);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(runToken, stop);
         MachineInput? input;
         try
         {
@@ -94,7 +94,7 @@ public sealed partial class MachineRunKernel
         {
             return Concluded(await EndByNameAsync(MachineRunEndings.Named(ex.Code, ex.Message), stop).ConfigureAwait(false));
         }
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested && runCancel.IsCancellationRequested)
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested && runToken.IsCancellationRequested)
         {
             return Continue();
         }

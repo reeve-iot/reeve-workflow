@@ -31,7 +31,7 @@ public sealed class KernelRecoveryTests
 
     private static async Task AssertEveryCutAsync(MachineScenario scenario)
     {
-        var continuous = await KernelRig.GrantedAsync(scenario.Create());
+        using var continuous = await KernelRig.GrantedAsync(scenario.Create());
         (await continuous.RunToEndAsync()).End.Should().Be(KernelEnd.Ended);
         var expected = continuous.Started.Events.Concat(continuous.Observer.Events).ToList();
         var finalImage = MachineCanonical.Image(continuous.Store.ImageOf(continuous.ExecutionId));
@@ -39,7 +39,7 @@ public sealed class KernelRecoveryTests
 
         for (var cut = 1; cut < commits; cut++)
         {
-            var rig = await KernelRig.GrantedAsync(scenario.Create());
+            using var rig = await KernelRig.GrantedAsync(scenario.Create());
             rig.Observer.CrashAfterCommits = cut;
             (await rig.RunToEndAsync()).End.Should().Be(KernelEnd.Crashed, $"cut {cut}");
             rig.Observer.CrashAfterCommits = null;

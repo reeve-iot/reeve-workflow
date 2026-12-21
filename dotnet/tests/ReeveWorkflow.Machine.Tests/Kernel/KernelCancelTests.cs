@@ -12,7 +12,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_cancel_of_a_run_that_has_not_started_its_first_leaf_ends_it_cancelled()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
 
@@ -27,7 +27,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_cancel_of_a_parked_run_starts_a_step_chain_and_ends_it_cancelled()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
 
         kernel.Cancel().Should().Be(MachineRunSignal.StartStepping);
@@ -42,7 +42,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_cancel_of_a_run_in_a_leaf_reaches_the_leaf_and_ends_the_run_cancelled()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         var reached = new TaskCompletionSource();
@@ -66,7 +66,7 @@ public sealed class KernelCancelTests
         var retry = new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 600_000 };
         var core = CoreWorld.Chain(["a", "b"]);
         core.State.Throw("b", _ => new InvalidOperationException("boom"));
-        var rig = await KernelRig.GrantedAsync(core.World.WithStart(core.Begin(retry: retry)));
+        using var rig = await KernelRig.GrantedAsync(core.World.WithStart(core.Begin(retry: retry)));
         var (kernel, last) = await rig.ActiveAsync();
         last.Should().BeOfType<MachineRunStep.Idle>();
         rig.Scheduler.Wake!.At.Should().Be(T.AddMilliseconds(600_000));
@@ -83,7 +83,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_cancel_that_arrives_twice_or_after_the_end_is_dropped()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.Cancel();
@@ -103,7 +103,7 @@ public sealed class KernelCancelTests
             source.Cancel();
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["Out"] = "a" });
         };
-        var rig = await KernelRig.GrantedAsync(Of(core));
+        using var rig = await KernelRig.GrantedAsync(Of(core));
 
         var run = await rig.RunToEndAsync();
 
@@ -113,7 +113,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_debugged_run_pauses_before_a_breakpoint_announces_the_pause_once_and_arms_a_wake_at_the_orphan_check()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b"], new MachineDebugOptions()).Should().Be(MachineRunSignal.Noted);
@@ -132,7 +132,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task Resuming_a_paused_run_lets_it_run_to_the_end_and_a_command_that_fits_no_state_is_refused()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         kernel.Command(MachineDebugCommand.Resume).Should().Be((new MachineDebugCommandResult.WrongState(MachineDebugStatus.Ended), MachineRunSignal.Dropped), "the kernel is not active");
         await kernel.ActivateAsync(CancellationToken.None);
@@ -151,7 +151,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task Stepping_a_paused_run_pauses_it_again_at_the_next_node()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b"], new MachineDebugOptions());
@@ -168,7 +168,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task Killing_a_paused_run_cancels_it()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b"], new MachineDebugOptions());
@@ -185,7 +185,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_pause_nobody_answers_for_the_orphan_timeout_is_abandoned_and_the_run_is_cancelled()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b"], new MachineDebugOptions { OrphanTimeout = TimeSpan.FromSeconds(60) });
@@ -203,7 +203,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task Breakpoints_set_while_a_leaf_runs_take_effect_at_the_next_decision()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug([], new MachineDebugOptions());
@@ -229,7 +229,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task Breakpoints_of_a_run_that_is_not_debugged_are_dropped()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
 
@@ -239,7 +239,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_kill_that_arrives_while_the_leaf_started_commit_is_in_flight_runs_no_leaf_and_ends_the_run_cancelled()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug([], new MachineDebugOptions());
@@ -269,7 +269,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_pause_wake_that_fires_after_the_pause_was_released_runs_nothing_twice()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b"], new MachineDebugOptions());
@@ -300,7 +300,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_breakpoint_set_while_a_block_is_unavailable_holds_the_node_when_the_retry_comes()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var unavailable = true;
         rig.Eligibility.Answer = _ => unavailable ? new MachineEligibility.BlockUnavailable() : new MachineEligibility.Eligible();
         var kernel = rig.NewKernel();
@@ -322,7 +322,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_signal_during_the_step_that_would_hold_the_run_makes_it_continue_first_and_the_pause_is_still_announced_by_the_held_step_that_follows()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b", "c"], new MachineDebugOptions());
@@ -361,7 +361,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_node_released_by_a_resume_runs_after_a_block_that_was_unavailable_comes_back_without_a_second_pause()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b"], new MachineDebugOptions());
@@ -383,7 +383,7 @@ public sealed class KernelCancelTests
     [Fact]
     public async Task A_node_released_by_a_step_runs_after_a_block_that_was_unavailable_comes_back_and_the_run_pauses_at_the_next_node()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
         await kernel.ActivateAsync(CancellationToken.None);
         kernel.BeginDebug(["b"], new MachineDebugOptions());

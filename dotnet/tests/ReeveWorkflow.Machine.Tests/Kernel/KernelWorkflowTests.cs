@@ -53,7 +53,7 @@ public sealed class KernelWorkflowTests
 
     private static async Task AssertOpeningAsync(MachineScenario scenario)
     {
-        var rig = await KernelRig.GrantedAsync(scenario.Create());
+        using var rig = await KernelRig.GrantedAsync(scenario.Create());
         var row = rig.Store.Row(rig.ExecutionId);
         var runner = rig.World.BootForResume().Runner;
         var options = new MachineHistoryOptions(row.OwnerUserId, row.AutomationId, row.StartKind, row.TraceMode, row.RecordLogEntries)
@@ -71,7 +71,7 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task Admitting_a_start_stores_its_image_an_initial_cursor_and_the_start_time_as_the_admission_time()
     {
-        var rig = await KernelRig.AdmittedAsync(Chain());
+        using var rig = await KernelRig.AdmittedAsync(Chain());
 
         var snapshot = (await rig.Store.FindAsync(rig.ExecutionId))!;
 
@@ -85,7 +85,7 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task An_admitted_run_carries_the_versions_its_image_pins_as_data()
     {
-        var rig = await KernelRig.AdmittedAsync(Chain());
+        using var rig = await KernelRig.AdmittedAsync(Chain());
 
         var pins = rig.Store.PinsOf(rig.ExecutionId);
 
@@ -96,7 +96,7 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task A_start_whose_events_are_not_the_single_run_started_event_is_refused_by_name()
     {
-        var rig = await KernelRig.AdmittedAsync(Chain());
+        using var rig = await KernelRig.AdmittedAsync(Chain());
         var extra = new NodeStarted(T, 1, MachineNodePath.Of("a"), "script", "a", 0, false);
         var columns = new MachineRunColumns(Guid.NewGuid(), null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true);
         var store = new FakeRunStore();
@@ -112,7 +112,7 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task Reconciling_decides_the_admitted_runs_in_admission_order_and_then_promotes()
     {
-        var rig = await KernelRig.AdmittedAsync(Chain());
+        using var rig = await KernelRig.AdmittedAsync(Chain());
         var second = await AdmitAnotherAsync(rig);
         var third = await AdmitAnotherAsync(rig);
 
@@ -128,7 +128,7 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task A_run_granted_by_an_earlier_reconcile_is_listed_again_after_the_newly_granted_ones_and_the_backstop_stays_until_it_ends()
     {
-        var rig = await KernelRig.AdmittedAsync(Chain());
+        using var rig = await KernelRig.AdmittedAsync(Chain());
         var first = await rig.Workflow.ReconcileAsync(CancellationToken.None);
         var second = await AdmitAnotherAsync(rig);
 
@@ -142,7 +142,7 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task The_backstop_lets_go_once_no_run_of_the_workflow_is_unfinished()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         await rig.RunToEndAsync();
 
         var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
@@ -154,7 +154,7 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task Every_decision_of_the_store_maps_to_what_the_host_does_and_a_waiting_run_keeps_the_backstop()
     {
-        var rig = await KernelRig.AdmittedAsync(Chain());
+        using var rig = await KernelRig.AdmittedAsync(Chain());
         var queued = await AdmitAnotherAsync(rig);
         var restart = await AdmitAnotherAsync(rig);
         var refused = await AdmitAnotherAsync(rig);
@@ -190,7 +190,7 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task The_runs_a_promotion_grants_are_run_and_the_ones_it_stands_aside_are_audit_only()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var granted = rig.Store.Row(rig.ExecutionId) with { ExecutionId = Guid.NewGuid() };
         var aside = granted with { ExecutionId = Guid.NewGuid() };
         rig.Store.PromoteScript = () => new MachineRunPromotion([granted], [aside]);
@@ -205,9 +205,9 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task Cancelling_a_run_without_a_place_finishes_it_and_one_with_a_place_is_the_activations_to_cancel()
     {
-        var waiting = await KernelRig.AdmittedAsync(Chain());
-        var running = await KernelRig.GrantedAsync(Chain());
-        var finished = await KernelRig.GrantedAsync(Chain());
+        using var waiting = await KernelRig.AdmittedAsync(Chain());
+        using var running = await KernelRig.GrantedAsync(Chain());
+        using var finished = await KernelRig.GrantedAsync(Chain());
         await finished.RunToEndAsync();
 
         var cancelled = await waiting.Workflow.CancelAsync(waiting.ExecutionId, CancellationToken.None);
@@ -224,7 +224,7 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task While_a_restart_waits_every_reconcile_lists_the_runs_that_hold_a_place_before_it_so_a_lost_cancel_is_sent_again()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var restart = await AdmitAnotherAsync(rig);
         rig.Store.Replace(restart, row => row with { State = MachineRunState.RestartPending });
 
@@ -239,7 +239,7 @@ public sealed class KernelWorkflowTests
     [Fact]
     public async Task Runs_admitted_after_the_waiting_restart_and_runs_that_hold_no_place_are_not_cancelled()
     {
-        var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Chain());
         var restart = await AdmitAnotherAsync(rig);
         var later = await AdmitAnotherAsync(rig);
         rig.Store.Replace(restart, row => row with { State = MachineRunState.RestartPending });

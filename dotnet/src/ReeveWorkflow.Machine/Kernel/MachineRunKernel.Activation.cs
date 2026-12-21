@@ -7,10 +7,12 @@ public sealed partial class MachineRunKernel
     /// <summary>Reads the run's row and rebuilds the kernel's memory from it: the image, the history cursor and options, and the program linked again from the versions the image pins. It arms the schedule the stored state needs, because every run ensures its own reminders when it is activated.
     /// An image that does not read, a program that is not the one the image was written for (<see cref="RunImageRules.ProgramMismatch"/>), a callee that is no longer available or a lowering refusal ends the run by name, <see cref="MachineRunActivation.Ended"/>, failed with that refusal's code.</summary>
     /// <exception cref="InvalidOperationException">The kernel was activated already.</exception>
+    /// <exception cref="ObjectDisposedException">The kernel was disposed.</exception>
     public async Task<MachineRunActivation> ActivateAsync(CancellationToken cancellationToken)
     {
         lock (gate)
         {
+            ObjectDisposedException.ThrowIf(phase == Phase.Disposed, this);
             if (stepRunning || row is not null || phase != Phase.Fresh)
                 throw new InvalidOperationException("A kernel is activated once. Create a kernel for the next activation of the run.");
             stepRunning = true;
@@ -142,7 +144,7 @@ public sealed partial class MachineRunKernel
         await ArmCurrentAsync(target, wake, null, cancellationToken).ConfigureAwait(false);
         lock (gate)
         {
-            phase = Phase.Active;
+            MoveTo(Phase.Active);
             activating = false;
             stepRunning = false;
             if (row!.State == MachineRunState.Parked && action is Wait && !passNeeded)
