@@ -131,7 +131,7 @@ public sealed partial class MachineRunKernel : IDisposable
     }
 
     /// <summary>An event for the wait the run is parked on. It is dropped unless the run is parked on a trigger or a recheck, <see cref="MachineRunDelivery.WaitSequence"/> is the run's current park and the key is one the wait names, so a delivery that arrives after the wake finds the run running and is dropped; a duplicate that arrives
-    /// while the run is still parked is evaluated again, which is harmless. A delivery for a park newer than the kernel has seen, one whose commit has not been remembered yet, is queued and fenced again at its turn. Deliveries are evaluated in the order they arrived, except that a wait that is due on the clock is resumed first, so a delivery that waited past the timeout cannot wedge the run; it is fenced out afterwards. A signal that arrives before <see cref="ActivateAsync"/> finished is dropped.</summary>
+    /// while the run is still parked is evaluated again, which is harmless. A delivery for a park newer than the kernel has seen is queued: the store committed a park that the kernel has not remembered. A step that is committing it remembers the park, and the delivery is fenced again at its turn; when a step begins and the kernel's row is still behind a queued delivery, the answer of that commit was lost, and the step answers <see cref="MachineRunStep.Lost"/> with the delivery in <see cref="MachineRunStep.Lost.Undelivered"/>. Deliveries are evaluated in the order they arrived, except that a wait that is due on the clock is resumed first, so a delivery that waited past the timeout cannot wedge the run; it is fenced out afterwards. A signal that arrives before <see cref="ActivateAsync"/> finished is dropped.</summary>
     public MachineRunSignal Deliver(MachineRunDelivery delivery)
     {
         ArgumentNullException.ThrowIfNull(delivery);
@@ -232,8 +232,15 @@ public sealed partial class MachineRunKernel : IDisposable
         }
     }
 
-    private bool AdmitsDelivery(MachineRunDelivery delivery) =>
-        row is { } current && (delivery.WaitSequence > current.WaitSequence || IsFenceOpen(delivery));
+    private bool AdmitsDelivery(MachineRunDelivery delivery) => IsNewerThanTheRow(delivery) || IsFenceOpen(delivery);
+
+    private bool IsNewerThanTheRow(MachineRunDelivery delivery) => row is { } current && delivery.WaitSequence > current.WaitSequence;
+
+    private bool RowIsOutdated()
+    {
+        lock (gate)
+            return deliveries.Any(IsNewerThanTheRow);
+    }
 
     private bool IsFenceOpen(MachineRunDelivery delivery) =>
         row is { State: MachineRunState.Parked, ParkedKind: MachineRunParkedKind.Trigger or MachineRunParkedKind.Recheck } parked
@@ -262,6 +269,8 @@ public sealed partial class MachineRunKernel : IDisposable
             {
                 if (IsFenceOpen(head))
                     return head;
+                if (IsNewerThanTheRow(head))
+                    return null;
                 DequeueDelivery();
             }
 

@@ -82,9 +82,18 @@ public sealed partial class MachineRunKernel
             retryNotBefore = null;
         if (CancelRequested && image!.Ending is null)
             return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
+        if (RowIsOutdated())
+            return await LostToANewerParkAsync(stop).ConfigureAwait(false);
         if (retryNotBefore is null && HeadDelivery() is { } delivery && !WaitIsDue(now))
             return await DeliverAsync(delivery, now, stop).ConfigureAwait(false);
         return await DecideAsync(now, stop).ConfigureAwait(false);
+    }
+
+    private async Task<MachineRunStep> LostToANewerParkAsync(CancellationToken stop)
+    {
+        var snapshot = await services.Store.FindAsync(executionId, stop).ConfigureAwait(false);
+        Close();
+        return new MachineRunStep.Lost(snapshot?.Row, Undelivered(), CancelPending(), promote);
     }
 
     private bool IsPaused()
