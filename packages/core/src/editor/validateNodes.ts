@@ -1,5 +1,5 @@
 import type { BlockPort, BlockTypeDescriptor } from '../model/blockType.js'
-import type { ValidationFinding, WorkflowEdge, WorkflowNode, WorkflowParameter } from '../model/workflow.js'
+import type { ValidationFinding, WorkflowEdge, WorkflowNode, VariableMapping, WorkflowParameter } from '../model/workflow.js'
 import { ERROR_OUTPUT_NAME, offersErrorOutput, readMapping, WORKFLOW_INPUT_BLOCK_TYPE_ID, WORKFLOW_OUTPUT_BLOCK_TYPE_ID } from '../model/workflow.js'
 import { INPUT_PORTS_KEY, OUTPUT_PORTS_KEY } from '../model/storedDocument.js'
 import { isGradableTerm } from '../portTypes/closedTerm.js'
@@ -145,13 +145,22 @@ function requiredInputFindings(node: WorkflowNode, blockType: BlockTypeDescripto
   return findings
 }
 
+function nonPositiveBound(node: WorkflowNode, blockType: BlockTypeDescriptor, name: string, check: NodeCheck): boolean {
+  const reads = check.edges
+    .filter((e) => e.targetNodeId === node.id && feedsInput(e, name, check.nodeIds))
+    .map((e) => readMapping(e.mappings[name] as VariableMapping))
+  const literals = reads.flatMap((read) => (read.literal ? [read] : []))
+  if (literals.length < reads.length) return false
+  const value = literals[0] ? literals[0].value : own(node.configuration, name)
+  const type = (blockType.inputs ?? []).find((p) => p.name === name)?.type
+  return typeof value === 'number' && value <= 0 && type !== undefined && check.portTypes.isLiteralOf(value, type as PortTypeName)
+}
+
 function waitBoundFindings(node: WorkflowNode, blockType: BlockTypeDescriptor, label: string, check: NodeCheck): ValidationFinding[] {
   const name = blockType.waitBoundFrom
   if (!name || !check.portsKnown) return []
-  const wired = check.edges.some((e) => e.targetNodeId === node.id && feedsInput(e, name, check.nodeIds))
-  const value = own(node.configuration, name)
-  const unbounded = !wired && (!isFedByConfigValue(node, name) || (typeof value === 'number' && value <= 0))
-  if (!unbounded) return []
+  const fed = check.edges.some((e) => e.targetNodeId === node.id && feedsInput(e, name, check.nodeIds)) || isFedByConfigValue(node, name)
+  if (fed && !nonPositiveBound(node, blockType, name, check)) return []
   const portLabel = (blockType.inputs ?? []).find((p) => p.name === name)?.displayName ?? name
   return [{
     code: 'wait-bound-required', ruleId: 'wait-bound-required', params: { nodeLabel: label, portName: name, portLabel }, nodeId: node.id, portName: name,

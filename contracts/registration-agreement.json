@@ -112,6 +112,10 @@
     {"name": "wait-bound-names-no-input", "inputs": {"Timeout": "Int"}, "outputs": {}, "waitBoundFrom": "Grace", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "Grace", "does not declare"]},
     {"name": "wait-bound-names-an-output", "inputs": {}, "outputs": {"Timeout": "Int"}, "waitBoundFrom": "Timeout", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "Timeout", "does not declare"]},
     {"name": "wait-bound-on-a-text-input", "inputs": {"Timeout": "String"}, "outputs": {}, "waitBoundFrom": "Timeout", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "Timeout", "String"]},
-    {"name": "wait-bound-on-a-collection-input", "inputs": {"Timeout": "Collection<Int>"}, "outputs": {}, "waitBoundFrom": "Timeout", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "Timeout", "Collection<Int>"]}
+    {"name": "wait-bound-on-a-collection-input", "inputs": {"Timeout": "Collection<Int>"}, "outputs": {}, "waitBoundFrom": "Timeout", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "Timeout", "Collection<Int>"]},
+    {"name": "wait-bound-on-a-resilience-key", "inputs": {"timeoutSeconds": "Int"}, "outputs": {}, "waitBoundFrom": "timeoutSeconds", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "timeoutSeconds", "no configuration value"]},
+    {"name": "wait-bound-on-a-retry-count", "inputs": {"retryCount": "Int"}, "outputs": {}, "waitBoundFrom": "retryCount", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "retryCount", "no configuration value"]},
+    {"name": "wait-bound-on-a-backoff", "inputs": {"retryBackoffSeconds": "Number"}, "outputs": {}, "waitBoundFrom": "retryBackoffSeconds", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "retryBackoffSeconds", "no configuration value"]},
+    {"name": "wait-bound-on-a-reserved-name", "inputs": {"__Timeout": "Int"}, "outputs": {}, "waitBoundFrom": "__Timeout", "expect": "block-port-declaration-invalid", "names": ["WaitBoundFrom", "__Timeout", "no configuration value"]}
   ]
 }

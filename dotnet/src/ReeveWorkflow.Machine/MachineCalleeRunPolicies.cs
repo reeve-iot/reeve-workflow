@@ -36,7 +36,7 @@ public static class MachineCalleeRunPolicies
         return refusals;
     }
 
-    /// <summary>Throws for the first refusal <see cref="Find"/> gives.</summary>
+    /// <summary>Throws for the first refusal <see cref="Find"/> gives, which is the first in definition order. When several calls refuse, that can be a different node from the one <see cref="MachineLinker.LinkStartAsync"/> names; the message for each call is the same.</summary>
     /// <param name="callerWorkflowId">The workflow that <paramref name="definition"/> belongs to.</param>
     /// <param name="definition">The stored definition of the calling workflow.</param>
     /// <param name="callees">The run policy of each callee workflow, by workflow id.</param>

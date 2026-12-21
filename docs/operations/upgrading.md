@@ -132,6 +132,23 @@ holds:
 `GET {root}/compilation/invalid` reads only the caller's own workflows, so on a host where several users create
 workflows it is not a substitute.
 
+### Declaring a wait bound
+
+A host that declares `WaitBoundFrom` on a wait block makes every node of that block without a bound a compile
+failure, and a version that holds one stops compiling. A 1.x resume compiles the version a parked run pinned, and
+every callee version the run pinned, so a parked run whose pinned version holds such a node is abandoned at its next
+wake with `pinned_version_uncompilable`, whichever wait the run is parked in. Before you declare it:
+
+1. Compile the current version, and every version a parked run pins, of each workflow that uses the block (the
+   [compilation sweep](#after-the-upgrade) lists the current versions that fail).
+2. Set a timeout on each node it names. There is no upper limit.
+3. Expect the runs parked on a version that still holds an unbounded wait to end at their next wake.
+
+Adding the compile rule moves `DependencyFingerprint.CompilerVersion`, so every stored verdict is compiled again when
+it is next read and every dependency hash differs from the earlier release's. `MachineFingerprint` includes the
+compiler version, so a machine run image parked before the release is refused with `run_image_program_mismatch` when
+it resumes.
+
 ## Rolling upgrades
 
 During a rolling upgrade, replicas on two versions share the database, Redis and the signal channels. Within one

@@ -77,6 +77,7 @@ const VARIANTS = [
   'default-output-text', 'default-output-number', 'default-output-null', 'default-output-declared-int', 'default-output-declared-fraction', 'default-output-unknown', 'default-output-passthrough',
   'collect-shadow', 'collect-json', 'collect-default-array', 'collect-default-scalar',
   'wait-unfed', 'wait-mapped', 'wait-configured', 'wait-zero', 'wait-negative', 'wait-expression', 'wait-text', 'wait-required-unfed',
+  'wait-mapped-zero', 'wait-mapped-negative', 'wait-fraction', 'wait-mapped-fraction',
 ] as const
 const RESERVED = { entry: '__workflow_input__', exit: '__workflow_output__' }
 const ID_SETS = [{ entry: 'start', exit: 'wo' }, { entry: 'in-7', exit: 'out-7' }] as const
@@ -652,18 +653,20 @@ function caseCanvas(depth: Depth, variant: Variant | undefined): Built {
       if (variant === 'collect-default-scalar') compilerOnly(`literal-port-value-invalid ${at} col Rows`)
       break
     }
-    case 'wait-unfed': case 'wait-mapped': case 'wait-configured': case 'wait-zero': case 'wait-negative': case 'wait-expression': case 'wait-text': case 'wait-required-unfed': {
+    case 'wait-unfed': case 'wait-mapped': case 'wait-configured': case 'wait-zero': case 'wait-negative': case 'wait-expression': case 'wait-text': case 'wait-required-unfed':
+    case 'wait-mapped-zero': case 'wait-mapped-negative': case 'wait-fraction': case 'wait-mapped-fraction': {
       const timeout = {
-        'wait-configured': 30, 'wait-zero': 0, 'wait-negative': -5, 'wait-expression': 'expr: 30', 'wait-text': 'soon',
+        'wait-configured': 30, 'wait-zero': 0, 'wait-negative': -5, 'wait-expression': 'expr: 30', 'wait-text': 'soon', 'wait-fraction': -0.5,
       }[variant as string]
-      const into: Record<string, VariableMapping> = variant === 'wait-mapped' ? { Timeout: { type: 'literal', literalValue: 30 } } : {}
+      const mapped = { 'wait-mapped': 30, 'wait-mapped-zero': 0, 'wait-mapped-negative': -5, 'wait-mapped-fraction': -0.5 }[variant as string]
+      const into: Record<string, VariableMapping> = mapped === undefined ? {} : { Timeout: { type: 'literal', literalValue: mapped } }
       const waitConfig: WorkflowNode['configuration'] = timeout === undefined ? {} : { Timeout: timeout }
       later.push(() => {
         c.nodes.push(node('w', variant === 'wait-required-unfed' ? 'wait.required' : 'wait.node', waitConfig))
         c.edges.push(wire(`${depth}-w`, INPUT, 'w', into))
       })
-      if (['wait-unfed', 'wait-zero', 'wait-negative', 'wait-required-unfed'].includes(variant)) expectRules(`wait-bound-required ${at} w Timeout`)
-      if (variant === 'wait-text') expectRules(`literal-port-value-invalid ${at} w Timeout`)
+      if (['wait-unfed', 'wait-zero', 'wait-negative', 'wait-required-unfed', 'wait-mapped-zero', 'wait-mapped-negative'].includes(variant)) expectRules(`wait-bound-required ${at} w Timeout`)
+      if (['wait-text', 'wait-fraction', 'wait-mapped-fraction'].includes(variant)) expectRules(`literal-port-value-invalid ${at} w Timeout`)
       break
     }
     case 'dynamic-unfed': case 'dynamic-fed': case 'dynamic-unknown': {

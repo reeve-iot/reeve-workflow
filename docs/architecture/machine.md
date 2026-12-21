@@ -88,7 +88,9 @@ first as a `MachineLinkException` with the same code, node and callee. The calle
 it chooses to check, by workflow id; a node whose callee is not among them, or whose reference is not a workflow id, is
 skipped. The site is the `MachineNodePath` the linker gives the same node. A host calls `Find` at save, as a finding,
 and `Refuse` at admission over the root definition and each pinned callee definition, before `LinkStartAsync`. The
-message is the linker's, without the callee version, which the run policy does not carry.
+message is the linker's, without the callee version, which the run policy does not carry. `Refuse` names the first
+refusing site in definition order; when several calls refuse, `LinkStartAsync` can name another node, and the message
+for each call is the same.
 
 ## The run image
 
@@ -195,7 +197,8 @@ passed, as 1.x passes run at a fixed rate. `Since` is when the wait began; a wak
 
 A wait is bounded by its node's timeout. A block that waits for a trigger, a condition or a property declares the input
 that holds the bound in `WaitBoundFrom`, and a node of it with no bound is refused at compile as `wait-bound-required`;
-a sleep is bounded by its duration. Nothing is promised beyond the bound: a long wait is best effort, and ends by name
+a sleep is bounded by its duration. A bound fed by a wire or an expression is not checked at compile time: a run-time
+value of zero or less is the host block's to refuse. Nothing is promised beyond the bound: a long wait is best effort, and ends by name
 when the program changes.
 
 A wake takes one of four forms: `Woken`, `WaitTimedOut`, `WaitRechecked` (the check was false) or `WakeFailed`.

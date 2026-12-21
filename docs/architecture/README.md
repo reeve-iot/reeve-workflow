@@ -78,7 +78,8 @@ compiler never refuses a definition the run would execute as drawn, and it refus
 ignore, such as a wire to a missing node. A block that waits for a trigger, a condition or a property declares its
 bound input in `WaitBoundFrom`; a node of it whose timeout is fed by nothing, or configured as zero or less, compiles
 with `wait-bound-required`, so a save keeps the draft with the finding and a publish, a rollback and a start refuse
-it. A bound has no upper limit.
+it. A bound has no upper limit. A bound fed by a wire or an expression is not checked at compile time; a run-time
+value of zero or less is the host block's to refuse.
 
 **Admit.** Admission checks the workflow's concurrency mode, the run budget, de-duplication and the host's
 admission policy, and writes the run's row. The four modes are:

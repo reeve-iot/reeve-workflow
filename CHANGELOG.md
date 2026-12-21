@@ -9,23 +9,44 @@ version number. Removing or renaming a public member is a major change.
 
 ### Added
 
-- `IWorkflowBlockFactory.WaitBoundFrom`, a default member that is null, and the compile rule `wait-bound-required`. A host
-  declares `WaitBoundFrom` on each wait block that waits for a trigger, a condition or a property, naming the `Int` or
-  `Number` input that holds its timeout. From then on a node of such a block whose timeout is fed by nothing, or is set
-  to zero or less, compiles with `wait-bound-required`: a save keeps the draft with the finding, and a publish, a
-  rollback and a start refuse it. Set a timeout on the node; there is no upper limit. A block that declares no
-  `WaitBoundFrom`, `WaitForDuration` included, is not checked. A `WaitBoundFrom` that names no input of the block, or an
-  input that is neither `Int` nor `Number`, is refused when the catalogue is read, as `block-port-declaration-invalid`.
-  The catalogue answers it as `waitBoundFrom` on a block type, and the editor shows the same finding.
+- `IWorkflowBlockFactory.WaitBoundFrom`, a default member that is null, and the compile rule `wait-bound-required`
+  (`CompilationRules.WaitBoundRequired`). A host declares `WaitBoundFrom` on each wait block that waits for a trigger,
+  a condition or a property, naming the `Int` or `Number` input that holds its timeout. A node of such a block is then
+  refused with `wait-bound-required` when that input is fed by nothing, or by a configured or mapped number of zero or
+  less. Set a timeout on the node; there is no upper limit. A save keeps the draft with the finding, and a publish, a
+  rollback and a start refuse it. A bound fed by a wire or an expression is not checked at compile time; a run-time
+  value of zero or less is the block's to refuse. A value that is not a literal of the input's type is left to
+  `literal-port-value-invalid` alone. A block that declares no `WaitBoundFrom`, `WaitForDuration` included, is not
+  checked.
+- A `WaitBoundFrom` that names no input of the block, an input that is neither `Int` nor `Number`, or a name no
+  configuration value can feed (`timeoutSeconds`, `retryCount`, `retryEnabled`, `retryBackoffSeconds`, or a name that
+  starts with `__`) is refused when the catalogue is read, as `block-port-declaration-invalid`.
+- The same declaration on the other surfaces: `BlockShape.WaitBoundFrom`, `WorkflowBlockTypeResponse.WaitBoundFrom`,
+  `BlockTypeDescriptor.waitBoundFrom` in `@reeve-iot/workflow-core`, and `waitBoundFrom` on the generated client's block
+  type. The editor shows the same finding. TypeScript code that builds catalogue responses by hand adds
+  `waitBoundFrom: null` to each block.
 - `MachineCalleeRunPolicies` (experimental, `RWMACHINE001`): `Find` and `Refuse` answer the callee run-policy refusal
   (`subworkflow-callee-run-policy`) from a stored definition without linking, with the new `MachineCalleeRunPolicyRefusal`.
   A host calls `Find` at save, as a finding, and `Refuse` at admission over the root definition and each pinned callee
-  definition, before `MachineLinker.LinkStartAsync`, which refuses the same calls with the same message.
+  definition, before `MachineLinker.LinkStartAsync`, which refuses the same calls with the same message. `Refuse` names
+  the first refusing site in definition order, which can differ from the node `LinkStartAsync` names when several calls
+  refuse.
 
 ### Changed
 
-- `DependencyFingerprint.CompilerVersion` moves, because it follows the rule ids: a stored verdict from the earlier compiler is compiled again,
-  as a verdict from another compiler always is. A block shape that declares no `WaitBoundFrom` hashes as before.
+- Adding `wait-bound-required` moves `DependencyFingerprint.CompilerVersion`. Every stored verdict is compiled again when
+  it is next read, and every dependency hash differs from the earlier release's, including for blocks that declare
+  nothing new. `MachineFingerprint` includes the compiler version, so a machine run image parked before this release is
+  refused with `run_image_program_mismatch` when it resumes.
+
+### Upgrading
+
+- Before you declare `WaitBoundFrom` on a block, compile the current version and every pinned version of the workflows
+  that use it, and set a timeout on each node that waits without one. A 1.x resume compiles the version a run pinned
+  and the versions of its pinned callees, so a run parked on a version that still holds an unbounded wait of that block
+  is abandoned at its next wake with `pinned_version_uncompilable`, whichever wait it is parked in.
+- Let parked machine runs finish, or accept that they are refused with `run_image_program_mismatch`, before moving
+  to this release. See [Upgrading](docs/operations/upgrading.md#declaring-a-wait-bound).
 
 ## [1.7.2] - 2026-12-21
 

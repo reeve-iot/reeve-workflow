@@ -25,7 +25,7 @@ public sealed partial class RuleAgreementTests
 
     [Fact]
     public void The_file_covers_every_depth_and_variant() =>
-        File.GetProperty("cases").GetArrayLength().Should().Be(3 * 142 + 3 + 7 + 9 + 14 + 6 + 6 * 5 * 2 + 2 * (3 * 23 + 2 + 6 + 1));
+        File.GetProperty("cases").GetArrayLength().Should().Be(3 * 146 + 3 + 7 + 9 + 14 + 6 + 6 * 5 * 2 + 2 * (3 * 23 + 2 + 6 + 1));
 
     [Theory]
     [MemberData(nameof(CaseNames))]

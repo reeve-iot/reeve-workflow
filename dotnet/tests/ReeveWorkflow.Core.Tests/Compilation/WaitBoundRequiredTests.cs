@@ -21,6 +21,11 @@ public class WaitBoundRequiredTests
             Graph([StartNode(), Node("src", "source"), node], [Edge("e0", "start", node.Id), Edge("e1", "start", "src"), .. edges]),
             Blocks(), CanvasSignature.Empty).Diagnostics;
 
+    private static IReadOnlyList<CompilationDiagnostic> CompileMapped(object literal) =>
+        WorkflowCompiler.Compile(
+            Graph([StartNode(), Node("w", "waits")], [LiteralEdge("e0", "start", "w", "Timeout", literal)]),
+            Blocks(), CanvasSignature.Empty).Diagnostics;
+
     private static IReadOnlyList<CompilationDiagnostic> Compile(string block, object? config) => Compile(Node("w", block, config));
 
     [Fact]
@@ -40,9 +45,30 @@ public class WaitBoundRequiredTests
     }
 
     [Fact]
-    public void A_wait_whose_bound_is_a_literal_mapping_is_not_refused()
+    public void A_wait_whose_bound_is_a_literal_mapping_above_zero_is_not_refused()
     {
-        Compile(Node("w", "waits"), LiteralEdge("e2", "start", "w", "Timeout", 0)).Should().NotContain(d => d.RuleId == CompilationRules.WaitBoundRequired);
+        CompileMapped(30).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void A_literal_mapping_of_zero_or_less_into_the_bound_is_refused(int timeout)
+    {
+        var diagnostic = CompileMapped(timeout).Should().ContainSingle().Which;
+
+        diagnostic.RuleId.Should().Be(CompilationRules.WaitBoundRequired);
+        (diagnostic.NodeId, diagnostic.PortName).Should().Be(("w", "Timeout"));
+    }
+
+    [Fact]
+    public void A_value_that_is_no_literal_of_the_port_type_is_left_to_the_literal_rule_alone_whether_configured_or_mapped()
+    {
+        var configured = Compile("waits", new { Timeout = -0.5 });
+        var mapped = CompileMapped(-0.5);
+
+        configured.Select(d => d.RuleId).Should().Equal(CompilationRules.LiteralPortValueInvalid);
+        mapped.Select(d => d.RuleId).Should().Equal(CompilationRules.LiteralPortValueInvalid);
     }
 
     [Fact]

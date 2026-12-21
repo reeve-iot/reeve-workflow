@@ -203,16 +203,24 @@ public class DependencyFingerprintTests
     }
 
     [Fact]
-    public void A_shape_that_declares_no_wait_bound_renders_as_it_always_did_and_a_declared_one_only_adds_to_it()
+    public void A_shape_that_declares_no_wait_bound_hashes_to_the_digest_it_had_before_the_member_existed_under_one_compiler_version()
     {
-        var without = DependencyFingerprint.RenderShape(Raw(runsWorkflowFrom: "WorkflowId", typeParameters: [new("T")]));
-        var declared = DependencyFingerprint.RenderShape(Raw(runsWorkflowFrom: "WorkflowId", typeParameters: [new("T")], waitBoundFrom: "Timeout"));
+        var digest = Golden("pinned-compiler");
 
-        declared.Should().StartWith(without).And.NotBe(without);
-        without.Should().NotContain("Timeout").And.NotContain("waitBoundFrom");
+        digest.Should().Be("a30c94bc5d2abca4df1e8a5bf28c23eed50f81df6140b8abacd418093172b681",
+            "the digest of this fixture before WaitBoundFrom existed, with the compiler version pinned; re-recorded value is {0}", digest);
     }
 
-    private static string Golden()
+    [Fact]
+    public void A_shape_that_declares_a_wait_bound_hashes_to_its_recorded_digest_and_not_the_one_without_it()
+    {
+        var digest = Golden("pinned-compiler", waitBoundFrom: "Timeout");
+
+        digest.Should().NotBe(Golden("pinned-compiler"));
+        digest.Should().Be("8cd42dd28477499f6dee665b4d82947b3d4cbb58dc663f09bc0b1d7a2fd59980", "the full digest for re-recording is {0}", digest);
+    }
+
+    private static string Golden(string? compilerVersion = null, string? waitBoundFrom = null)
     {
         var shape = new BlockShape(
             "golden.block",
@@ -226,7 +234,8 @@ public class DependencyFingerprintTests
             "plugin@3",
             "WorkflowId",
             ["Body"],
-            [new WorkflowTypeParameter("T", ["Numeric", "Comparable"]), new WorkflowTypeParameter("R")]);
+            [new WorkflowTypeParameter("T", ["Numeric", "Comparable"]), new WorkflowTypeParameter("R")],
+            WaitBoundFrom: waitBoundFrom);
         var options = new CompilationOptions
         {
             TypeRegistry = new WorkflowTypeRegistry(
@@ -239,7 +248,9 @@ public class DependencyFingerprintTests
             .Add(CanvasPath.Root, "missing", NodePortResolution.Failed("no such workflow"))
             .Build();
 
-        return DependencyFingerprint.Compute([shape], options, environment);
+        return compilerVersion is null
+            ? DependencyFingerprint.Compute([shape], options, environment)
+            : DependencyFingerprint.Compute([shape], options, environment, compilerVersion);
     }
 
     [Fact]

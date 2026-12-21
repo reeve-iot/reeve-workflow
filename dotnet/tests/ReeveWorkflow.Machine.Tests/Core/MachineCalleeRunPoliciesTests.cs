@@ -15,12 +15,10 @@ public sealed class MachineCalleeRunPoliciesTests
     private static IReadOnlyDictionary<Guid, MachineCalleeRunPolicy> Policies(params (Guid Id, MachineCalleeRunPolicy Policy)[] entries) =>
         entries.ToDictionary(entry => entry.Id, entry => entry.Policy);
 
-    private static WorkflowDefinition RootCalling(params WorkflowNodeDefinition[] calls) => Root(calls);
-
     [Fact]
     public void A_callee_with_no_run_policy_gives_no_refusal()
     {
-        var found = MachineCalleeRunPolicies.Find(Caller, RootCalling(Call("call", A)), Policies((A, new(null, null))));
+        var found = MachineCalleeRunPolicies.Find(Caller, Root(Call("call", A)), Policies((A, new(null, null))));
 
         found.Should().BeEmpty();
     }
@@ -28,7 +26,7 @@ public sealed class MachineCalleeRunPoliciesTests
     [Fact]
     public void An_execution_timeout_above_zero_is_a_refusal_naming_the_site_the_callee_and_the_code()
     {
-        var found = MachineCalleeRunPolicies.Find(Caller, RootCalling(Call("call", A)), Policies((A, new(30, null))));
+        var found = MachineCalleeRunPolicies.Find(Caller, Root(Call("call", A)), Policies((A, new(30, null))));
 
         var refusal = found.Should().ContainSingle().Which;
         refusal.Code.Should().Be(MachineLinkRules.CalleeRunPolicy);
@@ -42,14 +40,14 @@ public sealed class MachineCalleeRunPoliciesTests
     [Fact]
     public void An_execution_timeout_of_zero_is_no_refusal()
     {
-        MachineCalleeRunPolicies.Find(Caller, RootCalling(Call("call", A)), Policies((A, new(0, null)))).Should().BeEmpty();
+        MachineCalleeRunPolicies.Find(Caller, Root(Call("call", A)), Policies((A, new(0, null)))).Should().BeEmpty();
     }
 
     [Fact]
     public void A_retry_policy_of_more_than_one_attempt_is_a_refusal_and_one_attempt_is_not()
     {
-        var retried = MachineCalleeRunPolicies.Find(Caller, RootCalling(Call("call", A)), Policies((A, new(null, """{"maxAttempts":3}"""))));
-        var once = MachineCalleeRunPolicies.Find(Caller, RootCalling(Call("call", A)), Policies((A, new(null, """{"maxAttempts":1}"""))));
+        var retried = MachineCalleeRunPolicies.Find(Caller, Root(Call("call", A)), Policies((A, new(null, """{"maxAttempts":3}"""))));
+        var once = MachineCalleeRunPolicies.Find(Caller, Root(Call("call", A)), Policies((A, new(null, """{"maxAttempts":1}"""))));
 
         retried.Should().ContainSingle().Which.Message.Should().Contain("sets a run retry policy of 3 attempts, which");
         once.Should().BeEmpty();
@@ -77,11 +75,38 @@ public sealed class MachineCalleeRunPoliciesTests
     }
 
     [Fact]
+    public async Task A_call_two_containers_deep_has_the_site_the_linker_names()
+    {
+        var inner = Box("g", "ForLoop", Config(("To", 1)), Body(Canvas([Call("k", A)], Edge("e0", "bin", "k"))), null, null);
+        var outer = Box("f", "ForLoop", Config(("To", 1)), Body(Canvas([inner], Edge("e0", "bin", "g"))), null, null);
+        var a = CalleeOf(A, Callee());
+        var root = MachineCompiledWorkflow.CompileCalling(
+            Graph([StartNode(), outer, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
+            Shapes(), Out(("Count", PortValueType.Int)), [a]);
+        var policy = new MachineCalleeRunPolicy(30, null);
+        root = root with { Callees = new Dictionary<Guid, MachineCompiledWorkflow> { [A] = a with { RunPolicy = policy } } };
+
+        var found = MachineCalleeRunPolicies.Find(root.WorkflowId, root.Definition!, Policies((A, policy)));
+        var linked = await Record.ExceptionAsync(() => root.StartedAsync());
+
+        found.Should().ContainSingle().Which.Site.Should().Be(linked.Should().BeOfType<MachineLinkException>().Which.Node);
+        found[0].Site.ToString().Should().Be("f/g@Body/k@Body");
+    }
+
+    [Fact]
+    public void The_same_callee_called_from_two_sites_is_refused_at_each()
+    {
+        var found = MachineCalleeRunPolicies.Find(Caller, Root(Call("one", A), Call("two", A)), Policies((A, new(30, null))));
+
+        found.Select(refusal => (refusal.Site.ToString(), refusal.CalleeWorkflowId)).Should().Equal(("one", A), ("two", A));
+    }
+
+    [Fact]
     public void A_callee_that_is_not_in_the_dictionary_and_a_reference_that_is_no_id_are_skipped()
     {
         var unreadable = Lib("odd", "SubWorkflow", ("WorkflowId", "not an id"));
 
-        var found = MachineCalleeRunPolicies.Find(Caller, RootCalling(Call("call", A), unreadable), Policies((B, new(30, null))));
+        var found = MachineCalleeRunPolicies.Find(Caller, Root(Call("call", A), unreadable), Policies((B, new(30, null))));
 
         found.Should().BeEmpty();
     }
@@ -89,7 +114,7 @@ public sealed class MachineCalleeRunPoliciesTests
     [Fact]
     public void A_workflow_that_calls_itself_with_a_policy_is_refused_when_it_passes_its_own_id()
     {
-        var found = MachineCalleeRunPolicies.Find(Caller, RootCalling(Call("again", Caller)), Policies((Caller, new(10, null))));
+        var found = MachineCalleeRunPolicies.Find(Caller, Root(Call("again", Caller)), Policies((Caller, new(10, null))));
 
         found.Should().ContainSingle().Which.CalleeWorkflowId.Should().Be(Caller);
     }
@@ -98,7 +123,7 @@ public sealed class MachineCalleeRunPoliciesTests
     public void Two_sites_give_two_refusals_in_definition_order()
     {
         var found = MachineCalleeRunPolicies.Find(
-            Caller, RootCalling(Call("second", B), Call("first", A)), Policies((A, new(30, null)), (B, new(30, null))));
+            Caller, Root(Call("second", B), Call("first", A)), Policies((A, new(30, null)), (B, new(30, null))));
 
         found.Select(refusal => (refusal.Site.ToString(), refusal.CalleeWorkflowId)).Should().Equal(("second", B), ("first", A));
     }
@@ -106,7 +131,7 @@ public sealed class MachineCalleeRunPoliciesTests
     [Fact]
     public void Refuse_throws_the_code_the_node_and_the_callee_of_the_first_refusal()
     {
-        var definition = RootCalling(Call("first", B), Call("second", A));
+        var definition = Root(Call("first", B), Call("second", A));
 
         var refused = Record.Exception(() => MachineCalleeRunPolicies.Refuse(Caller, definition, Policies((A, new(30, null)), (B, new(null, """{"maxAttempts":2}""")))));
 
@@ -119,7 +144,7 @@ public sealed class MachineCalleeRunPoliciesTests
     [Fact]
     public void Refuse_returns_when_no_callee_sets_a_policy()
     {
-        var refused = Record.Exception(() => MachineCalleeRunPolicies.Refuse(Caller, RootCalling(Call("call", A)), Policies((A, new(null, null)))));
+        var refused = Record.Exception(() => MachineCalleeRunPolicies.Refuse(Caller, Root(Call("call", A)), Policies((A, new(null, null)))));
 
         refused.Should().BeNull();
     }

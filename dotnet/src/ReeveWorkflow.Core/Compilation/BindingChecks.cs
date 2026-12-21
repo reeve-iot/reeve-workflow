@@ -234,18 +234,36 @@ internal sealed class BindingChecks(CompilationContext context, BindingTerms ter
     {
         if (binding.Shape.WaitBoundFrom is not { } name)
             return;
-        var wired = WorkflowCompiler.WiredInputNames(binding.Frame.Canvas, binding.Node.Id, binding.NodesById);
-        var message = (wired.Contains(name), binding.ConfigSites.Feeds(name)) switch
-        {
-            (true, _) => null,
-            (false, false) => $"Input '{name}' of node {terms.Named(binding.Frame, binding.Node.Id)} is its wait bound and is fed by neither a connection nor a configuration value; set a timeout on the node, a number greater than zero.",
-            _ when binding.ConfigValue(name) is { ValueKind: JsonValueKind.Number } number && number.GetDouble() <= 0 =>
-                $"Input '{name}' of node {terms.Named(binding.Frame, binding.Node.Id)} is its wait bound and is set to {number.GetRawText()}; a bound is greater than zero, so set a timeout above zero on the node.",
-            _ => null,
-        };
+        var label = terms.Named(binding.Frame, binding.Node.Id);
+        var fed = WorkflowCompiler.WiredInputNames(binding.Frame.Canvas, binding.Node.Id, binding.NodesById).Contains(name) || binding.ConfigSites.Feeds(name);
+        var message = fed
+            ? NonPositiveBound(binding, name) is { } written
+                ? $"Input '{name}' of node {label} is its wait bound and is set to {written}; a bound is greater than zero, so set a timeout above zero on the node."
+                : null
+            : $"Input '{name}' of node {label} is its wait bound and is fed by neither a connection nor a configuration value; set a timeout on the node, a number greater than zero.";
         if (message is not null)
             context.Diagnostics.Add(binding.Diagnostic(CompilationRules.WaitBoundRequired, message, name));
     }
+
+    private string? NonPositiveBound(NodeBinding binding, string name)
+    {
+        var sites = binding.SitesOf(name).ToList();
+        if (sites.Any(site => site.Kind is SiteKind.Wire or SiteKind.Projection or SiteKind.Expression)
+            || binding.Inputs.FirstOrDefault(p => p.Name == name) is not { State: PortState.Typed } port)
+            return null;
+        var value = sites.FirstOrDefault(site => site.Kind == SiteKind.Literal)?.Value ?? binding.ConfigValue(name);
+        return value is not null && terms.Vocabulary.IsLiteralOf(value, port.Type) && NumberOf(value) is { } number && number <= 0
+            ? (value is JsonElement element ? element.GetRawText() : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture))
+            : null;
+    }
+
+    private static double? NumberOf(object value) => value switch
+    {
+        JsonElement { ValueKind: JsonValueKind.Number } element => element.GetDouble(),
+        JsonElement => null,
+        sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal => Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture),
+        _ => null,
+    };
 
     private static (string Key, int Row)? InvalidKeyRow(object? value)
     {
