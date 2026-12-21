@@ -76,6 +76,9 @@ public sealed partial class EfMachineRunStore
         if (leavesParked)
             await db.Set<MachineRunWaitEntity>().Where(wait => wait.ExecutionId == run.ExecutionId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
+        if (commit.Target is MachineRunTarget.Finished)
+            await DeletePinsAsync(db, run.ExecutionId, cancellationToken).ConfigureAwait(false);
+
         var parksNow = run.State == MachineRunState.Running && commit.Target is MachineRunTarget.Parked;
         Move(run, commit.Target, commit.Now);
         run.Image = commit.Image;

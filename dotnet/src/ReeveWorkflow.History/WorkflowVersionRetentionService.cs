@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -15,14 +17,16 @@ namespace ReeveWorkflow.History;
 internal sealed partial class HistoryJsonContext : JsonSerializerContext;
 
 /// <summary>Deletes superseded workflow versions. A version goes only if no run that has not ended pins it in its
-/// manifest when the sweep reads the pins, and if, in the statement that deletes it, no workflow names it current or
-/// draft and no run references it: a run's history would cascade away with its version.</summary>
+/// manifest and no unfinished machine run pins it (<see cref="IMachineRunStore.FindPinnedAsync"/>) when the sweep reads the pins, and if, in the statement that deletes it, no workflow names it current or
+/// draft, no run references it and no machine run pins it: a run's history would cascade away with its version.</summary>
 /// <remarks>A sweep lists every workflow's candidates by the rules of <see cref="WorkflowVersionRetentionOptions"/>,
-/// then reads the manifests of the runs that have not ended, once, then deletes workflow by workflow, each in a
+/// then reads the manifests of the runs that have not ended and the pins of the unfinished machine runs, once, then deletes workflow by workflow, each in a
 /// transaction of its own, so a fault rolls back that workflow's deletes alone. The transaction locks the workflow's
 /// row, as each editor write takes it first, then the candidates' rows, then deletes. On PostgreSQL the workflow's
 /// lock is <c>FOR NO KEY UPDATE</c>, the lock an editor's update takes, and the candidates' is <c>FOR UPDATE</c>,
-/// which waits for a run whose opening insert references one and has not committed. On SQLite the transaction holds
+/// which waits for a run whose opening insert references one and has not committed. The delete statement repeats the
+/// check of the machine pins, so an admission that commits between the read and the statement is seen unless it
+/// commits after the statement; that remainder is accepted, and such a run ends by name when it links. On SQLite the transaction holds
 /// the database's write lock from its start. Nothing here moves <c>workflows.revision</c>.</remarks>
 public sealed class WorkflowVersionRetentionService(
     IServiceScopeFactory scopeFactory,
@@ -101,7 +105,7 @@ public sealed class WorkflowVersionRetentionService(
             if (listed.Count == 0)
                 return;
 
-            var pinned = await PinnedAsync(cancellationToken);
+            var pinned = await PinnedAsync(listed.SelectMany(entry => entry.Candidates).ToList(), cancellationToken);
             int totalDeleted = 0;
 
             foreach (var (workflowId, candidates) in listed)
@@ -156,14 +160,15 @@ public sealed class WorkflowVersionRetentionService(
         var deleted = await db.WorkflowVersions
             .Where(v => v.WorkflowId == workflowId && candidates.Contains(v.Id)
                 && !db.Workflows.Any(w => w.CurrentVersionId == v.Id || w.DraftVersionId == v.Id)
-                && !db.WorkflowExecutionLogs.Any(e => e.WorkflowVersionId == v.Id))
+                && !db.WorkflowExecutionLogs.Any(e => e.WorkflowVersionId == v.Id)
+                && !db.Set<MachineRunPinEntity>().Any(pin => pin.VersionId == v.Id))
             .ExecuteDeleteAsync(cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return deleted;
     }
 
-    private async Task<HashSet<Guid>> PinnedAsync(CancellationToken cancellationToken)
+    private async Task<HashSet<Guid>> PinnedAsync(List<Guid> candidateIds, CancellationToken cancellationToken)
     {
         using var scope = scopeFactory.CreateScope();
         var manifests = await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionStates
@@ -180,6 +185,9 @@ public sealed class WorkflowVersionRetentionService(
             if (JsonSerializer.Deserialize(manifest, HistoryJsonContext.Default.DictionaryGuidGuid) is { } read)
                 pinned.UnionWith(read.Values);
         }
+
+        var machinePins = await scope.ServiceProvider.GetRequiredService<IMachineRunStore>().FindPinnedAsync(candidateIds, null, cancellationToken);
+        pinned.UnionWith(machinePins.Select(pin => pin.VersionId));
 
         return pinned;
     }

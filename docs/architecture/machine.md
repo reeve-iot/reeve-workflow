@@ -143,7 +143,10 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   entries are recorded, and the instants it was admitted, granted, finished and last updated. Check constraints keep the
   state, parked kind and outcome to their names, a parked kind exactly while the state is `Parked`, and an outcome exactly
   once it is `Finished`. `machine_run_budgets` has one row per workflow and exists only to be locked; it is created on first use.
-  `machine_run_waits` is the wait index. Deleting a workflow deletes its rows.
+  `machine_run_waits` is the wait index. `machine_run_pins` holds one row per workflow version the run's image pins
+  (`execution_id`, `workflow_id`, `version_id`; primary key over the three, indexes on `version_id` and on `workflow_id`).
+  Deleting a workflow deletes its own runs' rows and so their pins. A pin that names the workflow as a callee in another
+  workflow's run stays, because the table has no foreign key to workflows or versions.
 - **States.** `Admitted` is what the front door commits (`AdmitAsync`, revision 1, no budget lock, no history). The budget
   decides it (`DecideAsync`) into `Running` (granted: the history is opened), `Queued`, `RestartPending`, or refused, which
   deletes the row and returns its last state for the caller's audit. `PromoteAsync` grants places to `Queued` and
@@ -187,6 +190,18 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   written.
 - **Settings.** A wake reads the workflow's mode before the budget lock, only to decide whether to lock at all, and reads the
   settings it applies after the lock. Every other decision (`DecideAsync`, `PromoteAsync`) reads the settings after the lock.
+- **Pins.** `AdmitAsync` writes the run's pins, from `MachineRunAdmission.PinnedVersions`, in the admission's transaction;
+  an admission whose pins are empty or repeated is refused as `run_store_pins_invalid` before anything is written. The pins
+  are deleted when the run's row is: a refusal or a stand-aside at a decision deletes the row and the foreign key cascades.
+  They are also deleted in the transaction that finishes the run, whether `CommitAsync` moves it to `Finished` or
+  `CancelPendingAsync` cancels it, so pins exist exactly while the run is unfinished. `FindPinnedAsync(versionIds,
+  workflowIds)` answers one `MachineRunPinned` (execution id, workflow id, version id) per pinned version that is in
+  `versionIds` or belongs to a workflow in `workflowIds`, in admission order; a null or empty list matches nothing. It is
+  what `WorkflowVersionRetentionService` asks to keep the versions an unfinished run still needs, and what a host's
+  plugin-uninstall check can ask; the answer is an unlocked snapshot. The sweep's delete statement repeats the check, so
+  what remains is an admission that commits after that statement: for a callee version its run ends by name when it links, as
+  `machine-link-callee-unavailable`; for a root version its grant fails on the history row's foreign key to the version until an
+  operator cancels the run.
 - **The wait index.** Parking from `Running` moves `wait_sequence` by one and writes one `machine_run_waits` row per key;
   leaving `Parked` for `Running` or `Finished` deletes the run's rows; parking again in the same kind keeps them.
   `FindWaitersAsync` answers the runs waiting on any of some keys. A sleep has no key, a trigger at least one, and a key is
@@ -206,6 +221,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
 | `run_store_wait_keys_invalid` | A park with blank or repeated keys, a trigger with no key or a sleep with a key, including a park in the same kind that would ignore the keys. A defect of the driver. Refused before the store reads anything; nothing was written. |
 | `run_store_history_run_mismatch` | A commit, or the `opening` of a grant, carries a history batch whose `RunId` is not the run it is for. A defect of the driver or of the opening function. Refused before anything is staged; a grant rolls back. |
 | `run_store_opening_not_opened` | An `opening` returned a batch with no `Opened` row for a run it was granting. A defect of the opening function. A grant rolls back. |
+| `run_store_pins_invalid` | An admission with no pinned version, or the same workflow version twice. A defect of the caller; `MachineRunAdmissions.AdmitAsync` fills the pins from the image. Nothing was written. |
 | `run_store_workflow_missing` | `AdmitAsync` for a workflow that does not exist. Nothing was written. |
 
 `MachineRunStoreException` holds the code. The refusals are not repaired: fix the driver. An admission that loses a race on

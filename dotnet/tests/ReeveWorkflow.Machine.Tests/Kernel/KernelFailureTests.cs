@@ -1,9 +1,13 @@
 using AwesomeAssertions;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Kernel;
+using ReeveWorkflow.Machine.Testing;
 using ReeveWorkflow.Machine.Tests.Core;
+using ReeveWorkflow.Machine.Tests.Leaf;
+using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 using static ReeveWorkflow.Machine.Tests.Kernel.KernelWorlds;
 
 namespace ReeveWorkflow.Machine.Tests.Kernel;
@@ -211,7 +215,7 @@ public sealed class KernelFailureTests
         for (var tick = 0; tick < 3; tick++)
         {
             last = (await kernel.SettleAsync()).Last;
-            last.Should().BeOfType<MachineRunStep.Idle>();
+            last.Should().BeOfType<MachineRunStep.Idle>().Which.KeepAlive.Should().BeTrue();
             rig.Scheduler.Wake!.At.Should().Be(rig.World.Clock.GetUtcNow() + TimeSpan.FromMinutes(1));
             rig.Leaves!.Runs.Should().Be(0);
             AdvanceToTheWake(rig, kernel);
@@ -229,6 +233,42 @@ public sealed class KernelFailureTests
         await kernel.ActivateAsync(CancellationToken.None);
         MachineRunStep last = new MachineRunStep.Idle();
 
+        var idles = 0;
+        for (var tick = 0; tick < 100 && last is MachineRunStep.Idle; tick++)
+        {
+            last = (await kernel.SettleAsync()).Last;
+            if (last is not MachineRunStep.Idle idle)
+                continue;
+            idle.KeepAlive.Should().BeTrue("the give-up counts in the kernel, and a collection would restart it");
+            idles++;
+            AdvanceToTheWake(rig, kernel);
+        }
+
+        idles.Should().BeGreaterThan(1);
+        last.Should().BeOfType<MachineRunStep.Ended>();
+        rig.World.Clock.GetUtcNow().Should().Be(T.AddSeconds(3600));
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRules.BlockNotRegistered);
+        rig.Store.Row(rig.ExecutionId).Outcome.Should().Be(MachineRunOutcome.Failed);
+        rig.Leaves!.Runs.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_give_up_that_a_region_deadline_interrupted_starts_again_at_the_next_block_that_is_refused()
+    {
+        var loop = ContainerPrograms.Box("f", "ForLoop", ContainerPrograms.Config(("To", 3), ("timeoutSeconds", 5)), ContainerPrograms.Body(ContainerPrograms.CountingBody()), ContainerPrograms.Policy(NodeErrorPolicy.EmitError), "Squares", PortValueType.Int);
+        var world = ContainerPrograms.Of(
+            [loop, ContainerPrograms.Lib("g", CountBlock.Id), ContainerPrograms.Output()],
+            [Edge("e0", "start", "f"), Edge("e1", "f", "g"), Edge("o1", "g", "out")],
+            ContainerPrograms.Out());
+        var rig = await KernelRig.GrantedAsync(Of(world));
+        rig.Eligibility.Answer = id => id == CountBlock.Id ? new MachineEligibility.BlockUnavailable() : new MachineEligibility.Eligible();
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        MachineRunStep last = (await kernel.SettleAsync()).Last;
+        var firstRefusal = rig.World.Clock.GetUtcNow();
+        AdvanceToTheWake(rig, kernel);
+        var afterDeadline = rig.World.Clock.GetUtcNow();
+
         for (var tick = 0; tick < 100 && last is MachineRunStep.Idle; tick++)
         {
             last = (await kernel.SettleAsync()).Last;
@@ -236,11 +276,46 @@ public sealed class KernelFailureTests
                 AdvanceToTheWake(rig, kernel);
         }
 
+        afterDeadline.Should().BeAfter(firstRefusal.AddSeconds(5), "the region deadline passed while the first block was refused");
         last.Should().BeOfType<MachineRunStep.Ended>();
-        rig.World.Clock.GetUtcNow().Should().Be(T.AddSeconds(3600));
+        rig.World.Clock.GetUtcNow().Should().Be(afterDeadline.Add(rig.Options.BlockUnavailableGiveUp), "the next refused block gets the full give-up");
         rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRules.BlockNotRegistered);
+    }
+
+    [Fact]
+    public async Task A_region_deadline_that_ends_a_refusal_lets_the_run_sleep_without_keep_alive_and_a_refusal_after_the_sleep_gets_the_full_give_up()
+    {
+        var ledger = new RecordingLedger();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(CoreWorld.Start);
+        var loop = ContainerPrograms.Box("f", "ForLoop", ContainerPrograms.Config(("To", 3), ("timeoutSeconds", 5)), ContainerPrograms.Body(ContainerPrograms.CountingBody()), ContainerPrograms.Policy(NodeErrorPolicy.EmitError), "Squares", PortValueType.Int);
+        var sleep = ContainerPrograms.Lib("s", "WaitForDuration", ("DurationMs", 600_000));
+        var world = CoreWorld.Custom(
+            Graph([StartNode(), loop, sleep, ContainerPrograms.Lib("g", CountBlock.Id), ContainerPrograms.Output()],
+                [Edge("e0", "start", "f"), Edge("e1", "f", "s"), Edge("e2", "s", "g"), Edge("o1", "g", "out")]),
+            ContainerPrograms.Out(), ledger, [new SourceBlock(), new CountBlock(ledger, true)], durableSleeps: ["WaitForDuration"], clock: clock);
+        var rig = await KernelRig.GrantedAsync(Of(world));
+        rig.Eligibility.Answer = id => id == CountBlock.Id ? new MachineEligibility.BlockUnavailable() : new MachineEligibility.Eligible();
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>().Which.KeepAlive.Should().BeTrue();
+        AdvanceToTheWake(rig, kernel);
+
+        var sleeping = (await kernel.SettleAsync()).Last;
+
+        sleeping.Should().BeOfType<MachineRunStep.Idle>().Which.KeepAlive.Should().BeFalse("the refusal ended with the region deadline");
+        AdvanceToTheWake(rig, kernel);
+        var due = rig.World.Clock.GetUtcNow();
+        MachineRunStep last = (await kernel.SettleAsync()).Last;
+        for (var tick = 0; tick < 100 && last is MachineRunStep.Idle; tick++)
+        {
+            AdvanceToTheWake(rig, kernel);
+            last = (await kernel.SettleAsync()).Last;
+        }
+
         rig.Store.Row(rig.ExecutionId).Outcome.Should().Be(MachineRunOutcome.Failed);
-        rig.Leaves!.Runs.Should().Be(0);
+        last.Should().BeOfType<MachineRunStep.Ended>();
+        rig.World.Clock.GetUtcNow().Should().Be(due.Add(rig.Options.BlockUnavailableGiveUp));
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRules.BlockNotRegistered);
     }
 
     [Fact]

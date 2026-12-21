@@ -120,7 +120,7 @@ public sealed record MachineKernelOptions
         init => retryInterval = value > TimeSpan.Zero ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The retry interval is positive.");
     }
 
-    /// <summary>How long a block may stay unavailable, from the first refused check of an activation, before the run ends <see cref="MachineRules.BlockNotRegistered"/>: 3600 seconds unless set.</summary>
+    /// <summary>How long a block may stay unavailable, from the first refused check of an activation, before the run ends <see cref="MachineRules.BlockNotRegistered"/>: 3600 seconds unless set. The count belongs to the refused node: it starts again when another node is refused, or when the run decides anything but a leaf with no delivery queued.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
     public TimeSpan BlockUnavailableGiveUp
     {

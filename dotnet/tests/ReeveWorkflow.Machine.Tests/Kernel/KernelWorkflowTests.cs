@@ -83,6 +83,17 @@ public sealed class KernelWorkflowTests
     }
 
     [Fact]
+    public async Task An_admitted_run_carries_the_versions_its_image_pins_as_data()
+    {
+        var rig = await KernelRig.AdmittedAsync(Chain());
+
+        var pins = rig.Store.PinsOf(rig.ExecutionId);
+
+        pins.Should().NotBeEmpty();
+        pins.Should().BeEquivalentTo(rig.Started.Image.PinnedVersions);
+    }
+
+    [Fact]
     public async Task A_start_whose_events_are_not_the_single_run_started_event_is_refused_by_name()
     {
         var rig = await KernelRig.AdmittedAsync(Chain());

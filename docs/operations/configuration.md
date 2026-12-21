@@ -227,7 +227,7 @@ The members of `r.Versions` and `r.ExecutionHistory` are init-only: assign a who
 
 | Property | Default | Range | Effect |
 | --- | --- | --- | --- |
-| `MaxVersionsPerWorkflow` | 50 | 1 to 10 000 | A superseded version goes once this many newer superseded versions exist, or once it is older than `RetentionDays`, whichever comes first. Current and draft versions are never counted or deleted, nor is a version any run references, or that a run which has not ended pins in its manifest. A manifest that does not read refuses the whole sweep (logged at `Error`) until its row ends. |
+| `MaxVersionsPerWorkflow` | 50 | 1 to 10 000 | A superseded version goes once this many newer superseded versions exist, or once it is older than `RetentionDays`, whichever comes first. Current and draft versions are never counted or deleted, nor is a version any run references, or that a run which has not ended pins, in its 1.x manifest or as a pin of an unfinished machine run (`IMachineRunStore.FindPinnedAsync`). A manifest that does not read refuses the whole sweep (logged at `Error`) until its row ends. |
 | `RetentionDays` | 365 | 1 to 36 500 | Age after which a superseded version goes regardless of count. |
 | `SweepIntervalHours` | 24 | 1 to 8 760 | Hours between sweeps. |
 

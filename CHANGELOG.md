@@ -19,7 +19,7 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   `MachineWorkflowKernel` reconciles one workflow's admitted and queued runs, lists the running ones each time so that a
   run whose activation was lost comes back, names the runs a restart supersedes for the host to cancel, and cancels a run
   that holds no place. A step that leaves a run (`Migrate`, `Stopped`, `Lost`) hands back the deliveries it did not apply, and
-  an idle step says whether to keep the activation; a pause is announced through `Announce` of the step that found it. A wake
+  an idle step says whether to keep the activation (also while a block is unavailable, so a collection never restarts the give-up); a pause is announced through `Announce` of the step that found it. A wake
   armed through `IMachineWakeScheduler` is level-triggered: it stays armed and fires again every `RetryInterval` until the
   kernel replaces or clears it. The backstop is held while a delivery is queued or a cancel is pending, and a failure of the observer, the
   release or the disarm after a commit never interrupts the run: every result carries it in `Failures`, and `Lost` and
@@ -95,17 +95,20 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   keeps as its single source of truth and state machine. It admits a run, decides it against the workflow's budget (Single,
   Restart, Parallel and Queued, with their refusal reasons), promotes queued runs, commits every lifecycle change with
   the image, the history batch and the wait index in one transaction under an ETag (`revision`), cancels a run that holds
-  no place and finds the runs waiting on a key. A transaction that changes places locks the workflow's budget row before
+  no place, finds the runs waiting on a key and finds the unfinished runs that pin a workflow version. A transaction that changes places locks the workflow's budget row before
   its run rows, so the database serialises the budget across processes. Closed results `MachineRunDecision`,
   `MachineRunCommitResult` and `MachineRunCancellation`, `MachineRunPromotion`, and the contracts `MachineRunAdmission`,
   `MachineRunRow`, `MachineRunSnapshot`, `MachineRunHistory`, `MachineRunTarget`, `MachineRunCommit`,
-  `MachineRunWaiter`, `MachineRunState`, `MachineRunParkedKind`, `MachineRunOutcome` and `MachineRunRefusal` in
+  `MachineRunWaiter`, `MachineRunPin`, `MachineRunPinned`, `MachineRunState`, `MachineRunParkedKind`, `MachineRunOutcome` and `MachineRunRefusal` in
   `ReeveWorkflow.Core`. A refusal throws `MachineRunStoreException` with a code from `MachineRunStoreRules`
   (`run_store_run_exists`, `run_store_workflow_missing`, `run_store_transition_invalid`, `run_store_wait_keys_invalid`,
-  `run_store_history_run_mismatch`, `run_store_opening_not_opened`). `AddWorkflows` registers the
+  `run_store_history_run_mismatch`, `run_store_opening_not_opened`, `run_store_pins_invalid`). `MachineRunAdmission` carries
+  the versions the image pins as `PinnedVersions`; the store keeps them as rows while the run is unfinished, and
+  `FindPinnedAsync` answers which unfinished runs pin given versions or any version of given workflows, and
+  `WorkflowVersionRetentionService` keeps every candidate version it names. `AddWorkflows` registers the
   store with `TryAddSingleton`. See [the run store](docs/architecture/machine.md#the-run-store).
-- The tables `automation.machine_runs`, `automation.machine_run_budgets` and `automation.machine_run_waits`, from the
-  migration `WorkflowMachineRunStore`.
+- The tables `automation.machine_runs`, `automation.machine_run_budgets`, `automation.machine_run_waits` and
+  `automation.machine_run_pins`, from the migrations `WorkflowMachineRunStore` and `WorkflowMachineRunPins`.
 - `IWorkflowMetrics.RecordRunImageSize(long bytes)` (experimental), a default member that does nothing, so a host's own
   implementation keeps working without a change; `MeterWorkflowMetrics` records it as the histogram
   `workflow.run.image.size` in unit `By`, named by the new `WorkflowMetricsOptions.RunImageSize`. The store calls it for
@@ -120,6 +123,9 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
 
 ### Upgrading
 
+- The version retention sweep reads `automation.machine_run_pins` on every sweep, so a host on any provider needs the machine
+  tables from its migrations even when it does not use the run store, and `AddWorkflowRetention` requires `AddWorkflows`. Move
+  the retention leader to this version before machine runs are admitted: an older leader does not look at the pins.
 - Before the serving replicas run a build that declares `WaitBoundFrom` on a block, check the workflows that use it with a
   build of the host that already declares it (a separate process or staging): nothing reports the rule without the
   declaration. Check the current versions and the versions parked runs pin separately, and set a timeout on each node
@@ -135,9 +141,9 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   column, not null and defaulting to 1, to `automation.execution_node_log` and
   `automation.workflow_execution_log_entries`. An older replica keeps writing against the migrated schema, and the new
   columns read as null and 1 for every row it wrote. The read API is unchanged.
-- Apply the migration `WorkflowMachineRunStore` before a replica on this version serves. It only creates the three new
-  tables and their indexes; no existing table changes, and an older replica never reads them. A host that does not use
-  the run store has three empty tables.
+- Apply the migrations `WorkflowMachineRunStore` and `WorkflowMachineRunPins` before a replica on this version serves. They
+  only create the four new tables and their indexes; no existing table changes, and an older replica never reads them. A
+  host that does not use the run store has four empty tables.
 - A host on a provider other than PostgreSQL scaffolds a migration for these columns from its own provider; see
   [Schema ownership](docs/operations/upgrading.md#schema-ownership).
 - A deployment that turned TimescaleDB compression on for `automation.execution_node_log` may have the new column

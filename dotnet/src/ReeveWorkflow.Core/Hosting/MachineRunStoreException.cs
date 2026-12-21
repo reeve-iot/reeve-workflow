@@ -23,6 +23,9 @@ public static class MachineRunStoreRules
 
     /// <summary>An opening returned a batch that opens no row, so a granted run would have no history row to write to. A defect of the caller's opening function: the first batch of a run carries its row.</summary>
     public const string OpeningNotOpened = "run_store_opening_not_opened";
+
+    /// <summary>An admission carries no pinned version, or the same workflow version twice. A defect of the caller: an image always pins the versions of its root workflow and its callees, each once. Nothing was written.</summary>
+    public const string PinsInvalid = "run_store_pins_invalid";
 }
 
 /// <summary>A refusal of <see cref="IMachineRunStore"/>; <see cref="Code"/> is one of <see cref="MachineRunStoreRules"/>.</summary>

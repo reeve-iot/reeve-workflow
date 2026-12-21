@@ -7,8 +7,8 @@ namespace ReeveWorkflow.Core.Hosting;
 [Experimental("RWMACHINE001")]
 public interface IMachineRunStore
 {
-    /// <summary>Commits the row in state <see cref="MachineRunState.Admitted"/> at revision 1.</summary>
-    /// <exception cref="MachineRunStoreException"><see cref="MachineRunStoreRules.RunExists"/>: the execution id is stored already; nothing was written.</exception>
+    /// <summary>Commits the row in state <see cref="MachineRunState.Admitted"/> at revision 1, with a pin row for each of <see cref="MachineRunAdmission.PinnedVersions"/> in the same transaction.</summary>
+    /// <exception cref="MachineRunStoreException"><see cref="MachineRunStoreRules.PinsInvalid"/>, <see cref="MachineRunStoreRules.RunExists"/> or <see cref="MachineRunStoreRules.WorkflowMissing"/>; nothing was written.</exception>
     Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default);
 
     /// <summary>Decides one admitted run against the workflow's budget. <paramref name="opening"/> is a pure function the store calls with the snapshot of the run it grants and stages the
@@ -20,11 +20,11 @@ public interface IMachineRunStore
     Task<MachineRunPromotion> PromoteAsync(
         Guid workflowId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default);
 
-    /// <summary>Moves a run on, writing its image, the wait index and the history in one transaction.</summary>
+    /// <summary>Moves a run on, writing its image, the wait index and the history in one transaction; a move to <see cref="MachineRunTarget.Finished"/> also deletes the run's pins.</summary>
     /// <exception cref="MachineRunStoreException"><see cref="MachineRunStoreRules.WaitKeysInvalid"/> or <see cref="MachineRunStoreRules.TransitionInvalid"/>; nothing was written.</exception>
     Task<MachineRunCommitResult> CommitAsync(MachineRunCommit commit, CancellationToken cancellationToken = default);
 
-    /// <summary>Finishes a run that holds no place as cancelled, without history.</summary>
+    /// <summary>Finishes a run that holds no place as cancelled, without history, and deletes its pins.</summary>
     Task<MachineRunCancellation> CancelPendingAsync(Guid executionId, DateTimeOffset now, CancellationToken cancellationToken = default);
 
     /// <summary>Reads a run's row with its image and history cursor, or null.</summary>
@@ -32,6 +32,10 @@ public interface IMachineRunStore
 
     /// <summary>Lists the rows that are not finished in admission order; null <paramref name="workflowId"/> lists every workflow's.</summary>
     Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default);
+
+    /// <summary>Finds the unfinished runs that pin any of <paramref name="versionIds"/> or any version of the workflows <paramref name="workflowIds"/>, one entry per pinned version, in admission order. A null or empty list matches nothing; when both match nothing the answer is empty. A finished run, a refused one and a stood-aside one pin nothing.</summary>
+    Task<IReadOnlyList<MachineRunPinned>> FindPinnedAsync(
+        IReadOnlyCollection<Guid>? versionIds, IReadOnlyCollection<Guid>? workflowIds, CancellationToken cancellationToken = default);
 
     /// <summary>Finds the parked runs waiting on any of <paramref name="keys"/>.</summary>
     Task<IReadOnlyList<MachineRunWaiter>> FindWaitersAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);

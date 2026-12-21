@@ -26,7 +26,8 @@ public static class MachineRunAdmissions
         await store.AdmitAsync(
             new MachineRunAdmission(
                 image.ExecutionId, image.WorkflowId, RunImageSerializer.Serialize(image).Utf8Json, MachineHistoryCursor.Initial.ToJson(),
-                columns.OwnerUserId, columns.AutomationId, columns.StartKind, columns.TraceMode, columns.RecordLogEntries, image.Clock.StartedAt),
+                columns.OwnerUserId, columns.AutomationId, columns.StartKind, columns.TraceMode, columns.RecordLogEntries, image.Clock.StartedAt,
+                [.. image.PinnedVersions.Select(pin => new MachineRunPin(pin.WorkflowId, pin.VersionId))]),
             cancellationToken).ConfigureAwait(false);
     }
 }

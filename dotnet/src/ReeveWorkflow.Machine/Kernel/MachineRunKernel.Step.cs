@@ -130,12 +130,14 @@ public sealed partial class MachineRunKernel
             return Concluded(await EndByNameAsync(MachineRunEndings.Named(ex.Code, ex.Message), stop).ConfigureAwait(false));
         }
 
+        if (action is not (InvokeLeaf or ResumeLeaf) && HeadDelivery() is null)
+            unavailableSince = null;
         if (action is InvokeLeaf or ResumeLeaf)
         {
             if (retryNotBefore is not null)
                 return await IdleAsync(null, stop).ConfigureAwait(false);
-            var blockTypeId = action is InvokeLeaf toInvoke ? toInvoke.BlockTypeId : ((ResumeLeaf)action).BlockTypeId;
-            if (await EligibleAsync(blockTypeId, now, stop).ConfigureAwait(false) is { } refused)
+            var (node, blockTypeId) = action is InvokeLeaf toInvoke ? (toInvoke.Node, toInvoke.BlockTypeId) : (((ResumeLeaf)action).Node, ((ResumeLeaf)action).BlockTypeId);
+            if (await EligibleAsync(node, blockTypeId, now, stop).ConfigureAwait(false) is { } refused)
                 return refused;
         }
 
@@ -198,12 +200,12 @@ public sealed partial class MachineRunKernel
     {
         var current = image!;
         var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), Now(), false);
-        var keepAlive = HeadDelivery() is not null || IsPaused();
+        var keepAlive = HeadDelivery() is not null || IsPaused() || unavailableSince is not null;
         await ArmCurrentAsync(MachineRunTargets.Of(current), at, null, stop).ConfigureAwait(false);
         return new MachineRunStep.Idle(promote, keepAlive);
     }
 
-    private async Task<MachineRunStep?> EligibleAsync(string blockTypeId, DateTimeOffset now, CancellationToken stop)
+    private async Task<MachineRunStep?> EligibleAsync(MachineNodePath? node, string blockTypeId, DateTimeOffset now, CancellationToken stop)
     {
         var eligibility = await services.Eligibility.CheckAsync(blockTypeId, stop).ConfigureAwait(false);
         switch (eligibility)
@@ -221,6 +223,9 @@ public sealed partial class MachineRunKernel
                     return new MachineRunStep.Migrate(Undelivered(), promote);
                 }
             case MachineEligibility.BlockUnavailable:
+                if (unavailableNode != node)
+                    unavailableSince = null;
+                unavailableNode = node;
                 unavailableSince ??= now;
                 if (now - unavailableSince >= options.BlockUnavailableGiveUp)
                     return Concluded(await EndByNameAsync(MachineRunEndings.Named(MachineRules.BlockNotRegistered,
