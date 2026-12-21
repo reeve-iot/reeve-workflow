@@ -63,7 +63,7 @@ internal sealed class MachineOneXRunState(Func<DateTimeOffset> now) : IWorkflowR
     }
 }
 
-internal sealed class MachineOneXJournal : IWorkflowRunJournal
+internal sealed class MachineOneXJournal
 {
     private readonly System.Threading.Lock gate = new();
     private readonly List<WorkflowExecutionLog> opened = [];
@@ -102,12 +102,82 @@ internal sealed class MachineOneXJournal : IWorkflowRunJournal
         }
     }
 
-    public Task OpenRunAsync(WorkflowExecutionLog log, CancellationToken cancellationToken)
+    public Action<int>? AfterSavingDetails { get; set; }
+
+    public IWorkflowRunJournal CreateScope() => new MachineOneXJournalScope(this);
+
+    internal void Open(WorkflowExecutionLog log)
     {
         lock (gate)
         {
             opened.RemoveAll(existing => existing.Id == log.Id);
-            opened.Add(log);
+            opened.Add(Copy(log));
+        }
+    }
+
+    internal void Commit(WorkflowExecutionLog log)
+    {
+        lock (gate)
+        {
+            var index = opened.FindIndex(existing => existing.Id == log.Id);
+            if (index < 0)
+                opened.Add(Copy(log));
+            else
+                opened[index] = Copy(log);
+        }
+    }
+
+    internal WorkflowExecutionLog? Load(Guid executionLogId)
+    {
+        lock (gate)
+            return opened.FirstOrDefault(log => log.Id == executionLogId) is { } found ? Copy(found) : null;
+    }
+
+    internal void SaveDetails(Guid? executionId, IReadOnlyList<WorkflowExecutionLogEntry> logEntries, IReadOnlyList<WorkflowExecutionStep> executionSteps)
+    {
+        if (executionId is not { } id)
+            return;
+        int saved;
+        lock (gate)
+        {
+            if (!details.TryGetValue(id, out var list))
+                details[id] = list = [];
+            list.Add(([.. logEntries], [.. executionSteps]));
+            saved = list.Count;
+        }
+
+        AfterSavingDetails?.Invoke(saved);
+    }
+
+    internal static (WorkflowExecutionStatus, DateTimeOffset?, string?, string?, string?, string?) Fingerprint(WorkflowExecutionLog log) =>
+        (log.Status, log.CompletedAtUtc, log.ErrorMessage, log.OutputsJson, log.ResultOutputsJson, log.FailureReason);
+
+    private static WorkflowExecutionLog Copy(WorkflowExecutionLog log)
+    {
+        var copy = new WorkflowExecutionLog(
+            log.Id, log.AutomationId, log.WorkflowId, log.WorkflowVersionId, log.TriggerId, log.Status, log.StartedAtUtc, log.AttemptNumber);
+        if (log.FailureReason is { } reason)
+            copy.EndRefused(reason, log.CompletedAtUtc ?? log.StartedAtUtc, log.ErrorMessage!);
+        else if (log.CompletedAtUtc is { } completed)
+            copy.Complete(log.Status, completed, log.ErrorMessage, log.OutputsJson);
+        else if (log.ErrorMessage is { } message)
+            copy.NoteHandedOver(message);
+        copy.RecordResultForParent(log.ResultOutputsJson);
+        return copy;
+    }
+}
+
+internal sealed class MachineOneXJournalScope(MachineOneXJournal journal) : IWorkflowRunJournal
+{
+    private readonly System.Threading.Lock gate = new();
+    private readonly Dictionary<Guid, (WorkflowExecutionLog Log, (WorkflowExecutionStatus, DateTimeOffset?, string?, string?, string?, string?) Saved)> tracked = [];
+
+    public Task OpenRunAsync(WorkflowExecutionLog log, CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            journal.Open(log);
+            tracked[log.Id] = (log, MachineOneXJournal.Fingerprint(log));
         }
 
         return Task.CompletedTask;
@@ -116,32 +186,44 @@ internal sealed class MachineOneXJournal : IWorkflowRunJournal
     public Task<WorkflowExecutionLog?> LoadRunAsync(Guid executionLogId, CancellationToken cancellationToken)
     {
         lock (gate)
-            return Task.FromResult(opened.FirstOrDefault(log => log.Id == executionLogId));
+        {
+            if (tracked.TryGetValue(executionLogId, out var known))
+                return Task.FromResult<WorkflowExecutionLog?>(known.Log);
+            var loaded = journal.Load(executionLogId);
+            if (loaded is not null)
+                tracked[executionLogId] = (loaded, MachineOneXJournal.Fingerprint(loaded));
+            return Task.FromResult(loaded);
+        }
     }
 
-    public Action<int>? AfterSavingDetails { get; set; }
-
-    public Task SaveRunAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task SaveRunAsync(CancellationToken cancellationToken)
+    {
+        Commit();
+        return Task.CompletedTask;
+    }
 
     public Task SaveRunDetailsAsync(
         Guid? executionId, bool recordLogEntries, IReadOnlyList<WorkflowExecutionLogEntry> logEntries,
         IReadOnlyList<WorkflowExecutionStep> executionSteps, CancellationToken cancellationToken)
     {
-        if (executionId is { } id)
-        {
-            int saved;
-            lock (gate)
-            {
-                if (!details.TryGetValue(id, out var list))
-                    details[id] = list = [];
-                list.Add(([.. logEntries], [.. executionSteps]));
-                saved = list.Count;
-            }
-
-            AfterSavingDetails?.Invoke(saved);
-        }
-
+        Commit();
+        journal.SaveDetails(executionId, logEntries, executionSteps);
         return Task.CompletedTask;
+    }
+
+    private void Commit()
+    {
+        lock (gate)
+        {
+            foreach (var (id, entry) in tracked.ToList())
+            {
+                var now = MachineOneXJournal.Fingerprint(entry.Log);
+                if (now == entry.Saved)
+                    continue;
+                journal.Commit(entry.Log);
+                tracked[id] = (entry.Log, now);
+            }
+        }
     }
 }
 
