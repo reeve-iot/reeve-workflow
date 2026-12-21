@@ -115,16 +115,33 @@ internal sealed class MachineOneXJournal
         }
     }
 
-    internal void Commit(WorkflowExecutionLog log)
+    internal void Save(
+        IReadOnlyList<(WorkflowExecutionLog Log, object?[] Saved)> changes, bool saveDetails, Guid? executionId,
+        IReadOnlyList<WorkflowExecutionLogEntry> logEntries, IReadOnlyList<WorkflowExecutionStep> executionSteps)
     {
+        var saved = 0;
         lock (gate)
         {
-            var index = opened.FindIndex(existing => existing.Id == log.Id);
-            if (index < 0)
-                opened.Add(Copy(log));
-            else
-                opened[index] = Copy(log);
+            foreach (var (log, before) in changes)
+            {
+                var index = opened.FindIndex(existing => existing.Id == log.Id);
+                if (index < 0)
+                    opened.Add(Copy(log));
+                else
+                    Merge(opened[index], log, before);
+            }
+
+            if (saveDetails && executionId is { } id)
+            {
+                if (!details.TryGetValue(id, out var list))
+                    details[id] = list = [];
+                list.Add(([.. logEntries], [.. executionSteps]));
+                saved = list.Count;
+            }
         }
+
+        if (saved > 0)
+            AfterSavingDetails?.Invoke(saved);
     }
 
     internal WorkflowExecutionLog? Load(Guid executionLogId)
@@ -133,36 +150,27 @@ internal sealed class MachineOneXJournal
             return opened.FirstOrDefault(log => log.Id == executionLogId) is { } found ? Copy(found) : null;
     }
 
-    internal void SaveDetails(Guid? executionId, IReadOnlyList<WorkflowExecutionLogEntry> logEntries, IReadOnlyList<WorkflowExecutionStep> executionSteps)
+    private static readonly System.Reflection.PropertyInfo[] Fields =
+        [.. new[] { "Status", "CompletedAtUtc", "ErrorMessage", "OutputsJson", "ResultOutputsJson", "FailureReason" }.Select(name =>
+            typeof(WorkflowExecutionLog).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)!)];
+
+    internal static object?[] Fingerprint(WorkflowExecutionLog log) => [.. Fields.Select(field => field.GetValue(log))];
+
+    private static void Merge(WorkflowExecutionLog stored, WorkflowExecutionLog changed, object?[] before)
     {
-        if (executionId is not { } id)
-            return;
-        int saved;
-        lock (gate)
+        for (var index = 0; index < Fields.Length; index++)
         {
-            if (!details.TryGetValue(id, out var list))
-                details[id] = list = [];
-            list.Add(([.. logEntries], [.. executionSteps]));
-            saved = list.Count;
+            var value = Fields[index].GetValue(changed);
+            if (!Equals(value, before[index]))
+                Fields[index].SetValue(stored, value);
         }
-
-        AfterSavingDetails?.Invoke(saved);
     }
-
-    internal static (WorkflowExecutionStatus, DateTimeOffset?, string?, string?, string?, string?) Fingerprint(WorkflowExecutionLog log) =>
-        (log.Status, log.CompletedAtUtc, log.ErrorMessage, log.OutputsJson, log.ResultOutputsJson, log.FailureReason);
 
     private static WorkflowExecutionLog Copy(WorkflowExecutionLog log)
     {
         var copy = new WorkflowExecutionLog(
             log.Id, log.AutomationId, log.WorkflowId, log.WorkflowVersionId, log.TriggerId, log.Status, log.StartedAtUtc, log.AttemptNumber);
-        if (log.FailureReason is { } reason)
-            copy.EndRefused(reason, log.CompletedAtUtc ?? log.StartedAtUtc, log.ErrorMessage!);
-        else if (log.CompletedAtUtc is { } completed)
-            copy.Complete(log.Status, completed, log.ErrorMessage, log.OutputsJson);
-        else if (log.ErrorMessage is { } message)
-            copy.NoteHandedOver(message);
-        copy.RecordResultForParent(log.ResultOutputsJson);
+        Merge(copy, log, new object?[Fields.Length]);
         return copy;
     }
 }
@@ -170,7 +178,7 @@ internal sealed class MachineOneXJournal
 internal sealed class MachineOneXJournalScope(MachineOneXJournal journal) : IWorkflowRunJournal
 {
     private readonly System.Threading.Lock gate = new();
-    private readonly Dictionary<Guid, (WorkflowExecutionLog Log, (WorkflowExecutionStatus, DateTimeOffset?, string?, string?, string?, string?) Saved)> tracked = [];
+    private readonly Dictionary<Guid, (WorkflowExecutionLog Log, object?[] Saved)> tracked = [];
 
     public Task OpenRunAsync(WorkflowExecutionLog log, CancellationToken cancellationToken)
     {
@@ -198,7 +206,7 @@ internal sealed class MachineOneXJournalScope(MachineOneXJournal journal) : IWor
 
     public Task SaveRunAsync(CancellationToken cancellationToken)
     {
-        Commit();
+        Save(false, null, [], []);
         return Task.CompletedTask;
     }
 
@@ -206,23 +214,21 @@ internal sealed class MachineOneXJournalScope(MachineOneXJournal journal) : IWor
         Guid? executionId, bool recordLogEntries, IReadOnlyList<WorkflowExecutionLogEntry> logEntries,
         IReadOnlyList<WorkflowExecutionStep> executionSteps, CancellationToken cancellationToken)
     {
-        Commit();
-        journal.SaveDetails(executionId, logEntries, executionSteps);
+        Save(true, executionId, logEntries, executionSteps);
         return Task.CompletedTask;
     }
 
-    private void Commit()
+    private void Save(bool saveDetails, Guid? executionId, IReadOnlyList<WorkflowExecutionLogEntry> logEntries, IReadOnlyList<WorkflowExecutionStep> executionSteps)
     {
         lock (gate)
         {
-            foreach (var (id, entry) in tracked.ToList())
-            {
-                var now = MachineOneXJournal.Fingerprint(entry.Log);
-                if (now == entry.Saved)
-                    continue;
-                journal.Commit(entry.Log);
-                tracked[id] = (entry.Log, now);
-            }
+            var current = tracked
+                .Select(entry => (entry.Key, entry.Value.Log, entry.Value.Saved, Now: MachineOneXJournal.Fingerprint(entry.Value.Log)))
+                .Where(entry => !entry.Saved.SequenceEqual(entry.Now))
+                .ToList();
+            journal.Save([.. current.Select(entry => (entry.Log, entry.Saved))], saveDetails, executionId, logEntries, executionSteps);
+            foreach (var entry in current)
+                tracked[entry.Key] = (entry.Log, entry.Now);
         }
     }
 }
