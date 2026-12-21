@@ -15,7 +15,7 @@ members sees no difference.
 ### Fixed
 
 - `MachineCore.Start` admits a start through the `CompilationOptions` of the leaf runner that built the policy, as the
-  1.x start does, and before it applies the resilience refusals. A trigger payload key is read as the term the `trigger`
+  1.x start does, and within `Start` before it applies the resilience refusals. A trigger payload key is read as the term the `trigger`
   namespace gives it (`id` and `firedAt` always have one when the host registers a one-segment `trigger` namespace), a
   key with no term is dropped, and the terms are stored with the image. A parameter that is missing, unknown or does not
   read as its type, and a payload value that does not read as its term, refuse the start with one
@@ -34,7 +34,7 @@ members sees no difference.
 
 - Build the leaf runner with the `CompilationOptions` the workflow is compiled with, as a program that calls another
   workflow already requires, and catch `WorkflowStartFindingsException` and `WorkflowStartRefusedException` from
-  `MachineCore.Start`. Ask the host's `IWorkflowStartArgumentValidator` before `Start`, as 1.x does at a root start.
+  `MachineCore.Start`. Set `MachineCompiledWorkflow.Compilation`, and take the policy only from `PolicyFor`, not from the public `MachineBlockPolicy` constructor. A machine root start does not ask the host's `IWorkflowStartArgumentValidator`, which 1.x asks; the public API gives a driver no way to read the host-typed arguments, so this is a known gap.
 
 ## [1.7.0] - 2026-12-20
 

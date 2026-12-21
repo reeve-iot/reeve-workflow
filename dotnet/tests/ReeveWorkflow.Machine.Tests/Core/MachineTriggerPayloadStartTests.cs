@@ -211,6 +211,19 @@ public sealed class MachineTriggerPayloadStartTests
     }
 
     [Fact]
+    public void A_number_parameter_given_as_json_is_stored_as_the_value_the_check_admitted_not_as_the_text_it_was_given()
+    {
+        var world = Custom(
+            Graph([StartNode(), Node("a", ScriptBlock.Id), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)], [Edge("e0", "start", "a"), Edge("eo", "a", "out", ("Out", "Result"))]),
+            Signature(inputs: [("N", PortValueType.Number, false)], outputs: [("Result", PortValueType.String, false)]));
+        var given = System.Text.Json.JsonDocument.Parse("1.50").RootElement.Clone();
+
+        var image = MachineCore.Start(world.Linked, world.Policy, world.BeginWith(new Dictionary<string, object?> { ["N"] = given }), Start).Image;
+
+        image.Parameters["N"].GetRawText().Should().Be("1.5");
+    }
+
+    [Fact]
     public void A_required_parameter_the_start_does_not_carry_is_refused_as_missing()
     {
         var world = Reading(required: true);
