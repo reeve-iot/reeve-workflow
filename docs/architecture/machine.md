@@ -125,8 +125,12 @@ history and its state land together or not at all. A context with no open transa
 The projection refuses by throwing `MachineHistoryException` and the writer `WorkflowHistoryWriteException`; each holds
 the code. Every `machine_history_*` refusal and `history_writer_batch_inconsistent` is a defect of the driver, which hands
 over events out of order, a cursor it did not get from the projection, or a batch it changed. `history_writer_run_missing`
-means the batch that opens the run was never saved, and `history_writer_run_not_running` means something else, such as a
-retention sweep or an operator, already ended the run. None is repaired: end the run by name.
+means the batch that opens the run was never saved or its row was deleted, and `history_writer_run_not_running` means
+something else, such as a change made by hand, already ended the row. None is repaired. For those two, ending the run by
+name is refused as well, because it writes to the same row: every commit that writes history is refused and the run keeps
+its row and its place, while a commit with nothing to write still goes through, so an idempotent leaf may run again.
+Delete the run's row from `automation.machine_runs`: its waits and pins go with it, its place is free at the next
+reconcile, and the kernel answers `Lost` or `Missing`. For every other refusal, end the run by name.
 
 ## The run store
 
