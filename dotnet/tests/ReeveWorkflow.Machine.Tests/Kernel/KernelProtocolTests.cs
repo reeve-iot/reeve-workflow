@@ -324,4 +324,19 @@ public sealed class KernelProtocolTests
         activation.Should().BeOfType<MachineRunActivation.Step>();
         rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(15), true));
     }
+
+    [Fact]
+    public async Task A_delivery_that_waited_in_the_queue_past_the_timeout_does_not_wedge_the_run_and_the_timeout_is_applied()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        var (kernel, _) = await rig.ActiveAsync();
+        kernel.Deliver(rig.Delivery()).Should().Be(MachineRunSignal.StartStepping);
+        rig.World.Clock.SetUtcNow(T.AddMinutes(10));
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>();
+        rig.Journal.Should().NotContain("deliver:k");
+        rig.Journal.Should().Contain(entry => entry.StartsWith("resume:"));
+    }
 }

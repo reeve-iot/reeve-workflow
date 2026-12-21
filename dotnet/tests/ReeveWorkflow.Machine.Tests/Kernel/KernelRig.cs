@@ -11,6 +11,10 @@ internal sealed class RecordingScheduler(List<string> journal) : IMachineWakeSch
 
     public MachineWake? Wake { get; private set; }
 
+    public DateTimeOffset? Due { get; private set; }
+
+    public TimeSpan Period { get; set; } = TimeSpan.FromMinutes(1);
+
     public int BackstopCalls { get; private set; }
 
     public int WakeCalls { get; private set; }
@@ -28,13 +32,14 @@ internal sealed class RecordingScheduler(List<string> journal) : IMachineWakeSch
     public ValueTask SetWakeAsync(MachineWake? wake, CancellationToken cancellationToken)
     {
         Wake = wake;
+        Due = wake?.At;
         WakeCalls++;
         OnSetWake?.Invoke(wake);
         journal.Add(wake is null ? "wake:none" : $"wake:{wake.At:HH:mm:ss}:{(wake.Durable ? "durable" : "volatile")}");
         return ValueTask.CompletedTask;
     }
 
-    public void Fired() => Wake = null;
+    public void Fired() => Due += Period;
 }
 
 internal sealed class ScriptedEligibility : IMachineRunEligibility
@@ -279,7 +284,7 @@ internal sealed class KernelRig
     {
         Advanced = false;
         var now = World.Clock.GetUtcNow();
-        var wake = Scheduler.Wake?.At;
+        var wake = Scheduler.Due;
         var delivery = await NextDeliveryAsync(bootAt).ConfigureAwait(false);
         if (wake is null && delivery is null)
             return false;

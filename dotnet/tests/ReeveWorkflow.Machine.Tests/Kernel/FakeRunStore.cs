@@ -159,8 +159,12 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
         return Task.FromResult<MachineRunCancellation>(new MachineRunCancellation.Cancelled(stored.Row));
     }
 
+    public Exception? FindFault { get; set; }
+
     public Task<MachineRunSnapshot?> FindAsync(Guid executionId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(runs.TryGetValue(executionId, out var stored) ? new MachineRunSnapshot(stored.Row, stored.Image, stored.Cursor) : null);
+        FindFault is { } fault
+            ? throw fault
+            : Task.FromResult(runs.TryGetValue(executionId, out var stored) ? new MachineRunSnapshot(stored.Row, stored.Image, stored.Cursor) : null);
 
     public Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<MachineRunRow>>(

@@ -34,7 +34,7 @@ public interface IMachineWakeScheduler
     /// <summary>Arms or disarms the periodic backstop that finds a run whose activation was lost.</summary>
     ValueTask SetBackstopAsync(bool armed, CancellationToken cancellationToken);
 
-    /// <summary>Replaces the single next wake; null cancels it. A wake fires once: the kernel arms the next one, from the step the firing starts, and also when a step throws, a retry at <see cref="MachineKernelOptions.RetryInterval"/> after the failure.</summary>
+    /// <summary>Replaces the single wake; null cancels it. A wake is level-triggered: once armed it stays armed, fires at <see cref="MachineWake.At"/> and again every <see cref="MachineKernelOptions.RetryInterval"/> after that, until the kernel replaces it or clears it with null. A firing the kernel could not act on (a step that threw, a stop, an activation that failed) is therefore repeated, and the kernel keeps no state for it. A durable wake is a reminder due at <see cref="MachineWake.At"/> with that period, and a volatile one a periodic timer.</summary>
     ValueTask SetWakeAsync(MachineWake? wake, CancellationToken cancellationToken);
 }
 
@@ -112,7 +112,7 @@ public sealed record MachineKernelOptions
     private readonly TimeSpan retryInterval = TimeSpan.FromMinutes(1);
     private readonly TimeSpan blockUnavailableGiveUp = TimeSpan.FromSeconds(3600);
 
-    /// <summary>When a retry is due after a wake that may not take a place, a wake whose lookup failed, or a block that is unavailable: one minute unless set. It is also the period of the backstop the host keeps.</summary>
+    /// <summary>When a retry is due after a wake that may not take a place, a wake whose lookup failed, or a block that is unavailable: one minute unless set. It is also the period of the backstop the host keeps and of a wake that fired and was not replaced.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
     public TimeSpan RetryInterval
     {

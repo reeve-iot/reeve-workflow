@@ -14,7 +14,7 @@ public sealed class KernelFailureTests
 
     private static void AdvanceToTheWake(KernelRig rig, MachineRunKernel kernel)
     {
-        var due = rig.Scheduler.Wake!.At;
+        var due = rig.Scheduler.Due!.Value;
         if (due > rig.World.Clock.GetUtcNow())
             rig.World.Clock.SetUtcNow(due);
         rig.Scheduler.Fired();
@@ -442,7 +442,7 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
-    public async Task A_step_that_throws_arms_a_retry_wake_that_is_volatile_for_a_running_run()
+    public async Task A_step_that_throws_leaves_the_backstop_of_a_running_run_armed_and_sets_no_wake_of_its_own()
     {
         var rig = await KernelRig.GrantedAsync(Chain());
         var kernel = rig.NewKernel();
@@ -451,14 +451,14 @@ public sealed class KernelFailureTests
 
         await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
 
-        rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(1), false));
         rig.Scheduler.Backstop.Should().BeTrue();
+        rig.Scheduler.Wake.Should().BeNull();
     }
 
     [Fact]
-    public async Task A_step_that_throws_arms_a_durable_retry_wake_for_a_run_parked_on_a_trigger_and_the_wake_firing_steps_again()
+    public async Task A_step_that_throws_in_a_trigger_park_keeps_the_durable_timeout_wake_and_the_next_firing_steps_again()
     {
-        var rig = await KernelRig.GrantedAsync(Trigger());
+        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
         var (kernel, _) = await rig.ActiveAsync();
         var failing = true;
         rig.Store.Script = _ => failing ? throw new InvalidOperationException("the store is down") : null;
@@ -466,10 +466,71 @@ public sealed class KernelFailureTests
 
         await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
 
-        rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(1), true));
+        rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(10), true));
         failing = false;
         AdvanceToTheWake(rig, kernel);
         (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>();
+    }
+
+    [Fact]
+    public async Task A_stop_while_a_due_timeout_is_built_keeps_the_wake_armed_and_the_next_activation_applies_the_timeout()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        var (kernel, _) = await rig.ActiveAsync();
+        using var stop = new CancellationTokenSource();
+        rig.Leaves!.BeforeResume = async (_, token) =>
+        {
+            await stop.CancelAsync();
+            await Task.Delay(Timeout.Infinite, token);
+        };
+        rig.World.Clock.SetUtcNow(T.AddMinutes(10));
+        AdvanceToTheWake(rig, kernel);
+
+        var step = await kernel.StepAsync(stop.Token);
+
+        step.Should().BeOfType<MachineRunStep.Stopped>();
+        rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(10), true));
+        rig.Scheduler.Due.Should().Be(T.AddMinutes(11), "the wake fires again one period after it fired");
+        rig.World.Clock.SetUtcNow(rig.Scheduler.Due!.Value);
+        rig.Scheduler.Fired();
+        var (_, last) = await rig.ActiveAsync();
+        last.Should().BeOfType<MachineRunStep.Ended>();
+        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Finished);
+    }
+
+    [Fact]
+    public async Task An_activation_that_throws_on_a_parked_trigger_with_a_due_timeout_is_repeated_by_the_next_firing_of_the_wake()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        await rig.ActiveAsync();
+        rig.World.Clock.SetUtcNow(T.AddMinutes(10));
+        rig.Scheduler.Fired();
+        rig.Store.FindFault = new InvalidOperationException("the store is down");
+
+        await rig.NewKernel().Invoking(k => k.ActivateAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+
+        rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(10), true));
+        rig.Store.FindFault = null;
+        rig.World.Clock.SetUtcNow(rig.Scheduler.Due!.Value);
+        rig.Scheduler.Fired();
+        var kernel = rig.NewKernel();
+        (await kernel.ActivateAsync(CancellationToken.None)).Should().BeOfType<MachineRunActivation.Step>();
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>();
+        rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Finished);
+    }
+
+    [Fact]
+    public async Task A_firing_the_kernel_has_nothing_to_change_does_not_arm_the_same_wake_again()
+    {
+        var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        var (kernel, _) = await rig.ActiveAsync();
+        var calls = rig.Scheduler.WakeCalls;
+
+        kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
+
+        rig.Scheduler.WakeCalls.Should().Be(calls);
+        rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddMinutes(10), true));
     }
 
     [Fact]
@@ -532,5 +593,26 @@ public sealed class KernelFailureTests
 
         activation.Should().BeOfType<MachineRunActivation.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
         rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRules.ImagePendingMismatch);
+    }
+
+    [Fact]
+    public async Task A_firing_before_the_retry_of_an_unavailable_block_is_due_does_not_ask_again_and_runs_nothing()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var asked = 0;
+        rig.Eligibility.Answer = _ =>
+        {
+            asked++;
+            return new MachineEligibility.BlockUnavailable();
+        };
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
+
+        kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
+
+        asked.Should().Be(1);
+        rig.Leaves!.Runs.Should().Be(0);
     }
 }

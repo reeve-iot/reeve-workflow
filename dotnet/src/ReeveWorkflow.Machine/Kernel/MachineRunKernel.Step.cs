@@ -9,7 +9,7 @@ public sealed partial class MachineRunKernel
     /// a leaf is started and committed before it runs, and a leaf's result is applied and committed after.</summary>
     /// <param name="hostStop">Cancelled when the host stops. Nothing more is applied then, and the step answers <see cref="MachineRunStep.Stopped"/>.</param>
     /// <exception cref="InvalidOperationException">The kernel is not active, or another step is running: the host calls <see cref="StepAsync"/> from one logical thread at a time.</exception>
-    /// <exception cref="MachineRunStoreException">A commit was refused; the kernel arms the retry wake and the host logs it.</exception>
+    /// <exception cref="MachineRunStoreException">A commit was refused; the host logs it, and the armed wake or the backstop brings the run back.</exception>
     public async Task<MachineRunStep> StepAsync(CancellationToken hostStop)
     {
         lock (gate)
@@ -41,7 +41,6 @@ public sealed partial class MachineRunKernel
                 chainActive = false;
             }
 
-            await ArmRetryAfterFailureAsync().ConfigureAwait(false);
             throw;
         }
 
@@ -59,28 +58,10 @@ public sealed partial class MachineRunKernel
             case MachineRunStep.Continue:
                 return result;
             case MachineRunStep.Idle or MachineRunStep.Held when passNeeded:
-                pauseUnannounced |= result is MachineRunStep.Held { IsNew: true };
-                return new MachineRunStep.Continue(promote);
+                return new MachineRunStep.Continue(promote, result.Announce);
             default:
                 chainActive = false;
                 return result;
-        }
-    }
-
-    private async Task ArmRetryAfterFailureAsync()
-    {
-        var current = image!;
-        var target = MachineRunTargets.Of(current);
-        await ArmCurrentAsync(target, Now() + options.RetryInterval, null, CancellationToken.None).ConfigureAwait(false);
-    }
-
-    private bool TakeUnannouncedPause()
-    {
-        lock (gate)
-        {
-            var unannounced = pauseUnannounced;
-            pauseUnannounced = false;
-            return unannounced;
         }
     }
 
@@ -94,9 +75,21 @@ public sealed partial class MachineRunKernel
             retryNotBefore = null;
         if (runCancel.IsCancellationRequested && image!.Ending is null)
             return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
-        if (retryNotBefore is null && HeadDelivery() is { } delivery)
+        if (retryNotBefore is null && HeadDelivery() is { } delivery && !WaitIsDue(now))
             return await DeliverAsync(delivery, now, stop).ConfigureAwait(false);
         return await DecideAsync(now, stop).ConfigureAwait(false);
+    }
+
+    private bool WaitIsDue(DateTimeOffset now)
+    {
+        try
+        {
+            return MachineCore.Decide(program, policy, image!, now) is ResumeLeaf;
+        }
+        catch (Exception ex) when (ex is MachineStepException or RunImageException)
+        {
+            return false;
+        }
     }
 
     private MachineRunStep Concluded(CommitResult result) => result.Kind switch
@@ -126,11 +119,20 @@ public sealed partial class MachineRunKernel
             return Concluded(await EndByNameAsync(MachineRunEndings.Named(ex.Code, ex.Message), stop).ConfigureAwait(false));
         }
 
+        if (action is InvokeLeaf or ResumeLeaf)
+        {
+            if (retryNotBefore is not null)
+                return await IdleAsync(null, stop).ConfigureAwait(false);
+            var blockTypeId = action is InvokeLeaf toInvoke ? toInvoke.BlockTypeId : ((ResumeLeaf)action).BlockTypeId;
+            if (await EligibleAsync(blockTypeId, now, stop).ConfigureAwait(false) is { } refused)
+                return refused;
+        }
+
         switch (GateOf(action, now))
         {
             case MachineDebugGate.Paused paused:
                 await ArmCurrentAsync(MachineRunTargets.Of(image!), null, paused.Pause.WakeAt, stop).ConfigureAwait(false);
-                return new MachineRunStep.Held(paused.Pause, paused.IsNew || TakeUnannouncedPause(), promote);
+                return new MachineRunStep.Held(paused.Pause, promote, paused.IsNew ? paused.Pause : null);
             case MachineDebugGate.Abandoned:
                 return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
         }
@@ -158,8 +160,6 @@ public sealed partial class MachineRunKernel
         {
             if (debug is not { } state)
                 return null;
-            if (action is InvokeLeaf invoke && gated == GateKey.Of(invoke))
-                return null;
             var verdict = MachineDebugger.Gate(program, image!, action, state, debugOptions, now);
             debug = verdict switch
             {
@@ -168,7 +168,6 @@ public sealed partial class MachineRunKernel
                 MachineDebugGate.Abandoned abandoned => abandoned.State,
                 _ => throw new InvalidOperationException("The debugger answered a verdict the kernel does not know."),
             };
-            gated = verdict is MachineDebugGate.Proceed && action is InvokeLeaf proceeding ? GateKey.Of(proceeding) : null;
             return verdict;
         }
     }
@@ -183,8 +182,6 @@ public sealed partial class MachineRunKernel
     {
         var current = image!;
         var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), Now(), false);
-        lock (gate)
-            gated = null;
         await ArmCurrentAsync(MachineRunTargets.Of(current), at, null, stop).ConfigureAwait(false);
         return new MachineRunStep.Idle(promote, HeadDelivery() is not null);
     }

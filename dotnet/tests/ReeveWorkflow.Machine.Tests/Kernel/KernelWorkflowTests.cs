@@ -209,4 +209,34 @@ public sealed class KernelWorkflowTests
         done.Should().BeOfType<MachineWorkflowCancel.Finished>();
         absent.Should().BeOfType<MachineWorkflowCancel.Missing>();
     }
+
+    [Fact]
+    public async Task While_a_restart_waits_every_reconcile_lists_the_runs_that_hold_a_place_before_it_so_a_lost_cancel_is_sent_again()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var restart = await AdmitAnotherAsync(rig);
+        rig.Store.Replace(restart, row => row with { State = MachineRunState.RestartPending });
+
+        var first = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+        var second = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        first.Cancel.Should().Equal([rig.ExecutionId]);
+        second.Cancel.Should().Equal([rig.ExecutionId]);
+        second.Run.Select(row => row.ExecutionId).Should().Equal([rig.ExecutionId]);
+    }
+
+    [Fact]
+    public async Task Runs_admitted_after_the_waiting_restart_and_runs_that_hold_no_place_are_not_cancelled()
+    {
+        var rig = await KernelRig.GrantedAsync(Chain());
+        var restart = await AdmitAnotherAsync(rig);
+        var later = await AdmitAnotherAsync(rig);
+        rig.Store.Replace(restart, row => row with { State = MachineRunState.RestartPending });
+        rig.Store.Replace(later, row => row with { State = MachineRunState.Running });
+        rig.Store.Replace(rig.ExecutionId, row => row with { State = MachineRunState.Parked, ParkedKind = MachineRunParkedKind.Trigger });
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        actions.Cancel.Should().BeEmpty();
+    }
 }

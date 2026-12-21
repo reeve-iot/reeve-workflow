@@ -19,7 +19,9 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   `MachineWorkflowKernel` reconciles one workflow's admitted and queued runs, lists the running ones each time so that a
   run whose activation was lost comes back, names the runs a restart supersedes for the host to cancel, and cancels a run
   that holds no place. A step that leaves a run (`Migrate`, `Stopped`, `Lost`) hands back the deliveries it did not apply, and
-  an idle step says whether to keep the activation. `MachineRunAdmissions.AdmitAsync` stores a start. A host supplies five seams (`IMachineLeafHost`,
+  an idle step says whether to keep the activation; a pause is announced through `Announce` of the step that found it. A wake
+  armed through `IMachineWakeScheduler` is level-triggered: it stays armed and fires again every `RetryInterval` until the
+  kernel replaces or clears it. `MachineRunAdmissions.AdmitAsync` stores a start. A host supplies five seams (`IMachineLeafHost`,
   `IMachineWakeScheduler`, `IMachineRunEligibility`, `IMachineProgramSource`, `IMachineRunObserver`). A run the kernel
   cannot go on with is ended by name, and a start that ends while it starts is refused as `machine_run_ends_at_start`. See
   [the driver kernel](docs/architecture/machine-drivers.md#the-driver-kernel).

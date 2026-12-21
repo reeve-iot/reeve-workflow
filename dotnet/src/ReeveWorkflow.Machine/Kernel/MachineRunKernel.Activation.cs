@@ -141,6 +141,7 @@ public sealed partial class MachineRunKernel
         lock (gate)
         {
             activating = false;
+            stepRunning = false;
             if (row!.State == MachineRunState.Parked && action is Wait && !passNeeded)
                 return new MachineRunActivation.Idle();
             chainActive = true;

@@ -9,7 +9,7 @@ namespace ReeveWorkflow.Machine.Kernel;
 /// <para>The host calls <see cref="StepAsync"/> from one logical thread at a time and goes on while it answers <see cref="MachineRunStep.Continue"/>. The signals (<see cref="Wake"/>, <see cref="Deliver"/>, <see cref="Cancel"/>, <see cref="BeginDebug"/>, <see cref="SetBreakpoints"/>, <see cref="Command"/>) may be
 /// called at any time, also while a step awaits; they await nothing, change the kernel's state under a lock and answer whether a step must be started. A step chain is active from a signal that answered <see cref="MachineRunSignal.StartStepping"/>, or an activation that answered
 /// <see cref="MachineRunActivation.Step"/>, until a step answers anything but <see cref="MachineRunStep.Continue"/>; a step that would end the chain answers <see cref="MachineRunStep.Continue"/> instead when a signal arrived while it ran.</para>
-/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the kernel arms a wake at <see cref="MachineKernelOptions.RetryInterval"/> from the failure, durable while the run is parked on a trigger, and the host logs the exception; the wake or the backstop tries again.</para></summary>
+/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs the exception, and the armed wake, which stays armed and fires again, or the backstop brings the run back.</para></summary>
 [Experimental("RWMACHINE001")]
 public sealed partial class MachineRunKernel
 {
@@ -39,8 +39,7 @@ public sealed partial class MachineRunKernel
     private MachineRunRow? row;
     private MachineDebugState? debug;
     private MachineDebugOptions debugOptions = new();
-    private GateKey? gated;
-    private bool pauseUnannounced;
+
 
     private RunImage? image;
     private byte[] imageBytes = [];
@@ -69,11 +68,6 @@ public sealed partial class MachineRunKernel
         schedule = new MachineKernelSchedule(services.Scheduler);
     }
 
-    private readonly record struct GateKey(MachineNodePath Node, int RetryAttempt, bool Recovery)
-    {
-        public static GateKey Of(InvokeLeaf invoke) => new(invoke.Node, invoke.RetryAttempt, invoke.Recovery);
-    }
-
     private DateTimeOffset Now() => services.Runner.Clock.GetUtcNow();
 
     private MachineRunSignal StartOrNote()
@@ -84,7 +78,7 @@ public sealed partial class MachineRunKernel
         return MachineRunSignal.StartStepping;
     }
 
-    /// <summary>A backstop or a wake fired: the run is decided again. The kernel cannot tell which of the two fired, so it arms what the run needs afresh at the next step.</summary>
+    /// <summary>A backstop or a wake fired: the run is decided again. The kernel cannot tell which of the two fired. An armed wake stays armed and fires again every <see cref="MachineKernelOptions.RetryInterval"/>, so the kernel arms nothing afresh: the next step replaces the wake when the run needs another and clears it when it needs none.</summary>
     public MachineRunSignal Wake()
     {
         lock (gate)
@@ -92,13 +86,12 @@ public sealed partial class MachineRunKernel
             if (phase != Phase.Active)
                 return MachineRunSignal.Dropped;
             passNeeded = true;
-            schedule.Forget();
             return StartOrNote();
         }
     }
 
     /// <summary>An event for the wait the run is parked on. It is dropped unless the run is parked on a trigger or a recheck, <see cref="MachineRunDelivery.WaitSequence"/> is the run's current park and the key is one the wait names, so a delivery that arrives after the wake finds the run running and is dropped; a duplicate that arrives
-    /// while the run is still parked is evaluated again, which is harmless. A delivery for a park newer than the kernel has seen, one whose commit has not been remembered yet, is queued and fenced again at its turn. Deliveries are evaluated in the order they arrived. A signal that arrives before <see cref="ActivateAsync"/> finished is dropped.</summary>
+    /// while the run is still parked is evaluated again, which is harmless. A delivery for a park newer than the kernel has seen, one whose commit has not been remembered yet, is queued and fenced again at its turn. Deliveries are evaluated in the order they arrived, except that a wait that is due on the clock is resumed first, so a delivery that waited past the timeout cannot wedge the run; it is fenced out afterwards. A signal that arrives before <see cref="ActivateAsync"/> finished is dropped.</summary>
     public MachineRunSignal Deliver(MachineRunDelivery delivery)
     {
         ArgumentNullException.ThrowIfNull(delivery);

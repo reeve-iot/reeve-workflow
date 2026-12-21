@@ -7,12 +7,6 @@ public sealed partial class MachineRunKernel
 {
     private async Task<MachineRunStep> InvokeAsync(InvokeLeaf invoke, DateTimeOffset now, CancellationToken stop)
     {
-        if (retryNotBefore is not null)
-            return await IdleAsync(null, stop).ConfigureAwait(false);
-        if (await EligibleAsync(invoke.BlockTypeId, now, stop).ConfigureAwait(false) is { } refused)
-            return refused;
-        lock (gate)
-            gated = null;
         var started = await CommitInputAsync(new LeafStarted(invoke.Node), stop).ConfigureAwait(false);
         if (started.Kind != CommitKind.Committed)
             return Concluded(started);
@@ -50,10 +44,6 @@ public sealed partial class MachineRunKernel
 
     private async Task<MachineRunStep> ResumeAsync(ResumeLeaf resume, DateTimeOffset now, CancellationToken stop)
     {
-        if (retryNotBefore is not null)
-            return await IdleAsync(null, stop).ConfigureAwait(false);
-        if (await EligibleAsync(resume.BlockTypeId, now, stop).ConfigureAwait(false) is { } refused)
-            return refused;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(runCancel.Token, stop);
         MachineInput? input;
         try
@@ -120,10 +110,12 @@ public sealed partial class MachineRunKernel
 
     private async Task<MachineRunStep> DeliveryLookupFailedAsync(MachineStepException failure, DateTimeOffset now, CancellationToken stop)
     {
-        lookupFailures++;
-        if (lookupFailures > WakeLookupRetries)
+        int failures;
+        lock (gate)
+            failures = ++lookupFailures;
+        if (failures > WakeLookupRetries)
             return Concluded(await EndByNameAsync(MachineRunEndings.Named(MachineRules.WakeLookupFailed,
-                $"The wake of a delivery failed to look up what it needs {lookupFailures} times in a row: {failure.Message}"), stop).ConfigureAwait(false));
+                $"The wake of a delivery failed to look up what it needs {failures} times in a row: {failure.Message}"), stop).ConfigureAwait(false));
         retryNotBefore = now + options.RetryInterval;
         return await IdleAsync(null, stop).ConfigureAwait(false);
     }
