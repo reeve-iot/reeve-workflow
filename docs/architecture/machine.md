@@ -176,13 +176,18 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   issued after the lock returned, so it sees what earlier holders committed. Two processes that both believe they own a
   run, or a wake and a start, are therefore serialised by the database. A transaction that holds a run row never waits for
   a budget row, so no two wait for each other. A commit locks the budget only for a wake in Single or Restart.
-- **The ETag.** `revision` moves by one at every change. `CommitAsync` locks the row and answers `Conflict` when the stored
-  revision is not the expected one, before it looks at the transition, so a stale writer always gets `Conflict` and none of
-  its image, history rows or index rows is written.
+- **The ETag.** `revision` moves by one at every change. `CommitAsync` refuses wait keys and a history batch of another run
+  before it reads anything. It then reads the row without a lock and answers `Conflict` at once when the stored revision is
+  not the expected one; after the budget lock (a wake only) it locks the row and checks the revision again, so a matching
+  revision there guarantees that the state the wake decision used is the state the commit writes. Among the remaining checks
+  a stale writer always gets `Conflict` before a transition refusal, and none of its image, history rows or index rows is
+  written.
+- **Settings.** A wake reads the workflow's mode before the budget lock, only to decide whether to lock at all, and reads the
+  settings it applies after the lock. Every other decision (`DecideAsync`, `PromoteAsync`) reads the settings after the lock.
 - **The wait index.** Parking from `Running` moves `wait_sequence` by one and writes one `machine_run_waits` row per key;
   leaving `Parked` for `Running` or `Finished` deletes the run's rows; parking again in the same kind keeps them.
   `FindWaitersAsync` answers the runs waiting on any of some keys. A sleep has no key, a trigger at least one, and a key is
-  never blank or repeated.
+  never blank or repeated. Parking again in the same kind still checks the keys and then ignores them.
 - **History at the grant.** `DecideAsync` and `PromoteAsync` call the `opening` function the caller supplies, a pure function
   of the snapshot of the run just granted (state `Running`, the new revision), for every run they grant, stage the batch it
   returns and store its cursor in the grant's transaction. When it throws, the transaction rolls back and the exception
@@ -195,7 +200,10 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
 |---|---|
 | `run_store_run_exists` | `AdmitAsync` for an execution id that is stored. Nothing was written. |
 | `run_store_transition_invalid` | `CommitAsync` with the stored revision asks for a move the table above does not allow. A defect of the driver, which commits from a state it has not read. Nothing was written. |
-| `run_store_wait_keys_invalid` | A park with blank or repeated keys, a trigger with no key or a sleep with a key. A defect of the driver. Nothing was written. |
+| `run_store_wait_keys_invalid` | A park with blank or repeated keys, a trigger with no key or a sleep with a key, including a park in the same kind that would ignore the keys. A defect of the driver. Refused before the store reads anything; nothing was written. |
+| `run_store_history_run_mismatch` | A commit, or the `opening` of a grant, carries a history batch whose `RunId` is not the run it is for. A defect of the driver or of the opening function. Refused before anything is staged; a grant rolls back. |
+| `run_store_opening_not_opened` | An `opening` returned a batch with no `Opened` row for a run it was granting. A defect of the opening function. A grant rolls back. |
+| `run_store_workflow_missing` | `AdmitAsync` for a workflow that does not exist. Nothing was written. |
 
 `MachineRunStoreException` holds the code. The refusals are not repaired: fix the driver. An admission that loses a race on
 the same id is also `run_store_run_exists`.

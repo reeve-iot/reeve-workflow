@@ -83,7 +83,8 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   `MachineRunRow`, `MachineRunSnapshot`, `MachineRunHistory`, `MachineRunTarget`, `MachineRunCommit`,
   `MachineRunWaiter`, `MachineRunState`, `MachineRunParkedKind`, `MachineRunOutcome` and `MachineRunRefusal` in
   `ReeveWorkflow.Core`. A refusal throws `MachineRunStoreException` with a code from `MachineRunStoreRules`
-  (`run_store_run_exists`, `run_store_transition_invalid`, `run_store_wait_keys_invalid`). `AddWorkflows` registers the
+  (`run_store_run_exists`, `run_store_workflow_missing`, `run_store_transition_invalid`, `run_store_wait_keys_invalid`,
+  `run_store_history_run_mismatch`, `run_store_opening_not_opened`). `AddWorkflows` registers the
   store with `TryAddSingleton`. See [the run store](docs/architecture/machine.md#the-run-store).
 - The tables `automation.machine_runs`, `automation.machine_run_budgets` and `automation.machine_run_waits`, from the
   migration `WorkflowMachineRunStore`.

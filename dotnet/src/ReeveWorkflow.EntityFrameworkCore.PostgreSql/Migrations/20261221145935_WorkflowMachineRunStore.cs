@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ReeveWorkflow.EntityFrameworkCore.PostgreSql.Migrations;
 
 /// <inheritdoc />
-public partial class _20261221144024_WorkflowMachineRunStore : Migration
+public partial class WorkflowMachineRunStore : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

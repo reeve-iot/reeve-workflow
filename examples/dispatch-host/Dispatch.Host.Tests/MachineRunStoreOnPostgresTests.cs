@@ -68,7 +68,7 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
     [Fact]
     public async Task Single_mode_grants_exactly_one_of_many_concurrent_starts_and_skips_the_rest()
     {
-        var world = await WorldAsync("dispatch_store_single_race", WorkflowMode.Single);
+        var world = await WorldAsync("dispatch_store_single_race", WorkflowMode.Single, budgetRow: false);
         var ids = await AdmitAsync(world, 8);
 
         var decisions = await DecideBlockedTogetherAsync(world, ids);
@@ -377,19 +377,72 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
     }
 
     [Fact]
-    public async Task A_stale_writer_gets_a_conflict_before_any_refusal_and_an_unknown_run_is_missing()
+    public async Task A_stale_writer_gets_a_conflict_before_a_transition_refusal_and_an_unknown_run_is_missing()
     {
         var world = await WorldAsync("dispatch_store_conflict_first", WorkflowMode.Parallel, concurrent: 3);
-        var id = (await AdmitAsync(world, 1))[0];
-        var granted = (await world.Store.DecideAsync(id, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Granted>().Subject;
+        var ids = await AdmitAsync(world, 2);
+        var granted = (await world.Store.DecideAsync(ids[1], Now, world.Opening)).Should().BeOfType<MachineRunDecision.Granted>().Subject;
 
-        var stale = await world.Store.CommitAsync(new MachineRunCommit(id, granted.Row.Revision - 1, [7], new MachineRunTarget.Parked(MachineRunParkedKind.Sleep, ["bad"]), null, Now));
-        var staleWake = await world.Store.CommitAsync(new MachineRunCommit(id, granted.Row.Revision + 5, [7], Walking, null, Now));
+        var staleFromAdmitted = await world.Store.CommitAsync(new MachineRunCommit(ids[0], 5, [7], Walking, null, Now));
+        var staleFromRunning = await world.Store.CommitAsync(
+            new MachineRunCommit(ids[1], granted.Row.Revision - 1, [7], new MachineRunTarget.Parked(MachineRunParkedKind.Sleep, []), null, Now));
         var unknown = await world.Store.CommitAsync(new MachineRunCommit(Guid.NewGuid(), 1, [7], Walking, null, Now));
 
-        stale.Should().BeOfType<MachineRunCommitResult.Conflict>();
-        staleWake.Should().BeOfType<MachineRunCommitResult.Conflict>().Which.Current.Should().Be(granted.Row);
+        staleFromAdmitted.Should().BeOfType<MachineRunCommitResult.Conflict>().Which.Current.State.Should().Be(MachineRunState.Admitted);
+        staleFromRunning.Should().BeOfType<MachineRunCommitResult.Conflict>().Which.Current.Should().Be(granted.Row);
         unknown.Should().BeOfType<MachineRunCommitResult.Missing>();
+        (await world.Store.FindAsync(ids[1]))!.Row.Should().Be(granted.Row);
+    }
+
+    [Fact]
+    public async Task A_commit_with_a_history_batch_for_another_run_is_refused_by_name_before_anything_is_staged()
+    {
+        var world = await WorldAsync("dispatch_store_history_mismatch", WorkflowMode.Parallel, concurrent: 3);
+        var ids = await AdmitAsync(world, 2);
+        var granted = (await world.Store.DecideAsync(ids[0], Now, world.Opening)).Should().BeOfType<MachineRunDecision.Granted>().Subject;
+        var other = ParkCommit(world, granted.Row with { ExecutionId = ids[1] }, "key", [9]);
+
+        var commit = async () => await world.Store.CommitAsync(other with { ExecutionId = ids[0], ExpectedRevision = granted.Row.Revision });
+
+        (await commit.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.HistoryRunMismatch);
+        (await world.Store.FindAsync(ids[0]))!.Row.Should().Be(granted.Row);
+        (await world.StepNodesAsync(ids[0])).Should().BeEmpty();
+        (await world.StepNodesAsync(ids[1])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_opening_that_returns_the_batch_of_another_run_or_a_batch_with_no_row_is_refused_by_name_and_rolls_the_grant_back()
+    {
+        var world = await WorldAsync("dispatch_store_opening_refused", WorkflowMode.Parallel, concurrent: 3);
+        var id = (await AdmitAsync(world, 1))[0];
+
+        var otherRun = async () => await world.Store.DecideAsync(id, Now, snapshot => world.Opening(snapshot) with
+        {
+            Batch = world.Opening(snapshot).Batch with { RunId = Guid.NewGuid() },
+        });
+        var noRow = async () => await world.Store.DecideAsync(id, Now, snapshot => world.Opening(snapshot) with
+        {
+            Batch = world.Opening(snapshot).Batch with { Opened = null },
+        });
+
+        (await otherRun.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.HistoryRunMismatch);
+        (await noRow.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.OpeningNotOpened);
+        (await world.Store.FindAsync(id))!.Row.Should().Match<MachineRunRow>(row => row.State == MachineRunState.Admitted && row.Revision == 1);
+        (await world.CountAsync("SELECT count(*) FROM automation.workflow_execution_logs")).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Admitting_a_run_of_a_workflow_that_does_not_exist_is_refused_by_name()
+    {
+        var world = await WorldAsync("dispatch_store_workflow_missing", WorkflowMode.Single);
+        var id = Guid.NewGuid();
+
+        var admit = async () => await world.Store.AdmitAsync(new MachineRunAdmission(
+            id, Guid.NewGuid(), [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, false, Now));
+
+        (await admit.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.WorkflowMissing);
+        (await world.Store.FindAsync(id)).Should().BeNull();
+        world.Metrics.ImageSizes.Should().BeEmpty();
     }
 
     [Theory]
@@ -428,7 +481,10 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
 
     private static byte[] Image(int index) => Encoding.UTF8.GetBytes($$"""{"run":{{index}}}""");
 
-    private static string BudgetLockSql(Guid workflowId) => $"SELECT 1 FROM automation.machine_run_budgets WHERE workflow_id = '{workflowId}' FOR UPDATE";
+    private static string BudgetLockSql(Guid workflowId) => $"""
+        INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{workflowId}') ON CONFLICT DO NOTHING;
+        SELECT 1 FROM automation.machine_run_budgets WHERE workflow_id = '{workflowId}' FOR UPDATE
+        """;
 
     private static MachineRunCommit ParkCommit(World world, MachineRunRow row, string key, byte[] image)
     {
@@ -481,7 +537,7 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
             await Task.Delay(20, deadline.Token);
     }
 
-    private async Task<World> WorldAsync(string database, WorkflowMode mode, int concurrent = 1, int queued = 10, WorkflowOverflowBehavior overflow = WorkflowOverflowBehavior.Drop)
+    private async Task<World> WorldAsync(string database, WorkflowMode mode, int concurrent = 1, int queued = 10, WorkflowOverflowBehavior overflow = WorkflowOverflowBehavior.Drop, bool budgetRow = true)
     {
         var connectionString = await backends.CreateDatabaseAsync(database);
         var workflowId = Guid.NewGuid();
@@ -502,9 +558,10 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
         await ExecuteAsync(connectionString, $"""
             UPDATE automation.workflows
             SET mode = {(int)mode}, max_concurrent_runs = {concurrent}, max_queued_runs = {queued}, overflow_behavior = {(int)overflow}
-            WHERE id = '{workflowId}';
-            INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{workflowId}')
+            WHERE id = '{workflowId}'
             """);
+        if (budgetRow)
+            await ExecuteAsync(connectionString, $"INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{workflowId}')");
         var metrics = new RecordingMetrics();
         var store = new EfMachineRunStore(services.GetRequiredService<IServiceScopeFactory>(), metrics);
         return new World(connectionString, workflowId, versionId, store, metrics);

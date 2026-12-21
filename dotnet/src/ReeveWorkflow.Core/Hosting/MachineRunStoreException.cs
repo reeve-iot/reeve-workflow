@@ -14,6 +14,15 @@ public static class MachineRunStoreRules
 
     /// <summary>A park names wait keys that are blank or repeated, a trigger with no key, or a sleep with a key. A defect of the driver; fix the keys it collects.</summary>
     public const string WaitKeysInvalid = "run_store_wait_keys_invalid";
+
+    /// <summary>An admission names a workflow that does not exist. Nothing was written; admit runs of workflows that are stored.</summary>
+    public const string WorkflowMissing = "run_store_workflow_missing";
+
+    /// <summary>A commit, or an opening at a grant, carries a history batch for another run than the one it is for. A defect of the driver: it built the batch from another run's events. Refused before anything was staged.</summary>
+    public const string HistoryRunMismatch = "run_store_history_run_mismatch";
+
+    /// <summary>An opening returned a batch that opens no row, so a granted run would have no history row to write to. A defect of the caller's opening function: the first batch of a run carries its row.</summary>
+    public const string OpeningNotOpened = "run_store_opening_not_opened";
 }
 
 /// <summary>A refusal of <see cref="IMachineRunStore"/>; <see cref="Code"/> is one of <see cref="MachineRunStoreRules"/>.</summary>

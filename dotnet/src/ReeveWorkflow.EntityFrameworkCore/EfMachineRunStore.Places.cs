@@ -107,8 +107,19 @@ public sealed partial class EfMachineRunStore
         run.GrantedAt = now.ToUniversalTime();
         Touch(run, now);
         var history = opening(run.ToSnapshot());
+        RefuseOpening(run.ExecutionId, history);
         await WorkflowHistoryWriter.StageAsync(db, history.Batch, cancellationToken).ConfigureAwait(false);
         run.HistoryCursor = history.CursorJson;
+    }
+
+    private static void RefuseOpening(Guid executionId, MachineRunHistory history)
+    {
+        if (history.Batch.RunId != executionId)
+            throw new MachineRunStoreException(MachineRunStoreRules.HistoryRunMismatch,
+                $"The opening for run {executionId} returned a history batch for run {history.Batch.RunId}. Build the batch from the snapshot the store passed in.");
+        if (history.Batch.Opened is null)
+            throw new MachineRunStoreException(MachineRunStoreRules.OpeningNotOpened,
+                $"The opening for run {executionId} returned a batch that opens no history row, and the run was just granted. The first batch of a run carries its row.");
     }
 
     private static async Task<List<MachineRunRow>> StandAsideAsync(WorkflowDbContext db, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)

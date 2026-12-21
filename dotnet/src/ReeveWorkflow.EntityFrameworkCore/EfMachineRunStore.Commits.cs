@@ -16,6 +16,10 @@ public sealed partial class EfMachineRunStore
                 $"The commit for run {commit.ExecutionId} parks it with wait keys that are blank or repeated, a trigger park with no key, or a sleep with a key. "
                 + "Collect the keys of the wait the run is in, one per distinct non-blank key, and none for a sleep.");
 
+        if (commit.History is { } history && history.Batch.RunId != commit.ExecutionId)
+            throw new MachineRunStoreException(MachineRunStoreRules.HistoryRunMismatch,
+                $"The commit for run {commit.ExecutionId} carries a history batch for run {history.Batch.RunId}. Build the batch from the events of the run being committed.");
+
         var result = await InTransactionAsync(db => CommitInAsync(db, commit, cancellationToken), cancellationToken).ConfigureAwait(false);
         if (result is MachineRunCommitResult.Committed)
             metrics?.RecordRunImageSize(commit.Image.LongLength);
@@ -26,10 +30,12 @@ public sealed partial class EfMachineRunStore
     {
         var head = await db.Set<MachineRunEntity>().AsNoTracking()
             .Where(run => run.ExecutionId == commit.ExecutionId)
-            .Select(run => new { run.WorkflowId, run.State, run.ParkedKind })
+            .Select(ToRow)
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (head is null)
             return new MachineRunCommitResult.Missing();
+        if (head.Revision != commit.ExpectedRevision)
+            return new MachineRunCommitResult.Conflict(head);
 
         var wake = MachineRunTransitions.IsWake(head.State, head.ParkedKind, commit.Target)
             ? await WakeBudgetAsync(db, head.WorkflowId, cancellationToken).ConfigureAwait(false)

@@ -37,10 +37,9 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
             }
             catch (DbUpdateException)
             {
-                if (!await ExistsAsync(admission.ExecutionId, cancellationToken).ConfigureAwait(false))
-                    throw;
-                throw new MachineRunStoreException(MachineRunStoreRules.RunExists,
-                    $"Run {admission.ExecutionId} is stored already, and a run is admitted once. Look the run up with FindAsync instead of admitting it again.");
+                if (await RefusalOfAsync(admission, cancellationToken).ConfigureAwait(false) is { } refusal)
+                    throw refusal;
+                throw;
             }
         }
 
@@ -109,11 +108,17 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
         return result;
     }
 
-    private async Task<bool> ExistsAsync(Guid executionId, CancellationToken cancellationToken)
+    private async Task<MachineRunStoreException?> RefusalOfAsync(MachineRunAdmission admission, CancellationToken cancellationToken)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
-        return await db.Set<MachineRunEntity>().AnyAsync(run => run.ExecutionId == executionId, cancellationToken).ConfigureAwait(false);
+        if (await db.Set<MachineRunEntity>().AnyAsync(run => run.ExecutionId == admission.ExecutionId, cancellationToken).ConfigureAwait(false))
+            return new MachineRunStoreException(MachineRunStoreRules.RunExists,
+                $"Run {admission.ExecutionId} is stored already, and a run is admitted once. Look the run up with FindAsync instead of admitting it again.");
+        return await db.Workflows.AnyAsync(workflow => workflow.Id == admission.WorkflowId, cancellationToken).ConfigureAwait(false)
+            ? null
+            : new MachineRunStoreException(MachineRunStoreRules.WorkflowMissing,
+                $"Run {admission.ExecutionId} names workflow {admission.WorkflowId}, which does not exist. Admit runs of workflows that are stored.");
     }
 
     private static MachineRunEntity Admitted(MachineRunAdmission admission) => new()
