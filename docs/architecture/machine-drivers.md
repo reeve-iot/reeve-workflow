@@ -75,8 +75,8 @@ record why with `WorkflowStartRefusalEntries.For`, which makes the same log entr
 validator's finding. It asks its `IWorkflowNodeValidator` with `WorkflowNodeValidationRequest.For(version, program,
 WorkflowValidationPhase.Admission)`, once for each version the run reaches. Then it admits the arguments, links with
 `LinkStartAsync`, calls `MachineCore.Start`, stores the start with `MachineRunAdmissions.AdmitAsync` and calls
-`ReconcileAsync`. A host that registers the engine with `AddWorkflowEngine` builds its `MachineLeafRunner` from the
-`WorkflowGraphExecutorOptions` in the container, so the runner reads the settings the engine walks with; their
+`ReconcileAsync`. A host that registers the engine with `AddWorkflowEngine` builds its `MachineLeafRunner` from
+`GetWorkflowExecutorOptions()` on its service provider, so the runner reads the settings the engine walks with; their
 `TimeProvider` is the registered one, or the system clock.
 
 To resume a run, `IMachineProgramSource.RootForResumeAsync` compiles the versions in `RunImage.PinnedVersions`, passing

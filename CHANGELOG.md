@@ -19,8 +19,8 @@ The 1.x executor's behaviour is unchanged. The additions let a host outside the 
   (experimental).
 - `WorkflowStartRefusalEntries.For` builds the log entry of a validator finding or a compilation diagnostic of a refused
   start (experimental).
-- `AddWorkflowEngine` registers the `WorkflowGraphExecutorOptions` its engine walks with as a singleton. Their
-  `TimeProvider` is the registered one, or the system clock.
+- `GetWorkflowExecutorOptions` on a service provider answers the `WorkflowGraphExecutorOptions` the engine composed by
+  `AddWorkflowEngine` walks with, their `TimeProvider` the registered one or the system clock (experimental).
 - `MachineWorkflowAudit.Granted` names each run a reconcile gave a place and the state it waited in (experimental).
 
 ### Changed
@@ -28,12 +28,9 @@ The 1.x executor's behaviour is unchanged. The additions let a host outside the 
 - `MachineWorkflowAudit.StoodAside` carries a `Reason` (experimental).
 - `MachineRunPromotion.Granted` is a list of `MachineRunGranted`, the row and the state it was granted from
   (experimental). An `IMachineRunStore` of a host's own reads that state under the lock it grants under.
-- `AddWorkflowEngine` refuses a container that registers its own `WorkflowGraphExecutorOptions`.
 
 ### Upgrading
 
-- A host that calls `AddWorkflowEngine` and registers a `WorkflowGraphExecutorOptions` of its own, for an executor it
-  builds itself, registers it as a keyed service or under a type of its own.
 - Code that constructs `MachineWorkflowAudit.StoodAside`, reads `MachineRunPromotion.Granted` or switches over every
   `MachineWorkflowAudit` case is changed for the new shapes.
 

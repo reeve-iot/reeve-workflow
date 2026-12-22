@@ -50,6 +50,23 @@ public sealed class WorkflowEngineRunRegistrationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_walk_options_object_a_host_registered_for_its_own_reasons_is_not_the_engines()
+    {
+        var blocks = new CountingBlocks();
+        using var provider = Build(
+            blocks,
+            after: services => services.AddSingleton(
+                new WorkflowGraphExecutorOptions { RetryOnlyIdempotentBlocks = false }));
+        var workflowId = SeedFailingWorkflow(provider);
+
+        var run = () => provider.GetRequiredService<IWorkflowEngine>().ExecuteAsync(workflowId, null, null);
+
+        await run.Should().ThrowAsync<Exception>();
+        blocks.Executions.Should().Be(1,
+            "the deployment's answer is the one it wrote in the call; a host's own object is not a seam");
+    }
+
+    [Fact]
     public async Task The_run_follows_the_call_that_composed_the_engine_not_a_stray_options_registration()
     {
         var blocks = new CountingBlocks();

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -18,17 +19,10 @@ public static class WorkflowEngineServiceCollectionExtensions
 {
     /// <summary>Registers <see cref="IWorkflowEngine"/> and everything it is made of — the graph walk, a runner
     /// per call, one coordinator per workflow, the resumer, the durable sleep and the abandoned-run sweep.</summary>
-    /// <remarks>The <see cref="WorkflowGraphExecutorOptions"/> the engine walks with are registered too, as one
-    /// singleton, for a host that builds a leaf runner of its own from the same settings. Their
-    /// <see cref="WorkflowGraphExecutorOptions.TimeProvider"/> is the registered <see cref="TimeProvider"/>, or the
-    /// system clock. A container that registers its own is refused: here when it was registered before this call, and
-    /// when the engine is built when it was registered after.
-    /// <para>Every part is read from the container when it is first asked for, so this may be written on
+    /// <remarks>Every part is read from the container when it is first asked for, so this may be written on
     /// either side of the seam declarations it composes. Which replica this is and whether it has peers are
     /// read back from <c>Defaults</c> rather than restated here: a second copy of that fact is how a deployment
-    /// ends up validated as one shape and executed as another.</para></remarks>
-    /// <exception cref="InvalidOperationException">The container registers its own
-    /// <see cref="WorkflowGraphExecutorOptions"/>.</exception>
+    /// ends up validated as one shape and executed as another.</remarks>
     public static IWorkflowBuilder AddWorkflowEngine(
         this IWorkflowBuilder builder, Action<WorkflowEngineOptions>? configure = null)
     {
@@ -41,12 +35,12 @@ public static class WorkflowEngineServiceCollectionExtensions
         var services = builder.Services;
         services.TryAddSingleton<WorkflowSuspensionParkSignal>();
         services.TryAddSingleton(options);
-        AddWalkOptions(services, options);
+        services.TryAddSingleton(sp => ComposedWalkFrom(sp, options));
 
         services.TryAddSingleton<IWorkflowEngine>(sp => new WorkflowEngine(
             SeamsFrom(sp), SettingsFrom(sp, options), sp.GetRequiredService<ILoggerFactory>(),
             sp.GetRequiredService<WorkflowActivitySource>(),
-            EngineWalkFrom(sp)));
+            sp.GetRequiredService<ComposedWalk>().Engine));
 
         services.TryAddSingleton(sp => new WorkflowRunResumer(
             sp.GetRequiredService<IWorkflowRunScopeFactory>(),
@@ -90,6 +84,22 @@ public static class WorkflowEngineServiceCollectionExtensions
         AddWaker(services, options);
 
         return builder;
+    }
+
+    /// <summary>The settings the engine <see cref="AddWorkflowEngine"/> composed walks with, for a host that builds a
+    /// leaf runner of its own from them. Their <see cref="WorkflowGraphExecutorOptions.TimeProvider"/> is the registered
+    /// <see cref="TimeProvider"/>, or the system clock. They are not a container registration: a
+    /// <see cref="WorkflowGraphExecutorOptions"/> a host registers is neither read by the engine nor answered here.</summary>
+    /// <param name="services">The container <see cref="AddWorkflowEngine"/> composed the engine into.</param>
+    /// <exception cref="InvalidOperationException">The container has no engine composed by
+    /// <see cref="AddWorkflowEngine"/>.</exception>
+    [Experimental("RWMACHINE001")]
+    public static WorkflowGraphExecutorOptions GetWorkflowExecutorOptions(this IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetService<ComposedWalk>()?.ForHosts
+            ?? throw new InvalidOperationException(
+                "There are no executor options to answer: this container's engine was not composed with AddWorkflowEngine.");
     }
 
     private static Func<WorkflowSuspensionCandidate, CancellationToken, Task<TimeZoneInfo?>>? ZoneLookup(
@@ -413,36 +423,15 @@ public static class WorkflowEngineServiceCollectionExtensions
         };
     }
 
-    private sealed record ComposedWalk(WorkflowGraphExecutorOptions Options);
+    private sealed record ComposedWalk(WorkflowGraphExecutorOptions Engine, WorkflowGraphExecutorOptions ForHosts);
 
-    private const string OwnWalkOptions =
-        "AddWorkflowEngine registers WorkflowGraphExecutorOptions itself, as the settings its engine walks with, and "
-        + "this container registers another one. Remove that registration, or register it as a keyed service or "
-        + "under a type of your own; set the engine's settings through AddWorkflowEngine and the host defaults.";
-
-    private static void AddWalkOptions(IServiceCollection services, WorkflowEngineOptions options)
-    {
-        if (services.Any(service => service.ServiceType == typeof(ComposedWalk)))
-            return;
-        if (services.Any(service => service.ServiceType == typeof(WorkflowGraphExecutorOptions) && !service.IsKeyedService))
-            throw new InvalidOperationException(OwnWalkOptions);
-
-        services.AddSingleton(sp => new ComposedWalk(WalkOptionsFrom(sp, options)));
-        services.AddSingleton(sp => sp.GetRequiredService<ComposedWalk>().Options);
-    }
-
-    private static WorkflowGraphExecutorOptions WalkOptionsFrom(IServiceProvider sp, WorkflowEngineOptions options)
+    private static ComposedWalk ComposedWalkFrom(IServiceProvider sp, WorkflowEngineOptions options)
     {
         var settings = SettingsFrom(sp, options);
-        return WorkflowGraphExecutorOptions.For(settings with { TimeProvider = settings.TimeProvider ?? TimeProvider.System });
-    }
-
-    private static WorkflowGraphExecutorOptions EngineWalkFrom(IServiceProvider sp)
-    {
-        var composed = sp.GetRequiredService<ComposedWalk>().Options;
-        return ReferenceEquals(sp.GetRequiredService<WorkflowGraphExecutorOptions>(), composed)
-            ? composed
-            : throw new InvalidOperationException(OwnWalkOptions);
+        var engine = WorkflowGraphExecutorOptions.For(settings);
+        return new ComposedWalk(engine, engine.TimeProvider is null
+            ? WorkflowGraphExecutorOptions.For(settings with { TimeProvider = TimeProvider.System })
+            : engine);
     }
 
     private static WorkflowGraphExecutor GraphExecutorFrom(IServiceProvider sp, WorkflowEngineOptions options)
@@ -456,7 +445,7 @@ public static class WorkflowEngineServiceCollectionExtensions
             sp.GetRequiredService<IWorkflowMetrics>(),
             sp.GetRequiredService<IWorkflowNodeObserver>(),
             sp.GetService<IHelperResolver>() ?? NullHelperResolver.Instance,
-            EngineWalkFrom(sp),
+            sp.GetRequiredService<ComposedWalk>().Engine,
             sp.GetRequiredService<WorkflowActivitySource>(),
             sp.GetService<IWorkflowBlockSandbox>(),
             new WorkflowTransitionRecorder(

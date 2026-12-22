@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Data.Sqlite;
@@ -272,7 +274,16 @@ public sealed class WorkflowEngineRegistrationTests
     }
 
     [Fact]
-    public void The_walk_options_a_host_resolves_carry_what_the_registration_and_the_host_defaults_said()
+    public void The_walk_is_not_a_container_contract_so_nothing_can_be_put_in_its_place()
+    {
+        using var provider = Build();
+
+        provider.GetService<WorkflowGraphExecutorOptions>().Should().BeNull(
+            "a host that has one for its own executor must not be answering for the engine's walk");
+    }
+
+    [Fact]
+    public void The_executor_options_a_host_asks_for_carry_what_the_registration_and_the_host_defaults_said()
     {
         var clock = new RecordingClock();
         using var provider = Build(
@@ -291,9 +302,8 @@ public sealed class WorkflowEngineRegistrationTests
             },
             after: services => services.AddSingleton<TimeProvider>(clock));
 
-        var walk = provider.GetRequiredService<WorkflowGraphExecutorOptions>();
+        var walk = provider.GetWorkflowExecutorOptions();
 
-        walk.Should().BeSameAs(provider.GetRequiredService<WorkflowGraphExecutorOptions>());
         walk.MaxPayloadValueBytes.Should().Be(1234);
         walk.MaxRecordedSteps.Should().Be(77);
         walk.MaxNodeOutputBytes.Should().Be(4321);
@@ -305,48 +315,46 @@ public sealed class WorkflowEngineRegistrationTests
     }
 
     [Fact]
-    public void The_walk_options_of_a_host_with_no_clock_carry_the_system_clock()
+    public void The_executor_options_of_a_host_with_no_clock_carry_the_system_clock()
     {
         using var provider = Build();
 
-        provider.GetRequiredService<WorkflowGraphExecutorOptions>().TimeProvider.Should().BeSameAs(TimeProvider.System);
+        provider.GetWorkflowExecutorOptions().TimeProvider.Should().BeSameAs(TimeProvider.System);
     }
 
     [Fact]
-    public void Composing_the_engine_twice_keeps_one_set_of_walk_options_and_the_engine_resolves()
+    public void Composing_the_engine_twice_answers_one_set_of_executor_options()
     {
         using var provider = Build(twice: true);
 
-        provider.GetServices<WorkflowGraphExecutorOptions>().Should().ContainSingle();
-        provider.GetRequiredService<IWorkflowEngine>().Should().BeOfType<WorkflowEngine>();
-    }
-
-    [Fact]
-    public void A_host_that_registered_its_own_walk_options_before_composing_is_refused()
-    {
-        var compose = () => Build(before: services => services.AddSingleton(new WorkflowGraphExecutorOptions()));
-
-        compose.Should().Throw<InvalidOperationException>().WithMessage("*WorkflowGraphExecutorOptions*keyed*");
-    }
-
-    [Fact]
-    public void Walk_options_a_host_keeps_under_a_key_of_its_own_are_not_the_engines()
-    {
-        using var provider = Build(before: services => services.AddKeyedSingleton("mine", new WorkflowGraphExecutorOptions()));
-
+        provider.GetWorkflowExecutorOptions().Should().BeSameAs(provider.GetWorkflowExecutorOptions());
         provider.GetRequiredService<IWorkflowEngine>().Should().BeOfType<WorkflowEngine>();
     }
 
     [Theory]
-    [InlineData(typeof(IWorkflowEngine))]
-    [InlineData(typeof(WorkflowRunResumer))]
-    public void A_host_that_replaces_the_walk_options_after_composing_is_refused_when_a_walk_is_built(Type walker)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Options_a_host_registered_of_its_own_are_not_the_ones_answered_for_the_engine(bool registeredFirst)
     {
-        using var provider = Build(after: services => services.AddSingleton(new WorkflowGraphExecutorOptions()));
+        Action<IServiceCollection> register = services =>
+            services.AddSingleton(new WorkflowGraphExecutorOptions { MaxRecordedSteps = 5 });
+        using var provider = Build(
+            engine: options => options.MaxRecordedSteps = 77,
+            before: registeredFirst ? register : null,
+            after: registeredFirst ? null : register);
 
-        var build = () => provider.GetRequiredService(walker);
+        provider.GetWorkflowExecutorOptions().MaxRecordedSteps.Should().Be(77);
+        provider.GetRequiredService<IWorkflowEngine>().Should().BeOfType<WorkflowEngine>();
+    }
 
-        build.Should().Throw<InvalidOperationException>().WithMessage("*WorkflowGraphExecutorOptions*");
+    [Fact]
+    public void A_container_with_no_composed_engine_has_no_executor_options_to_answer()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        var ask = () => provider.GetWorkflowExecutorOptions();
+
+        ask.Should().Throw<InvalidOperationException>().WithMessage("*AddWorkflowEngine*");
     }
 
     [Fact]
