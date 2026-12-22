@@ -1,5 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Hosting;
 
@@ -38,7 +41,23 @@ public enum WorkflowValidationPhase
 /// <param name="Phase">The door that asks.</param>
 /// <param name="Nodes">Every node of every canvas of the version, in walk order.</param>
 public sealed record WorkflowNodeValidationRequest(
-    Guid WorkflowId, Guid VersionId, WorkflowValidationPhase Phase, IReadOnlyList<WorkflowNodeToValidate> Nodes);
+    Guid WorkflowId, Guid VersionId, WorkflowValidationPhase Phase, IReadOnlyList<WorkflowNodeToValidate> Nodes)
+{
+    /// <summary>The request the library's own doors build for a compiled version, for a host that asks its validator
+    /// itself.</summary>
+    /// <param name="version">The version.</param>
+    /// <param name="program">The program <paramref name="version"/> compiled to
+    /// (<see cref="WorkflowCompilationService.EnsureProgramAsync"/>).</param>
+    /// <param name="phase">The door that asks.</param>
+    [Experimental("RWMACHINE001")]
+    public static WorkflowNodeValidationRequest For(
+        WorkflowVersion version, WorkflowProgram program, WorkflowValidationPhase phase)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(program);
+        return WorkflowNodeValidation.Request(version, program, phase);
+    }
+}
 
 /// <summary>One node as the validator sees it.</summary>
 /// <param name="CanvasPath">The sub-canvas chain the node is in; empty at the root.</param>

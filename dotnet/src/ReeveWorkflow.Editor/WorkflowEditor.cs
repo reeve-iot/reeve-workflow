@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.Logging;
@@ -440,7 +442,8 @@ public sealed class WorkflowEditor(
         {
             if (nodeValidator is null)
                 return (await compiler.EnsureAsync(version, null, cancellationToken).ConfigureAwait(false), null);
-            return await compiler.EnsureWithProgramAsync(version, null, cancellationToken).ConfigureAwait(false);
+            var compiled = await compiler.EnsureProgramAsync(version, null, cancellationToken).ConfigureAwait(false);
+            return (compiled.Verdict, compiled.Program);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -461,7 +464,7 @@ public sealed class WorkflowEditor(
         IReadOnlyList<WorkflowValidationFinding>? findings;
         try
         {
-            findings = await validator.ValidateAsync(WorkflowNodeValidation.Request(version, program, phase), cancellationToken)
+            findings = await validator.ValidateAsync(WorkflowNodeValidationRequest.For(version, program, phase), cancellationToken)
                 .ConfigureAwait(false);
             if (findings is null)
                 logger?.LogWarning("The host's node validator answered nothing for version {VersionId}.", version.Id);

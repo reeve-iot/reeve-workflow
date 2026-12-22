@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -126,7 +128,7 @@ public sealed class WorkflowSuspensionWaker(
                 var version = await scope.Store.LoadVersionAsync(versionId, cancellationToken).ConfigureAwait(false)
                     ?? throw new InvalidOperationException($"pinned version {versionId} not found");
                 using var pins = WorkflowVersionPinScope.Push(manifest);
-                var program = (await compiler.EnsureWithProgramAsync(version, manifest, cancellationToken).ConfigureAwait(false)).Program;
+                var program = (await compiler.EnsureProgramAsync(version, manifest, cancellationToken).ConfigureAwait(false)).Program;
                 resolved = new ProgramResolution(program, null);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
