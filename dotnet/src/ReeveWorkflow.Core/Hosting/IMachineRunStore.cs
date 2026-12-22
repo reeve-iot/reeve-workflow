@@ -33,6 +33,13 @@ public interface IMachineRunStore
     /// <summary>Lists the rows that are not finished in admission order; null <paramref name="workflowId"/> lists every workflow's.</summary>
     Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default);
 
+    /// <summary>Reads one page of the rows that match <paramref name="query"/>, finished runs included, the latest admitted first. The default throws, so a store of a host's own, or one that wraps another store, implements or forwards it.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The page is below 1, the page size is outside 1 to <see cref="MachineRunQuery.MaxPageSize"/>, or the page lies past the last row a store can address. Nothing was read.</exception>
+    /// <exception cref="NotSupportedException">The store does not implement this member.</exception>
+    Task<MachineRunPage> ListAsync(MachineRunQuery query, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException(
+            $"{GetType().Name} does not list machine runs. Implement IMachineRunStore.ListAsync in it, or forward the call to the store it wraps.");
+
     /// <summary>Finds the unfinished runs that pin any of <paramref name="versionIds"/> or any version of the workflows <paramref name="workflowIds"/>, one entry per pinned version, in admission order. A null or empty list matches nothing; when both match nothing the answer is empty. A finished run, a refused one and a stood-aside one pin nothing.</summary>
     Task<IReadOnlyList<MachineRunPinned>> FindPinnedAsync(
         IReadOnlyCollection<Guid>? versionIds, IReadOnlyCollection<Guid>? workflowIds, CancellationToken cancellationToken = default);

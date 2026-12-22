@@ -4,8 +4,15 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.EntityFrameworkCore;
+
+internal enum WorkflowRowLock
+{
+    Update,
+    NoKeyUpdate,
+}
 
 internal static class PostgresStatements
 {
@@ -25,6 +32,23 @@ internal static class PostgresStatements
             ?? throw new InvalidOperationException($"The workflow model does not map {typeof(TEntity).Name}.");
         return new MappedTable(entity, StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema()));
     }
+
+    public static async Task LockWorkflowRowAsync(
+        DbContext db, Guid workflowId, WorkflowRowLock strength, CancellationToken cancellationToken)
+    {
+        if (!Applies(db.Database))
+            return;
+
+        var statement = LockWorkflowStatement(Table<Workflow>(db.Model), strength);
+        await db.Database.ExecuteSqlRawAsync(statement, [workflowId], cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string LockWorkflowStatement(MappedTable workflows, WorkflowRowLock strength) => strength switch
+    {
+        WorkflowRowLock.Update => $"SELECT 1 FROM {workflows.Name} WHERE {workflows.Column(nameof(Workflow.Id))} = {{0}} FOR UPDATE",
+        WorkflowRowLock.NoKeyUpdate => $"SELECT 1 FROM {workflows.Name} WHERE {workflows.Column(nameof(Workflow.Id))} = {{0}} FOR NO KEY UPDATE",
+        _ => throw new ArgumentOutOfRangeException(nameof(strength), strength, null),
+    };
 
     public static async Task<T> RunAsync<T>(
         DatabaseFacade database, string sql, object?[] parameters, Func<DbCommand, CancellationToken, Task<T>> execute,

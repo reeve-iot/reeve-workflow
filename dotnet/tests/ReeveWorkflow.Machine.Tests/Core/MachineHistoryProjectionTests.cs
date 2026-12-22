@@ -171,6 +171,19 @@ public sealed class MachineHistoryProjectionTests
     }
 
     [Fact]
+    public void A_step_takes_the_call_stack_of_its_event_and_two_events_that_differ_only_in_it_are_not_equal()
+    {
+        const string Stack = """[{"node":"c"}]""";
+        var root = Finished(node: MachineNodePath.Of("r"));
+        var callee = root with { CallStackJson = Stack };
+
+        var steps = Project([Started(), root, callee, Ended()]).Batch.Steps;
+
+        steps.Select(step => step.CallStackJson).Should().Equal(null, Stack);
+        callee.Should().NotBe(root);
+    }
+
+    [Fact]
     public void A_step_is_counted_against_the_limit_and_one_that_carries_an_error_is_admitted_up_to_twice_the_limit()
     {
         var failing = new MachineNodeError("bad", null, """{"message":"bad"}""");

@@ -192,6 +192,7 @@ export interface WorkflowExecutionDetailResponse {
   readonly entries: ReadonlyArray<WorkflowExecutionLogEntryResponse>
   readonly errorMessage: string | null
   readonly failureReason: string | null
+  readonly grantedAtUtc: string | null
   readonly id: string
   readonly outputsJson: string | null
   readonly startedAtUtc: string
@@ -202,6 +203,7 @@ export interface WorkflowExecutionDetailResponse {
 }
 
 export interface WorkflowExecutionLogEntryResponse {
+  readonly attemptNumber: number
   readonly blockTypeId: string
   readonly callStackJson: string | null
   readonly dataJson: string | null
@@ -227,6 +229,8 @@ export interface WorkflowExecutionResponse {
 }
 
 export interface WorkflowExecutionStepResponse {
+  readonly attemptNumber: number
+  readonly callStackJson: string | null
   readonly durationMs: number
   readonly endedAt: string
   readonly errorJson: string | null

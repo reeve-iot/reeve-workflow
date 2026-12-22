@@ -137,7 +137,10 @@ internal sealed class MachineHistoryProjector(MachineHistoryCursor start, Machin
         steps.Add(new WorkflowExecutionStep(
             Guid.NewGuid(), cursor.ExecutionId, finished.Node.NodeId, finished.BlockTypeId, finished.StartedAt, finished.EndedAt, finished.DurationMs,
             finished.Status, cursor.NextSortOrder, full ? MachineHistoryJson.Map(finished.Inputs) : null, full ? Payload(finished.Outputs) : null,
-            finished.Error?.Message, finished.Error?.StackTrace, finished.Error?.ErrorJson, cursor.Attempt));
+            finished.Error?.Message, finished.Error?.StackTrace, finished.Error?.ErrorJson, cursor.Attempt)
+        {
+            CallStackJson = finished.CallStackJson,
+        });
         cursor = cursor with { NextSortOrder = cursor.NextSortOrder + 1, SegmentSteps = cursor.SegmentSteps + 1 };
     }
 

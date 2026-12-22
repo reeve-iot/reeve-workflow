@@ -45,9 +45,15 @@ internal sealed class MachineRunEntity
 
     public DateTimeOffset UpdatedAt { get; set; }
 
+    public Guid? RootVersionId { get; set; }
+
     public MachineRunRow ToRow() => new(
         ExecutionId, WorkflowId, State, ParkedKind, Outcome, Revision, WaitSequence, AdmissionOrder,
-        OwnerUserId, AutomationId, StartKind, TraceMode, RecordLogEntries, AdmittedAt, GrantedAt, FinishedAt);
+        OwnerUserId, AutomationId, StartKind, TraceMode, RecordLogEntries, AdmittedAt, GrantedAt, FinishedAt)
+    {
+        UpdatedAt = UpdatedAt,
+        RootVersionId = RootVersionId,
+    };
 
     public MachineRunSnapshot ToSnapshot() => new(ToRow(), Image, HistoryCursor);
 

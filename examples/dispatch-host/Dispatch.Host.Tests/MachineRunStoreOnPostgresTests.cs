@@ -53,6 +53,20 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
     }
 
     [Fact]
+    public async Task The_update_instant_of_a_row_is_that_of_its_last_commit()
+    {
+        var world = await WorldAsync("dispatch_store_updated_at", WorkflowMode.Single);
+        var id = (await AdmitAsync(world, 1))[0];
+        var granted = (await world.Store.DecideAsync(id, Now.AddMinutes(1), world.Opening)).Should().BeOfType<MachineRunDecision.Granted>().Subject;
+
+        var committed = await world.Store.CommitAsync(new MachineRunCommit(id, granted.Row.Revision, [1], Walking, null, Now.AddMinutes(2)));
+
+        granted.Row.UpdatedAt.Should().Be(Now.AddMinutes(1));
+        committed.Should().BeOfType<MachineRunCommitResult.Committed>().Which.Row.UpdatedAt.Should().Be(Now.AddMinutes(2));
+        (await world.Store.ListAsync(new MachineRunQuery())).Rows.Single().UpdatedAt.Should().Be(Now.AddMinutes(2));
+    }
+
+    [Fact]
     public async Task Unfinished_runs_list_in_admission_order_for_one_workflow_or_all()
     {
         var world = await WorldAsync("dispatch_store_list", WorkflowMode.Parallel, concurrent: 5);

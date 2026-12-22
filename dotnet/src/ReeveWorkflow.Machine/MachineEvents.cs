@@ -29,7 +29,11 @@ public sealed record RunStarted(
 [Experimental("RWMACHINE001")]
 public sealed record NodeStarted(
     DateTimeOffset At, int Attempt, MachineNodePath Node, string BlockTypeId, string DisplayName, int RetryAttempt, bool Recovered)
-    : MachineEvent(At, Attempt);
+    : MachineEvent(At, Attempt)
+{
+    /// <summary>The calls the node sits in, as <see cref="NodeLogged.CallStackJson"/> gives them; null for a node of the root workflow.</summary>
+    public string? CallStackJson { get; init; }
+}
 
 /// <summary>A node log entry. <paramref name="IterationIndex"/> is the iteration of the innermost loop the node sits in, null outside every loop.</summary>
 [Experimental("RWMACHINE001")]
@@ -62,10 +66,14 @@ public sealed record NodeFinished(
     DateTimeOffset StartedAt, DateTimeOffset EndedAt, long DurationMs, IReadOnlyDictionary<string, JsonElement>? Inputs,
     IReadOnlyDictionary<string, JsonElement>? Outputs, MachineNodeError? Error) : MachineEvent(At, Attempt)
 {
+    /// <summary>The calls the node sits in, as <see cref="NodeLogged.CallStackJson"/> gives them; null for a node of the root workflow.</summary>
+    public string? CallStackJson { get; init; }
+
     public bool Equals(NodeFinished? other) =>
         other is not null && At == other.At && Attempt == other.Attempt && Equals(Node, other.Node) && BlockTypeId == other.BlockTypeId
         && Status == other.Status && StartedAt == other.StartedAt && EndedAt == other.EndedAt && DurationMs == other.DurationMs
-        && MachineEquality.Same(Inputs, other.Inputs) && MachineEquality.Same(Outputs, other.Outputs) && Equals(Error, other.Error);
+        && MachineEquality.Same(Inputs, other.Inputs) && MachineEquality.Same(Outputs, other.Outputs) && Equals(Error, other.Error)
+        && CallStackJson == other.CallStackJson;
 
     public override int GetHashCode() => HashCode.Combine(At, Attempt, Node, BlockTypeId, Status, StartedAt, EndedAt, DurationMs);
 }

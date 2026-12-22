@@ -124,7 +124,63 @@ public sealed record MachineRunRow(
     Guid ExecutionId, Guid WorkflowId, MachineRunState State, MachineRunParkedKind? ParkedKind, MachineRunOutcome? Outcome,
     long Revision, long WaitSequence, long AdmissionOrder,
     Guid OwnerUserId, Guid? AutomationId, WorkflowStartKind StartKind, WorkflowTraceMode TraceMode, bool RecordLogEntries,
-    DateTimeOffset AdmittedAt, DateTimeOffset? GrantedAt, DateTimeOffset? FinishedAt);
+    DateTimeOffset AdmittedAt, DateTimeOffset? GrantedAt, DateTimeOffset? FinishedAt)
+{
+    /// <summary>When the row was last changed.</summary>
+    public DateTimeOffset UpdatedAt { get; init; }
+
+    /// <summary>The version of the run's own workflow it was started with; null when the pins name no version of the run's own workflow and for a run admitted by a version before 1.10.0.</summary>
+    public Guid? RootVersionId { get; init; }
+}
+
+/// <summary>Which runs <see cref="IMachineRunStore.ListAsync"/> answers, and which page of them. A filter left null does not filter, and the filters that are set all have to match.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineRunQuery
+{
+    /// <summary>The largest <see cref="PageSize"/>.</summary>
+    public const int MaxPageSize = 1000;
+
+    /// <summary>Only runs of this workflow.</summary>
+    public Guid? WorkflowId { get; init; }
+
+    /// <summary>Only runs in one of these statuses.</summary>
+    public MachineRunStatuses? Statuses { get; init; }
+
+    /// <summary>Only these runs; an empty collection matches nothing.</summary>
+    public IReadOnlyCollection<Guid>? ExecutionIds { get; init; }
+
+    /// <summary>Only runs admitted at this instant or later; the history calls the instant of admission the run's start.</summary>
+    public DateTimeOffset? StartedFrom { get; init; }
+
+    /// <summary>Only runs admitted at this instant or earlier.</summary>
+    public DateTimeOffset? StartedUntil { get; init; }
+
+    /// <summary>The page, counted from 1.</summary>
+    public int Page { get; init; } = 1;
+
+    /// <summary>The runs a page holds, 1 to <see cref="MaxPageSize"/>.</summary>
+    public int PageSize { get; init; } = 50;
+}
+
+/// <summary>A choice of statuses. A run matches when it is in any of them; with all three empty nothing matches.</summary>
+[Experimental("RWMACHINE001")]
+public sealed record MachineRunStatuses
+{
+    /// <summary>Runs in one of these states.</summary>
+    public IReadOnlyCollection<MachineRunState> States { get; init; } = [];
+
+    /// <summary>Parked runs waiting for one of these.</summary>
+    public IReadOnlyCollection<MachineRunParkedKind> ParkedKinds { get; init; } = [];
+
+    /// <summary>Finished runs that ended with one of these.</summary>
+    public IReadOnlyCollection<MachineRunOutcome> Outcomes { get; init; } = [];
+}
+
+/// <summary>One page of runs, the latest admitted first and, among runs admitted at one instant, the greater execution id first.</summary>
+/// <param name="Rows">The page's rows.</param>
+/// <param name="HasMore">Whether a later page holds any run.</param>
+[Experimental("RWMACHINE001")]
+public sealed record MachineRunPage(IReadOnlyList<MachineRunRow> Rows, bool HasMore);
 
 /// <summary>A run's row with its image and history cursor.</summary>
 /// <param name="Row">The row.</param>

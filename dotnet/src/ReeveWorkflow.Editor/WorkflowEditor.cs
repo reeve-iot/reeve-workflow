@@ -349,6 +349,7 @@ public sealed class WorkflowEditor(
         Guid userId, Guid workflowId, CancellationToken cancellationToken = default)
     {
         await using var scope = await transaction.BeginAsync(cancellationToken).ConfigureAwait(false);
+        await PostgresStatements.LockWorkflowRowAsync(context, workflowId, WorkflowRowLock.Update, cancellationToken).ConfigureAwait(false);
         var workflow = await LoadOwnedAsync(userId, workflowId, cancellationToken).ConfigureAwait(false);
 
         var response = WorkflowCatalog.MapToResponse(workflow, secrets);
@@ -359,7 +360,9 @@ public sealed class WorkflowEditor(
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
         var active = await context.WorkflowExecutionStates
-            .CountAsync(e => e.WorkflowId == workflowId, cancellationToken).ConfigureAwait(false);
+            .CountAsync(e => e.WorkflowId == workflowId, cancellationToken).ConfigureAwait(false)
+            + await context.Set<MachineRunEntity>()
+                .CountAsync(run => run.WorkflowId == workflowId && run.State != MachineRunState.Finished, cancellationToken).ConfigureAwait(false);
         if (active > 0)
             throw new WorkflowHasActiveExecutionsException(workflowId, active);
 

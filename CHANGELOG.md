@@ -7,14 +7,45 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-22
+
+The 1.x executor's behaviour is unchanged. The additions give a host of machine runs a paged run list and more of each
+run's history.
+
 ### Added
 
 - `IMachineLeafHost.BeforeSleepEndsAsync`: `MachineRunKernel` calls it when a durable sleep ends, because its time came or
   because the deadline of a region around it did, before it commits the end, so a host can refuse the run there. The
   run's own deadline and a cancel do not call it. The default does nothing (experimental).
+- The read API answers the attempt number of each step and log entry (`AttemptNumber`), the call stack of each step
+  (`CallStackJson`) and, on the execution detail, when a machine run was granted its place (`GrantedAtUtc`).
+- A step of a machine run keeps the call stack of its node (`WorkflowExecutionStep.CallStackJson`), and `NodeStarted` and
+  `NodeFinished` carry it as `NodeLogged` does (experimental).
+- `IMachineRunStore.ListAsync` lists runs a page at a time, filtered by workflow, status, execution id and start, and
+  `MachineRunRow` carries `UpdatedAt` and `RootVersionId` (experimental). The default of `ListAsync` throws
+  `NotSupportedException`.
+
+### Changed
+
+- The Editor refuses to delete a workflow that has an unfinished machine run, as it does for an unfinished 1.x run. On
+  PostgreSQL the delete locks the workflow's row first: a machine admission in flight, or a 1.x start whose state row is
+  being written, commits first and is counted, and a later machine admission waits and is refused as
+  `run_store_workflow_missing`. A 1.x start that meets the delete earlier or later than that still fails on the database
+  (a foreign key, or a deadlock PostgreSQL resolves by ending one side), and no run is lost.
 
 ### Upgrading
 
+- Apply the migration `WorkflowMachineRunHistoryReads` before a replica on this version serves. It adds a nullable
+  `CallStackJson` column to `automation.execution_node_log`, a nullable `root_version_id` column to
+  `automation.machine_runs` and two indexes on `automation.machine_runs`. A replica on 1.9.0 keeps working against the
+  migrated schema. Nothing is backfilled.
+- A host on a provider other than PostgreSQL scaffolds a migration for these columns and indexes from its own provider; see
+  [Schema ownership](docs/operations/upgrading.md#schema-ownership).
+- A deployment that turned TimescaleDB compression on for `automation.execution_node_log` may have the new column
+  refused on the compressed hypertable; see the [TimescaleDB notes](docs/operations/upgrading.md#timescaledb) before
+  applying the migration.
+- A host with its own `IMachineRunStore`, or a decorator of one, implements or forwards `ListAsync`, and fills
+  `MachineRunRow.UpdatedAt` and `RootVersionId`.
 - A host that asks the scripting gate in `ResumeAsync` and `DeliverAsync` asks it in `BeforeSleepEndsAsync` too, and a
   host that wraps another `IMachineLeafHost` forwards the new method.
 
@@ -853,7 +884,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.10.0
 [1.9.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.9.0
 [1.8.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.8.0
 [1.7.2]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.2

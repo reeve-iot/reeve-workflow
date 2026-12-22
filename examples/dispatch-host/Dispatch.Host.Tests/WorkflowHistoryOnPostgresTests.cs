@@ -3,6 +3,7 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
@@ -32,9 +33,10 @@ public sealed class WorkflowHistoryOnPostgresTests(ClusterBackends backends)
             FROM information_schema.columns
             WHERE table_schema = 'automation'
               AND ((table_name = 'workflow_execution_logs' AND column_name IN ('owner_user_id', 'start_chain', 'start_kind'))
-                OR (table_name IN ('execution_node_log', 'workflow_execution_log_entries') AND column_name = 'AttemptNumber'))
+                OR (table_name IN ('execution_node_log', 'workflow_execution_log_entries') AND column_name = 'AttemptNumber')
+                OR (table_name = 'execution_node_log' AND column_name = 'CallStackJson'))
             """)).Should().Be(
-            "execution_node_log.AttemptNumber integer NO 1;workflow_execution_log_entries.AttemptNumber integer NO 1;"
+            "execution_node_log.AttemptNumber integer NO 1;execution_node_log.CallStackJson jsonb YES ;workflow_execution_log_entries.AttemptNumber integer NO 1;"
             + "workflow_execution_logs.owner_user_id uuid YES ;workflow_execution_logs.start_chain jsonb YES ;workflow_execution_logs.start_kind integer YES ");
         (await ScalarAsync(run.ConnectionString, """
             SELECT hypertable_name FROM timescaledb_information.hypertables WHERE hypertable_schema = 'automation'
@@ -59,6 +61,85 @@ public sealed class WorkflowHistoryOnPostgresTests(ClusterBackends backends)
         (row.OwnerUserId, row.StartChainJson, row.StartKind, row.AttemptNumber).Should().Be((null, null, null, 1));
         (await read.WorkflowExecutionSteps.SingleAsync()).AttemptNumber.Should().Be(1);
         (await read.WorkflowExecutionLogEntries.SingleAsync()).AttemptNumber.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_step_keeps_its_call_stack_and_a_step_a_host_of_1_9_0_writes_reads_with_none()
+    {
+        var run = await RunAsync("dispatch_history_call_stack");
+        const string Stack = """[{"node": "c"}]""";
+        await using (var db = Context(run.ConnectionString))
+        {
+            var log = new WorkflowExecutionLog(run.ExecutionId, null, run.WorkflowId, run.VersionId, null, WorkflowExecutionStatus.Running, Start);
+            db.WorkflowExecutionLogs.Add(log);
+            db.WorkflowExecutionSteps.Add(new WorkflowExecutionStep(Guid.NewGuid(), log.Id, "called", "script", Start, Start, 0, WorkflowExecutionStepStatus.Succeeded, 0, null, null, null, null)
+            {
+                CallStackJson = Stack,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await ExecuteAsync(run.ConnectionString, $"""
+            INSERT INTO automation.execution_node_log ("Id", "ExecutionLogId", "NodeId", "NodeType", "StartedAt", "EndedAt", "DurationMs", "Status", "SortOrder", "AttemptNumber")
+            VALUES ('{Guid.NewGuid()}', '{run.ExecutionId}', 'older', 'script', '{Start:O}', '{Start:O}', 0, {(int)WorkflowExecutionStepStatus.Succeeded}, 1, 1)
+            """);
+
+        await using var read = Context(run.ConnectionString);
+        (await read.WorkflowExecutionSteps.OrderBy(step => step.SortOrder).Select(step => new { step.NodeId, step.CallStackJson }).ToListAsync())
+            .Should().Equal(new { NodeId = "called", CallStackJson = (string?)Stack }, new { NodeId = "older", CallStackJson = (string?)null });
+    }
+
+    [Fact]
+    public async Task The_read_api_answers_the_attempts_call_stacks_and_grant_of_a_machine_run_and_none_of_them_for_a_1x_run()
+    {
+        var run = await RunAsync("dispatch_history_read_api");
+        const string Stack = """[{"node": "c"}]""";
+        var granted = Start.AddSeconds(1);
+        await using var services = new ServiceCollection()
+            .AddDbContext<WorkflowDbContext>(db => db.UseNpgsql(run.ConnectionString).UseWorkflowPostgreSqlSchema())
+            .BuildServiceProvider();
+        var store = new EfMachineRunStore(services.GetRequiredService<IServiceScopeFactory>());
+        var opened = MachineHistoryProjection.Project([Started(run, 1)], MachineHistoryCursor.Initial, Options);
+        await store.AdmitAsync(new MachineRunAdmission(
+            run.ExecutionId, run.WorkflowId, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Start,
+            [new MachineRunPin(run.WorkflowId, run.VersionId)]));
+        (await store.DecideAsync(run.ExecutionId, granted, _ => new MachineRunHistory(opened.Batch, opened.Cursor.ToJson())))
+            .Should().BeOfType<MachineRunDecision.Granted>();
+        var retried = MachineHistoryProjection.Project(
+        [
+            new RunFinished(Start, 1, WorkflowExecutionStatus.Failed, "boom", null, null, true, Start), Started(run, 2),
+            new NodeLogged(Start, 2, MachineNodePath.Of("x"), "script", LogEntryLevel.Info, "hello", null, Stack),
+            Finished(run, 2, "x", 0) with { CallStackJson = Stack },
+        ], opened.Cursor, Options).Batch;
+        var oneX = Guid.NewGuid();
+        await using (var db = Context(run.ConnectionString))
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await WorkflowHistoryWriter.StageAsync(db, retried);
+            var log = new WorkflowExecutionLog(oneX, null, run.WorkflowId, run.VersionId, null, WorkflowExecutionStatus.Running, Start);
+            db.WorkflowExecutionLogs.Add(log);
+            db.WorkflowExecutionSteps.Add(new WorkflowExecutionStep(Guid.NewGuid(), oneX, "a", "script", Start, Start, 0, WorkflowExecutionStepStatus.Succeeded, 0, null, null, null, null));
+            db.WorkflowExecutionLogEntries.Add(new WorkflowExecutionLogEntry(Guid.NewGuid(), oneX, "a", "script", LogEntryLevel.Info, "m", null, null, null, Start));
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+
+        await using var read = Context(run.ConnectionString);
+        var catalog = new WorkflowCatalog(read, null!, null!, null!);
+        var machine = await catalog.GetExecutionAsync(Owner, run.WorkflowId, run.ExecutionId);
+        var replay = await catalog.GetExecutionReplayAsync(Owner, run.WorkflowId, run.ExecutionId);
+        var old = await catalog.GetExecutionAsync(Owner, run.WorkflowId, oneX);
+
+        machine.GrantedAtUtc.Should().Be(granted);
+        machine.Steps.Select(step => (step.AttemptNumber, step.CallStackJson)).Should().Equal((2, Stack));
+        machine.Entries.Select(entry => (entry.AttemptNumber, entry.CallStackJson)).Should().Equal((2, Stack));
+        replay.Should().BeEquivalentTo(machine.Steps);
+        old.GrantedAtUtc.Should().BeNull();
+        old.Steps.Select(step => (step.AttemptNumber, step.CallStackJson)).Should().Equal((1, null));
+        old.Entries.Select(entry => entry.AttemptNumber).Should().Equal(1);
+
+        await ExecuteAsync(run.ConnectionString, $"DELETE FROM automation.machine_runs WHERE execution_id = '{run.ExecutionId}'");
+        (await catalog.GetExecutionAsync(Owner, run.WorkflowId, run.ExecutionId)).GrantedAtUtc.Should().BeNull();
     }
 
     [Fact]
@@ -247,7 +328,7 @@ public sealed class WorkflowHistoryOnPostgresTests(ClusterBackends backends)
         {
             await db.Database.MigrateAsync();
             var now = DateTimeOffset.UtcNow;
-            db.Workflows.Add(new Workflow(workflowId, "history", null, Guid.NewGuid(), now));
+            db.Workflows.Add(new Workflow(workflowId, "history", null, Owner, now));
             await db.SaveChangesAsync();
             db.WorkflowVersions.Add(new WorkflowVersion(versionId, workflowId, 1, "{}", null, null, Guid.NewGuid(), now, isPublished: true));
             await db.SaveChangesAsync();
