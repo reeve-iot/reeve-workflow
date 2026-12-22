@@ -135,7 +135,9 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
         await held.ReleaseAsync();
         var results = await Task.WhenAll(promotions);
 
-        results.SelectMany(result => result.Granted).Select(row => row.ExecutionId).Should().Equal(ids[2], ids[3]);
+        var promoted = results.SelectMany(result => result.Granted).ToList();
+        promoted.Select(grant => grant.Row.ExecutionId).Should().Equal(ids[2], ids[3]);
+        promoted.Should().OnlyContain(grant => grant.From == MachineRunState.Queued && grant.Row.State == MachineRunState.Running);
         (await world.Store.ListUnfinishedAsync(world.WorkflowId)).Count(row => row.State == MachineRunState.Running).Should().Be(2);
         foreach (var id in ids[2..4])
             (await world.CountAsync($"SELECT count(*) FROM automation.workflow_execution_logs WHERE id = '{id}'")).Should().Be(1);
@@ -181,7 +183,9 @@ public sealed class MachineRunStoreOnPostgresTests(ClusterBackends backends)
         (await world.Store.CommitAsync(new MachineRunCommit(ids[0], first.Row.Revision, [1], Completed, null, Now)))
             .Should().BeOfType<MachineRunCommitResult.Committed>().Which.PlaceReleased.Should().BeTrue();
         var promotion = await world.Store.PromoteAsync(world.WorkflowId, Now, world.Opening);
-        promotion.Granted.Select(row => row.ExecutionId).Should().Equal(ids[2]);
+        var restarted = promotion.Granted.Should().ContainSingle().Subject;
+        restarted.Row.ExecutionId.Should().Be(ids[2]);
+        restarted.From.Should().Be(MachineRunState.RestartPending);
         promotion.StoodAside.Should().BeEmpty();
 
         var running = (await world.Store.FindAsync(ids[2]))!.Row;

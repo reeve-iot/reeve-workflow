@@ -35,7 +35,7 @@ internal static class MachineRunBudget
 {
     public const string SingleParkedSleep = "single_mode_parked_sleep";
     public const string SingleAlreadyRunning = "single_mode_already_running";
-    public const string RestartSuperseded = "restart_mode_superseded_by_a_newer_trigger";
+    public const string RestartSuperseded = WorkflowSupersessionReasons.NewerTrigger;
     public const string ConcurrencyLimitReached = "concurrency_limit_reached";
     public const string QueueDisabled = "queue_disabled";
     public const string QueueFull = "queue_full";

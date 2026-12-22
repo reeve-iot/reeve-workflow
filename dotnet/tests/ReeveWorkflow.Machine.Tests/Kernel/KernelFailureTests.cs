@@ -369,6 +369,19 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
+    public async Task A_source_that_reports_the_pinned_version_as_another_program_ends_the_run_by_that_code()
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        rig.Programs.Root = _ => throw new RunImageException(RunImageRules.ProgramMismatch, "The pinned version no longer compiles.");
+
+        var activation = await rig.NewKernel().ActivateAsync(CancellationToken.None);
+
+        activation.Should().BeOfType<MachineRunActivation.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(RunImageRules.ProgramMismatch);
+        rig.Store.Batches.Last().Ending!.ErrorMessage.Should().Contain("no longer compiles");
+    }
+
+    [Fact]
     public async Task A_callee_whose_owner_changed_is_another_program_and_ends_the_run_by_name()
     {
         var world = CallPrograms.Of("call: a callee of one leaf").Create();

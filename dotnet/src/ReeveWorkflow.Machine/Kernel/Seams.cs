@@ -72,6 +72,8 @@ public interface IMachineRunEligibility
 public interface IMachineProgramSource
 {
     /// <summary>The root workflow of the run <paramref name="image"/> belongs to, with the versions the image pins (see <see cref="RunImage.PinnedVersions"/>) and the source its callees load from.</summary>
+    /// <exception cref="RunImageException">With <see cref="RunImageRules.ProgramMismatch"/> when a pinned version is gone or no longer compiles. The kernel ends the run failed with that code.</exception>
+    /// <exception cref="MachineLinkException">The root cannot be built for a reason <see cref="MachineLinkException.Code"/> names; the kernel ends the run failed with it. Every other exception leaves <see cref="MachineRunKernel.ActivateAsync"/>, and the run stays as it is, to be activated again.</exception>
     Task<MachineLinkRoot> RootForResumeAsync(RunImage image, CancellationToken cancellationToken);
 }
 

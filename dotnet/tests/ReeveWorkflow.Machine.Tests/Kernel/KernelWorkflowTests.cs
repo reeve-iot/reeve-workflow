@@ -18,7 +18,8 @@ public sealed class KernelWorkflowTests
 
     private static string Describe(MachineWorkflowAudit audit) => audit switch
     {
-        MachineWorkflowAudit.StoodAside stoodAside => $"stood-aside:{stoodAside.Row.ExecutionId}",
+        MachineWorkflowAudit.StoodAside stoodAside => $"stood-aside:{stoodAside.Row.ExecutionId}:{stoodAside.Reason}",
+        MachineWorkflowAudit.Granted granted => $"granted:{granted.Row.ExecutionId}:{granted.From}",
         MachineWorkflowAudit.Queued queued => $"queued:{queued.Row.ExecutionId}",
         MachineWorkflowAudit.RestartPending pending => $"restart-pending:{pending.Row.ExecutionId}:{string.Join(",", pending.Superseding)}",
         MachineWorkflowAudit.Refused refused => $"refused:{refused.Row.ExecutionId}:{refused.Refusal}:{refused.Reason}",
@@ -121,7 +122,8 @@ public sealed class KernelWorkflowTests
         rig.Store.Calls.Should().Equal([$"decide:{rig.ExecutionId}", $"decide:{second}", $"decide:{third}", "promote"]);
         actions.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId, second, third);
         actions.Cancel.Should().BeEmpty();
-        actions.Audit.Should().BeEmpty();
+        actions.Audit.Select(Describe).Should().Equal(
+            $"granted:{rig.ExecutionId}:Admitted", $"granted:{second}:Admitted", $"granted:{third}:Admitted");
         actions.Backstop.Should().BeTrue("the granted runs are running and nothing else brings them back if their activation is lost");
     }
 
@@ -136,6 +138,7 @@ public sealed class KernelWorkflowTests
 
         first.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId);
         again.Run.Select(row => row.ExecutionId).Should().Equal(second, rig.ExecutionId);
+        again.Audit.Select(Describe).Should().Equal($"granted:{second}:Admitted");
         again.Backstop.Should().BeTrue();
     }
 
@@ -179,10 +182,11 @@ public sealed class KernelWorkflowTests
         actions.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId);
         actions.Cancel.Should().Equal([superseded]);
         actions.Audit.Select(Describe).Should().Equal(
-            $"stood-aside:{aside.ExecutionId}",
+            $"stood-aside:{aside.ExecutionId}:restart_mode_superseded_by_a_newer_trigger",
+            $"granted:{rig.ExecutionId}:Admitted",
             $"queued:{queued}",
             $"restart-pending:{restart}:{superseded}",
-            $"stood-aside:{asideToo.ExecutionId}",
+            $"stood-aside:{asideToo.ExecutionId}:restart_mode_superseded_by_a_newer_trigger",
             $"refused:{refused}:Skipped:busy");
         actions.Backstop.Should().BeTrue("rows still wait for a place");
     }
@@ -192,14 +196,19 @@ public sealed class KernelWorkflowTests
     {
         using var rig = await KernelRig.GrantedAsync(Chain());
         var granted = rig.Store.Row(rig.ExecutionId) with { ExecutionId = Guid.NewGuid() };
+        var restarted = granted with { ExecutionId = Guid.NewGuid() };
         var aside = granted with { ExecutionId = Guid.NewGuid() };
-        rig.Store.PromoteScript = () => new MachineRunPromotion([granted], [aside]);
+        rig.Store.PromoteScript = () => new MachineRunPromotion(
+            [new MachineRunGranted(granted, MachineRunState.Queued), new MachineRunGranted(restarted, MachineRunState.RestartPending)], [aside]);
 
         var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
 
-        actions.Run.Should().Contain(granted).And.HaveElementAt(0, granted);
+        actions.Run.Take(2).Should().Equal(granted, restarted);
         actions.Cancel.Should().BeEmpty();
-        actions.Audit.Select(Describe).Should().Equal($"stood-aside:{aside.ExecutionId}");
+        actions.Audit.Select(Describe).Should().Equal(
+            $"stood-aside:{aside.ExecutionId}:restart_mode_superseded_by_a_newer_trigger",
+            $"granted:{granted.ExecutionId}:Queued",
+            $"granted:{restarted.ExecutionId}:RestartPending");
     }
 
     [Fact]

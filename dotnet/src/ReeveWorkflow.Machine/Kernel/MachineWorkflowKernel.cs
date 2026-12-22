@@ -21,9 +21,13 @@ public abstract record MachineWorkflowAudit
     [Experimental("RWMACHINE001")]
     public sealed record Refused(MachineRunRow Row, MachineRunRefusal Refusal, string Reason) : MachineWorkflowAudit;
 
-    /// <summary>A Restart start that waited was deleted because a newer one took its place. The row is audit only: it holds no place and nothing runs for it, so the host cancels nothing.</summary>
+    /// <summary>A Restart start that waited was deleted because a newer one took its place. The row is audit only: it holds no place and nothing runs for it, so the host cancels nothing. <paramref name="Reason"/> says why, with the words the 1.x engine answers for the same outcome.</summary>
     [Experimental("RWMACHINE001")]
-    public sealed record StoodAside(MachineRunRow Row) : MachineWorkflowAudit;
+    public sealed record StoodAside(MachineRunRow Row, string Reason) : MachineWorkflowAudit;
+
+    /// <summary>This reconcile gave the run a place. <paramref name="From"/> is the state it waited in: <see cref="MachineRunState.Admitted"/> for a new start, <see cref="MachineRunState.Queued"/> or <see cref="MachineRunState.RestartPending"/> for a promoted one. A run that was running already is not named.</summary>
+    [Experimental("RWMACHINE001")]
+    public sealed record Granted(MachineRunRow Row, MachineRunState From) : MachineWorkflowAudit;
 
     /// <summary>The run waits for a place (Queue mode).</summary>
     [Experimental("RWMACHINE001")]
@@ -37,7 +41,7 @@ public abstract record MachineWorkflowAudit
 /// <summary>What one <see cref="MachineWorkflowKernel.ReconcileAsync"/> decided, and what the host does about it.</summary>
 /// <param name="Run">Every row of the workflow that is running now: those granted a place by this call first, then the others in admission order. The host activates each; sending Run to a run that is active already must be a no-op, which is what makes a granted run whose activation was lost come back at the next reconcile.</param>
 /// <param name="Cancel">Runs that hold a place (running, or parked on a sleep) and were admitted before the newest restart that waits. Every reconcile lists them again while that restart waits, so a cancel that was lost is sent at the next tick. The host forwards each to the run's kernel, activating the run first when it has no kernel, because <see cref="MachineRunKernel.Cancel"/> before an activation answers <see cref="MachineRunSignal.Dropped"/>; the kernels apply the cancel, finish the runs and give the places back. Deleted rows are never here; they are <see cref="MachineWorkflowAudit.StoodAside"/>.</param>
-/// <param name="Audit">The refusals, waits and deleted starts to record.</param>
+/// <param name="Audit">The grants, refusals, waits and deleted starts to record.</param>
 /// <param name="Backstop">Some row of the workflow is admitted, queued, restart-pending or running, so the host keeps a periodic reconcile armed; false lets it disarm. It covers a granted run whose activation was lost.</param>
 [Experimental("RWMACHINE001")]
 public sealed record MachineWorkflowActions(
@@ -86,9 +90,12 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
         }
 
         var promotion = await services.Store.PromoteAsync(workflowId, services.Clock.GetUtcNow(), Opening, cancellationToken).ConfigureAwait(false);
-        run.AddRange(promotion.Granted);
-        foreach (var aside in promotion.StoodAside)
-            audit.Add(new MachineWorkflowAudit.StoodAside(aside));
+        audit.AddRange(promotion.StoodAside.Select(StoodAside));
+        foreach (var promoted in promotion.Granted)
+        {
+            run.Add(promoted.Row);
+            audit.Add(new MachineWorkflowAudit.Granted(promoted.Row, promoted.From));
+        }
 
         var remaining = await services.Store.ListUnfinishedAsync(workflowId, cancellationToken).ConfigureAwait(false);
         var granted = run.Select(row => row.ExecutionId).ToHashSet();
@@ -115,6 +122,9 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
     private MachineRunHistory Opening(MachineRunSnapshot snapshot) =>
         MachineRunOpenings.Open(snapshot);
 
+    private static MachineWorkflowAudit.StoodAside StoodAside(MachineRunRow row) =>
+        new(row, WorkflowSupersessionReasons.NewerTrigger);
+
     private static bool HoldsPlace(MachineRunRow row) =>
         row.State == MachineRunState.Running || row is { State: MachineRunState.Parked, ParkedKind: MachineRunParkedKind.Sleep };
 
@@ -124,7 +134,8 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
         {
             case MachineRunDecision.Granted granted:
                 run.Add(granted.Row);
-                audit.AddRange(granted.StoodAside.Select(aside => new MachineWorkflowAudit.StoodAside(aside)));
+                audit.AddRange(granted.StoodAside.Select(StoodAside));
+                audit.Add(new MachineWorkflowAudit.Granted(granted.Row, MachineRunState.Admitted));
                 break;
             case MachineRunDecision.Queued queued:
                 audit.Add(new MachineWorkflowAudit.Queued(queued.Row));
@@ -132,7 +143,7 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
             case MachineRunDecision.RestartPending pending:
                 audit.Add(new MachineWorkflowAudit.RestartPending(pending.Row, pending.Superseding));
                 cancel.AddRange(pending.Superseding);
-                audit.AddRange(pending.StoodAside.Select(aside => new MachineWorkflowAudit.StoodAside(aside)));
+                audit.AddRange(pending.StoodAside.Select(StoodAside));
                 break;
             case MachineRunDecision.Refused refused:
                 audit.Add(new MachineWorkflowAudit.Refused(refused.Row, refused.Refusal, refused.Reason));
