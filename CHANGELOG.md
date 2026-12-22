@@ -9,8 +9,9 @@ version number. Removing or renaming a public member is a major change.
 
 ### Added
 
-- `IMachineLeafHost.BeforeSleepEndsAsync`: `MachineRunKernel` calls it when a durable sleep is due, before it commits the
-  end, so a host can refuse the run there; the default does nothing (experimental).
+- `IMachineLeafHost.BeforeSleepEndsAsync`: `MachineRunKernel` calls it when a durable sleep ends, because its time came or
+  because the deadline of a region around it did, before it commits the end, so a host can refuse the run there. The
+  run's own deadline and a cancel do not call it. The default does nothing (experimental).
 
 ### Upgrading
 

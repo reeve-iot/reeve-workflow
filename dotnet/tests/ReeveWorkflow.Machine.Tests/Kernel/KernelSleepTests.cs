@@ -251,21 +251,21 @@ public sealed class KernelSleepTests
     private static MachineWorld SleepInARegion(int sleepMilliseconds, int timeoutSeconds)
     {
         var body = ContainerPrograms.Canvas([ContainerPrograms.Lib("s", "WaitForDuration", ("DurationMs", sleepMilliseconds))], Edge("e0", "bin", "s"));
-        var loop = ContainerPrograms.Box("f", "ForLoop", ContainerPrograms.Config(("To", 1), ("timeoutSeconds", timeoutSeconds)), ContainerPrograms.Body(body));
+        var loop = ContainerPrograms.Box(
+            "f", "ForLoop", ContainerPrograms.Config(("To", 1), ("timeoutSeconds", timeoutSeconds)), ContainerPrograms.Body(body),
+            ContainerPrograms.Policy(NodeErrorPolicy.EmitError));
+        var ledger = new RecordingLedger();
         return Of(CoreWorld.Custom(
-            Graph([StartNode(), loop, ContainerPrograms.Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
-            ContainerPrograms.Out(("Count", PortValueType.Int)), new RecordingLedger(), [], durableSleeps: ["WaitForDuration"]));
+            Graph([StartNode(), loop, ContainerPrograms.Lib("g", CountBlock.Id), ContainerPrograms.Output()],
+                [Edge("e0", "start", "f"), Edge("e1", "f", "g"), Edge("o1", "g", "out")]),
+            ContainerPrograms.Out(), ledger, [new CountBlock(ledger, true)], durableSleeps: ["WaitForDuration"]));
     }
 
-    private static void ShouldHaveTimedOutTheRegion(KernelRig rig, MachineRunStep last)
-    {
-        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
-        rig.Observer.Events.OfType<NodeFinished>().Should().Contain(finished => finished.Node.NodeId == "f" && finished.Status == WorkflowExecutionStepStatus.Failed);
-        rig.Observer.Events.OfType<NodeWoke>().Should().BeEmpty();
-    }
+    private static bool TimedOutTheRegion(KernelRig rig) =>
+        rig.Observer.Events.OfType<NodeFinished>().Any(finished => finished.Node.NodeId == "f" && finished.Error is not null);
 
     [Fact]
-    public async Task An_advance_that_does_not_end_a_sleep_does_not_ask_the_host()
+    public async Task A_region_deadline_during_a_sleep_asks_the_host_once_and_the_run_walks_on_when_it_returns()
     {
         using var rig = await KernelRig.GrantedAsync(SleepInARegion(SleepMilliseconds, timeoutSeconds: 5));
         var (kernel, _) = await rig.ActiveAsync();
@@ -273,14 +273,124 @@ public sealed class KernelSleepTests
 
         var (last, _) = await kernel.SettleAsync();
 
-        ShouldHaveTimedOutTheRegion(rig, last);
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+        TimedOutTheRegion(rig).Should().BeTrue();
+        rig.Journal.Should().Contain("leaf:g");
+        Asked(rig).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_refusal_at_a_region_deadline_during_a_sleep_ends_the_run_failed_and_the_block_after_the_region_never_runs()
+    {
+        using var rig = await KernelRig.GrantedAsync(SleepInARegion(SleepMilliseconds, timeoutSeconds: 5));
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.Leaves!.BeforeSleepEnds = (_, _) => throw new MachineStepException(WorkflowAbandonmentReasons.ScriptingDenied, "refused");
+        WakeAt(rig, kernel, T.AddSeconds(5));
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(WorkflowAbandonmentReasons.ScriptingDenied);
+        rig.Journal.Should().NotContain("leaf:g");
+    }
+
+    [Fact]
+    public async Task A_region_deadline_that_passes_while_the_end_of_a_sleep_waits_for_its_retry_is_asked_about_and_applied_at_the_retry()
+    {
+        using var rig = await KernelRig.GrantedAsync(SleepInARegion(10_000, timeoutSeconds: 30));
+        var (kernel, _) = await rig.ActiveAsync();
+        var failures = 1;
+        rig.Leaves!.BeforeSleepEnds = (_, _) => failures-- > 0 ? throw LookupFailed() : Task.CompletedTask;
+        WakeAt(rig, kernel, T.AddSeconds(10));
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
+        var retry = rig.Scheduler.Wake!.At;
+        var commits = rig.Store.Commits.Count;
+
+        WakeAt(rig, kernel, T.AddSeconds(40));
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
+        Asked(rig).Should().Be(1);
+        rig.Store.Commits.Count.Should().Be(commits);
+
+        WakeAt(rig, kernel, retry);
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+        TimedOutTheRegion(rig).Should().BeTrue();
+        Asked(rig).Should().Be(2);
+    }
+
+    private static MachineWorld SleepInNestedRegions(int sleepMilliseconds, int innerTimeoutSeconds, int outerTimeoutSeconds)
+    {
+        var sleep = ContainerPrograms.Canvas([ContainerPrograms.Lib("s", "WaitForDuration", ("DurationMs", sleepMilliseconds))], Edge("e0", "bin", "s"));
+        var inner = ContainerPrograms.Box(
+            "f", "ForLoop", ContainerPrograms.Config(("To", 1), ("timeoutSeconds", innerTimeoutSeconds)), ContainerPrograms.Body(sleep));
+        var outer = ContainerPrograms.Box(
+            "o", "ForLoop", ContainerPrograms.Config(("To", 1), ("timeoutSeconds", outerTimeoutSeconds)),
+            ContainerPrograms.Body(ContainerPrograms.Canvas([inner], Edge("e0", "bin", "f"))), ContainerPrograms.Policy(NodeErrorPolicy.EmitError));
+        var ledger = new RecordingLedger();
+        return Of(CoreWorld.Custom(
+            Graph([StartNode(), outer, ContainerPrograms.Lib("g", CountBlock.Id), ContainerPrograms.Output()],
+                [Edge("e0", "start", "o"), Edge("e1", "o", "g"), Edge("o1", "g", "out")]),
+            ContainerPrograms.Out(), ledger, [new CountBlock(ledger, true)], durableSleeps: ["WaitForDuration"]));
+    }
+
+    [Fact]
+    public async Task An_outer_region_deadline_that_comes_due_while_the_host_is_asked_about_an_inner_one_is_applied_by_the_next_firing()
+    {
+        using var rig = await KernelRig.GrantedAsync(SleepInNestedRegions(SleepMilliseconds, innerTimeoutSeconds: 5, outerTimeoutSeconds: 30));
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.Leaves!.BeforeSleepEnds = (_, _) =>
+        {
+            if (rig.World.Clock.GetUtcNow() < T.AddSeconds(30))
+                rig.World.Clock.SetUtcNow(T.AddSeconds(30));
+            return Task.CompletedTask;
+        };
+        var commits = rig.Store.Commits.Count;
+        WakeAt(rig, kernel, T.AddSeconds(5));
+
+        var step = () => kernel.StepAsync(CancellationToken.None);
+
+        (await step.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.RegionDeadlineNotDue);
+        rig.Store.Commits.Count.Should().Be(commits);
+        rig.Scheduler.Backstop.Should().BeTrue();
+        WakeAt(rig, kernel, T.AddSeconds(31));
+        var (last, _) = await kernel.SettleAsync();
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+        rig.Observer.Events.OfType<NodeFinished>().Should().Contain(finished => finished.Node.NodeId == "o" && finished.Error != null);
+        Asked(rig).Should().Be(2);
+    }
+
+    private static MachineWorld SleepWithARunTimeout(int sleepMilliseconds, int timeoutSeconds)
+    {
+        var world = WaitPrograms.Sleep(sleepMilliseconds).World;
+        return world.World.WithStart(world.Begin(timeoutSeconds: timeoutSeconds) with { UserId = world.Root.OwnerId });
+    }
+
+    private static void ShouldHaveTimedOutTheRun(KernelRig rig, MachineRunStep last)
+    {
+        last.Should().BeOfType<MachineRunStep.Ended>();
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Kind.Should().Be(RunImageEndingKind.TimedOut);
+        rig.Journal.Should().NotContain("leaf:b");
+    }
+
+    [Fact]
+    public async Task The_runs_own_deadline_during_a_sleep_times_the_run_out_without_asking_a_host_that_would_refuse()
+    {
+        using var rig = await KernelRig.GrantedAsync(SleepWithARunTimeout(SleepMilliseconds, timeoutSeconds: 5));
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.Leaves!.BeforeSleepEnds = (_, _) => throw new MachineStepException(WorkflowAbandonmentReasons.ScriptingDenied, "refused");
+        WakeAt(rig, kernel, T.AddSeconds(5));
+
+        var (last, _) = await kernel.SettleAsync();
+
+        ShouldHaveTimedOutTheRun(rig, last);
         Asked(rig).Should().Be(0);
     }
 
     [Fact]
-    public async Task A_deadline_that_passes_while_the_end_of_a_sleep_waits_for_its_retry_is_applied_without_asking_the_host_again()
+    public async Task The_runs_own_deadline_is_not_held_back_by_a_retry_of_the_end_of_a_sleep()
     {
-        using var rig = await KernelRig.GrantedAsync(SleepInARegion(10_000, timeoutSeconds: 30));
+        using var rig = await KernelRig.GrantedAsync(SleepWithARunTimeout(10_000, timeoutSeconds: 30));
         var (kernel, _) = await rig.ActiveAsync();
         rig.Leaves!.BeforeSleepEnds = (_, _) => throw LookupFailed();
         WakeAt(rig, kernel, T.AddSeconds(10));
@@ -290,8 +400,56 @@ public sealed class KernelSleepTests
 
         var (last, _) = await kernel.SettleAsync();
 
-        ShouldHaveTimedOutTheRegion(rig, last);
+        ShouldHaveTimedOutTheRun(rig, last);
         Asked(rig).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_region_deadline_while_a_leaf_in_it_is_refused_does_not_ask_the_host()
+    {
+        var loop = ContainerPrograms.Box("f", "ForLoop", ContainerPrograms.Config(("To", 3), ("timeoutSeconds", 5)), ContainerPrograms.Body(ContainerPrograms.CountingBody()), ContainerPrograms.Policy(NodeErrorPolicy.EmitError), "Squares", PortValueType.Int);
+        var world = ContainerPrograms.Of(
+            [loop, ContainerPrograms.Lib("g", CountBlock.Id), ContainerPrograms.Output()],
+            [Edge("e0", "start", "f"), Edge("e1", "f", "g"), Edge("o1", "g", "out")],
+            ContainerPrograms.Out());
+        using var rig = await KernelRig.GrantedAsync(Of(world));
+        rig.Eligibility.Answer = id => id == CountBlock.Id ? new MachineEligibility.BlockUnavailable() : new MachineEligibility.Eligible();
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
+        WakeWhenDue(rig, kernel);
+        rig.Eligibility.Answer = _ => new MachineEligibility.Eligible();
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>();
+        TimedOutTheRegion(rig).Should().BeTrue();
+        Asked(rig).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_region_restart_after_its_backoff_does_not_ask_the_host()
+    {
+        var loop = ContainerPrograms.Box(
+            "f", "ForLoop", ContainerPrograms.Config(("To", 3), ("timeoutSeconds", 5), ("retryEnabled", true), ("retryCount", 1), ("retryBackoffSeconds", 2)),
+            ContainerPrograms.Body(ContainerPrograms.CountingBody()), declared: "Squares", declaredType: PortValueType.Int);
+        var world = ContainerPrograms.Of([loop, ContainerPrograms.Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out")], ContainerPrograms.Out());
+        using var rig = await KernelRig.GrantedAsync(Of(world));
+        rig.Eligibility.Answer = id => id == CountBlock.Id ? new MachineEligibility.BlockUnavailable() : new MachineEligibility.Eligible();
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
+        WakeWhenDue(rig, kernel);
+        rig.Eligibility.Answer = _ => new MachineEligibility.Eligible();
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>("the region waits out its backoff");
+        rig.Journal.Should().NotContain(entry => entry.StartsWith("leaf:f/c", StringComparison.Ordinal));
+        WakeWhenDue(rig, kernel);
+
+        var (last, _) = await kernel.SettleAsync();
+
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+        rig.Journal.Count(entry => entry.StartsWith("leaf:f/c", StringComparison.Ordinal)).Should().Be(3, "the region began again and ran its iterations");
+        Asked(rig).Should().Be(0);
     }
 
     [Fact]

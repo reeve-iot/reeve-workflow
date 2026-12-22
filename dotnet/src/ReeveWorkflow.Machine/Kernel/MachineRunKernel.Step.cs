@@ -170,7 +170,7 @@ public sealed partial class MachineRunKernel
         {
             case Finished:
                 return Concluded(await CommitEndedAsync(now, stop).ConfigureAwait(false));
-            case Advance { Input: Woken } sleepEnd:
+            case Advance sleepEnd when WalksOnFromASleep(sleepEnd):
                 return await EndSleepAsync(sleepEnd, now, stop).ConfigureAwait(false);
             case Advance advance:
                 return Concluded(await CommitInputAsync(advance.Input, stop).ConfigureAwait(false));
@@ -185,7 +185,9 @@ public sealed partial class MachineRunKernel
         }
     }
 
-    private static bool AsksTheLeafHost(MachineAction action) => action is InvokeLeaf or ResumeLeaf or Advance { Input: Woken };
+    private bool AsksTheLeafHost(MachineAction action) => action is InvokeLeaf or ResumeLeaf || action is Advance advance && WalksOnFromASleep(advance);
+
+    private bool WalksOnFromASleep(Advance advance) => image!.Pending is RunImageWaiting && advance.Input is not RunDeadlineReached;
 
     private MachineDebugGate? GateOf(MachineAction action, DateTimeOffset now)
     {

@@ -19,7 +19,7 @@ public interface IMachineLeafHost
     /// <summary>Answers the input for a delivery to the waiting leaf, or null when the wait stays as it is; see <see cref="MachineLeafRunner.DeliverAsync"/>.</summary>
     Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken);
 
-    /// <summary>Called when a durable sleep is due, before the kernel commits its end, with <paramref name="image"/> still parked on the sleep. It answers nothing: returning lets the run go on, which is what the default does. It may be called more than once for one sleep, after a retry, a stop, an exception or a commit that failed.
+    /// <summary>Called when a durable sleep ends, because its time came or because the deadline of a region around it did, before the kernel commits it, with <paramref name="image"/> still parked on the sleep. It is not called when the run's own deadline or a cancel ends the run, because nothing runs after it. It answers nothing: returning lets the run go on, which is what the default does. It may be called more than once for one sleep, after a retry, a stop, an exception or a commit that failed.
     /// Eligibility is not asked for it. A host that wraps another host forwards it.</summary>
     Task BeforeSleepEndsAsync(MachineProgram program, RunImage image, CancellationToken cancellationToken) => Task.CompletedTask;
 
