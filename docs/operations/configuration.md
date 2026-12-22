@@ -44,6 +44,7 @@ message naming the setting.
 | `AddWorkflowEngine` | `DurableSleep.ParkWhenAtLeast` is zero or negative, or is set while `Waker.Enabled` is false or `Waker.Kinds` leaves out `Sleep`. |
 | `AddWorkflowEngine` | `Waker.Kinds` is an empty list (null means every kind). |
 | `AddWorkflowEngine` | `DefaultContainerTimeoutSeconds` is not between 1 and 86 400. |
+| `AddWorkflowEngine` | The container already registers `WorkflowGraphExecutorOptions`. One registered after the call is refused when the engine is built. |
 | Engine resolution | `Recovery.Enabled` and `Defaults.ReplicaId` is not set: every claim would write no owner, and the renewal that fences on the owner would match every peer's rows. |
 | Engine resolution | `Recovery.Enabled`, `Seams.RunStateStore` is a host store, and `Seams.RunRecoveryStore` is the library's default, which reads a table that store does not write. |
 | Engine resolution | `DurableSleep.ParkWhenAtLeast` is set and the registered `IWorkflowEngine` is not the library's `WorkflowEngine` and no `IWorkflowRunCoordinatorPool` is registered. A host that wraps the engine registers the inner engine's `Coordinators` as `IWorkflowRunCoordinatorPool`. |
@@ -362,7 +363,9 @@ host that registers its own service passes its clock to the constructor that tak
 
 ## Options of a hand-composed engine
 
-`AddWorkflowEngine` builds these from the options above. A host that constructs the engine, runner, resumer,
+`AddWorkflowEngine` builds these from the options above and registers the `WorkflowGraphExecutorOptions` its engine
+walks with as a singleton, for a host that builds a [machine leaf runner](../architecture/machine-drivers.md#building-a-program-and-starting-a-run)
+from the same settings. A host keeps options of its own under a key or a type of its own. A host that constructs the engine, runner, resumer,
 sleeper or recorder itself passes them directly.
 
 | Class | Holds |

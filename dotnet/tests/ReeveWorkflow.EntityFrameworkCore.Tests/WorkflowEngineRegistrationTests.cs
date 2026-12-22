@@ -272,12 +272,81 @@ public sealed class WorkflowEngineRegistrationTests
     }
 
     [Fact]
-    public void The_walk_is_not_a_container_contract_so_nothing_can_be_put_in_its_place()
+    public void The_walk_options_a_host_resolves_carry_what_the_registration_and_the_host_defaults_said()
+    {
+        var clock = new RecordingClock();
+        using var provider = Build(
+            configure: options =>
+            {
+                options.Defaults.TimeZone = TimeZoneInfo.CreateCustomTimeZone("depot", TimeSpan.FromHours(2), "depot", "depot");
+                options.Defaults.DurableSleepBlockTypeIds.Add("depot.nap");
+            },
+            engine: options =>
+            {
+                options.MaxPayloadValueBytes = 1234;
+                options.MaxRecordedSteps = 77;
+                options.MaxNodeOutputBytes = 4321;
+                options.RetryOnlyIdempotentBlocks = false;
+                options.DefaultContainerTimeoutSeconds = 90;
+            },
+            after: services => services.AddSingleton<TimeProvider>(clock));
+
+        var walk = provider.GetRequiredService<WorkflowGraphExecutorOptions>();
+
+        walk.Should().BeSameAs(provider.GetRequiredService<WorkflowGraphExecutorOptions>());
+        walk.MaxPayloadValueBytes.Should().Be(1234);
+        walk.MaxRecordedSteps.Should().Be(77);
+        walk.MaxNodeOutputBytes.Should().Be(4321);
+        walk.RetryOnlyIdempotentBlocks.Should().BeFalse();
+        walk.DefaultContainerTimeoutSeconds.Should().Be(90);
+        walk.TimeZone!.Id.Should().Be("depot");
+        walk.DurableSleepBlockTypeIds.Should().Contain("depot.nap");
+        walk.TimeProvider.Should().BeSameAs(clock);
+    }
+
+    [Fact]
+    public void The_walk_options_of_a_host_with_no_clock_carry_the_system_clock()
     {
         using var provider = Build();
 
-        provider.GetService<WorkflowGraphExecutorOptions>().Should().BeNull(
-            "a host that has one for its own executor must not be answering for the engine's walk");
+        provider.GetRequiredService<WorkflowGraphExecutorOptions>().TimeProvider.Should().BeSameAs(TimeProvider.System);
+    }
+
+    [Fact]
+    public void Composing_the_engine_twice_keeps_one_set_of_walk_options_and_the_engine_resolves()
+    {
+        using var provider = Build(twice: true);
+
+        provider.GetServices<WorkflowGraphExecutorOptions>().Should().ContainSingle();
+        provider.GetRequiredService<IWorkflowEngine>().Should().BeOfType<WorkflowEngine>();
+    }
+
+    [Fact]
+    public void A_host_that_registered_its_own_walk_options_before_composing_is_refused()
+    {
+        var compose = () => Build(before: services => services.AddSingleton(new WorkflowGraphExecutorOptions()));
+
+        compose.Should().Throw<InvalidOperationException>().WithMessage("*WorkflowGraphExecutorOptions*keyed*");
+    }
+
+    [Fact]
+    public void Walk_options_a_host_keeps_under_a_key_of_its_own_are_not_the_engines()
+    {
+        using var provider = Build(before: services => services.AddKeyedSingleton("mine", new WorkflowGraphExecutorOptions()));
+
+        provider.GetRequiredService<IWorkflowEngine>().Should().BeOfType<WorkflowEngine>();
+    }
+
+    [Theory]
+    [InlineData(typeof(IWorkflowEngine))]
+    [InlineData(typeof(WorkflowRunResumer))]
+    public void A_host_that_replaces_the_walk_options_after_composing_is_refused_when_a_walk_is_built(Type walker)
+    {
+        using var provider = Build(after: services => services.AddSingleton(new WorkflowGraphExecutorOptions()));
+
+        var build = () => provider.GetRequiredService(walker);
+
+        build.Should().Throw<InvalidOperationException>().WithMessage("*WorkflowGraphExecutorOptions*");
     }
 
     [Fact]
@@ -710,10 +779,12 @@ public sealed class WorkflowEngineRegistrationTests
         Action<WorkflowPersistenceOptions>? configure = null,
         Action<WorkflowEngineOptions>? engine = null,
         Action<IServiceCollection>? after = null,
-        bool twice = false)
+        bool twice = false,
+        Action<IServiceCollection>? before = null)
     {
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Warning));
+        before?.Invoke(services);
 
         var builder = services.AddWorkflows(options =>
         {
