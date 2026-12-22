@@ -120,6 +120,8 @@ internal sealed class WorldLeaves(MachineWorld world, MachineProcess process, Li
 
     public Func<MachineDue, CancellationToken, Task>? BeforeResume { get; set; }
 
+    public Func<RunImage, CancellationToken, Task>? BeforeSleepEnds { get; set; }
+
     public int Runs { get; private set; }
 
     public async Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken)
@@ -154,6 +156,14 @@ internal sealed class WorldLeaves(MachineWorld world, MachineProcess process, Li
             await before(delivery, cancellationToken).ConfigureAwait(false);
         return await MachineReferenceDriver.RunRunnerAsync(
             world, $"The delivery of '{delivery.Key}'", () => process.Runner.DeliverAsync(program, image, delivery, process.Services, cancellationToken)).ConfigureAwait(false);
+    }
+
+    public async Task BeforeSleepEndsAsync(MachineProgram program, RunImage image, CancellationToken cancellationToken)
+    {
+        crash.Check();
+        journal.Add("sleep-ends");
+        if (BeforeSleepEnds is { } before)
+            await before(image, cancellationToken).ConfigureAwait(false);
     }
 
     public ValueTask ReleaseAsync(CancellationToken cancellationToken)

@@ -143,10 +143,10 @@ public sealed partial class MachineRunKernel
 
         if (action is not (InvokeLeaf or ResumeLeaf) && HeadDelivery() is null)
             unavailableSince = null;
+        if (retryNotBefore is not null && AsksTheLeafHost(action))
+            return await IdleAsync(null, stop).ConfigureAwait(false);
         if (action is InvokeLeaf or ResumeLeaf)
         {
-            if (retryNotBefore is not null)
-                return await IdleAsync(null, stop).ConfigureAwait(false);
             var (node, blockTypeId) = action is InvokeLeaf toInvoke ? (toInvoke.Node, toInvoke.BlockTypeId) : (((ResumeLeaf)action).Node, ((ResumeLeaf)action).BlockTypeId);
             if (await EligibleAsync(node, blockTypeId, now, stop).ConfigureAwait(false) is { } refused)
                 return refused;
@@ -170,6 +170,8 @@ public sealed partial class MachineRunKernel
         {
             case Finished:
                 return Concluded(await CommitEndedAsync(now, stop).ConfigureAwait(false));
+            case Advance { Input: Woken } sleepEnd:
+                return await EndSleepAsync(sleepEnd, now, stop).ConfigureAwait(false);
             case Advance advance:
                 return Concluded(await CommitInputAsync(advance.Input, stop).ConfigureAwait(false));
             case InvokeLeaf invoke:
@@ -182,6 +184,8 @@ public sealed partial class MachineRunKernel
                 throw new InvalidOperationException($"The core answered a {action.GetType().Name}, which the kernel does not know how to carry out.");
         }
     }
+
+    private static bool AsksTheLeafHost(MachineAction action) => action is InvokeLeaf or ResumeLeaf or Advance { Input: Woken };
 
     private MachineDebugGate? GateOf(MachineAction action, DateTimeOffset now)
     {
