@@ -349,7 +349,7 @@ public sealed class WorkflowEditor(
         Guid userId, Guid workflowId, CancellationToken cancellationToken = default)
     {
         await using var scope = await transaction.BeginAsync(cancellationToken).ConfigureAwait(false);
-        await PostgresStatements.LockWorkflowRowAsync(context, workflowId, "FOR UPDATE", cancellationToken).ConfigureAwait(false);
+        await PostgresStatements.LockWorkflowRowAsync(context, workflowId, WorkflowRowLock.Update, cancellationToken).ConfigureAwait(false);
         var workflow = await LoadOwnedAsync(userId, workflowId, cancellationToken).ConfigureAwait(false);
 
         var response = WorkflowCatalog.MapToResponse(workflow, secrets);

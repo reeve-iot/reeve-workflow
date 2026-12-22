@@ -8,6 +8,12 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.EntityFrameworkCore;
 
+internal enum WorkflowRowLock
+{
+    Update,
+    NoKeyUpdate,
+}
+
 internal static class PostgresStatements
 {
     private const string NpgsqlProviderName = "Npgsql.EntityFrameworkCore.PostgreSQL";
@@ -28,15 +34,21 @@ internal static class PostgresStatements
     }
 
     public static async Task LockWorkflowRowAsync(
-        DbContext db, Guid workflowId, string strength, CancellationToken cancellationToken)
+        DbContext db, Guid workflowId, WorkflowRowLock strength, CancellationToken cancellationToken)
     {
         if (!Applies(db.Database))
             return;
 
-        var workflows = Table<Workflow>(db.Model);
-        var row = "SELECT 1 FROM " + workflows.Name + " WHERE " + workflows.Column(nameof(Workflow.Id)) + " = {0} " + strength;
-        await db.Database.ExecuteSqlRawAsync(row, [workflowId], cancellationToken).ConfigureAwait(false);
+        var statement = LockWorkflowStatement(Table<Workflow>(db.Model), strength);
+        await db.Database.ExecuteSqlRawAsync(statement, [workflowId], cancellationToken).ConfigureAwait(false);
     }
+
+    private static string LockWorkflowStatement(MappedTable workflows, WorkflowRowLock strength) => strength switch
+    {
+        WorkflowRowLock.Update => $"SELECT 1 FROM {workflows.Name} WHERE {workflows.Column(nameof(Workflow.Id))} = {{0}} FOR UPDATE",
+        WorkflowRowLock.NoKeyUpdate => $"SELECT 1 FROM {workflows.Name} WHERE {workflows.Column(nameof(Workflow.Id))} = {{0}} FOR NO KEY UPDATE",
+        _ => throw new ArgumentOutOfRangeException(nameof(strength), strength, null),
+    };
 
     public static async Task<T> RunAsync<T>(
         DatabaseFacade database, string sql, object?[] parameters, Func<DbCommand, CancellationToken, Task<T>> execute,
