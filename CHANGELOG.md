@@ -7,6 +7,36 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-22
+
+The 1.x executor's behaviour is unchanged. The additions let a host outside the library drive machine runs itself.
+
+### Added
+
+- `WorkflowCompilationService.EnsureProgramAsync` answers a `CompiledWorkflowVersion`: the verdict and, exactly when it
+  is valid, the compiled `WorkflowProgram` (experimental, `RWMACHINE001`).
+- `WorkflowNodeValidationRequest.For` builds the request a host's node validator is asked with from a compiled version
+  (experimental).
+- `WorkflowStartRefusalEntries.For` builds the log entry of a validator finding or a compilation diagnostic of a refused
+  start (experimental).
+- `AddWorkflowEngine` registers the `WorkflowGraphExecutorOptions` its engine walks with as a singleton. Their
+  `TimeProvider` is the registered one, or the system clock.
+- `MachineWorkflowAudit.Granted` names each run a reconcile gave a place and the state it waited in (experimental).
+
+### Changed
+
+- `MachineWorkflowAudit.StoodAside` carries a `Reason` (experimental).
+- `MachineRunPromotion.Granted` is a list of `MachineRunGranted`, the row and the state it was granted from
+  (experimental). An `IMachineRunStore` of a host's own reads that state under the lock it grants under.
+- `AddWorkflowEngine` refuses a container that registers its own `WorkflowGraphExecutorOptions`.
+
+### Upgrading
+
+- A host that calls `AddWorkflowEngine` and registers a `WorkflowGraphExecutorOptions` of its own, for an executor it
+  builds itself, registers it as a keyed service or under a type of its own.
+- Code that constructs `MachineWorkflowAudit.StoodAside`, reads `MachineRunPromotion.Granted` or switches over every
+  `MachineWorkflowAudit` case is changed for the new shapes.
+
 ## [1.8.0] - 2026-12-21
 
 The 1.x executor's behaviour is unchanged. A host that declares no `WaitBoundFrom`, and does not reference the machine
@@ -812,7 +842,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.9.0
 [1.8.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.8.0
 [1.7.2]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.2
 [1.7.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.1
