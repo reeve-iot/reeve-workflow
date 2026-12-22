@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -34,11 +35,12 @@ public static class WorkflowEngineServiceCollectionExtensions
         var services = builder.Services;
         services.TryAddSingleton<WorkflowSuspensionParkSignal>();
         services.TryAddSingleton(options);
+        services.TryAddSingleton(sp => ComposedWalkFrom(sp, options));
 
         services.TryAddSingleton<IWorkflowEngine>(sp => new WorkflowEngine(
             SeamsFrom(sp), SettingsFrom(sp, options), sp.GetRequiredService<ILoggerFactory>(),
             sp.GetRequiredService<WorkflowActivitySource>(),
-            WalkOptionsFrom(sp, options)));
+            sp.GetRequiredService<ComposedWalk>().Engine));
 
         services.TryAddSingleton(sp => new WorkflowRunResumer(
             sp.GetRequiredService<IWorkflowRunScopeFactory>(),
@@ -82,6 +84,22 @@ public static class WorkflowEngineServiceCollectionExtensions
         AddWaker(services, options);
 
         return builder;
+    }
+
+    /// <summary>The settings the engine <see cref="AddWorkflowEngine"/> composed walks with, for a host that builds a
+    /// leaf runner of its own from them. Their <see cref="WorkflowGraphExecutorOptions.TimeProvider"/> is the registered
+    /// <see cref="TimeProvider"/>, or the system clock. They are not a container registration: a
+    /// <see cref="WorkflowGraphExecutorOptions"/> a host registers is neither read by the engine nor answered here.</summary>
+    /// <param name="services">The container <see cref="AddWorkflowEngine"/> composed the engine into.</param>
+    /// <exception cref="InvalidOperationException">The container has no engine composed by
+    /// <see cref="AddWorkflowEngine"/>.</exception>
+    [Experimental("RWMACHINE001")]
+    public static WorkflowGraphExecutorOptions GetWorkflowExecutorOptions(this IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetService<ComposedWalk>()?.ForHosts
+            ?? throw new InvalidOperationException(
+                "There are no executor options to answer: this container's engine was not composed with AddWorkflowEngine.");
     }
 
     private static Func<WorkflowSuspensionCandidate, CancellationToken, Task<TimeZoneInfo?>>? ZoneLookup(
@@ -405,9 +423,16 @@ public static class WorkflowEngineServiceCollectionExtensions
         };
     }
 
-    private static WorkflowGraphExecutorOptions WalkOptionsFrom(
-        IServiceProvider sp, WorkflowEngineOptions options) =>
-        WorkflowGraphExecutorOptions.For(SettingsFrom(sp, options));
+    private sealed record ComposedWalk(WorkflowGraphExecutorOptions Engine, WorkflowGraphExecutorOptions ForHosts);
+
+    private static ComposedWalk ComposedWalkFrom(IServiceProvider sp, WorkflowEngineOptions options)
+    {
+        var settings = SettingsFrom(sp, options);
+        var engine = WorkflowGraphExecutorOptions.For(settings);
+        return new ComposedWalk(engine, engine.TimeProvider is null
+            ? WorkflowGraphExecutorOptions.For(settings with { TimeProvider = TimeProvider.System })
+            : engine);
+    }
 
     private static WorkflowGraphExecutor GraphExecutorFrom(IServiceProvider sp, WorkflowEngineOptions options)
     {
@@ -420,7 +445,7 @@ public static class WorkflowEngineServiceCollectionExtensions
             sp.GetRequiredService<IWorkflowMetrics>(),
             sp.GetRequiredService<IWorkflowNodeObserver>(),
             sp.GetService<IHelperResolver>() ?? NullHelperResolver.Instance,
-            WalkOptionsFrom(sp, options),
+            sp.GetRequiredService<ComposedWalk>().Engine,
             sp.GetRequiredService<WorkflowActivitySource>(),
             sp.GetService<IWorkflowBlockSandbox>(),
             new WorkflowTransitionRecorder(

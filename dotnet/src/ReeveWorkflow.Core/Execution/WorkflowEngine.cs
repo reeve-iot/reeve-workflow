@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -351,7 +353,7 @@ public sealed class WorkflowEngine : IWorkflowEngine, IWorkflowRunReentry, IDisp
             var manifest = WorkflowResumeDecisions.ResolveResumeManifest(
                 checkpoint.PinnedVersionsJson, workflowId, version.Id, WorkflowGraphHelpers.JsonOptions);
             using var pins = WorkflowVersionPinScope.Push(manifest);
-            program = (await seams.Compiler.EnsureWithProgramAsync(version, manifest, cancellationToken).ConfigureAwait(false)).Program;
+            program = (await seams.Compiler.EnsureProgramAsync(version, manifest, cancellationToken).ConfigureAwait(false)).Program;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

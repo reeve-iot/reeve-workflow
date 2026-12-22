@@ -735,7 +735,7 @@ public sealed class WorkflowRunCoordinator : IDisposable
             WorkflowMode.Restart,
             WorkflowAdmissionOutcomes.Skipped,
             Lease: null,
-            Reason: "restart_mode_superseded_by_a_newer_trigger");
+            Reason: WorkflowSupersessionReasons.NewerTrigger);
     }
 
     private Task<long> StartIssue()

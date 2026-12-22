@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BenchmarkDotNet.Attributes;
@@ -27,7 +29,7 @@ public partial class ExecutorBenchmarks
         var compiler = world!.Compiler();
         var workflowId = world.AddWorkflow(ParkedWorkflow(), inputParametersJson: ParkedParameters);
         var version = world.Store.Workflows[workflowId].CurrentVersion!;
-        var program = compiler.EnsureWithProgramAsync(version, null, default).GetAwaiter().GetResult().Program;
+        var program = compiler.EnsureProgramAsync(version, null, default).GetAwaiter().GetResult().Program;
         Require(program is not null, "the parked workflow must compile");
         var walk = CompiledWalk.Root(program!);
 

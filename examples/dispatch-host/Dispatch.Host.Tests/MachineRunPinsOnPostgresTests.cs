@@ -157,7 +157,7 @@ public sealed class MachineRunPinsOnPostgresTests(ClusterBackends backends)
         var promotion = await world.Store.PromoteAsync(world.WorkflowId, Now, world.Opening);
 
         promotion.StoodAside.Select(row => row.ExecutionId).Should().Equal(older);
-        promotion.Granted.Select(row => row.ExecutionId).Should().Equal(newer);
+        promotion.Granted.Select(grant => grant.Row.ExecutionId).Should().Equal(newer);
         (await world.PinCountAsync(older)).Should().Be(0);
         (await world.PinCountAsync(newer)).Should().Be(1);
     }

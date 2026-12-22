@@ -89,11 +89,12 @@ public sealed partial class EfMachineRunStore
         var standAside = candidates.Where(candidate => decision.StandAside.Contains(candidate.ExecutionId)).ToList();
         var standAsideRows = standAside.Select(candidate => candidate.ToRow()).ToList();
         db.RemoveRange(standAside);
-        var granted = new List<MachineRunRow>();
+        var granted = new List<MachineRunGranted>();
         foreach (var run in candidates.Where(candidate => decision.Grant.Contains(candidate.ExecutionId)))
         {
+            var from = run.State;
             await GrantAsync(db, run, now, opening, cancellationToken).ConfigureAwait(false);
-            granted.Add(run.ToRow());
+            granted.Add(new MachineRunGranted(run.ToRow(), from));
         }
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

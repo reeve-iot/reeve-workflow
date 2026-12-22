@@ -97,7 +97,7 @@ public static class MachineRules
     public const string WakeLookupFailed = "machine_wake_lookup_failed";
 }
 
-/// <summary>A transition the machine refuses. <see cref="Code"/> is one of <see cref="MachineRules"/>; the message says what the operator can do.</summary>
+/// <summary>A transition the machine refuses, or a leaf host refuses a wake with. <see cref="Code"/> is one of <see cref="MachineRules"/> or the host's own; the message says what the operator can do.</summary>
 [Experimental("RWMACHINE001")]
 public sealed class MachineStepException(string code, string message, Exception? inner = null) : Exception(message, inner)
 {

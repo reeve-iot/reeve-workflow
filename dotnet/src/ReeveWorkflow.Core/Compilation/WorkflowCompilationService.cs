@@ -1,4 +1,7 @@
+#pragma warning disable RWMACHINE001
+
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -9,6 +12,12 @@ using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Compilation;
+
+/// <summary>A version's verdict and the program it compiled to.</summary>
+/// <param name="Verdict">The verdict.</param>
+/// <param name="Program">The compiled program; null exactly when <paramref name="Verdict"/> is invalid.</param>
+[Experimental("RWMACHINE001")]
+public sealed record CompiledWorkflowVersion(CompilationVerdict Verdict, WorkflowProgram? Program);
 
 /// <summary>The store seam's caller: answers "does this version compile" from an in-process memo, then a
 /// store, and compiles only on a miss — resolving the port environment first, since that is the one I/O the
@@ -119,12 +128,22 @@ public sealed class WorkflowCompilationService
         return (verdict, program);
     }
 
-    internal async Task<(CompilationVerdict Verdict, WorkflowProgram? Program)> EnsureWithProgramAsync(
+    /// <summary>The verdict <see cref="EnsureAsync"/> answers, together with the compiled program when the version
+    /// compiles: what a host that drives runs itself lowers into a machine program. A verdict another process stored
+    /// is compiled again here, because a store keeps no program.</summary>
+    /// <param name="version">The version to compile.</param>
+    /// <param name="pinManifest">As for <see cref="EnsureAsync"/>.</param>
+    /// <param name="cancellationToken">As for <see cref="EnsureAsync"/>.</param>
+    /// <returns>The verdict, and the program exactly when the verdict is valid.</returns>
+    /// <exception cref="OperationCanceledException">Propagates uncaught.</exception>
+    /// <exception cref="CompilationFaultException">An exception escaped a compiler phase; no verdict was recorded.</exception>
+    [Experimental("RWMACHINE001")]
+    public async Task<CompiledWorkflowVersion> EnsureProgramAsync(
         WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, CancellationToken cancellationToken)
     {
         var (verdict, _, program) = await EnsureRecordedAsync(version, pinManifest, needsProgram: true, pinnedVersions: null, cancellationToken)
             .ConfigureAwait(false);
-        return (verdict, program);
+        return new CompiledWorkflowVersion(verdict, program);
     }
 
     internal async Task<(CompilationVerdict Verdict, bool Saved)> EnsureRecordedAsync(

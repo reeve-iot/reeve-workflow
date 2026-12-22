@@ -369,6 +369,39 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
+    public async Task A_source_that_reports_the_pinned_version_as_another_program_ends_the_run_by_that_code()
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        rig.Programs.Root = _ => throw new RunImageException(RunImageRules.ProgramMismatch, "The pinned version no longer compiles.");
+
+        var activation = await rig.NewKernel().ActivateAsync(CancellationToken.None);
+
+        activation.Should().BeOfType<MachineRunActivation.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(RunImageRules.ProgramMismatch);
+        rig.Store.Batches.Last().Ending!.ErrorMessage.Should().Contain("no longer compiles");
+    }
+
+    [Fact]
+    public async Task A_source_that_throws_anything_else_leaves_the_run_as_it_was_and_a_later_activation_runs_it()
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        var before = rig.Store.Row(rig.ExecutionId);
+        var image = rig.Store.BytesOf(rig.ExecutionId);
+        var (backstops, wakes) = (rig.Scheduler.BackstopCalls, rig.Scheduler.WakeCalls);
+        rig.Programs.Root = _ => throw new InvalidOperationException("The catalogue is still loading.");
+
+        var activate = () => rig.NewKernel().ActivateAsync(CancellationToken.None);
+
+        await activate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*still loading*");
+        rig.Store.Row(rig.ExecutionId).Should().Be(before);
+        rig.Store.BytesOf(rig.ExecutionId).Should().Equal(image);
+        (rig.Scheduler.BackstopCalls, rig.Scheduler.WakeCalls).Should().Be((backstops, wakes));
+        rig.Programs.Root = null;
+        var run = await rig.RunToEndAsync();
+        run.Row!.Outcome.Should().Be(MachineRunOutcome.Completed);
+    }
+
+    [Fact]
     public async Task A_callee_whose_owner_changed_is_another_program_and_ends_the_run_by_name()
     {
         var world = CallPrograms.Of("call: a callee of one leaf").Create();
@@ -664,33 +697,37 @@ public sealed class KernelFailureTests
         rig.Scheduler.Backstop.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task A_delivery_whose_wait_block_changed_ends_the_run_by_name_instead_of_repeating()
+    [Theory]
+    [InlineData(MachineRules.WaitBlockChanged)]
+    [InlineData(WorkflowAbandonmentReasons.ScriptingDenied)]
+    public async Task A_delivery_the_leaf_host_refuses_ends_the_run_by_name_instead_of_repeating(string code)
     {
         using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
-        rig.Leaves!.BeforeDeliver = (_, _) => throw new MachineStepException(MachineRules.WaitBlockChanged, "the block of the wait changed");
+        rig.Leaves!.BeforeDeliver = (_, _) => throw new MachineStepException(code, "the leaf host refused");
         kernel.Deliver(rig.Delivery());
 
         var (last, _) = await kernel.SettleAsync();
 
         last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
-        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRules.WaitBlockChanged);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(code);
     }
 
-    [Fact]
-    public async Task A_wake_whose_wait_block_changed_ends_the_run_by_name_instead_of_repeating()
+    [Theory]
+    [InlineData(MachineRules.WaitBlockChanged)]
+    [InlineData(WorkflowAbandonmentReasons.ScriptingDenied)]
+    public async Task A_due_wake_the_leaf_host_refuses_ends_the_run_by_name_instead_of_repeating(string code)
     {
         using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
         var (kernel, _) = await rig.ActiveAsync();
-        rig.Leaves!.BeforeResume = (_, _) => throw new MachineStepException(MachineRules.WaitBlockChanged, "the block of the wait changed");
+        rig.Leaves!.BeforeResume = (_, _) => throw new MachineStepException(code, "the leaf host refused");
         rig.World.Clock.SetUtcNow(T.AddMinutes(10));
         kernel.Wake();
 
         var (last, _) = await kernel.SettleAsync();
 
         last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Failed);
-        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRules.WaitBlockChanged);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(code);
     }
 
     [Fact]

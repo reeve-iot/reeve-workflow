@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Data.Sqlite;
@@ -278,6 +280,81 @@ public sealed class WorkflowEngineRegistrationTests
 
         provider.GetService<WorkflowGraphExecutorOptions>().Should().BeNull(
             "a host that has one for its own executor must not be answering for the engine's walk");
+    }
+
+    [Fact]
+    public void The_executor_options_a_host_asks_for_carry_what_the_registration_and_the_host_defaults_said()
+    {
+        var clock = new RecordingClock();
+        using var provider = Build(
+            configure: options =>
+            {
+                options.Defaults.TimeZone = TimeZoneInfo.CreateCustomTimeZone("depot", TimeSpan.FromHours(2), "depot", "depot");
+                options.Defaults.DurableSleepBlockTypeIds.Add("depot.nap");
+            },
+            engine: options =>
+            {
+                options.MaxPayloadValueBytes = 1234;
+                options.MaxRecordedSteps = 77;
+                options.MaxNodeOutputBytes = 4321;
+                options.RetryOnlyIdempotentBlocks = false;
+                options.DefaultContainerTimeoutSeconds = 90;
+            },
+            after: services => services.AddSingleton<TimeProvider>(clock));
+
+        var walk = provider.GetWorkflowExecutorOptions();
+
+        walk.MaxPayloadValueBytes.Should().Be(1234);
+        walk.MaxRecordedSteps.Should().Be(77);
+        walk.MaxNodeOutputBytes.Should().Be(4321);
+        walk.RetryOnlyIdempotentBlocks.Should().BeFalse();
+        walk.DefaultContainerTimeoutSeconds.Should().Be(90);
+        walk.TimeZone!.Id.Should().Be("depot");
+        walk.DurableSleepBlockTypeIds.Should().Contain("depot.nap");
+        walk.TimeProvider.Should().BeSameAs(clock);
+    }
+
+    [Fact]
+    public void The_executor_options_of_a_host_with_no_clock_carry_the_system_clock()
+    {
+        using var provider = Build();
+
+        provider.GetWorkflowExecutorOptions().TimeProvider.Should().BeSameAs(TimeProvider.System);
+    }
+
+    [Fact]
+    public void Composing_the_engine_twice_answers_one_set_of_executor_options()
+    {
+        using var provider = Build(twice: true);
+
+        provider.GetWorkflowExecutorOptions().Should().BeSameAs(provider.GetWorkflowExecutorOptions());
+        provider.GetRequiredService<IWorkflowEngine>().Should().BeOfType<WorkflowEngine>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Options_a_host_registered_of_its_own_are_not_the_ones_answered_for_the_engine(bool registeredFirst)
+    {
+        Action<IServiceCollection> register = services =>
+            services.AddSingleton(new WorkflowGraphExecutorOptions { MaxRecordedSteps = 5 });
+        using var provider = Build(
+            engine: options => options.MaxRecordedSteps = 77,
+            before: registeredFirst ? register : null,
+            after: registeredFirst ? null : register);
+
+        provider.GetWorkflowExecutorOptions().MaxRecordedSteps.Should().Be(77);
+        provider.GetRequiredService<IWorkflowEngine>().Should().BeOfType<WorkflowEngine>();
+    }
+
+    [Fact]
+    public void A_container_with_no_composed_engine_has_no_executor_options_to_answer()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        var ask = () => provider.GetWorkflowExecutorOptions();
+
+        ask.Should().Throw<InvalidOperationException>().WithMessage("*AddWorkflowEngine*");
     }
 
     [Fact]
@@ -710,10 +787,12 @@ public sealed class WorkflowEngineRegistrationTests
         Action<WorkflowPersistenceOptions>? configure = null,
         Action<WorkflowEngineOptions>? engine = null,
         Action<IServiceCollection>? after = null,
-        bool twice = false)
+        bool twice = false,
+        Action<IServiceCollection>? before = null)
     {
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Warning));
+        before?.Invoke(services);
 
         var builder = services.AddWorkflows(options =>
         {

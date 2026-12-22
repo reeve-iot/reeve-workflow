@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using ReeveWorkflow.Core.Compilation;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -209,7 +211,7 @@ internal sealed class WorkflowResumeRun(
     private async Task<WorkflowResumeOutcome?> CompileAsync(IReadOnlyDictionary<Guid, Guid> resumeManifest)
     {
         var (verdict, program) = await seams.Compiler
-            .EnsureWithProgramAsync(state.PinnedVersion, resumeManifest, cancellationToken).ConfigureAwait(false);
+            .EnsureProgramAsync(state.PinnedVersion, resumeManifest, cancellationToken).ConfigureAwait(false);
         if (program is null)
         {
             logger.LogError(

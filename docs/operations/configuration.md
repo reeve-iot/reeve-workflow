@@ -362,7 +362,10 @@ host that registers its own service passes its clock to the constructor that tak
 
 ## Options of a hand-composed engine
 
-`AddWorkflowEngine` builds these from the options above. A host that constructs the engine, runner, resumer,
+`AddWorkflowEngine` builds these from the options above. `GetWorkflowExecutorOptions()` on the service provider answers
+the `WorkflowGraphExecutorOptions` its engine walks with, for a host that builds a
+[machine leaf runner](../architecture/machine-drivers.md#building-a-program-and-starting-a-run) from the same settings;
+a `WorkflowGraphExecutorOptions` a host registers itself is not the engine's. A host that constructs the engine, runner, resumer,
 sleeper or recorder itself passes them directly.
 
 | Class | Holds |

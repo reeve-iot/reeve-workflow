@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
@@ -363,7 +365,7 @@ public sealed class WorkflowRunAdmission(
 
         foreach (var (version, program) in judged)
         {
-            var asked = WorkflowNodeValidation.Request(version, program, WorkflowValidationPhase.Admission);
+            var asked = WorkflowNodeValidationRequest.For(version, program, WorkflowValidationPhase.Admission);
             var findings = await AskValidatorAsync(request, "node validator",
                 ct => nodeValidator.ValidateAsync(asked, ct), cancellationToken).ConfigureAwait(false);
             if (findings.Count > 0)
@@ -406,27 +408,9 @@ public sealed class WorkflowRunAdmission(
         logger.LogWarning("Workflow {WorkflowId} run refused: {Reason}, the first finding is {Code}.",
             request.WorkflowId, reason, findings[0].Code);
         await RecordRefusalAsync(request, rowClaim, runVersion, reason, refusal.Message,
-            row => [.. findings.Select(f => Entry(row, f, request.WorkflowId, judgedVersionId))]).ConfigureAwait(false);
+            row => [.. findings.Select(f => WorkflowStartRefusalEntries.For(row, f, request.WorkflowId, judgedVersionId, DateTimeOffset.UtcNow))]).ConfigureAwait(false);
         return refusal;
     }
-
-    private static WorkflowExecutionLogEntry Entry(Guid row, WorkflowValidationFinding finding, Guid workflowId, Guid versionId) =>
-        new(Guid.NewGuid(), row, finding.NodeId ?? string.Empty, string.Empty, LogEntryLevel.Error,
-            WorkflowLogEntryRules.Cut($"{finding.Code}: {finding.Message}"),
-            JsonSerializer.Serialize(
-                new WorkflowFindingLogData(finding.Code, finding.NodeId, finding.Port, finding.Parameter,
-                    finding.CanvasPath?.Segments ?? [], workflowId, versionId),
-                CoreJson.Web<WorkflowFindingLogData>()),
-            null, null, DateTimeOffset.UtcNow);
-
-    private static WorkflowExecutionLogEntry Entry(Guid row, CompilationDiagnostic diagnostic, Guid workflowId, Guid versionId) =>
-        new(Guid.NewGuid(), row, diagnostic.NodeId ?? string.Empty, string.Empty, LogEntryLevel.Error,
-            WorkflowLogEntryRules.Cut($"{diagnostic.RuleId}: {diagnostic.Message}"),
-            JsonSerializer.Serialize(
-                new WorkflowDiagnosticLogData(diagnostic.RuleId, diagnostic.NodeId, diagnostic.PortName, diagnostic.CanvasPath,
-                    diagnostic.BlockSource, workflowId, versionId),
-                CoreJson.Web<WorkflowDiagnosticLogData>()),
-            null, null, DateTimeOffset.UtcNow);
 
     private async Task<WorkflowProgram> EnsureCompilesAsync(
         WorkflowAdmissionRequest request, string? rowClaim, WorkflowVersion runVersion,
@@ -478,7 +462,7 @@ public sealed class WorkflowRunAdmission(
                 "Workflow {WorkflowId} run refused: version {VersionId} of workflow {RefusedWorkflowId} does not compile ({RuleId}).",
                 request.WorkflowId, version.Id, workflowId, verdict.Diagnostics[0].RuleId);
             await RecordRefusalAsync(request, rowClaim, runVersion, WorkflowFailureReasons.DidNotCompile, refusal.Message,
-                row => [.. verdict.Diagnostics.Select(d => Entry(row, d, workflowId, version.Id))]).ConfigureAwait(false);
+                row => [.. verdict.Diagnostics.Select(d => WorkflowStartRefusalEntries.For(row, d, workflowId, version.Id, DateTimeOffset.UtcNow))]).ConfigureAwait(false);
             throw refusal;
         }
 
@@ -512,14 +496,10 @@ public sealed class WorkflowRunAdmission(
         logger.LogWarning(fault,
             "Workflow {WorkflowId} run refused: whether version {VersionId} of workflow {JudgedWorkflowId} compiles could not be answered.",
             request.WorkflowId, versionId, workflowId);
-        var said = $"{refusal.Message} The fault was a {fault.GetType().FullName}; this host's log has it.";
         await RecordRefusalAsync(request, rowClaim, runVersion, WorkflowFailureReasons.CompilationUnanswered, refusal.Message,
-            row => [new WorkflowExecutionLogEntry(Guid.NewGuid(), row, string.Empty, string.Empty, LogEntryLevel.Error,
-                WorkflowLogEntryRules.Cut(said), null, null, null, DateTimeOffset.UtcNow)]).ConfigureAwait(false);
+            row => [WorkflowStartRefusalEntries.For(row, refusal, DateTimeOffset.UtcNow)]).ConfigureAwait(false);
         return refusal;
     }
-
-    private const int RowMessageLimit = 2000;
 
     private async Task RecordRefusalAsync(
         WorkflowAdmissionRequest request, string? rowClaim, WorkflowVersion runVersion, string reason, string message,
@@ -531,7 +511,7 @@ public sealed class WorkflowRunAdmission(
         var now = DateTimeOffset.UtcNow;
         var row = new WorkflowExecutionLog(Guid.NewGuid(), request.AutomationId, request.WorkflowId, runVersion.Id,
             request.TriggerId, WorkflowExecutionStatus.Running, now);
-        row.EndRefused(reason, now, Cut(message, RowMessageLimit));
+        row.EndRefused(reason, now, message);
         try
         {
             await journal.OpenRunAsync(row, CancellationToken.None).ConfigureAwait(false);
@@ -575,8 +555,6 @@ public sealed class WorkflowRunAdmission(
         fireDedup != null && request.IsMultiReplica && request.FireDedupKey != null && mode == WorkflowMode.Single
             ? ReservedKeyPrefix + "refused-row:" + request.WorkflowId.ToString("N") + ":" + request.FireDedupKey
             : null;
-
-    private static string Cut(string value, int limit) => value.Length > limit ? value[..limit] : value;
 
     /// <summary>A callee's current version for the manifest, or null — as if it did not exist — when the root workflow's
     /// owner may not reference it. A callee left out of the manifest is refused by the compile and by the block.</summary>

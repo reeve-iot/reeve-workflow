@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
@@ -9,7 +10,8 @@ namespace ReeveWorkflow.Core.Execution;
 /// <remarks>Asked at admission and again whenever a parked or recovering run is re-entered, so a capability revoked
 /// while a run waits takes effect before any of its blocks runs again. A denial is audited as
 /// <see cref="WorkflowAuditEventKinds.ScriptingDenied"/>; an audit write that fails is logged and the denial stands.</remarks>
-internal static class WorkflowScriptingGate
+[Experimental("RWMACHINE001")]
+public static class WorkflowScriptingGate
 {
     /// <summary>The reason recorded on the audit when a start is refused.</summary>
     public const string AtAdmission = "execution-time";
@@ -18,6 +20,15 @@ internal static class WorkflowScriptingGate
     public const string AtResume = "resume-time";
 
     /// <summary>True when the version holds no privileged block, or its owner may script.</summary>
+    /// <param name="blocks">The catalogue that says which blocks are privileged.</param>
+    /// <param name="authorization">Asked whether the owner holds <see cref="WorkflowCapabilities.Scripting"/>.</param>
+    /// <param name="auditSink">Where a denial is written.</param>
+    /// <param name="logger">Where a failed audit write is logged.</param>
+    /// <param name="workflow">The workflow the version belongs to; its creator is the owner asked about.</param>
+    /// <param name="version">The version about to run. Only its own nodes are judged, not those of the workflows it calls.</param>
+    /// <param name="reason">The door that asks, <see cref="AtAdmission"/> or <see cref="AtResume"/>, recorded on the audit.</param>
+    /// <param name="subjectId">What the audit is about: the workflow at admission, the run at a re-entry.</param>
+    /// <param name="cancellationToken">Handed to the authorization question.</param>
     public static async Task<bool> PermitsAsync(
         IWorkflowBlocks blocks, IWorkflowAuthorization authorization, IWorkflowAuditSink auditSink, ILogger logger,
         Workflow workflow, WorkflowVersion version, string reason, Guid subjectId, CancellationToken cancellationToken)

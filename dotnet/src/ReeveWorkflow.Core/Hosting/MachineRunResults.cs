@@ -35,11 +35,17 @@ public abstract record MachineRunDecision
     public sealed record Missing : MachineRunDecision;
 }
 
+/// <summary>A run <see cref="IMachineRunStore.PromoteAsync"/> granted a place.</summary>
+/// <param name="Row">The run's row after the grant.</param>
+/// <param name="From">The state the run waited in, read under the lock the grant was made under: <see cref="MachineRunState.Queued"/> or <see cref="MachineRunState.RestartPending"/>.</param>
+[Experimental("RWMACHINE001")]
+public sealed record MachineRunGranted(MachineRunRow Row, MachineRunState From);
+
 /// <summary>What <see cref="IMachineRunStore.PromoteAsync"/> did: the runs it granted a place, and the Restart starts it deleted because a newer one superseded them.</summary>
 /// <param name="Granted">The granted runs in admission order.</param>
 /// <param name="StoodAside">The deleted Restart starts in their last state.</param>
 [Experimental("RWMACHINE001")]
-public sealed record MachineRunPromotion(IReadOnlyList<MachineRunRow> Granted, IReadOnlyList<MachineRunRow> StoodAside);
+public sealed record MachineRunPromotion(IReadOnlyList<MachineRunGranted> Granted, IReadOnlyList<MachineRunRow> StoodAside);
 
 /// <summary>What <see cref="IMachineRunStore.CommitAsync"/> did.</summary>
 [Experimental("RWMACHINE001")]

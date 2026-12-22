@@ -41,8 +41,11 @@ The instructions are internal, and the list is described here rather than named:
 Each node is addressed by a **node path** (`MachineNodePath`): the node's id, with the sub-canvas it sits in when it is
 inside a container or a callee. **Liveness** says, for every instruction, which values the run state holds before and
 after it, so an image keeps only values that a later instruction reads. The **fingerprint** covers the program's
-versions (workflow, version, definition digest and dependency hash), its instructions and bindings, and its liveness. An
-image written for one program is refused by another (`run_image_program_mismatch`).
+versions (workflow, version, definition digest and dependency hash), its instructions and bindings, the owners of the
+workflows it calls, the block shapes and its liveness. The dependency hash covers the compiler version, the type vocabulary,
+the expression namespaces, the ports resolved outside the graph and the checked types of the helpers the expressions read.
+An image written for one program is refused by another (`run_image_program_mismatch`), so a helper deleted or changed in
+type during a park, or an upgrade that adds a type, ends a parked run.
 
 ## Regions and Try
 
@@ -281,7 +284,7 @@ repeated entry.
 |---|---|
 | `output_not_canonical` | A leaf's output has no canonical JSON form; the node fails under its policy. |
 | `run_image_constant_not_canonical` | A parameter or the trigger envelope has no canonical JSON form. |
-| `run_image_program_mismatch` | The image's fingerprint is not the program's. |
+| `run_image_program_mismatch` | The image's fingerprint is not the program's: a version or its definition, an owner, a block shape, the lowering, the compiler version, the type vocabulary, the expression namespaces, a port resolved outside the graph or the checked type of a helper an expression reads differs. |
 | `run_image_format_unknown` | The bytes are not JSON, the format tag is missing or unknown, or the image does not read. |
 | `run_image_live_value_unknown` | A live value names a node that is not a leaf of the program, or an output the node does not write. |
 | `run_image_value_unreadable` | A stored value does not read as a value of its port term. |
@@ -504,7 +507,7 @@ The differential harness names each of these; the entry says what each side show
 | `cancelled-resume-read-fails-the-node` | A cancellation that is not the run's own, raised while a wake's outputs are built, fails the node under its policy. |
 | `callee-replay-records-the-callee-step` | A callee replayed after a wake records its step. |
 | `failure-after-caller-cancel-records-no-step` | A failure after the caller cancelled records no step and no error log for the leaf and the containers it escapes. |
-| `parked-run-refused-after-program-change` | A parked run whose program changed (a block's shape, a callee's owner, the lowering) is refused with `run_image_program_mismatch` where 1.x resumes it. |
+| `parked-run-refused-after-program-change` | A parked run whose program changed (a version or its definition, a callee's owner, a block's shape, the lowering, the compiler version, the type vocabulary, the expression namespaces, a port resolved outside the graph, or the checked type of a helper an expression reads) is refused with `run_image_program_mismatch` where 1.x resumes it. |
 | `cancel-while-waiting-leaves-no-step` | A cancel while a leaf waits leaves no step for it. |
 | `wait-deadlines-restart-at-the-wake` | A call gets its deadline again at the wake where 1.x leaves none after a park. |
 | `segment-attempts-numbered-run-wide` | Attempts are numbered across the run, not within a resumed segment. |
