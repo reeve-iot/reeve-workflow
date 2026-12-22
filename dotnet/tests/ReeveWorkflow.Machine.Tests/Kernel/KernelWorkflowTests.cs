@@ -192,6 +192,21 @@ public sealed class KernelWorkflowTests
     }
 
     [Fact]
+    public async Task A_run_queued_and_promoted_in_one_reconcile_is_audited_as_queued_and_then_granted_from_the_queue()
+    {
+        using var rig = await KernelRig.AdmittedAsync(Chain());
+        var row = rig.Store.Row(rig.ExecutionId);
+        rig.Store.DecideScript = _ => new MachineRunDecision.Queued(row with { State = MachineRunState.Queued });
+        rig.Store.PromoteScript = () => new MachineRunPromotion(
+            [new MachineRunGranted(row with { State = MachineRunState.Running }, MachineRunState.Queued)], []);
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        actions.Run.Select(run => run.ExecutionId).Should().Equal(rig.ExecutionId);
+        actions.Audit.Select(Describe).Should().Equal($"queued:{rig.ExecutionId}", $"granted:{rig.ExecutionId}:Queued");
+    }
+
+    [Fact]
     public async Task The_runs_a_promotion_grants_are_run_and_the_ones_it_stands_aside_are_audit_only()
     {
         using var rig = await KernelRig.GrantedAsync(Chain());

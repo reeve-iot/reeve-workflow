@@ -1,10 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
+using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Hosting;
 
 namespace ReeveWorkflow.Machine.Kernel;
 
 /// <summary>Where a run's leaves and wakes execute: the host's process or a pool scope that holds the block. It has the contract of <see cref="MachineLeafRunner"/>: a token cancelled by the caller ends the call with <see cref="OperationCanceledException"/>, and a wake whose lookup failed throws
-/// <see cref="MachineStepException"/> with <see cref="MachineRules.WakeLookupFailed"/>. The host closes over the services the runner gives the blocks.</summary>
+/// <see cref="MachineStepException"/> with <see cref="MachineRules.WakeLookupFailed"/>. A <see cref="MachineStepException"/> with any other code, the host's own included,
+/// from <see cref="ResumeAsync"/> or <see cref="DeliverAsync"/> ends the run failed with that code, which is how a host refuses to let a parked run go on. The host closes over the services the runner gives the blocks.</summary>
 [Experimental("RWMACHINE001")]
 public interface IMachineLeafHost
 {
@@ -72,8 +74,8 @@ public interface IMachineRunEligibility
 public interface IMachineProgramSource
 {
     /// <summary>The root workflow of the run <paramref name="image"/> belongs to, with the versions the image pins (see <see cref="RunImage.PinnedVersions"/>) and the source its callees load from.</summary>
-    /// <exception cref="RunImageException">With <see cref="RunImageRules.ProgramMismatch"/> when a pinned version is gone or no longer compiles. The kernel ends the run failed with that code.</exception>
-    /// <exception cref="MachineLinkException">The root cannot be built for a reason <see cref="MachineLinkException.Code"/> names; the kernel ends the run failed with it. Every other exception leaves <see cref="MachineRunKernel.ActivateAsync"/>, and the run stays as it is, to be activated again.</exception>
+    /// <exception cref="RunImageException">With <see cref="RunImageRules.ProgramMismatch"/> when a pinned version is gone, or does not compile against a complete catalogue. The kernel ends the run failed with that code.</exception>
+    /// <exception cref="MachineLinkException">The root cannot be built for a reason <see cref="MachineLinkException.Code"/> names; the kernel ends the run failed with it. Every other exception leaves <see cref="MachineRunKernel.ActivateAsync"/> with nothing committed, armed or disarmed, and the run is activated again by a new kernel. A source that meets the <see cref="CompilationRules.BlockTypeUnknown"/> diagnostic while its catalogue may still be incomplete, as after a restart before every plugin is registered, throws such an exception, and the host bounds how long it goes on doing so.</exception>
     Task<MachineLinkRoot> RootForResumeAsync(RunImage image, CancellationToken cancellationToken);
 }
 
