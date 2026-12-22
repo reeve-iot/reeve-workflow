@@ -12,9 +12,30 @@ version number. Removing or renaming a public member is a major change.
 - `IMachineLeafHost.BeforeSleepEndsAsync`: `MachineRunKernel` calls it when a durable sleep ends, because its time came or
   because the deadline of a region around it did, before it commits the end, so a host can refuse the run there. The
   run's own deadline and a cancel do not call it. The default does nothing (experimental).
+- The read API answers the attempt number of each step and log entry (`AttemptNumber`), the call stack of each step
+  (`CallStackJson`) and, on the execution detail, when a machine run was granted its place (`GrantedAtUtc`).
+- A step of a machine run keeps the call stack of its node (`WorkflowExecutionStep.CallStackJson`), and `NodeStarted` and
+  `NodeFinished` carry it as `NodeLogged` does (experimental).
+- `IMachineRunStore.ListAsync` lists runs a page at a time, filtered by workflow, status, execution id and start, and
+  `MachineRunRow` carries `UpdatedAt` and `RootVersionId` (experimental). The default of `ListAsync` throws
+  `NotSupportedException`.
+
+### Changed
+
+- The Editor refuses to delete a workflow that has an unfinished machine run, as it does for an unfinished 1.x run.
 
 ### Upgrading
 
+- Apply the migration `WorkflowMachineRunHistoryReads` before a replica on this version serves. It adds a nullable
+  `CallStackJson` column to `automation.execution_node_log`, a nullable `root_version_id` column to
+  `automation.machine_runs` and two indexes on `automation.machine_runs`. A replica on 1.9.0 keeps working against the
+  migrated schema. Nothing is backfilled.
+- A host on a provider other than PostgreSQL scaffolds a migration for these columns and indexes from its own provider; see
+  [Schema ownership](docs/operations/upgrading.md#schema-ownership).
+- A deployment that turned TimescaleDB compression on for `automation.execution_node_log` may have the new column
+  refused on the compressed hypertable; see the [TimescaleDB notes](docs/operations/upgrading.md#timescaledb) before
+  applying the migration.
+- A host with its own `IMachineRunStore`, or a decorator of one, implements or forwards `ListAsync`.
 - A host that asks the scripting gate in `ResumeAsync` and `DeliverAsync` asks it in `BeforeSleepEndsAsync` too, and a
   host that wraps another `IMachineLeafHost` forwards the new method.
 

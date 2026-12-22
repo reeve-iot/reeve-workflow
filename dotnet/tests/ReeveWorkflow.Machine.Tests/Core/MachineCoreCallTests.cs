@@ -50,6 +50,47 @@ public sealed class MachineCoreCallTests
         logs.Single(log => log.Node.ToString() == "c/c@callee/c@callee").CallStackJson.Should().NotBeNull().And.Subject.Should().Contain(B.ToString());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_start_and_end_of_a_node_carry_the_calls_the_node_sits_in_and_a_call_node_those_of_its_caller(bool calleeFails)
+    {
+        var (_, driven) = await Drive(Nested, calleeFails ? world => Throwing(world, "c", _ => new InvalidOperationException("deep")) : null);
+
+        string[] outer = ["c"], middle = ["c", "c/c@callee"], inner = ["c", "c/c@callee", "c/c@callee/c@callee"];
+        driven.Events.OfType<NodeFinished>().Select(finished => (finished.Node.ToString(), string.Join(' ', CallsOf(finished.CallStackJson))))
+            .Should().Equal(
+                ("c/c@callee/c@callee/c@callee", string.Join(' ', inner)),
+                ("c/c@callee/c@callee", string.Join(' ', middle)),
+                ("c/c@callee", string.Join(' ', outer)),
+                ("c", ""));
+        var started = driven.Events.OfType<NodeStarted>().Single(node => node.Node.ToString() == "c/c@callee/c@callee/c@callee");
+        CallsOf(started.CallStackJson).Should().Equal(inner);
+        if (calleeFails)
+        {
+            var logged = driven.Events.OfType<NodeLogged>().Single(log => log.Level == LogEntryLevel.Error && log.Node.Equals(started.Node));
+            started.CallStackJson.Should().Be(logged.CallStackJson);
+            driven.Events.OfType<NodeFinished>().First().CallStackJson.Should().Be(logged.CallStackJson);
+        }
+    }
+
+    [Theory]
+    [InlineData("call: the call node times out and is retried")]
+    [InlineData("call: a Rethrow in a callee reaches the Catch of the caller")]
+    public async Task A_retried_or_caught_call_leaves_no_stack_on_the_nodes_of_the_caller(string name)
+    {
+        var (_, driven) = await Drive(name);
+
+        var nodes = driven.Events.OfType<NodeStarted>().Select(started => (Path: started.Node.ToString(), started.CallStackJson))
+            .Concat(driven.Events.OfType<NodeFinished>().Select(finished => (Path: finished.Node.ToString(), finished.CallStackJson)))
+            .ToList();
+        nodes.Should().Contain(node => node.Path.Contains("@callee")).And.Contain(node => !node.Path.Contains("@callee"));
+        nodes.Should().AllSatisfy(node => CallsOf(node.CallStackJson).Should().HaveCount(node.Path.Split("@callee").Length - 1, node.Path));
+    }
+
+    private static IEnumerable<string> CallsOf(string? callStackJson) =>
+        callStackJson is null ? [] : JsonSerializer.Deserialize<JsonElement>(callStackJson).EnumerateArray().Select(entry => entry.GetProperty("node").GetString()!).ToList();
+
     [Fact]
     public async Task A_call_region_that_times_out_while_the_run_is_inside_the_callee_pops_the_call_frame_and_retries_the_callee()
     {

@@ -86,7 +86,9 @@ history and its state land together or not at all. A context with no open transa
 - **Steps.** One step per `NodeFinished` that the options admit, with the attempt number, and a sort order that counts
   across every attempt of the run. A node is named by its own id, whether it sits
   in the root run, in a container or in a callee, as 1.x names a node inside a container. The callee's steps and entries
-  sit under the root run's row, and its log entries tell callees apart by `call_stack_json`. `NodeWaiting` of a wait that
+  sit under the root run's row, and both tell callees apart by their `CallStackJson` column: the calls the node sits in,
+  null for a node of the root workflow. `NodeStarted`, `NodeLogged` and `NodeFinished` carry it, and the events of a call
+  node itself carry the calls of its caller. `NodeWaiting` of a wait that
   parks writes no step: the node writes one when it wakes, with the instants it started and ended at. A durable sleep
   writes its step at its wake too. `NodeStarted` and `CallEntered`
   write nothing.
@@ -103,6 +105,10 @@ history and its state land together or not at all. A context with no open transa
   that does not record log entries, has no execution timeout and one attempt, is in mode Single or Restart, and sleeps at
   least `ParkSleepWhenAtLeast`. There it counts afresh at the resume and the history does not, so the two differ only for
   a run of more than `MaxRecordedSteps` steps. A callee's steps count in the root run's segment.
+- **The read API** (`IWorkflowCatalog`) answers each step and log entry with its attempt number, each step with its call
+  stack as each entry has it, and the execution detail with `GrantedAtUtc`, the instant the run was first granted a place,
+  read from the run's row in `machine_runs`. It is null for a 1.x run and once that row is gone; a 1.x run's steps and
+  entries have attempt number 1, and its steps no call stack.
 - **The cursor** holds the next sort order, the counts of the current segment, the current attempt, whether a node waits, whether
   the wait parks the run and whether the run has ever parked, the ending of an attempt that a retry follows, and whether the row is ended. It
   round-trips through `ToJson` and `FromJson` with source-generated serialization; `FromJson` refuses text that does not
@@ -147,13 +153,31 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
 - **Tables**, in schema `automation`. `machine_runs` holds one row per run: the state, the parked kind, the outcome, the
   `revision`, the `wait_sequence`, `admission_order` (an identity column, the queue order), the image as `bytea` (not
   `jsonb`, which reorders keys), the history cursor, the owner, the automation, the start kind, the trace mode, whether log
-  entries are recorded, and the instants it was admitted, granted, finished and last updated. Check constraints keep the
+  entries are recorded, and the instants it was admitted, granted, finished and last updated, and `root_version_id`, the
+  version of the run's own workflow it was started with. `AdmitAsync` takes it from the pin of that workflow and it stays
+  when the pins are deleted; it is null when the pins name no version of the workflow and for a run admitted by a version
+  before 1.10.0. Indexes on `(admitted_at, execution_id)` and `(workflow_id, admitted_at, execution_id)` serve the list.
+  Check constraints keep the
   state, parked kind and outcome to their names, a parked kind exactly while the state is `Parked`, and an outcome exactly
   once it is `Finished`. `machine_run_budgets` has one row per workflow and exists only to be locked; it is created on first use.
   `machine_run_waits` is the wait index. `machine_run_pins` holds one row per workflow version the run's image pins
   (`execution_id`, `workflow_id`, `version_id`; primary key over the three, indexes on `version_id` and on `workflow_id`).
   Deleting a workflow deletes its own runs' rows and so their pins. A pin that names the workflow as a callee in another
-  workflow's run stays, because the table has no foreign key to workflows or versions.
+  workflow's run stays, because the table has no foreign key to workflows or versions. The Editor refuses to delete a
+  workflow that has a run not yet `Finished` (`WorkflowHasActiveExecutionsException`, counting the 1.x runs too); finished
+  runs do not block the delete and go with it.
+- **Lists.** `ListUnfinishedAsync` answers the rows that are not finished, in admission order. `ListAsync` answers one page
+  of the rows that match a `MachineRunQuery`, finished ones included: by workflow, by execution ids (an empty collection
+  matches nothing), by `MachineRunStatuses` and by the instant of admission, which the history calls the run's start, both
+  bounds inclusive. A filter left null does not filter and the set ones all have to match. A status choice matches a run
+  in any of its states, parked with any of its kinds or finished with any of its outcomes, so "running or failed" is the
+  state `Running` and the outcome `Failed`; a choice with nothing in it matches nothing. The order is admission instant
+  descending, then execution id descending. Pages count from 1 and hold 50 rows unless asked otherwise, at most
+  `MachineRunQuery.MaxPageSize` (1000); `HasMore` says whether a later page holds any run. A page below 1, a page size
+  outside that range or a page whose first row lies past `int.MaxValue` is an `ArgumentOutOfRangeException` before any
+  read. A row carries `UpdatedAt` and `RootVersionId` and never the image or the history cursor. The default of
+  `ListAsync` on `IMachineRunStore` throws `NotSupportedException`, so a store of a host's own, or one that wraps another,
+  implements or forwards it.
 - **States.** `Admitted` is what the front door commits (`AdmitAsync`, revision 1, no budget lock, no history). The budget
   decides it (`DecideAsync`) into `Running` (granted: the history is opened), `Queued`, `RestartPending`, or refused, which
   deletes the row and returns its last state for the caller's audit. `PromoteAsync` grants places to `Queued` and

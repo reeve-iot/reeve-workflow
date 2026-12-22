@@ -16,7 +16,7 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221221104_WorkflowMachineRunRetention";
+    public override string LastMigrationId => "20261222210048_WorkflowMachineRunHistoryReads";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -519,6 +519,9 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasDefaultValue(1);
 
+                b.Property<string>("CallStackJson")
+                    .HasColumnType("jsonb");
+
                 b.Property<long>("DurationMs")
                     .HasColumnType("bigint");
 
@@ -825,6 +828,10 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint")
                     .HasColumnName("revision");
 
+                b.Property<Guid?>("RootVersionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("root_version_id");
+
                 b.Property<int>("StartKind")
                     .HasColumnType("integer")
                     .HasColumnName("start_kind");
@@ -860,8 +867,12 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("FinishedAt")
                     .HasFilter("state = 'Finished'");
 
+                b.HasIndex("AdmittedAt", "ExecutionId");
+
                 b.HasIndex("WorkflowId", "AdmissionOrder")
                     .HasFilter("state <> 'Finished'");
+
+                b.HasIndex("WorkflowId", "AdmittedAt", "ExecutionId");
 
                 b.ToTable("machine_runs", "automation", t =>
                     {

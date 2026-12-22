@@ -350,7 +350,7 @@ internal sealed partial class MachineTransition
 
         SetState(state with { Deadline = resilience.Timeout is { } timeout && !leaf.Evaluates ? now + timeout : null });
         Image = Image with { Pending = new RunImageStarted(path, now) };
-        events.Add(new NodeStarted(now, Attempt, Dyn(leaf.Node), leaf.BlockTypeId, DisplayName(leaf), state.RetryAttempt, recovered));
+        events.Add(new NodeStarted(now, Attempt, Dyn(leaf.Node), leaf.BlockTypeId, DisplayName(leaf), state.RetryAttempt, recovered) { CallStackJson = CallStackJson() });
     }
 
     private void NoteRetryCountIgnored(MachineLeaf leaf)
@@ -397,7 +397,7 @@ internal sealed partial class MachineTransition
 
         var startedAt = StartedAtOf(leaf);
         events.Add(new NodeFinished(now, Attempt, Dyn(leaf.Node), leaf.BlockTypeId, WorkflowExecutionStepStatus.Succeeded, startedAt, now,
-            Milliseconds(startedAt), inputs, outputs, null));
+            Milliseconds(startedAt), inputs, outputs, null) { CallStackJson = CallStackJson() });
         Keep(leaf.Node, outputs, leaf.ContinueAt, restartHere);
     }
 
@@ -553,7 +553,10 @@ internal sealed partial class MachineTransition
     private NodeFinished Finished(
         Subject subject, WorkflowExecutionStepStatus status, DateTimeOffset startedAt, IReadOnlyDictionary<string, JsonElement>? inputs,
         IReadOnlyDictionary<string, JsonElement>? outputs, MachineNodeError? error) =>
-        new(now, Attempt, Dyn(subject.Path), subject.BlockTypeId, status, startedAt, now, Milliseconds(startedAt), inputs, outputs, error);
+        new(now, Attempt, Dyn(subject.Path), subject.BlockTypeId, status, startedAt, now, Milliseconds(startedAt), inputs, outputs, error)
+        {
+            CallStackJson = CallStackJson(),
+        };
 
     private static MachineFailure FailureOf(MachineNodePath node, string blockTypeId, MachineLeafError error) =>
         new(error.Code, error.Category, error.Message, node.NodeId, blockTypeId, error.ExceptionType);

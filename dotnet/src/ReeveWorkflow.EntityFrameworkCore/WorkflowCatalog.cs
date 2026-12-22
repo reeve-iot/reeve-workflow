@@ -316,21 +316,23 @@ public sealed class WorkflowCatalog(
             ? (execution.CompletedAtUtc.Value - execution.StartedAtUtc).TotalMilliseconds
             : (double?)null;
 
+        var grantedAt = await workflowDb.Set<MachineRunEntity>()
+            .AsNoTracking()
+            .Where(run => run.ExecutionId == executionId)
+            .Select(run => run.GrantedAt)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+
         return new WorkflowExecutionDetailResponse(
             execution.Id, execution.AutomationId, execution.WorkflowId,
             execution.TriggerId, execution.Status.ToString(),
             execution.StartedAtUtc, execution.CompletedAtUtc,
             execution.ErrorMessage, durationMs,
-            entries.Select(e => new WorkflowExecutionLogEntryResponse(
-                e.Id, e.NodeId, e.BlockTypeId, e.Level.ToString(),
-                e.Message, e.DataJson, e.IterationIndex, e.CallStackJson, e.Timestamp)).ToArray(),
-            steps.Select(s => new WorkflowExecutionStepResponse(
-                s.Id, s.NodeId, s.NodeType, s.StartedAt, s.EndedAt,
-                s.DurationMs, s.Status.ToString(), s.SortOrder,
-                s.InputsJson, s.OutputsJson, s.ErrorMessage, s.ErrorStackTrace, s.ErrorJson)).ToArray(),
+            entries.Select(MapLogEntryResponse).ToArray(),
+            steps.Select(MapStepResponse).ToArray(),
             execution.OutputsJson)
         {
             FailureReason = execution.FailureReason,
+            GrantedAtUtc = grantedAt,
         };
     }
     public async Task<IReadOnlyCollection<WorkflowExecutionStepResponse>> GetExecutionReplayAsync(Guid userId, Guid workflowId, Guid executionId, CancellationToken cancellationToken = default)
@@ -348,10 +350,7 @@ public sealed class WorkflowCatalog(
             .OrderBy(s => s.SortOrder)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return steps.Select(s => new WorkflowExecutionStepResponse(
-            s.Id, s.NodeId, s.NodeType, s.StartedAt, s.EndedAt,
-            s.DurationMs, s.Status.ToString(), s.SortOrder,
-            s.InputsJson, s.OutputsJson, s.ErrorMessage, s.ErrorStackTrace, s.ErrorJson)).ToArray();
+        return steps.Select(MapStepResponse).ToArray();
     }
     public async Task<IReadOnlyCollection<WorkflowVersionSummaryResponse>> GetWorkflowVersionsAsync(Guid userId, Guid workflowId, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default)
     {
@@ -422,6 +421,22 @@ public sealed class WorkflowCatalog(
             references[name] = ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         ids.Add(id);
     }
+
+#pragma warning disable RWMACHINE001
+    private static WorkflowExecutionLogEntryResponse MapLogEntryResponse(WorkflowExecutionLogEntry e) =>
+        new(e.Id, e.NodeId, e.BlockTypeId, e.Level.ToString(), e.Message, e.DataJson, e.IterationIndex, e.CallStackJson, e.Timestamp)
+        {
+            AttemptNumber = e.AttemptNumber,
+        };
+
+    private static WorkflowExecutionStepResponse MapStepResponse(WorkflowExecutionStep s) =>
+        new(s.Id, s.NodeId, s.NodeType, s.StartedAt, s.EndedAt, s.DurationMs, s.Status.ToString(), s.SortOrder,
+            s.InputsJson, s.OutputsJson, s.ErrorMessage, s.ErrorStackTrace, s.ErrorJson)
+        {
+            AttemptNumber = s.AttemptNumber,
+            CallStackJson = s.CallStackJson,
+        };
+#pragma warning restore RWMACHINE001
 
     private static WorkflowExecutionResponse MapExecutionResponse(WorkflowExecutionLog e)
     {

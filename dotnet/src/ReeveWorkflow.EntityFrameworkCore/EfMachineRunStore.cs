@@ -19,7 +19,11 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
 {
     private static readonly Expression<Func<MachineRunEntity, MachineRunRow>> ToRow = run => new MachineRunRow(
         run.ExecutionId, run.WorkflowId, run.State, run.ParkedKind, run.Outcome, run.Revision, run.WaitSequence, run.AdmissionOrder,
-        run.OwnerUserId, run.AutomationId, run.StartKind, run.TraceMode, run.RecordLogEntries, run.AdmittedAt, run.GrantedAt, run.FinishedAt);
+        run.OwnerUserId, run.AutomationId, run.StartKind, run.TraceMode, run.RecordLogEntries, run.AdmittedAt, run.GrantedAt, run.FinishedAt)
+    {
+        UpdatedAt = run.UpdatedAt,
+        RootVersionId = run.RootVersionId,
+    };
 
     private readonly IServiceScopeFactory scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
 
@@ -166,6 +170,7 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
         RecordLogEntries = admission.RecordLogEntries,
         AdmittedAt = admission.AdmittedAt.ToUniversalTime(),
         UpdatedAt = admission.AdmittedAt.ToUniversalTime(),
+        RootVersionId = admission.PinnedVersions.Where(pin => pin.WorkflowId == admission.WorkflowId).Select(pin => (Guid?)pin.VersionId).FirstOrDefault(),
     };
 
     private static async Task DeletePinsAsync(WorkflowDbContext db, Guid executionId, CancellationToken cancellationToken) =>

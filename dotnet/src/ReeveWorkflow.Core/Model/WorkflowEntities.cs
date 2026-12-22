@@ -526,6 +526,10 @@ public sealed class WorkflowExecutionStep
     /// <summary>The attempt of the run the step belongs to; 1 for a step the 1.x executor wrote.</summary>
     [Experimental("RWMACHINE001")]
     public int AttemptNumber { get; private set; } = 1;
+
+    /// <summary>The calls the step's node sits in, as JSON, as a log entry's call stack names them; null for a node of the root workflow and for a step the 1.x executor wrote.</summary>
+    [Experimental("RWMACHINE001")]
+    public string? CallStackJson { get; init; }
 }
 
 public sealed class WorkflowExecutionLogEntry

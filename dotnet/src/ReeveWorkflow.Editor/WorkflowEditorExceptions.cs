@@ -64,8 +64,9 @@ public sealed class CannotRollbackToActiveVersionException(int versionNumber)
     public int VersionNumber { get; } = versionNumber;
 }
 
-/// <summary>Delete was refused because runs of this workflow have not finished. The rows hold a foreign
-/// key the database refuses to break, so this is a 409 rather than a 500 out of the provider.</summary>
+/// <summary>Delete was refused because runs of this workflow, of the 1.x executor or of the machine, have not finished.
+/// Answered as a 409: the rows of a 1.x run hold a foreign key the database refuses to break, and deleting the workflow
+/// would take the row of an unfinished machine run with it.</summary>
 public sealed class WorkflowHasActiveExecutionsException(Guid workflowId, int activeExecutionCount)
     : Exception($"Workflow '{workflowId}' has {activeExecutionCount} execution(s) that have not finished.")
 {

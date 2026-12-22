@@ -359,7 +359,9 @@ public sealed class WorkflowEditor(
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
         var active = await context.WorkflowExecutionStates
-            .CountAsync(e => e.WorkflowId == workflowId, cancellationToken).ConfigureAwait(false);
+            .CountAsync(e => e.WorkflowId == workflowId, cancellationToken).ConfigureAwait(false)
+            + await context.Set<MachineRunEntity>()
+                .CountAsync(run => run.WorkflowId == workflowId && run.State != MachineRunState.Finished, cancellationToken).ConfigureAwait(false);
         if (active > 0)
             throw new WorkflowHasActiveExecutionsException(workflowId, active);
 

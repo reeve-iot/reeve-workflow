@@ -936,6 +936,10 @@
           "type": "string?"
         },
         {
+          "name": "grantedAtUtc",
+          "type": "date-time?"
+        },
+        {
           "name": "id",
           "type": "uuid"
         },
@@ -968,6 +972,10 @@
     {
       "name": "WorkflowExecutionLogEntryResponse",
       "properties": [
+        {
+          "name": "attemptNumber",
+          "type": "integer"
+        },
         {
           "name": "blockTypeId",
           "type": "string"
@@ -1054,6 +1062,14 @@
     {
       "name": "WorkflowExecutionStepResponse",
       "properties": [
+        {
+          "name": "attemptNumber",
+          "type": "integer"
+        },
+        {
+          "name": "callStackJson",
+          "type": "string?"
+        },
         {
           "name": "durationMs",
           "type": "integer"

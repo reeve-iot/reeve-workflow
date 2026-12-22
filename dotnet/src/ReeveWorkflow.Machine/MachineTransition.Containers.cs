@@ -294,7 +294,7 @@ internal sealed partial class MachineTransition
         var outputs = Image.LiveValues.Where(value => value.Node.ToMachine() == exit.Node).ToDictionary(value => value.Output, value => value.Value);
         events.Add(new NodeFinished(
             now, Attempt, Dyn(exit.Node), evaluation.BlockTypeId, WorkflowExecutionStepStatus.Succeeded, frame.StartedAt, now, Milliseconds(frame.StartedAt),
-            inputs, outputs, null));
+            inputs, outputs, null) { CallStackJson = CallStackJson() });
         ClearBodyScope(exit.Node);
         PopThrough(frame);
         Image = Image with { Ip = Image.Ip + 1 };

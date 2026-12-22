@@ -103,12 +103,15 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.GrantedAt).HasColumnName("granted_at");
             builder.Property(entity => entity.FinishedAt).HasColumnName("finished_at");
             builder.Property(entity => entity.UpdatedAt).HasColumnName("updated_at").IsRequired();
+            builder.Property(entity => entity.RootVersionId).HasColumnName("root_version_id");
             builder.HasOne<Workflow>().WithMany().HasForeignKey(entity => entity.WorkflowId).OnDelete(DeleteBehavior.Cascade);
             builder.HasIndex(entity => entity.AdmissionOrder).IsUnique();
             builder.HasIndex(entity => new { entity.WorkflowId, entity.AdmissionOrder })
                 .HasFilter("state <> 'Finished'");
             builder.HasIndex(entity => entity.FinishedAt)
                 .HasFilter("state = 'Finished'");
+            builder.HasIndex(entity => new { entity.AdmittedAt, entity.ExecutionId });
+            builder.HasIndex(entity => new { entity.WorkflowId, entity.AdmittedAt, entity.ExecutionId });
         });
 
         modelBuilder.Entity<MachineRunBudgetEntity>(builder =>
@@ -308,6 +311,7 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.ErrorStackTrace).HasMaxLength(8000);
             builder.Property(entity => entity.ErrorJson).HasColumnType("jsonb");
 #pragma warning disable RWMACHINE001
+            builder.Property(entity => entity.CallStackJson).HasColumnType("jsonb");
             builder.Property(entity => entity.AttemptNumber).IsRequired().HasDefaultValue(1);
 #pragma warning restore RWMACHINE001
             builder.HasOne(entity => entity.ExecutionLog)
