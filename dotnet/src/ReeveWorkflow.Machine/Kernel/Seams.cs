@@ -6,7 +6,7 @@ namespace ReeveWorkflow.Machine.Kernel;
 
 /// <summary>Where a run's leaves and wakes execute: the host's process or a pool scope that holds the block. It has the contract of <see cref="MachineLeafRunner"/>: a token cancelled by the caller ends the call with <see cref="OperationCanceledException"/>, and a wake whose lookup failed throws
 /// <see cref="MachineStepException"/> with <see cref="MachineRules.WakeLookupFailed"/>. A <see cref="MachineStepException"/> with any other code, the host's own included,
-/// from <see cref="ResumeAsync"/> or <see cref="DeliverAsync"/> ends the run failed with that code, which is how a host refuses to let a parked run go on. The host closes over the services the runner gives the blocks.</summary>
+/// from <see cref="ResumeAsync"/>, <see cref="DeliverAsync"/> or <see cref="BeforeSleepEndsAsync"/> ends the run failed with that code, which is how a host refuses to let a parked run go on. A <see cref="MachineRules.WakeLookupFailed"/> from <see cref="BeforeSleepEndsAsync"/> is retried like that of a due wake. The host closes over the services the runner gives the blocks.</summary>
 [Experimental("RWMACHINE001")]
 public interface IMachineLeafHost
 {
@@ -18,6 +18,10 @@ public interface IMachineLeafHost
 
     /// <summary>Answers the input for a delivery to the waiting leaf, or null when the wait stays as it is; see <see cref="MachineLeafRunner.DeliverAsync"/>.</summary>
     Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken);
+
+    /// <summary>Called when a durable sleep ends, because its time came or because the deadline of a region around it did, before the kernel commits it, with <paramref name="image"/> still parked on the sleep. It is not called when the run's own deadline or a cancel ends the run, because nothing runs after it. It answers nothing: returning lets the run go on, which is what the default does. It may be called more than once for one sleep, after a retry, a stop, an exception or a commit that failed.
+    /// Eligibility is not asked for it. A host that wraps another host forwards it.</summary>
+    Task BeforeSleepEndsAsync(MachineProgram program, RunImage image, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>The run parked or ended: closes what its leaves held, such as the scopes of a plugin pool.</summary>
     ValueTask ReleaseAsync(CancellationToken cancellationToken);

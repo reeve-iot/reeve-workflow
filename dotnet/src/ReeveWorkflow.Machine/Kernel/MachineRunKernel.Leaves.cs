@@ -42,13 +42,28 @@ public sealed partial class MachineRunKernel
     private static bool EndsOrRestartsTheRun(RunImage settled) =>
         settled.Pending is RunImageRestarting || settled.Ending is { Kind: not RunImageEndingKind.Completed };
 
-    private async Task<MachineRunStep> ResumeAsync(ResumeLeaf resume, DateTimeOffset now, CancellationToken stop)
+    private Task<MachineRunStep> ResumeAsync(ResumeLeaf resume, DateTimeOffset now, CancellationToken stop) =>
+        WakeByHostAsync(async token =>
+        {
+            var input = await services.Leaves.ResumeAsync(program, image!, resume.Due, token).ConfigureAwait(false);
+            return () => input ?? throw new MachineKernelException(MachineKernelRules.WakeNotAnswered,
+                $"The leaf host answered nothing for the wake of '{resume.Node}', which is due ({resume.Due}). A leaf runner answers an input for a wake that is due; fix the host's IMachineLeafHost.ResumeAsync.");
+        }, now, stop);
+
+    private Task<MachineRunStep> EndSleepAsync(Advance sleepEnd, DateTimeOffset now, CancellationToken stop) =>
+        WakeByHostAsync(async token =>
+        {
+            await services.Leaves.BeforeSleepEndsAsync(program, image!, token).ConfigureAwait(false);
+            return () => sleepEnd.Input;
+        }, now, stop);
+
+    private async Task<MachineRunStep> WakeByHostAsync(Func<CancellationToken, Task<Func<MachineInput>>> askHost, DateTimeOffset now, CancellationToken stop)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(runToken, stop);
-        MachineInput? input;
+        Func<MachineInput> answered;
         try
         {
-            input = await services.Leaves.ResumeAsync(program, image!, resume.Due, linked.Token).ConfigureAwait(false);
+            answered = await askHost(linked.Token).ConfigureAwait(false);
         }
         catch (MachineStepException ex) when (ex.Code == MachineRules.WakeLookupFailed)
         {
@@ -65,9 +80,7 @@ public sealed partial class MachineRunKernel
         }
 
         stop.ThrowIfCancellationRequested();
-        if (input is null)
-            throw new MachineKernelException(MachineKernelRules.WakeNotAnswered,
-                $"The leaf host answered nothing for the wake of '{resume.Node}', which is due ({resume.Due}). A leaf runner answers an input for a wake that is due; fix the host's IMachineLeafHost.ResumeAsync.");
+        var input = answered();
         if (CancelRequested)
             return Continue();
         return await AfterWakeCommitAsync(await CommitInputAsync(input, stop).ConfigureAwait(false), stop).ConfigureAwait(false);

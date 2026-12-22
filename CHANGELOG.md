@@ -7,6 +7,17 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Added
+
+- `IMachineLeafHost.BeforeSleepEndsAsync`: `MachineRunKernel` calls it when a durable sleep ends, because its time came or
+  because the deadline of a region around it did, before it commits the end, so a host can refuse the run there. The
+  run's own deadline and a cancel do not call it. The default does nothing (experimental).
+
+### Upgrading
+
+- A host that asks the scripting gate in `ResumeAsync` and `DeliverAsync` asks it in `BeforeSleepEndsAsync` too, and a
+  host that wraps another `IMachineLeafHost` forwards the new method.
+
 ## [1.9.0] - 2026-12-22
 
 The 1.x executor's behaviour is unchanged. The additions let a host outside the library drive machine runs itself.
