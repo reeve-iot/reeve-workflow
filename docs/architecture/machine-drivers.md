@@ -68,21 +68,59 @@ minute) and `BlockUnavailableGiveUp` (3600 seconds).
 
 A host compiles a version with `WorkflowCompilationService.EnsureProgramAsync(version, pinManifest)`, which answers the
 verdict and, exactly when it is valid, the `WorkflowProgram`. A `MachineLinkRoot` and every `MachineCallee` are built from
-those two.
+those two. The program's fingerprint covers the version's JSON text, so a host compiles the version as it reads it from the store,
+at start and at resume: a `jsonb` column answers another text than the one saved.
 
-To start a run, the host compiles with the pin manifest the run is admitted under. It refuses an invalid version and may
-record why with `WorkflowStartRefusalEntries.For`, which makes the same log entry the engine writes for a diagnostic or a
-validator's finding. It asks its `IWorkflowNodeValidator` with `WorkflowNodeValidationRequest.For(version, program,
-WorkflowValidationPhase.Admission)`, once for each version the run reaches. Then it admits the arguments, links with
-`LinkStartAsync`, calls `MachineCore.Start`, stores the start with `MachineRunAdmissions.AdmitAsync` and calls
-`ReconcileAsync`. A host that registers the engine with `AddWorkflowEngine` builds its `MachineLeafRunner` from
+To start a run, the host does these in this order, which is the order 1.x refuses in:
+
+1. Ask its `IWorkflowStartAdmission`.
+2. Ask the scripting gate, `WorkflowScriptingGate.PermitsAsync` with `WorkflowScriptingGate.AtAdmission` and the workflow's
+   id as the subject, and refuse a denied start as 1.x does, with `WorkflowScriptingPermissionException`.
+3. Compile with the pin manifest the run is admitted under. It refuses an invalid version and may record why with
+   `WorkflowStartRefusalEntries.For`, which makes the entry the engine writes for a diagnostic, for a validator's finding
+   and for a compile that could not be answered.
+4. Admit the arguments with `MachineStartAdmission.AdmitArgumentsAsync`.
+5. Ask its `IWorkflowNodeValidator` with `WorkflowNodeValidationRequest.For(version, program,
+   WorkflowValidationPhase.Admission)`, once for each version the run reaches.
+6. Link with `LinkStartAsync`, call `MachineCore.Start`, store the start with `MachineRunAdmissions.AdmitAsync` and call
+   `ReconcileAsync`.
+
+A host that registers the engine with `AddWorkflowEngine` builds its `MachineLeafRunner` from
 `GetWorkflowExecutorOptions()` on its service provider, so the runner reads the settings the engine walks with; their
 `TimeProvider` is the registered one, or the system clock.
 
 To resume a run, `IMachineProgramSource.RootForResumeAsync` compiles the versions in `RunImage.PinnedVersions`, passing
-them as the pin manifest. When a pinned version is gone or no longer compiles, the source throws a `RunImageException`
-with `RunImageRules.ProgramMismatch`, or a `MachineLinkException` with a code of its own, and the kernel ends the run
-failed with that code. Any other exception leaves `ActivateAsync` and the run stays as it is, for the next activation.
+them as the pin manifest, and asks the scripting gate.
+
+**The scripting gate.** The gate judges the nodes of one version, for the owner of its workflow. 1.x asks it about the
+version a run starts, at admission, and about the run's pinned version at each re-entry; a called workflow is a run of its
+own there, so it is asked about when the call starts it and when it is re-entered. The machine holds the callees in the
+caller's program and nothing asks about them later, so the host asks about the root and about every callee, each with its
+own workflow and version: at start in step 2 (the callees from the pin manifest), and after it with
+`WorkflowScriptingGate.AtResume` and the run's execution id as the subject, in two places:
+
+- in the program source, at every activation;
+- in the leaf host, before `ResumeAsync` and `DeliverAsync`, because an activation can outlive a park and a capability
+  revoked while the run waits in it would otherwise be missed.
+
+A denied callee therefore refuses the whole start, where 1.x fails the calling node when it reaches the call. A denial
+after the start has the code `WorkflowAbandonmentReasons.ScriptingDenied` (`scripting_denied`), which 1.x writes for the
+same ending: the program source throws a `MachineLinkException` with it, the leaf host a `MachineStepException`, and the
+kernel ends the run failed with that code.
+
+**What the source reports.** When a pinned version is gone, or does not compile against a complete catalogue, the source
+throws a `RunImageException` with `RunImageRules.ProgramMismatch`, or a `MachineLinkException` with a code of its own, and
+the kernel ends the run failed with that code. A catalogue can be incomplete: after a restart a plugin may not have
+registered its blocks yet, and a version that uses them answers the `CompilationRules.BlockTypeUnknown` diagnostic. While
+that can be so, the source throws another exception instead, and the host bounds how long it goes on doing so before it
+answers the mismatch.
+
+Every other exception leaves `ActivateAsync` to its caller. Nothing is committed, and nothing is armed or disarmed, so the
+row and the image stay as they were and what an earlier activation armed stays armed: the backstop of a run that is running
+or parked on a sleep or a recheck, and the wake of a run that has one. The host discards the kernel and activates a new one
+when a wake, the backstop or a reconcile next brings the run. A run that was granted and never activated has no schedule of
+its own; the workflow's `Backstop` covers it. A delivery that caused the activation was not taken, so the host keeps it and
+sends it after an activation succeeds.
 
 **One run.** `ActivateAsync` reads the row and rebuilds everything from it: the image, the history cursor, the program
 linked again, and the schedule the stored state needs. It answers `Missing`, `Ended`, `NotGranted` (the row holds no place;
@@ -194,7 +232,9 @@ admission order with `DecideAsync`, promotes the queued ones into the free place
 rows to run, the runs to cancel, the audit (`Granted`, `Refused`, `StoodAside`, `Queued`, `RestartPending`) and `Backstop`.
 `Granted` names each run this reconcile gave a place and the state it waited in: `Admitted` for a new start, `Queued` or
 `RestartPending` for a promoted one; a run that was running already is not named. `StoodAside` carries the reason,
-`restart_mode_superseded_by_a_newer_trigger`.
+`restart_mode_superseded_by_a_newer_trigger`. The audit is at most once: when a later call of the same reconcile throws,
+the decisions already committed are not reported again. A granted run is still listed in `Run` by the next reconcile, but
+never again as `Granted`, so a host decides what to activate from `Run` and not from `Granted`.
 `Run` lists every running row of the workflow at each reconcile: the rows granted by this call first, then the others in
 admission order. The host's activation of a run that is active already must do nothing, which is what lets the reconcile
 bring back a granted run whose activation was lost. While any restart waits, `Cancel` lists at every reconcile every run that holds a place (running, or parked on a sleep) and was

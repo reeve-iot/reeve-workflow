@@ -17,14 +17,17 @@ The 1.x executor's behaviour is unchanged. The additions let a host outside the 
   is valid, the compiled `WorkflowProgram` (experimental, `RWMACHINE001`).
 - `WorkflowNodeValidationRequest.For` builds the request a host's node validator is asked with from a compiled version
   (experimental).
-- `WorkflowStartRefusalEntries.For` builds the log entry of a validator finding or a compilation diagnostic of a refused
-  start (experimental).
+- `WorkflowStartRefusalEntries.For` builds the log entry of a validator finding, of a compilation diagnostic or of a
+  compile that could not be answered, for a refused start (experimental).
+- `WorkflowScriptingGate` and its two reasons are public (experimental), so a host that drives runs asks the gate the
+  engine asks.
 - `GetWorkflowExecutorOptions` on a service provider answers the `WorkflowGraphExecutorOptions` the engine composed by
   `AddWorkflowEngine` walks with, their `TimeProvider` the registered one or the system clock (experimental).
 - `MachineWorkflowAudit.Granted` names each run a reconcile gave a place and the state it waited in (experimental).
 
 ### Changed
 
+- `WorkflowExecutionLog.EndRefused` cuts its message to the 2000 characters the column holds.
 - `MachineWorkflowAudit.StoodAside` carries a `Reason` (experimental).
 - `MachineRunPromotion.Granted` is a list of `MachineRunGranted`, the row and the state it was granted from
   (experimental). An `IMachineRunStore` of a host's own reads that state under the lock it grants under.
