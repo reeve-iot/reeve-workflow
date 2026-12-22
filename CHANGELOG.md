@@ -7,6 +7,11 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-22
+
+The 1.x executor's behaviour is unchanged. The additions give a host of machine runs a paged run list and more of each
+run's history.
+
 ### Added
 
 - `IMachineLeafHost.BeforeSleepEndsAsync`: `MachineRunKernel` calls it when a durable sleep ends, because its time came or
@@ -22,7 +27,10 @@ version number. Removing or renaming a public member is a major change.
 
 ### Changed
 
-- The Editor refuses to delete a workflow that has an unfinished machine run, as it does for an unfinished 1.x run.
+- The Editor refuses to delete a workflow that has an unfinished machine run, as it does for an unfinished 1.x run. On
+  PostgreSQL the delete locks the workflow's row before it counts: a start in flight commits first and is counted
+  (`WorkflowHasActiveExecutionsException`, where a 1.x start gave a foreign-key error), and a machine admission that comes
+  later waits and is refused as `run_store_workflow_missing`.
 
 ### Upgrading
 
@@ -35,7 +43,8 @@ version number. Removing or renaming a public member is a major change.
 - A deployment that turned TimescaleDB compression on for `automation.execution_node_log` may have the new column
   refused on the compressed hypertable; see the [TimescaleDB notes](docs/operations/upgrading.md#timescaledb) before
   applying the migration.
-- A host with its own `IMachineRunStore`, or a decorator of one, implements or forwards `ListAsync`.
+- A host with its own `IMachineRunStore`, or a decorator of one, implements or forwards `ListAsync`, and fills
+  `MachineRunRow.UpdatedAt` and `RootVersionId`.
 - A host that asks the scripting gate in `ResumeAsync` and `DeliverAsync` asks it in `BeforeSleepEndsAsync` too, and a
   host that wraps another `IMachineLeafHost` forwards the new method.
 
@@ -874,7 +883,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.10.0
 [1.9.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.9.0
 [1.8.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.8.0
 [1.7.2]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.7.2

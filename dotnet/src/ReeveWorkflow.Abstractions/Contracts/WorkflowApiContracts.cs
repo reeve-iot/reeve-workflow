@@ -120,7 +120,7 @@ public sealed record WorkflowExecutionStepResponse(
 {
     /// <summary>The attempt of the run the step belongs to; 1 for a step of the 1.x executor.</summary>
     public int AttemptNumber { get; init; } = 1;
-    /// <summary>The calls the node sits in, as <see cref="WorkflowExecutionLogEntryResponse.CallStackJson"/> names them; null for a node of the root workflow and for a step of the 1.x executor.</summary>
+    /// <summary>The calls the node sits in, as <see cref="WorkflowExecutionLogEntryResponse.CallStackJson"/> names them; null for a node of the root workflow, for a step of the 1.x executor and for a machine step written by a version before 1.10.0.</summary>
     public string? CallStackJson { get; init; }
 }
 public sealed record WorkflowExecutionLogEntryResponse(

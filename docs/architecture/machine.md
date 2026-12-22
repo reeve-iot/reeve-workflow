@@ -108,7 +108,8 @@ history and its state land together or not at all. A context with no open transa
 - **The read API** (`IWorkflowCatalog`) answers each step and log entry with its attempt number, each step with its call
   stack as each entry has it, and the execution detail with `GrantedAtUtc`, the instant the run was first granted a place,
   read from the run's row in `machine_runs`. It is null for a 1.x run and once that row is gone; a 1.x run's steps and
-  entries have attempt number 1, and its steps no call stack.
+  entries have attempt number 1, and its steps no call stack. A machine step written by a version before 1.10.0 has no
+  call stack either.
 - **The cursor** holds the next sort order, the counts of the current segment, the current attempt, whether a node waits, whether
   the wait parks the run and whether the run has ever parked, the ending of an attempt that a retry follows, and whether the row is ended. It
   round-trips through `ToJson` and `FromJson` with source-generated serialization; `FromJson` refuses text that does not
@@ -165,7 +166,9 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   Deleting a workflow deletes its own runs' rows and so their pins. A pin that names the workflow as a callee in another
   workflow's run stays, because the table has no foreign key to workflows or versions. The Editor refuses to delete a
   workflow that has a run not yet `Finished` (`WorkflowHasActiveExecutionsException`, counting the 1.x runs too); finished
-  runs do not block the delete and go with it.
+  runs do not block the delete and go with it. On PostgreSQL the delete locks the workflow's row (`FOR UPDATE`) before it
+  counts, so an admission in flight commits first and is counted, and a later one waits and is refused as
+  `run_store_workflow_missing`.
 - **Lists.** `ListUnfinishedAsync` answers the rows that are not finished, in admission order. `ListAsync` answers one page
   of the rows that match a `MachineRunQuery`, finished ones included: by workflow, by execution ids (an empty collection
   matches nothing), by `MachineRunStatuses` and by the instant of admission, which the history calls the run's start, both
@@ -177,7 +180,9 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   outside that range or a page whose first row lies past `int.MaxValue` is an `ArgumentOutOfRangeException` before any
   read. A row carries `UpdatedAt` and `RootVersionId` and never the image or the history cursor. The default of
   `ListAsync` on `IMachineRunStore` throws `NotSupportedException`, so a store of a host's own, or one that wraps another,
-  implements or forwards it.
+  implements or forwards it. The two indexes serve the order, the workflow and the start time, not the statuses, so a
+  status that few runs have reads through the history; for the unfinished runs of a workflow use `ListUnfinishedAsync`.
+  Pages are offsets, so a run admitted between two reads shifts the rows and a page can repeat one.
 - **States.** `Admitted` is what the front door commits (`AdmitAsync`, revision 1, no budget lock, no history). The budget
   decides it (`DecideAsync`) into `Running` (granted: the history is opened), `Queued`, `RestartPending`, or refused, which
   deletes the row and returns its last state for the caller's audit. `PromoteAsync` grants places to `Queued` and

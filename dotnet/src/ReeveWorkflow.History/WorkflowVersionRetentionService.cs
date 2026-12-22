@@ -240,11 +240,9 @@ public sealed class WorkflowVersionRetentionService(
         if (!PostgresStatements.Applies(db.Database))
             return;
 
-        var workflows = PostgresStatements.Table<Workflow>(db.Model);
         var versions = PostgresStatements.Table<WorkflowVersion>(db.Model);
-        var workflowRow = "SELECT 1 FROM " + workflows.Name + " WHERE " + workflows.Column("Id") + " = {0} FOR NO KEY UPDATE";
         var candidateRows = "SELECT 1 FROM " + versions.Name + " WHERE " + versions.Column("Id") + " = ANY({0}) FOR UPDATE";
-        await db.Database.ExecuteSqlRawAsync(workflowRow, [workflowId], cancellationToken);
+        await PostgresStatements.LockWorkflowRowAsync(db, workflowId, "FOR NO KEY UPDATE", cancellationToken);
         await db.Database.ExecuteSqlRawAsync(candidateRows, [candidates.ToArray()], cancellationToken);
     }
 }

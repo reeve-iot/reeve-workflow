@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.EntityFrameworkCore;
 
@@ -24,6 +25,17 @@ internal static class PostgresStatements
         var entity = model.FindEntityType(typeof(TEntity))
             ?? throw new InvalidOperationException($"The workflow model does not map {typeof(TEntity).Name}.");
         return new MappedTable(entity, StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema()));
+    }
+
+    public static async Task LockWorkflowRowAsync(
+        DbContext db, Guid workflowId, string strength, CancellationToken cancellationToken)
+    {
+        if (!Applies(db.Database))
+            return;
+
+        var workflows = Table<Workflow>(db.Model);
+        var row = "SELECT 1 FROM " + workflows.Name + " WHERE " + workflows.Column(nameof(Workflow.Id)) + " = {0} " + strength;
+        await db.Database.ExecuteSqlRawAsync(row, [workflowId], cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task<T> RunAsync<T>(
