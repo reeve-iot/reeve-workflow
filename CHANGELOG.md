@@ -28,9 +28,10 @@ run's history.
 ### Changed
 
 - The Editor refuses to delete a workflow that has an unfinished machine run, as it does for an unfinished 1.x run. On
-  PostgreSQL the delete locks the workflow's row before it counts: a start in flight commits first and is counted
-  (`WorkflowHasActiveExecutionsException`, where a 1.x start gave a foreign-key error), and a machine admission that comes
-  later waits and is refused as `run_store_workflow_missing`.
+  PostgreSQL the delete locks the workflow's row first: a machine admission in flight, or a 1.x start whose state row is
+  being written, commits first and is counted, and a later machine admission waits and is refused as
+  `run_store_workflow_missing`. A 1.x start that meets the delete earlier or later than that still fails on the database
+  (a foreign key, or a deadlock PostgreSQL resolves by ending one side), and no run is lost.
 
 ### Upgrading
 

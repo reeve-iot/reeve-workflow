@@ -167,7 +167,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   workflow's run stays, because the table has no foreign key to workflows or versions. The Editor refuses to delete a
   workflow that has a run not yet `Finished` (`WorkflowHasActiveExecutionsException`, counting the 1.x runs too); finished
   runs do not block the delete and go with it. On PostgreSQL the delete locks the workflow's row (`FOR UPDATE`) before it
-  counts, so an admission in flight commits first and is counted, and a later one waits and is refused as
+  reads or counts anything, so an admission in flight commits first and is counted, and a later one waits and is refused as
   `run_store_workflow_missing`.
 - **Lists.** `ListUnfinishedAsync` answers the rows that are not finished, in admission order. `ListAsync` answers one page
   of the rows that match a `MachineRunQuery`, finished ones included: by workflow, by execution ids (an empty collection
@@ -182,7 +182,8 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   `ListAsync` on `IMachineRunStore` throws `NotSupportedException`, so a store of a host's own, or one that wraps another,
   implements or forwards it. The two indexes serve the order, the workflow and the start time, not the statuses, so a
   status that few runs have reads through the history; for the unfinished runs of a workflow use `ListUnfinishedAsync`.
-  Pages are offsets, so a run admitted between two reads shifts the rows and a page can repeat one.
+  Pages are offsets, so a run admitted between two reads shifts the rows and a page can repeat one, and a row deleted
+  between two reads makes a page skip one.
 - **States.** `Admitted` is what the front door commits (`AdmitAsync`, revision 1, no budget lock, no history). The budget
   decides it (`DecideAsync`) into `Running` (granted: the history is opened), `Queued`, `RestartPending`, or refused, which
   deletes the row and returns its last state for the caller's audit. `PromoteAsync` grants places to `Queued` and

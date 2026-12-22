@@ -3,6 +3,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Editor;
@@ -37,6 +38,28 @@ public sealed partial class PublishGateOnPostgresTests
         var store = new EfMachineRunStore(desk.Services.GetRequiredService<IServiceScopeFactory>());
         (await store.FindAsync(executionId)).Should().NotBeNull();
         (await desk.ReadAsync(c => c.Workflows.AnyAsync(w => w.Id == created.Workflow.Id))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_second_delete_waits_for_the_first_and_is_told_the_workflow_is_not_there()
+    {
+        await using var desk = await DeskAsync("gate_delete_twice");
+        var created = await desk.CreateAsync(Valid);
+        Task? second = null;
+        var waited = false;
+        desk.Hooks.BeforeCommand(
+            sql => sql.Contains("count(*)", StringComparison.Ordinal) && sql.Contains("machine_runs", StringComparison.Ordinal),
+            async () =>
+            {
+                second = Task.Run(() => desk.EditAsync(e => e.DeleteAsync(Owner, created.Workflow.Id)));
+                waited = await desk.WaitsInAsync("SELECT 1 FROM \"automation\".\"workflows\"");
+            });
+
+        await desk.EditAsync(e => e.DeleteAsync(Owner, created.Workflow.Id));
+
+        desk.Hooks.Fired.Should().Be(1);
+        waited.Should().BeTrue();
+        await second!.Awaiting(s => s).Should().ThrowAsync<WorkflowNotFoundException>();
     }
 
     [Fact]
