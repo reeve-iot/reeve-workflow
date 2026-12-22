@@ -28,4 +28,16 @@ public sealed class WorkflowExecutionLogTests
 
         log.OutputsJson.Should().BeNull();
     }
+
+    [Fact]
+    public void A_refusal_longer_than_the_record_holds_is_cut_to_it()
+    {
+        var log = new WorkflowExecutionLog(Guid.NewGuid(), null, Guid.NewGuid(), Guid.NewGuid(),
+            null, WorkflowExecutionStatus.Running, DateTimeOffset.UtcNow);
+        var said = new string('a', 2000) + "tail";
+
+        log.EndRefused(WorkflowFailureReasons.DidNotCompile, DateTimeOffset.UtcNow, said);
+
+        log.ErrorMessage.Should().Be(new string('a', 2000));
+    }
 }

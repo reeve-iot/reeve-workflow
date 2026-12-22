@@ -52,4 +52,22 @@ public sealed class WorkflowStartRefusalEntriesTests
         data.GetProperty("workflowId").GetGuid().Should().Be(workflow);
         data.GetProperty("workflowVersionId").GetGuid().Should().Be(version);
     }
+
+    [Fact]
+    public void A_compile_that_could_not_be_answered_becomes_an_entry_that_names_the_fault_type_and_not_its_message()
+    {
+        var row = Guid.NewGuid();
+        var refusal = new WorkflowCompilationUnansweredException(
+            Guid.NewGuid(), Guid.NewGuid(), new InvalidOperationException("secret detail"));
+
+        var entry = WorkflowStartRefusalEntries.For(row, refusal, At);
+
+        entry.ExecutionLogId.Should().Be(row);
+        entry.NodeId.Should().BeEmpty();
+        entry.Level.Should().Be(LogEntryLevel.Error);
+        entry.Message.Should().Be(
+            $"{refusal.Message} The fault was a System.InvalidOperationException; this host's log has it.");
+        entry.DataJson.Should().BeNull();
+        entry.Timestamp.Should().Be(At);
+    }
 }

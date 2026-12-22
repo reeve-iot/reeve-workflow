@@ -496,14 +496,10 @@ public sealed class WorkflowRunAdmission(
         logger.LogWarning(fault,
             "Workflow {WorkflowId} run refused: whether version {VersionId} of workflow {JudgedWorkflowId} compiles could not be answered.",
             request.WorkflowId, versionId, workflowId);
-        var said = $"{refusal.Message} The fault was a {fault.GetType().FullName}; this host's log has it.";
         await RecordRefusalAsync(request, rowClaim, runVersion, WorkflowFailureReasons.CompilationUnanswered, refusal.Message,
-            row => [new WorkflowExecutionLogEntry(Guid.NewGuid(), row, string.Empty, string.Empty, LogEntryLevel.Error,
-                WorkflowLogEntryRules.Cut(said), null, null, null, DateTimeOffset.UtcNow)]).ConfigureAwait(false);
+            row => [WorkflowStartRefusalEntries.For(row, refusal, DateTimeOffset.UtcNow)]).ConfigureAwait(false);
         return refusal;
     }
-
-    private const int RowMessageLimit = 2000;
 
     private async Task RecordRefusalAsync(
         WorkflowAdmissionRequest request, string? rowClaim, WorkflowVersion runVersion, string reason, string message,
@@ -515,7 +511,7 @@ public sealed class WorkflowRunAdmission(
         var now = DateTimeOffset.UtcNow;
         var row = new WorkflowExecutionLog(Guid.NewGuid(), request.AutomationId, request.WorkflowId, runVersion.Id,
             request.TriggerId, WorkflowExecutionStatus.Running, now);
-        row.EndRefused(reason, now, Cut(message, RowMessageLimit));
+        row.EndRefused(reason, now, message);
         try
         {
             await journal.OpenRunAsync(row, CancellationToken.None).ConfigureAwait(false);
@@ -559,8 +555,6 @@ public sealed class WorkflowRunAdmission(
         fireDedup != null && request.IsMultiReplica && request.FireDedupKey != null && mode == WorkflowMode.Single
             ? ReservedKeyPrefix + "refused-row:" + request.WorkflowId.ToString("N") + ":" + request.FireDedupKey
             : null;
-
-    private static string Cut(string value, int limit) => value.Length > limit ? value[..limit] : value;
 
     /// <summary>A callee's current version for the manifest, or null — as if it did not exist — when the root workflow's
     /// owner may not reference it. A callee left out of the manifest is refused by the compile and by the block.</summary>

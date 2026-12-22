@@ -413,6 +413,8 @@ public sealed class WorkflowExecutionLog
     /// run on under it. The ending that replica writes replaces it.</summary>
     public void NoteHandedOver(string message) => ErrorMessage = message;
 
+    private const int RefusalMessageLimit = 2000;
+
     /// <summary>Ends, as <see cref="WorkflowExecutionStatus.Failed"/>, a run admission refused before its first node,
     /// and says why.</summary>
     /// <param name="failureReason">One of <see cref="WorkflowFailureReasons"/>.</param>
@@ -421,7 +423,9 @@ public sealed class WorkflowExecutionLog
     public void EndRefused(string failureReason, DateTimeOffset completedAtUtc, string errorMessage)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(failureReason);
-        Complete(WorkflowExecutionStatus.Failed, completedAtUtc, errorMessage);
+        ArgumentNullException.ThrowIfNull(errorMessage);
+        Complete(WorkflowExecutionStatus.Failed, completedAtUtc,
+            errorMessage.Length > RefusalMessageLimit ? errorMessage[..RefusalMessageLimit] : errorMessage);
         FailureReason = failureReason;
     }
 

@@ -8,7 +8,8 @@ using ReeveWorkflow.Core.Model;
 namespace ReeveWorkflow.Core.Execution;
 
 /// <summary>The log entries of a refused start, as the engine writes them on the ended row of a start it refused: one
-/// for each finding or diagnostic, for a host that drives runs itself and records its own refusals.</summary>
+/// for each finding or diagnostic, and one when whether a version compiles could not be answered, for a host that drives
+/// runs itself and records its own refusals.</summary>
 [Experimental("RWMACHINE001")]
 public static class WorkflowStartRefusalEntries
 {
@@ -48,7 +49,21 @@ public static class WorkflowStartRefusalEntries
             at);
     }
 
-    private static WorkflowExecutionLogEntry Of(Guid executionId, string? nodeId, string message, string data, DateTimeOffset at) =>
+    /// <summary>The entry of a start refused because whether a version compiles could not be answered. It names the type
+    /// of the fault and none of its message.</summary>
+    /// <param name="executionId">The row the entry belongs to.</param>
+    /// <param name="refusal">The refusal, with the fault as its inner exception.</param>
+    /// <param name="at">The instant of the refusal.</param>
+    public static WorkflowExecutionLogEntry For(
+        Guid executionId, WorkflowCompilationUnansweredException refusal, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(refusal);
+        return Of(executionId, null,
+            $"{refusal.Message} The fault was a {refusal.InnerException!.GetType().FullName}; this host's log has it.",
+            null, at);
+    }
+
+    private static WorkflowExecutionLogEntry Of(Guid executionId, string? nodeId, string message, string? data, DateTimeOffset at) =>
         new(Guid.NewGuid(), executionId, nodeId ?? string.Empty, string.Empty, LogEntryLevel.Error,
             WorkflowLogEntryRules.Cut(message), data, null, null, at);
 }
