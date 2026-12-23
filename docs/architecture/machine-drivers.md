@@ -209,8 +209,8 @@ parked on a trigger with nothing pending, nor when finished. The wake is the ear
 durable exactly when the run is parked on a trigger, whose timeout must survive the host, and none when the run is finished.
 A wake is level-triggered, so the kernel keeps nothing for a firing it could not act on: after a step that threw, a stop
 or an activation that failed, the armed wake fires again one `RetryInterval` later, and the backstop does the same for a
-running run. A timer may fire early, by up to a millisecond or by as far as the host's clock runs ahead. A step that decides
-before the wake's instant and ends idle or held sets the same wake again, also when the instant passes while the step runs,
+running run. A timer may fire early, by up to a millisecond or by as far as the host's clock runs ahead. After a firing, a step
+that decides before the wake's instant and ends idle or held sets the same wake again, also when the instant passes while the step runs,
 so that it fires at its instant rather than one `RetryInterval` later. A wake that was already due at the decision is not set
 again. A firing changes nothing else in the kernel's own record of the schedule; the step that follows replaces the wake
 when the run needs another and clears it when it needs none. An activation that answers `Missing`, `Ended` or `NotGranted` disarms the backstop and the wake an earlier
