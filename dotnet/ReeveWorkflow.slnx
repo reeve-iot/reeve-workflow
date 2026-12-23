@@ -33,6 +33,5 @@
   </Folder>
   <Folder Name="/examples/">
     <Project Path="../examples/dispatch-host/Dispatch.Host/Dispatch.Host.csproj" />
-    <Project Path="../examples/dispatch-host/Dispatch.Host.Tests/Dispatch.Host.Tests.csproj" />
   </Folder>
 </Solution>

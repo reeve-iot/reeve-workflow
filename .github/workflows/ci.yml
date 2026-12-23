@@ -186,7 +186,7 @@ jobs:
         with:
           dotnet-version: 11.0.x
       - run: >
-          dotnet test examples/dispatch-host/Dispatch.Host.Tests/Dispatch.Host.Tests.csproj
+          dotnet test dotnet/tests/ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests/ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests.csproj
           -c Release --filter "Category=Docker"
 
   e2e-editor:
