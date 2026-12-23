@@ -75,13 +75,6 @@
     <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.EntityFrameworkCore" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.Debug'">
-    <WorkflowAllowedPackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
-    <WorkflowAllowedPackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
-    <WorkflowAllowedPackageReference Include="Microsoft.Extensions.Options" />
-    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.EntityFrameworkCore" />
-  </ItemGroup>
-
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.AspNetCore'">
     <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Core" />
     <WorkflowAllowedFrameworkReference Include="Microsoft.AspNetCore.App" />

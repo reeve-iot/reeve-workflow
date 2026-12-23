@@ -149,7 +149,7 @@ until it dies.
 
 With no run-lock provider (a single replica), every sweep runs locally. A host can name a leader gate of its own
 by registering an `IWorkflowLeaderGate` in the container: the history sweeps and the compilation sweep take it from
-there. `AddWorkflowDebug` also accepts one through its `seams` argument (`LeaderGate`).
+there.
 
 ## When a replica dies
 

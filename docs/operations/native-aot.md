@@ -13,7 +13,7 @@ The warnings it does get name the members that need a process able to generate c
 | `ReeveWorkflow.AspNetCore` | Yes. The endpoints are compiled by the Request Delegate Generator and carry their own JSON metadata. |
 | `ReeveWorkflow.DependencyInjection` | Yes. |
 | `ReeveWorkflow.EntityFrameworkCore`, `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | No: they need dynamic code. See below. |
-| `ReeveWorkflow.Editor`, `ReeveWorkflow.History`, `ReeveWorkflow.Debug` | Only as far as the EF Core persistence they depend on, so no. |
+| `ReeveWorkflow.Editor`, `ReeveWorkflow.History` | Only as far as the EF Core persistence they depend on, so no. |
 
 A NativeAOT host that keeps the engine composes it itself (`WorkflowCompilationService`, `WorkflowEngine` and the
 options in [configuration.md](configuration.md#options-of-a-hand-composed-engine)) and supplies its own stores for the

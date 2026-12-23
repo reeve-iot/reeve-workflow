@@ -143,7 +143,7 @@ public sealed class WorkflowDebugSnapshot
 
 /// <summary>A debug blob, in the workflow context's own table. Snapshots are large and short-lived, so a host
 /// with object storage keeps them there instead; this is what a host without one gets.</summary>
-/// <remarks>Keyed by the string the debug package composes, not by a foreign key: the same store holds a
+/// <remarks>Keyed by a string its writer composes, not by a foreign key: the same store holds a
 /// session's breakpoints, which belong to no snapshot, and a snapshot's captured state, which belongs to one.</remarks>
 public sealed class WorkflowDebugBlob
 {

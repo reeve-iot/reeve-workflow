@@ -59,7 +59,6 @@ A prerelease (`X.Y.Z-rc.N`) is published under the dist-tag `next` and a release
 | `ReeveWorkflow.Editor` | You serve the write side: create, version, draft, publish, roll back. |
 | `ReeveWorkflow.DependencyInjection` | You write an add-on that hangs its own `AddX()` on the workflow builder. |
 | `ReeveWorkflow.History` | You want run history and superseded versions swept on a schedule. |
-| `ReeveWorkflow.Debug` | You want breakpoints, stepping and state snapshots over running graphs. |
 | `ReeveWorkflow.Blocks` | You want the standard blocks (branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP). |
 
 ```bash
@@ -136,9 +135,9 @@ What each call does:
   lock around it; with several replicas, run it under a boot lock of your own (see
   [upgrading.md](upgrading.md#applying-migrations)).
 
-Optional packages add their own registration: `services.AddWorkflowRetention(...)` (History) and
-`services.AddWorkflowDebug(...)` (Debug). A host's own blocks are registered as `IWorkflowBlockFactory`
-singletons. A host that keeps no run-state store runs graphs correctly but cannot carry a run across a restart
+An optional package adds its own registration: `services.AddWorkflowRetention(...)` (History). A host's own blocks
+are registered as `IWorkflowBlockFactory` singletons. A host that keeps no run-state store runs graphs correctly but
+cannot carry a run across a restart
 (see [../faq.md](../faq.md)). A host running several replicas also sets `IsMultiReplica` and fills the cluster
 seams; see [clustering.md](clustering.md).
 
@@ -158,10 +157,6 @@ as a sub-workflow. The default (a default interface method) allows only the owne
 may not reference is treated as one that does not exist everywhere it is resolved: draft analysis
 (`WorkflowCompilationService.AnalyzeAsync(ownerId, …)`), import validation, version compiles, the run's pinned
 manifest and the `SubWorkflow` block's default `AuthorizeAsync`. A host where workflows are shared overrides it.
-
-Debug sessions: every `IWorkflowDebugSessionService` method but `CreateAsync` looks a session up by id alone. Anything
-a user drives (an endpoint, a hub) goes through `IWorkflowDebugSessionService.ForOwner(userId)`, under which a session
-another user owns answers as one that does not exist.
 
 Every route group returned by `MapWorkflowApi`, `MapWorkflowEditorApi`, `MapWorkflowBlockApi` and
 `MapWorkflowExpressionApi` must end in `.RequireAuthorization(...)` or `.AllowAnonymous()`. A group with neither

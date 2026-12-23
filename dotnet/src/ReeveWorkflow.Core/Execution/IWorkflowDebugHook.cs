@@ -1,6 +1,6 @@
 namespace ReeveWorkflow.Core.Execution;
 
-/// <summary>Per-execution debug hook registered in WorkflowDebugSessionService; the engine calls
+/// <summary>Per-execution debug hook the engine reads from <c>IWorkflowDebugSessions</c>; it calls
 /// OnNodeAsync at the top of each node dispatch (after the null check).</summary>
 public interface IWorkflowDebugHook
 {

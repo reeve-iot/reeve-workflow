@@ -26,7 +26,7 @@ A pull request that adds a domain concept to `packages/core` will be declined. T
 | Path | Contains |
 |---|---|
 | `packages/*` | The four npm packages. Tests sit beside the code as `*.test.ts(x)`. |
-| `dotnet/src`, `dotnet/tests` | The twelve NuGet packages and their test projects. |
+| `dotnet/src`, `dotnet/tests` | The eleven NuGet packages and their test projects. |
 | `dotnet/benchmarks` | The executor benchmarks. |
 | `examples/*` | Private example projects that use the packages from outside: `adopter`, `aot-consumer`, `dispatch`, `playground` (whose `host` folder is the .NET host of the end-to-end suite). |
 | `contracts/` | Data files the C# and TypeScript tests read, so the two halves agree on validation, port types and expressions. |

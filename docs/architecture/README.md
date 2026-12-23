@@ -7,7 +7,7 @@ configures and sees is in [operations/](../operations/README.md); the types and 
 ## What it is
 
 reeve-workflow is a workflow-graph engine in two halves that ship separately. Four npm packages model and edit a
-graph. Twelve NuGet packages (.NET 11) check and execute one. Either half works without the other: the editor
+graph. Eleven NuGet packages (.NET 11) check and execute one. Either half works without the other: the editor
 runs against any server that speaks its HTTP surface, and the engine runs with no editor at all.
 
 It is a library, not an application. It has no server of its own, no design system and no domain. A host supplies
@@ -41,7 +41,6 @@ The .NET packages:
 | `ReeveWorkflow.AspNetCore` | The executor's HTTP surface: reading and running workflows. |
 | `ReeveWorkflow.Editor` | The write side: create, version, draft, publish, roll back. The executor does not reference it. |
 | `ReeveWorkflow.History` | Scheduled sweeping of run history and superseded versions. |
-| `ReeveWorkflow.Debug` | Breakpoints, stepping and state snapshots over a running graph. |
 | `ReeveWorkflow.Blocks` | The opt-in standard blocks: branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP, sub-workflow, waits. |
 | `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: a compiled workflow as a flat program, a run as a plain-JSON image, pure `Decide` and `Apply` functions over them, the projection of their events to the history tables, and a host-neutral driver kernel that runs a run over the store; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
 | `ReeveWorkflow.Machine.Testing` | Experimental (`RWMACHINE001`), for tests only, no test framework: an in-memory reference driver on a fake clock, the cut-anywhere harness and records of what the machine showed in a run; see [machine-testing.md](machine-testing.md). |
@@ -108,8 +107,8 @@ the wait is answered or the time arrives, compiling the pinned version again fir
 when the host sets a threshold, and only in `Single` and `Restart` workflows. Turning parking on and off is
 described in [operations/parking.md](../operations/parking.md).
 
-**Read.** The HTTP surface, the history package and the debug package read what the run wrote: the run row, its
-steps, its outputs and its findings.
+**Read.** The HTTP surface and the history package read what the run wrote: the run row, its steps, its outputs and
+its findings.
 
 ## More than one replica
 

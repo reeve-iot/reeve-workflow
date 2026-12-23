@@ -224,11 +224,10 @@ The editor renders whatever block catalogue the host declares and executes nothi
 implementations. The .NET half ships the standard blocks in `ReeveWorkflow.Blocks`, opt-in, with every id
 replaceable by name.
 
-### Why is there no debugger or version-history view?
+### Why is there no version-history view?
 
-`ReeveWorkflow.Debug` and the Editor serve that state, and `@reeve-iot/workflow-client` types those endpoints
-without rendering them. A renderer would be a package of its own; adding a view to `client` would make it depend
-on a design system.
+The Editor serves that state, and `@reeve-iot/workflow-client` types those endpoints without rendering them. A renderer
+would be a package of its own; adding a view to `client` would make it depend on a design system.
 
 ### Why is there only an MUI editor?
 

@@ -12,11 +12,10 @@ reads them itself and assigns them in the callback.
 | `.AddWorkflowEditor(e => ...)` | [`WorkflowEditorOptions`](#workfloweditoroptions) | `ReeveWorkflow.Editor` |
 | `services.AddStandardWorkflowBlocks(b => ...)` | [`StandardWorkflowBlockOptions`](#standardworkflowblockoptions) | `ReeveWorkflow.Blocks` |
 | `services.AddWorkflowRetention(r => ...)` | [`WorkflowRetentionOptions`](#workflowretentionoptions) | `ReeveWorkflow.History` |
-| `services.AddWorkflowDebug(d => ...)`, `AddWorkflowDebugRetention(d => ...)` | [`WorkflowDebugOptions`](#workflowdebugoptions) | `ReeveWorkflow.Debug` |
 | `services.AddSingleton(new WorkflowSuspensionOptions { ... })` | [`WorkflowSuspensionOptions`](#workflowsuspensionoptions), read from the container | `ReeveWorkflow.EntityFrameworkCore` |
 
 `AddWorkflows` and `AddWorkflowEngine` read their options when they are called; a change
-made to an options object after the call has no effect. History and Debug read theirs through
+made to an options object after the call has no effect. History reads its through
 `IOptions<T>`.
 
 ## Values refused at startup
@@ -236,27 +235,6 @@ steps, wait suspensions, ended run-state rows, and the rows of finished machine 
 | `MaxSweepSeconds` | 60 | 1 to 3 600 | Seconds one sweep deletes from each table before it lets the database go. A sweep that stops here (or at `MaxDeletesPerSweep`) with expired rows left comes back after a pause as long, instead of after `SweepIntervalHours`. |
 | `MaxDeletesPerSweep` | 5 000 000 | at least `DeleteBatchSize` | Ceiling per table per sweep. |
 | `SweepIntervalHours` | 6 | 1 to 168 | Hours between sweeps. |
-
-## WorkflowDebugOptions
-
-`AddWorkflowDebug(d => ...)`. Values outside the ranges are clamped when the debug service is created.
-
-`AddWorkflowDebug` also takes three optional arguments after the options callback:
-
-| Argument | Effect |
-| --- | --- |
-| `clock` | A `Func<IServiceProvider, TimeProvider>` for the session service and the retention sweep. Defaults to the container's `TimeProvider`, else the system clock. |
-| `auditSink` | A `Func<IServiceProvider, IWorkflowAuditSink>` that receives the `debug.*` audit events. Defaults to the container's audit sink, opened in a scope per write. |
-| `seams` | An `Action<WorkflowDebugSeams>` that fills `Notifier` (how a paused run reaches whoever watches it; the default notifies nobody), `LeaderGate` (which replica runs the session sweep; the default is derived from the run lock) and `BlobStore` (where snapshot bytes live; the default is the workflow database, which a host with object storage should replace). |
-
-`AddWorkflowDebugRetention(d => ..., clock)` registers the session sweep alone.
-
-| Property | Default | Range | Effect |
-| --- | --- | --- | --- |
-| `SnapshotRetentionDays` | 7 | 1 to 365 | Days after which finished sessions and their snapshots are swept (on the leader). |
-| `OrphanedSessionTimeoutSeconds` | 300 | 30 to 3 600 | Inactivity after which a paused session is abandoned and its run killed; a half-stepped run holds its slot and its locks. |
-| `CommandAckTimeoutSeconds` | 5 | 1 to 60 | How long a command sent to the replica holding the run waits for its confirmation; past it the answer is `Unconfirmed` (the command may still have been applied). |
-| `KillWaitTimeoutSeconds` | 30 | 1 to 600 | How long a delete waits, after a kill was applied, for the run to end before it gives up and keeps the session. |
 
 ## Metrics and tracing
 
