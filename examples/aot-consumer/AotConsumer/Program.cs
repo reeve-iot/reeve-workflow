@@ -57,18 +57,9 @@ builder.Services.AddSingleton<IWorkflowRunScopeFactory>(sp => new FixtureRunScop
 builder.Services.AddSingleton(new CompilationOptions { TypeRegistry = registry });
 builder.Services.AddSingleton(sp => new WorkflowCompilationService(
     sp.GetRequiredService<IWorkflowBlocks>(), sp.GetRequiredService<IWorkflowRunScopeFactory>(), sp.GetRequiredService<CompilationOptions>()));
-builder.Services.AddSingleton<IWorkflowEngine>(sp => new WorkflowEngine(
-    new WorkflowEngineSeams
-    {
-        RunScopes = sp.GetRequiredService<IWorkflowRunScopeFactory>(),
-        Blocks = sp.GetRequiredService<IWorkflowBlocks>(),
-        Compiler = sp.GetRequiredService<WorkflowCompilationService>(),
-        ExecutionGate = AlwaysRunningExecutionGate.Instance,
-        Metrics = NullWorkflowMetrics.Instance,
-        NodeObserver = NullWorkflowNodeObserver.Instance,
-    },
-    new WorkflowEngineSettings { ReplicaId = "aot-fixture" },
-    sp.GetRequiredService<ILoggerFactory>()));
+#pragma warning disable RWMACHINE001
+builder.Services.AddScoped<IWorkflowExecuteStarter, FixtureExecuteStarter>();
+#pragma warning restore RWMACHINE001
 builder.Services.AddSingleton<IWorkflowCatalog>(new FixtureCatalog(store));
 builder.Services.AddSingleton(new ExpressionPreviewService());
 
@@ -156,7 +147,7 @@ static async Task CheckRunAsync(Checks checks, HttpClient http, PostgresWorkflow
     if (run?.OutputsJson is { } persisted)
     {
         using var stored = JsonDocument.Parse(persisted);
-        checks.Json("the run's outputs come back from PostgreSQL as written", House.ExpectedStoredOutputs, stored.RootElement);
+        checks.Json("the run's outputs come back from PostgreSQL as written", House.ExpectedOutputs, stored.RootElement);
     }
     else
     {
@@ -191,17 +182,6 @@ public readonly record struct Fahrenheit(double Degrees);
 internal static class House
 {
     public const string ExpectedOutputs = """
-        {
-          "latest": { "degrees": 21.5 },
-          "series": [ { "degrees": 19 }, { "degrees": 20.25 }, { "degrees": 21.5 } ],
-          "rooms": { "kitchen": { "degrees": 22 }, "hall": { "degrees": 18.5 } },
-          "missing": null,
-          "label": "upstairs",
-          "size": 7
-        }
-        """;
-
-    public const string ExpectedStoredOutputs = """
         {
           "latest": { "Degrees": 21.5 },
           "series": [ { "Degrees": 19 }, { "Degrees": 20.25 }, { "Degrees": 21.5 } ],

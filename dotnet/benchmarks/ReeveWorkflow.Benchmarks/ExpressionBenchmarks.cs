@@ -4,7 +4,9 @@ using ReeveWorkflow.Core.Expressions;
 
 namespace ReeveWorkflow.Benchmarks;
 
-public partial class ExecutorBenchmarks
+[MemoryDiagnoser]
+[SimpleJob(1, 3, 10)]
+public class ExpressionBenchmarks
 {
     private const string TypedTemplateText = "${parameter.threshold} > 10 && ${parameter.mode} == \"auto\"";
     private const string ColdExpression = "${parameter.number} + 5";
@@ -14,7 +16,8 @@ public partial class ExecutorBenchmarks
     private ExpressionEvaluationScope? evaluationScope;
     private TypedExpression? typedTemplate;
 
-    private void SetupExpressions()
+    [GlobalSetup]
+    public void Setup()
     {
         var parameters = new Dictionary<string, object?> { ["number"] = 42.0, ["threshold"] = 20.0, ["mode"] = "manual" };
         var terms = new Dictionary<string, PortTerm>
@@ -39,6 +42,12 @@ public partial class ExecutorBenchmarks
         Require(sum is 47.0, $"the cold expression must evaluate to 47, got {sum ?? "null"}");
     }
 
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException("Benchmark setup assertion failed: " + message);
+    }
+
     private TypedExpression TypeOrThrow(ExpressionNode ast)
     {
         var typed = ExpressionTyper.Type(ast, typingScope!);
@@ -46,13 +55,13 @@ public partial class ExecutorBenchmarks
             "Benchmark setup assertion failed: the expression did not type: " + typed.Refusal?.Message);
     }
 
-    [Benchmark(Description = "Scenario 5a: Expression parse (fresh)")]
+    [Benchmark(Description = "Scenario 1: Expression parse (fresh)")]
     public ExpressionNode ExpressionParseFresh() => ExpressionParser.Parse("${parameter.number} + 1");
 
-    [Benchmark(Description = "Scenario 5b: Expression evaluate (tree typed in setup, both variables resolve)")]
+    [Benchmark(Description = "Scenario 2: Expression evaluate (tree typed in setup, both variables resolve)")]
     public object? ExpressionEvaluateTyped() => TypedExpressionEvaluator.Evaluate(typedTemplate!, evaluationScope!);
 
-    [Benchmark(Description = "Scenario 5c: Expression parse + type + evaluate (cold, no parse cache)")]
+    [Benchmark(Description = "Scenario 3: Expression parse + type + evaluate (cold, no parse cache)")]
     public object? ExpressionCold() =>
         TypedExpressionEvaluator.Evaluate(TypeOrThrow(ExpressionParser.Parse(ColdExpression)), evaluationScope!);
 }

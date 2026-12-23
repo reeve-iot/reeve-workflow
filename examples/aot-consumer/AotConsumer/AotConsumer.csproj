@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.AspNetCore\ReeveWorkflow.AspNetCore.csproj" />
     <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.Blocks\ReeveWorkflow.Blocks.csproj" />
+    <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.Machine\ReeveWorkflow.Machine.csproj" />
   </ItemGroup>
 
 </Project>
