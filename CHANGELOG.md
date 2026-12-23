@@ -81,6 +81,7 @@ backup goes back.
 - `WorkflowBlockNotExecutableException`.
 - `MachineHarness.RecordAsync` and `MachineRunRecord`: what the machine showed in one run of a scenario, as text a
   test can compare.
+- `WorkflowCanvas` takes `onToggleBreakpoint`, called with the id of a right-clicked block, also on a read-only canvas.
 
 ### Upgrading
 
