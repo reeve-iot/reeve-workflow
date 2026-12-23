@@ -379,10 +379,6 @@ public sealed class WorkflowExecutionLog
 
     public IReadOnlyCollection<WorkflowExecutionStep> Steps => steps;
 
-    /// <summary>Says why the replica writing this entry stopped, leaving the entry open for the one that carries the
-    /// run on under it. The ending that replica writes replaces it.</summary>
-    public void NoteHandedOver(string message) => ErrorMessage = message;
-
     private const int RefusalMessageLimit = 2000;
 
     /// <summary>Ends, as <see cref="WorkflowExecutionStatus.Failed"/>, a run admission refused before its first node,

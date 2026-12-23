@@ -9,7 +9,11 @@ namespace ReeveWorkflow.EntityFrameworkCore.PostgreSql.Migrations;
 public partial class WorkflowRemoveOneXRuns : Migration
 {
     private const string EndUnfinishedRuns = """
-        WITH ended AS (
+        LOCK TABLE automation.workflow_execution_logs, automation.workflow_executions_state, automation.workflow_suspensions
+            IN ACCESS EXCLUSIVE MODE;
+
+        WITH
+        ended AS (
             UPDATE automation.workflow_execution_logs AS log
             SET status = 3,
                 completed_at_utc = now(),
@@ -19,21 +23,27 @@ public partial class WorkflowRemoveOneXRuns : Migration
               AND log.start_kind IS NULL
               AND NOT EXISTS (SELECT 1 FROM automation.machine_runs AS run WHERE run.execution_id = log.id)
             RETURNING log.id, log.attempt_number
-        ), found AS (SELECT state_row.variables_json ->> 'JournalExecutionId' AS log_id, state_row.status AS state,
-                   nullif(state_row.current_block_path, '') AS node, 0 AS preference, state_row.last_transition_utc AS seen_at
+        ),
+        found AS (SELECT state_row.variables_json ->> 'JournalExecutionId' AS log_id, state_row.status AS state,
+                   nullif(state_row.current_block_path, '') AS node,
+                   CASE WHEN state_row.status IN ('Pending', 'Running', 'Sleeping', 'Waiting', 'Suspended') THEN 0 ELSE 2 END AS preference,
+                   state_row.last_transition_utc AS seen_at
             FROM automation.workflow_executions_state AS state_row
-            WHERE state_row.status IN ('Pending', 'Running', 'Sleeping', 'Waiting', 'Suspended')
-              AND state_row.variables_json ->> 'CheckpointFormat' = 'reeve-workflow/checkpoint@1'
+            WHERE state_row.variables_json ->> 'CheckpointFormat' = 'reeve-workflow/checkpoint@1'
               AND state_row.variables_json ->> 'ExecutionStateId' = state_row.execution_id::text
-            UNION ALL SELECT park.execution_log_id::text, state_row.status, nullif(state_row.current_block_path, ''), 0, state_row.last_transition_utc
-            FROM automation.workflow_suspensions AS park
+            UNION ALL SELECT park.execution_log_id::text, state_row.status, nullif(state_row.current_block_path, ''),
+                   CASE WHEN state_row.status IN ('Pending', 'Running', 'Sleeping', 'Waiting', 'Suspended') THEN 0 ELSE 2 END,
+                   state_row.last_transition_utc
+            FROM ended
+            JOIN automation.workflow_suspensions AS park ON park.execution_log_id = ended.id
             JOIN automation.workflow_executions_state AS state_row
               ON state_row.execution_id::text = park.state_payload_json ->> 'ExecutionStateId'
-            WHERE state_row.status IN ('Pending', 'Running', 'Sleeping', 'Waiting', 'Suspended')
             UNION ALL SELECT park.execution_log_id::text, 'Suspended', park.block_id, 1, park.suspended_at_utc
-            FROM automation.workflow_suspensions AS park
+            FROM ended
+            JOIN automation.workflow_suspensions AS park ON park.execution_log_id = ended.id
             WHERE park.status = 'Suspended'
-        ), last_known AS (SELECT DISTINCT ON (log_id) log_id, state, node
+        ),
+        last_known AS (SELECT DISTINCT ON (log_id) log_id, state, node
             FROM found
             ORDER BY log_id, preference, seen_at DESC
         )

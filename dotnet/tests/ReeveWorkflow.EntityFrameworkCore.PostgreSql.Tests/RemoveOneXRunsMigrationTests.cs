@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -172,6 +173,41 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
         imported.Body.Should().Contain("checkpointPolicyJson");
     }
 
+    [Fact]
+    public async Task A_1x_run_inserted_while_the_upgrade_runs_waits_for_it_and_is_refused()
+    {
+        var world = await WorldAsync("remove_one_x_concurrent");
+        await using var gate = new NpgsqlConnection(world.ConnectionString);
+        await gate.OpenAsync();
+        await using var held = await gate.BeginTransactionAsync();
+        await using (var hold = new NpgsqlCommand("LOCK TABLE automation.workflow_debug_blobs IN ACCESS SHARE MODE", gate, held))
+            await hold.ExecuteNonQueryAsync();
+
+        var migration = MigrateAsync(world.ConnectionString, null);
+        await UntilWaitingAsync(world.ConnectionString, 1, migration);
+        var insert = LogAsync(world, 0);
+        await UntilWaitingAsync(world.ConnectionString, 2, insert);
+        await held.CommitAsync();
+        await migration;
+
+        (await FluentActions.Awaiting(() => insert).Should().ThrowAsync<PostgresException>())
+            .Which.SqlState.Should().Be(PostgresErrorCodes.UndefinedColumn);
+        (await TextAsync(world.ConnectionString, """
+            SELECT count(*) FROM automation.workflow_execution_logs WHERE status = 0 AND start_kind IS NULL
+              AND id NOT IN (SELECT execution_id FROM automation.machine_runs)
+            """)).Should().Be("0");
+    }
+
+    private static async Task UntilWaitingAsync(string connectionString, int backends, Task done)
+    {
+        while (!done.IsCompleted && int.Parse((await TextAsync(
+                   connectionString,
+                   "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"))!,
+                   CultureInfo.InvariantCulture) < backends)
+        {
+        }
+    }
+
     private static string WorkflowFailureReason => Core.Model.WorkflowFailureReasons.CancelledByUpgrade;
 
     private sealed class World(string connectionString, Guid workflowId, Guid versionId)
@@ -226,6 +262,15 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
         var stateless = await LogAsync(world, 0);
         world.Unfinished.Add((stateless, ""));
 
+        var endedState = await LogAsync(world, 0);
+        await StateAsync(world, "Completed", "node-done", checkpointOf: endedState);
+        world.Unfinished.Add((endedState, " It was Completed at node 'node-done'."));
+
+        var twice = await LogAsync(world, 0);
+        await StateAsync(world, "Waiting", "earlier", checkpointOf: twice, minutesAgo: 30);
+        await StateAsync(world, Running, "later", checkpointOf: twice);
+        world.Unfinished.Add((twice, " It was Running at node 'later'."));
+
         var ahead = await LogAsync(world, 0);
         await ExecuteAsync(connectionString, $"""
             INSERT INTO automation.workflow_execution_log_entries ("Id", "ExecutionLogId", "NodeId", "BlockTypeId", "Level", "Message", "Timestamp", "AttemptNumber")
@@ -270,6 +315,10 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
         var storedByTheHost = await LogAsync(world, 0, machine: true);
         world.UnfinishedMachine.Add(storedByTheHost);
 
+        var kindless = await LogAsync(world, 0);
+        await MachineRunAsync(world, kindless, Running, parkedKind: null, outcome: null);
+        world.UnfinishedMachine.Add(kindless);
+
         var only = await ShipAsync(connectionString, "only one x");
         var lonely = await LogAsync(only, 0);
         await StateAsync(only, Running, "n", checkpointOf: lonely);
@@ -307,7 +356,7 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
         """);
 
     private static async Task<Guid> StateAsync(
-        World world, string status, string node, Guid? checkpointOf, Guid? parentExecutionId = null)
+        World world, string status, string node, Guid? checkpointOf, Guid? parentExecutionId = null, int minutesAgo = 0)
     {
         var id = Guid.NewGuid();
         var variables = checkpointOf is { } run
@@ -317,7 +366,7 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
             INSERT INTO automation.workflow_executions_state
                 (execution_id, workflow_id, workflow_version, status, current_block_path, variables_json, last_transition_utc,
                  started_at_utc, version, parent_execution_id)
-            VALUES ('{id}', '{world.WorkflowId}', 1, '{status}', '{node}', '{variables}', now(), now(), 1,
+            VALUES ('{id}', '{world.WorkflowId}', 1, '{status}', '{node}', '{variables}', now() - interval '{minutesAgo} minutes', now(), 1,
                     {(parentExecutionId is { } parent ? $"'{parent}'" : "NULL")})
             """);
         return id;
