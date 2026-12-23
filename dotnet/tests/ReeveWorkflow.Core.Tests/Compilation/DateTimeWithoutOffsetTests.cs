@@ -77,20 +77,6 @@ public sealed class DateTimeWithoutOffsetTests
         });
     }
 
-    [Theory]
-    [MemberData(nameof(Zones))]
-    public void A_stored_value_and_a_stored_fire_without_an_offset_are_the_same_instant_in_every_zone(string zone, int hours)
-    {
-        InZone(zone, hours, () =>
-        {
-            var type = Term("DateTime");
-            Written(type, PersistedValueCodec.Read(type, Json("\"2026-01-02T03:04:05\""), "outputs", "n", "at")).Should().Be("2026-01-02T03:04:05+00:00");
-
-            var (_, envelope) = PersistedValueCodec.ReadTriggerEnvelope("{\"firedAt\":\"2026-01-02T03:04:05\"}", _ => null);
-            envelope!.FiredAtUtc.Should().Be(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
-        });
-    }
-
     [Fact]
     public void Every_corpus_row_that_states_an_instant_reads_to_it_in_every_zone()
     {

@@ -1,11 +1,8 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Machine;
 
 /// <summary>One step of a <see cref="MachineNodePath"/>: the id of a node and the name of the sub-canvas it sits in, which is
 /// null for a node of the root canvas. A node id is unique only inside one canvas, so two nodes of the same id in sibling
 /// sub-canvases differ by <paramref name="Branch"/>. Segments order by node id and then by branch, ordinally, the null branch first.</summary>
-[Experimental("RWMACHINE001")]
 public readonly record struct MachineNodeSegment(string NodeId, string? Branch) : IComparable<MachineNodeSegment>
 {
     public int CompareTo(MachineNodeSegment other)
@@ -21,7 +18,6 @@ public readonly record struct MachineNodeSegment(string NodeId, string? Branch) 
 /// own, each with the sub-canvas it sits in. A node of the root canvas is a path of one segment, and a node of a callee starts with the segments
 /// of the call site that called it when it is named in an event. Two paths with the same segments are equal, and paths order ordinally segment by segment, so a
 /// sort over them is the same in every process.</summary>
-[Experimental("RWMACHINE001")]
 [System.Text.Json.Serialization.JsonConverter(typeof(MachineNodePathConverter))]
 public sealed class MachineNodePath : IEquatable<MachineNodePath>, IComparable<MachineNodePath>
 {

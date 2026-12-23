@@ -1,7 +1,4 @@
-#pragma warning disable RWMACHINE001
-
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -16,7 +13,6 @@ namespace ReeveWorkflow.Core.Compilation;
 /// <summary>A version's verdict and the program it compiled to.</summary>
 /// <param name="Verdict">The verdict.</param>
 /// <param name="Program">The compiled program; null exactly when <paramref name="Verdict"/> is invalid.</param>
-[Experimental("RWMACHINE001")]
 public sealed record CompiledWorkflowVersion(CompilationVerdict Verdict, WorkflowProgram? Program);
 
 /// <summary>The store seam's caller: answers "does this version compile" from an in-process memo, then a
@@ -127,7 +123,6 @@ public sealed class WorkflowCompilationService
     /// <returns>The verdict, and the program exactly when the verdict is valid.</returns>
     /// <exception cref="OperationCanceledException">Propagates uncaught.</exception>
     /// <exception cref="CompilationFaultException">An exception escaped a compiler phase; no verdict was recorded.</exception>
-    [Experimental("RWMACHINE001")]
     public async Task<CompiledWorkflowVersion> EnsureProgramAsync(
         WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, CancellationToken cancellationToken)
     {

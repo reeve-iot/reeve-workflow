@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
@@ -7,16 +6,15 @@ using ReeveWorkflow.Core.Model;
 namespace ReeveWorkflow.Machine;
 
 /// <summary>The one question of a root start that <see cref="MachineCore.Start"/> cannot answer: whether the host's <see cref="IWorkflowStartArgumentValidator"/> accepts the arguments of the parameters whose type holds a host atom or constructor.
-/// <see cref="MachineCore.Start"/> is pure and synchronous, so it reads the parameters and the trigger payload and asks no one; a driver asks the validator here, before <see cref="MachineLinker.LinkStartAsync"/>, as the 1.x admission asks it before the node validator, the callee run-policy refusal and the link gate.</summary>
-[Experimental("RWMACHINE001")]
+/// <see cref="MachineCore.Start"/> is pure and synchronous, so it reads the parameters and the trigger payload and asks no one; a driver asks the validator here, before <see cref="MachineLinker.LinkStartAsync"/>, and so before the node validator, the callee run-policy refusal and the link gate.</summary>
 public static class MachineStartAdmission
 {
     private const string StartUnanswered = "Whether this workflow may start could not be answered.";
 
-    /// <summary>Reads the parameters and the trigger payload of <paramref name="start"/> as <see cref="MachineCore.Start"/> reads them, and asks the host's validator once about the host-typed arguments, as the 1.x admission does.
+    /// <summary>Reads the parameters and the trigger payload of <paramref name="start"/> as <see cref="MachineCore.Start"/> reads them, and asks the host's validator once about the host-typed arguments.
     /// The parameters are checked against the signature of the root canvas of the program in <paramref name="root"/> and the payload against the trigger namespace of the compilation options of <paramref name="runner"/>, which are the options its policy carries into <see cref="MachineCore.Start"/>.
     /// The validator is the <see cref="IWorkflowStartArgumentValidator"/> registered in <paramref name="services"/>, resolved as the call path resolves it; none registered asks no one. It is asked only when the read finds no problem and at least one argument holds a host-typed value, and its findings are refused together.
-    /// A driver calls this once per root start, before <see cref="MachineLinker.LinkStartAsync"/>, with the same <see cref="WorkflowStartRequest"/> it gave <see cref="IWorkflowStartAdmission"/>, so that arguments are refused in the order 1.x refuses them. <see cref="MachineCore.Start"/>, which follows, reads them again and asks no validator.</summary>
+    /// A driver calls this once per root start, before <see cref="MachineLinker.LinkStartAsync"/>, with the same <see cref="WorkflowStartRequest"/> it gave <see cref="IWorkflowStartAdmission"/>, so that arguments are refused before anything about the program or its callees is. <see cref="MachineCore.Start"/>, which follows, reads them again and asks no validator.</summary>
     /// <param name="runner">The leaf runner that runs the program's leaves.</param>
     /// <param name="root">The root workflow the run starts, as given to <see cref="MachineLinker.LinkStartAsync"/>.</param>
     /// <param name="start">The start, as given to <see cref="MachineCore.Start"/>.</param>

@@ -20,12 +20,12 @@ public sealed record TriggerEnvelope(
     /// plugin-side list. Adding a name here does not register an expression namespace.</summary>
     public static readonly IReadOnlyCollection<string> ReservedKeys = [IdKey, FiredAtKey];
 
-    /// <summary>Field name of the trigger id in a persisted suspension row. Not a reserved namespace key: it
-    /// is the wire shape of rows already in every installation's database, so renaming it strands them.</summary>
+    /// <summary>Field name of the trigger id in the trigger envelope of a stored run image. Not a reserved namespace
+    /// key: stored images carry it, so renaming it strands them.</summary>
     public const string TriggerIdKey = "triggerId";
 
-    /// <summary>Field name of the fire payload in a persisted suspension row. Same constraint as
-    /// <see cref="TriggerIdKey"/>: a consistent rename reads green and makes existing rows unreadable.</summary>
+    /// <summary>Field name of the fire payload in the trigger envelope of a stored run image. Same constraint as
+    /// <see cref="TriggerIdKey"/>.</summary>
     public const string PayloadKey = "payload";
 
     /// <summary>A fire that said nothing — a Cron or Sun trigger, or a plugin that opted out. Shared

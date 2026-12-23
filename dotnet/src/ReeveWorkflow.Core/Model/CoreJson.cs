@@ -25,8 +25,6 @@ namespace ReeveWorkflow.Core.Model;
 [JsonSerializable(typeof(IReadOnlyDictionary<Guid, Guid>))]
 [JsonSerializable(typeof(WorkflowDefinition))]
 [JsonSerializable(typeof(WorkflowRetryPolicy))]
-[JsonSerializable(typeof(WorkflowSleepConfig))]
-[JsonSerializable(typeof(WorkflowNodeErrorNote))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(IReadOnlyList<CompilationDiagnostic>))]
 internal sealed partial class CoreJsonContext : JsonSerializerContext;
@@ -192,15 +190,6 @@ internal sealed class PortValueJsonConverter : JsonConverter<object>
         }
     }
 }
-
-internal sealed record WorkflowNodeErrorNote(
-    [property: JsonPropertyName("type")] string Type,
-    [property: JsonPropertyName("message")] string Message,
-    [property: JsonPropertyName("blockTypeId")] string BlockTypeId,
-    [property: JsonPropertyName("nodeId")] string NodeId,
-    [property: JsonPropertyName("caughtBy")] string? CaughtBy,
-    [property: JsonPropertyName("policy")] string Policy,
-    [property: JsonPropertyName("timestampUtc")] DateTimeOffset TimestampUtc);
 
 internal sealed record WorkflowFindingLogData(
     string RuleId, string? NodeId, string? PortName, string? Parameter, IReadOnlyList<CanvasPathSegment> CanvasPath,

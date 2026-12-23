@@ -421,7 +421,6 @@ public sealed class WorkflowCatalog(
         ids.Add(id);
     }
 
-#pragma warning disable RWMACHINE001
     private static WorkflowExecutionLogEntryResponse MapLogEntryResponse(WorkflowExecutionLogEntry e) =>
         new(e.Id, e.NodeId, e.BlockTypeId, e.Level.ToString(), e.Message, e.DataJson, e.IterationIndex, e.CallStackJson, e.Timestamp)
         {
@@ -435,7 +434,6 @@ public sealed class WorkflowCatalog(
             AttemptNumber = s.AttemptNumber,
             CallStackJson = s.CallStackJson,
         };
-#pragma warning restore RWMACHINE001
 
     private static WorkflowExecutionResponse MapExecutionResponse(WorkflowExecutionLog e)
     {

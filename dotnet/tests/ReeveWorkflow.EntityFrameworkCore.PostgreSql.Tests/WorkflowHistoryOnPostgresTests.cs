@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -44,9 +42,9 @@ public sealed class WorkflowHistoryOnPostgresTests(PostgresServer server)
     }
 
     [Fact]
-    public async Task A_row_the_one_x_executor_writes_reads_back_with_no_owner_chain_or_kind_and_attempt_one_under_its_steps()
+    public async Task A_row_recorded_before_the_machine_core_reads_back_with_no_owner_chain_or_kind_and_attempt_one_under_its_steps()
     {
-        var run = await RunAsync("history_one_x");
+        var run = await RunAsync("history_old_row");
         await using (var db = Context(run.ConnectionString))
         {
             var log = new WorkflowExecutionLog(run.ExecutionId, null, run.WorkflowId, run.VersionId, null, WorkflowExecutionStatus.Running, Start);

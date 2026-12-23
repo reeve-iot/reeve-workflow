@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 
@@ -10,7 +9,6 @@ namespace ReeveWorkflow.Machine.Kernel;
 /// called at any time, also while a step awaits; they await nothing, change the kernel's state under a lock and answer whether a step must be started. A step chain is active from a signal that answered <see cref="MachineRunSignal.StartStepping"/>, or an activation that answered
 /// <see cref="MachineRunActivation.Step"/>, until a step answers anything but <see cref="MachineRunStep.Continue"/>; a step that would end the chain answers <see cref="MachineRunStep.Continue"/> instead when a signal arrived while it ran.</para>
 /// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs the exception, and the armed wake, which stays armed and fires again, or the backstop brings the run back. The backstop is held while a delivery is queued or a run cancel is pending, and the kernel arms it at the start of the step that handles one, before anything awaits, so a step that throws before it commits leaves the signal to the backstop. A duty that follows a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the disarm) never stops the run's progress: its failures, of any type, are collected in <see cref="MachineRunStep.Failures"/> of the result for the host to log, except an <see cref="OperationCanceledException"/> while the host's stop token is cancelled, which makes the step answer <see cref="MachineRunStep.Stopped"/>. <see cref="StepAsync"/> and <see cref="ActivateAsync"/> throw only for their own failure before a result exists; after a throw from a step the kernel stays usable with its signals kept, and the host keeps the activation and steps again on the next firing. A signal that answers <see cref="MachineRunSignal.Dropped"/> after a closing result means the kernel is closed, and the host discards it.</para></summary>
-[Experimental("RWMACHINE001")]
 public sealed partial class MachineRunKernel : IDisposable
 {
     internal const int WakeLookupRetries = 3;
@@ -41,7 +39,6 @@ public sealed partial class MachineRunKernel : IDisposable
     private MachineRunRow? row;
     private MachineDebugState? debug;
     private MachineDebugOptions debugOptions = new();
-
 
     private RunImage? image;
     private byte[] imageBytes = [];

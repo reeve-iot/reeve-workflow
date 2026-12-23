@@ -45,16 +45,16 @@ internal readonly record struct MachineResilience(
 
         if (leaf.IsCall && !policy.Blocks[leaf.BlockTypeId].IsStandardCall)
             throw new MachineStepException(MachineRules.CallFactoryNotStandard,
-                $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, calls another workflow and is not the SubWorkflow block of the standard blocks or one derived from it, which the machine core links. Run this workflow with the 1.x executor.");
+                $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, calls another workflow and is not the SubWorkflow block of the standard blocks or one derived from it, which the machine core links. Register that block under this id, or derive the block from it.");
 
         if (leaf.Evaluates && !leaf.IsCall && !policy.Blocks[leaf.BlockTypeId].IsStandard)
             throw new MachineStepException(MachineRules.ContainerFactoryNotStandard,
-                $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, holds sub-canvases and is not the container of the standard blocks, which the machine core lowers. Run this workflow with the 1.x executor.");
+                $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, holds sub-canvases and is not the container of the standard blocks, which the machine core lowers. Register the container of the standard blocks under this id.");
 
         if (leaf.Evaluates && BlockSecrets.InputsOf(leaf.Compiled).Count > 0)
             throw new MachineStepException(MachineRules.SecretInputNotMaskable,
                 $"Block '{leaf.BlockTypeId}', which node '{leaf.Node}' runs, declares an input of secret values, and the machine core records the inputs of a container or a call without masking them. "
-                + "Remove that input from the block, or run this workflow with the 1.x executor.");
+                + "Remove that input from the block.");
 
         var resilience = Of(leaf, policy);
         try

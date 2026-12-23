@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ReeveWorkflow.Abstractions;
@@ -38,7 +37,6 @@ public static class WorkflowEngineServiceCollectionExtensions
     /// <param name="services">The container <see cref="AddWorkflowEngine"/> registered into.</param>
     /// <exception cref="InvalidOperationException">The container has no options composed by
     /// <see cref="AddWorkflowEngine"/>.</exception>
-    [Experimental("RWMACHINE001")]
     public static WorkflowGraphExecutorOptions GetWorkflowExecutorOptions(this IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);

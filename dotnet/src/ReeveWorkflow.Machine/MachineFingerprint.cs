@@ -317,7 +317,7 @@ internal static class MachineFingerprint
         {
             throw new MachineLoweringException(MachineLoweringRules.ValueNotFingerprintable, null,
                 $"A value of type '{value.GetType().FullName}' in a node's configuration has no JSON form, so the program cannot be fingerprinted. "
-                + "Register the type with the workflow type registry, or run this workflow with the 1.x executor.");
+                + "Register the type with the workflow type registry.");
         }
     }
 

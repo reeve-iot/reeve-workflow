@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -10,7 +9,6 @@ namespace ReeveWorkflow.Core.Execution;
 /// <summary>The log entries of a refused start, as the engine writes them on the ended row of a start it refused: one
 /// for each finding or diagnostic, and one when whether a version compiles could not be answered, for a host that drives
 /// runs itself and records its own refusals.</summary>
-[Experimental("RWMACHINE001")]
 public static class WorkflowStartRefusalEntries
 {
     /// <summary>The entry of one finding of a host validator.</summary>

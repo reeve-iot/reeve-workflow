@@ -95,7 +95,7 @@ internal sealed partial class MachineTransition
         Dictionary<string, object?> outputs;
         try
         {
-            outputs = WorkflowExecutionHelpers.BuildResultOutputs(all, ret.Callee.OutputNodes);
+            outputs = MachineRunValues.BuildResultOutputs(all, ret.Callee.OutputNodes);
         }
         catch (WorkflowNodeExecutionException ex)
         {

@@ -1,5 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Core.Hosting;
 
 /// <summary>Every moment of a run worth counting. The host owns the meter, the instrument names and the
@@ -25,7 +23,6 @@ public interface IWorkflowMetrics
 
     /// <summary>The image of a machine run was written, with this many bytes: on its admission and on every commit that writes one.</summary>
     /// <remarks>Default-bodied, so a host's own implementation keeps working without being recompiled against it. There is no cap and no warning here; the size is a histogram to watch.</remarks>
-    [Experimental("RWMACHINE001")]
     void RecordRunImageSize(long bytes) { }
 }
 

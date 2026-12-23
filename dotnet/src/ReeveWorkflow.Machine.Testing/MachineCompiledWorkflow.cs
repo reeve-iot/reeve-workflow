@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 using ReeveWorkflow.Abstractions;
@@ -12,7 +11,6 @@ namespace ReeveWorkflow.Machine.Testing;
 /// <param name="Verdict">The compilation verdict the program is pinned to.</param>
 /// <param name="WorkflowId">The workflow's id.</param>
 /// <param name="Signature">The parameters and outputs the workflow declares.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineCompiledWorkflow(WorkflowProgram Program, CompilationVerdict Verdict, Guid WorkflowId, CanvasSignature Signature)
 {
     private static readonly Guid FixedWorkflowId = Guid.Parse("11111111-1111-1111-1111-111111111111");

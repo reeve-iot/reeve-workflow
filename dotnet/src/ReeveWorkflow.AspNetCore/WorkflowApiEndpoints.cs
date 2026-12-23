@@ -105,11 +105,9 @@ public static class WorkflowApiEndpoints
 
     private static void RefuseWithoutAStarter(IEndpointRouteBuilder endpoints)
     {
-#pragma warning disable RWMACHINE001
         if (endpoints.ServiceProvider.GetRequiredService<IServiceProviderIsService>()
             .IsService(typeof(IWorkflowExecuteStarter)))
             return;
-#pragma warning restore RWMACHINE001
 
         throw new InvalidOperationException(
             "The workflow API was mapped without an IWorkflowExecuteStarter, so its execute endpoint has nothing to "
@@ -382,7 +380,6 @@ public static class WorkflowApiEndpoints
         }
     }
 
-#pragma warning disable RWMACHINE001
     private static Task<IReadOnlyDictionary<string, object?>> StartAsync(
         IServiceProvider services,
         Guid id,
@@ -391,7 +388,6 @@ public static class WorkflowApiEndpoints
         CancellationToken cancellationToken) =>
         services.GetRequiredService<IWorkflowExecuteStarter>().ExecuteAsync(
             new WorkflowExecuteStart(id, userId, request?.InputParameters, request?.DebugMode ?? true), cancellationToken);
-#pragma warning restore RWMACHINE001
 
     private static bool TryGetUserId(ClaimsPrincipal user, out Guid userId)
     {

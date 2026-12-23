@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
@@ -15,7 +14,6 @@ namespace ReeveWorkflow.Machine.Testing;
 /// after a block's first await there is no context, so a plain await of anything that is not a world timer or a token registration runs on the pool, and a <c>Task.Delay</c> with a token completes on the pool when the token is cancelled.
 /// Real pooled plugin blocks and I/O-backed services cannot run under the harness in this mode; use fakes, or put the world in <see cref="MachineLeafMode.Awaited"/> mode, where leaves are awaited on the thread pool, the clock does not move while a leaf runs,
 /// a leaf that creates a timer of the world's clock with a due time is refused with <see cref="MachineDriverRules.AwaitedLeafWaitsOnTheClock"/>, no node or run timeout is fired, and the clock never moves past a live timer that the leaf runner did not create (<see cref="MachineDriverRules.AwaitedAdvanceFiresATimer"/>), including when the harness resumes a run later than its cut.</para></summary>
-[Experimental("RWMACHINE001")]
 public static class MachineHarness
 {
     private const string NoMessage = "<none>";

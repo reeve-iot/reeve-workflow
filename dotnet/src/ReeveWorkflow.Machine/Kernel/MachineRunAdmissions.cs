@@ -1,15 +1,12 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine.Kernel;
 
 /// <summary>The columns of a run's row that are not in its image: who owns it, what started it and how it is traced.</summary>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunColumns(Guid OwnerUserId, Guid? AutomationId, WorkflowStartKind StartKind, WorkflowTraceMode TraceMode, bool RecordLogEntries);
 
 /// <summary>Admits the runs that <see cref="MachineCore.Start"/> began.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineRunAdmissions
 {
     /// <summary>Stores the run <paramref name="started"/> began as an admitted row. Its history opens later, when <see cref="MachineWorkflowKernel.ReconcileAsync"/> grants the run a place, and is rebuilt from the image then.</summary>

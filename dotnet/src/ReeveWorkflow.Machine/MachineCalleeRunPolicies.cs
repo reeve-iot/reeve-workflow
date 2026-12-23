@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Core.Execution;
@@ -11,7 +10,6 @@ namespace ReeveWorkflow.Machine;
 /// <param name="Site">The call node, named as <see cref="MachineLinker"/> names it.</param>
 /// <param name="CalleeWorkflowId">The workflow the call node names.</param>
 /// <param name="Message">What is set, and what the operator can do about it.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineCalleeRunPolicyRefusal(Guid CallerWorkflowId, MachineNodePath Site, Guid CalleeWorkflowId, string Message)
 {
     /// <summary>Always <see cref="MachineLinkRules.CalleeRunPolicy"/>.</summary>
@@ -19,7 +17,6 @@ public sealed record MachineCalleeRunPolicyRefusal(Guid CallerWorkflowId, Machin
 }
 
 /// <summary>Finds, in a stored definition and without linking, the SubWorkflow calls whose callee sets a run policy of its own: an execution timeout, or a run retry policy of more than one attempt. A host calls <see cref="Find"/> at save, as a finding, and <see cref="Refuse"/> at admission over the root definition and each pinned callee definition, before <see cref="MachineLinker.LinkStartAsync"/>, which refuses the same calls with the same message.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineCalleeRunPolicies
 {
     /// <summary>The refusals of the SubWorkflow nodes of <paramref name="definition"/>, at every sub-canvas depth, in definition order. A node whose configured <c>WorkflowId</c> is not a workflow id, or whose callee is not a key of <paramref name="callees"/>, is skipped: the compiler refuses an unreadable reference, and the host chooses which callees to pass.</summary>

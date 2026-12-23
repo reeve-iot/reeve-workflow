@@ -5,7 +5,6 @@ using System.Text.Json.Serialization;
 namespace ReeveWorkflow.Machine;
 
 /// <summary>A run image as UTF-8 JSON, with its size.</summary>
-[Experimental("RWMACHINE001")]
 public sealed record SerializedRunImage(byte[] Utf8Json)
 {
     /// <summary>The size of the JSON in bytes. The machine caps nothing; a driver that caps images reads this.</summary>
@@ -13,7 +12,6 @@ public sealed record SerializedRunImage(byte[] Utf8Json)
 }
 
 /// <summary>Writes a <see cref="RunImage"/> as JSON that is the same for the same image in every process, and reads it back.</summary>
-[Experimental("RWMACHINE001")]
 public static class RunImageSerializer
 {
     private const int MaxDepth = 128;

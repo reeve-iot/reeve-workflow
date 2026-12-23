@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -13,14 +12,13 @@ namespace ReeveWorkflow.Machine;
 internal sealed record RunImageCanonicalValues(
     IReadOnlyDictionary<string, JsonElement> Json, IReadOnlyDictionary<string, object?> Values);
 
-/// <summary>Moves values into and out of a <see cref="RunImage"/> through the persisted-value codec the 1.x checkpoint uses.</summary>
-[Experimental("RWMACHINE001")]
+/// <summary>Moves values into and out of a <see cref="RunImage"/> through the persisted-value codec.</summary>
 public static class RunImageValues
 {
     private const string Path = "run image";
 
     /// <summary>Writes the outputs of the leaf at <paramref name="node"/> as canonical JSON through the leaf's compiled output terms,
-    /// and reads them straight back. A key that is not one of the node's output names is dropped, as the 1.x output gate drops it.</summary>
+    /// and reads them straight back. A key that is not one of the node's output names is dropped, as the output gate drops it.</summary>
     /// <exception cref="RunImageException">The program writes no value at <paramref name="node"/> (<see cref="RunImageRules.LiveValueUnknown"/>).</exception>
     /// <exception cref="RunImageException">An output has no canonical form (<see cref="RunImageRules.OutputNotCanonical"/>); the
     /// exception names the node and the port, and the node fails under its error policy.</exception>
@@ -108,8 +106,8 @@ public static class RunImageValues
         IReadOnlyDictionary<string, object?> outputs, IReadOnlyDictionary<string, ClosedPortType?> types) =>
         RunImageWaitRules.ObjectOf(PersistedValueCodec.WriteAnswer(outputs, types));
 
-    /// <summary>Reads the outputs of a finished run, <see cref="MachineOutcome.Completed.Outputs"/>, back as the values the 1.x run returns: a port the root workflow declares by its closed type, and an output with no declared type as
-    /// the plain value 1.x reads an untyped answer as. Every name in <paramref name="outputs"/> is read.</summary>
+    /// <summary>Reads the outputs of a finished run, <see cref="MachineOutcome.Completed.Outputs"/>, back as CLR values: a port the root workflow declares by its closed type, and an output with no declared type as
+    /// a plain CLR value. Every name in <paramref name="outputs"/> is read.</summary>
     /// <exception cref="RunImageException">An output does not read as its type (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
     public static IReadOnlyDictionary<string, object?> ReadRunOutputs(MachineProgram program, IReadOnlyDictionary<string, JsonElement> outputs)
     {

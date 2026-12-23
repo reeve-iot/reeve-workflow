@@ -624,7 +624,7 @@ internal sealed partial class MachineTransition
         var all = RunImageValues.ReadCanvas(image, program, null, null);
         if (program.ParameterNode is { } input)
             all[input.NodeId] = RunImageValues.ReadParameters(image, program);
-        return RunImageValues.WriteRunOutputs(WorkflowExecutionHelpers.BuildResultOutputs(all, end.OutputNodes), end.OutputTypes);
+        return RunImageValues.WriteRunOutputs(MachineRunValues.BuildResultOutputs(all, end.OutputNodes), end.OutputTypes);
     }
 
     private void Finish(MachineEnd end)

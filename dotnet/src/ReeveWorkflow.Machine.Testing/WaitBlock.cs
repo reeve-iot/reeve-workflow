@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
@@ -7,7 +6,6 @@ using ReeveWorkflow.Core.Model;
 namespace ReeveWorkflow.Machine.Testing;
 
 /// <summary>How a <see cref="WaitBlock"/> fails to build the outputs of a wait that ran out.</summary>
-[Experimental("RWMACHINE001")]
 public enum TimeoutFault
 {
     Throws,
@@ -17,7 +15,6 @@ public enum TimeoutFault
 }
 
 /// <summary>What each node of a <see cref="WaitBlock"/> asks for when it runs: a wait, or null to finish at once.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class WaitPlan
 {
     public Dictionary<string, Func<RecordingCall, WorkflowWait?>> Nodes { get; } = [];
@@ -47,7 +44,6 @@ public sealed class WaitPlan
 
 /// <summary>A block for scenarios that wait. It implements the leaf wait contract, answers what its <see cref="WaitPlan"/> says for its node, and refuses
 /// <c>ExecuteAsync</c>, which the machine never calls on it. It follows the harness's thread contract: it never awaits.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class WaitBlock(
     RecordingLedger ledger, WaitPlan plan, string blockTypeId = WaitBlock.DefaultTypeId, bool idempotent = true)
     : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs

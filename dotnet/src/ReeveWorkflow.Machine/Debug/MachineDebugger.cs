@@ -1,15 +1,13 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace ReeveWorkflow.Machine;
 
 /// <summary>A debugger for a run of the machine, as pure functions over <see cref="MachineDebugState"/>: no I/O, no clock, no state of its own and no thread. The driver holds the state next to the run image, serialises these calls with its loop,
 /// schedules the wake of a pause and, when the run is cancelled, applies <see cref="Cancel"/> from its loop. A node is held before it runs, once per visit and not again for its own retries; nodes of a called workflow, nodes the machine only skips and the boundary nodes never pause, and no command changes a value.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineDebugger
 {
-    /// <summary>The size a snapshot cuts each output value to, the budget 1.x gives the values of a debug payload.</summary>
+    /// <summary>The size a snapshot cuts each output value to.</summary>
     public const int SnapshotValueBudgetBytes = 16_384;
 
     /// <summary>The first state of a run, stopping before the nodes whose ids are <paramref name="breakpointNodeIds"/>.</summary>
@@ -48,7 +46,7 @@ public static class MachineDebugger
 
     /// <summary>Follows the events of one step. The outputs of each node that finished are kept, the last of each, masked and cut per value at <see cref="SnapshotValueBudgetBytes"/>, for the snapshot of a pause; a node of a called workflow is not
     /// kept, and the node that calls it is. When a node starts, the outputs of that node and of every node after it in program order are dropped, because they are from an earlier iteration, arm or region attempt. A <see cref="RunFinished"/>, whether or not
-    /// the run is attempted again, ends the debugging: 1.x binds its debug session to the first attempt. The driver calls it with the events of every step, the start's too.</summary>
+    /// the run is attempted again, ends the debugging: a debug session is bound to the first attempt. The driver calls it with the events of every step, the start's too.</summary>
     public static MachineDebugState Observe(MachineDebugState state, MachineProgram program, IReadOnlyList<MachineEvent> events)
     {
         ArgumentNullException.ThrowIfNull(state);

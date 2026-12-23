@@ -263,7 +263,7 @@ internal sealed partial class MachineTransition
                 return true;
             default:
                 throw new MachineStepException(MachineRules.InstructionNotExecutable,
-                    $"The machine does not execute instruction {Image.Ip}, a {instruction.GetType().Name}, yet. Run this workflow with the 1.x executor.");
+                    $"The machine does not execute instruction {Image.Ip}, a {instruction.GetType().Name}.");
         }
     }
 

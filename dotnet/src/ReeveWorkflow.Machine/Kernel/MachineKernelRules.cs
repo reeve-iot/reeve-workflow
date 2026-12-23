@@ -1,9 +1,6 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Machine.Kernel;
 
 /// <summary>The snake_case codes of the refusals of the driver kernel. Each is a case the kernel does not build a mechanism for: it stops and says what the operator can do.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineKernelRules
 {
     /// <summary>A start that <see cref="MachineRunAdmissions.AdmitAsync"/> was given ends at <see cref="MachineCore.Start"/>, or emits events other than the single <see cref="RunStarted"/> that the history opening rebuilds from the image: a workflow with no block to run, or a container refused at its entry.
@@ -15,7 +12,6 @@ public static class MachineKernelRules
 }
 
 /// <summary>A refusal of the driver kernel; <see cref="Code"/> is one of <see cref="MachineKernelRules"/>.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineKernelException : Exception
 {
     /// <summary>Creates a refusal.</summary>

@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using System.Text;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;

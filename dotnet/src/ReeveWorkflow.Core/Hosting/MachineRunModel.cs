@@ -1,10 +1,8 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Hosting;
 
 /// <summary>Where a machine run is in the lifecycle its row records.</summary>
-[Experimental("RWMACHINE001")]
 public enum MachineRunState
 {
     /// <summary>Committed by the front door, not decided against the workflow's budget yet.</summary>
@@ -27,7 +25,6 @@ public enum MachineRunState
 }
 
 /// <summary>What a parked run waits for.</summary>
-[Experimental("RWMACHINE001")]
 public enum MachineRunParkedKind
 {
     /// <summary>A time. The run keeps its place.</summary>
@@ -41,7 +38,6 @@ public enum MachineRunParkedKind
 }
 
 /// <summary>How a finished run ended.</summary>
-[Experimental("RWMACHINE001")]
 public enum MachineRunOutcome
 {
     /// <summary>The run completed.</summary>
@@ -58,7 +54,6 @@ public enum MachineRunOutcome
 }
 
 /// <summary>Why the budget refused a start.</summary>
-[Experimental("RWMACHINE001")]
 public enum MachineRunRefusal
 {
     /// <summary>The start was skipped.</summary>
@@ -83,7 +78,6 @@ public enum MachineRunRefusal
 /// <param name="RecordLogEntries">Whether its log entries are recorded.</param>
 /// <param name="AdmittedAt">When it was admitted.</param>
 /// <param name="PinnedVersions">The workflow versions the image pins, which the store keeps as rows of their own while the run is unfinished; at least one, none repeated.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunAdmission(
     Guid ExecutionId, Guid WorkflowId, byte[] Image, string HistoryCursorJson,
     Guid OwnerUserId, Guid? AutomationId, WorkflowStartKind StartKind, WorkflowTraceMode TraceMode, bool RecordLogEntries,
@@ -92,14 +86,12 @@ public sealed record MachineRunAdmission(
 /// <summary>One workflow version a run's image pins.</summary>
 /// <param name="WorkflowId">The workflow.</param>
 /// <param name="VersionId">The version of it the run was started with.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunPin(Guid WorkflowId, Guid VersionId);
 
 /// <summary>An unfinished run that pins a workflow version, as <see cref="IMachineRunStore.FindPinnedAsync"/> finds it.</summary>
 /// <param name="ExecutionId">The run.</param>
 /// <param name="WorkflowId">The pinned workflow.</param>
 /// <param name="VersionId">The pinned version of it.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunPinned(Guid ExecutionId, Guid WorkflowId, Guid VersionId);
 
 /// <summary>A run's row without its image and history cursor, cheap to list.</summary>
@@ -119,7 +111,6 @@ public sealed record MachineRunPinned(Guid ExecutionId, Guid WorkflowId, Guid Ve
 /// <param name="AdmittedAt">When it was admitted.</param>
 /// <param name="GrantedAt">When it was first granted a place, or null.</param>
 /// <param name="FinishedAt">When it ended, or null.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunRow(
     Guid ExecutionId, Guid WorkflowId, MachineRunState State, MachineRunParkedKind? ParkedKind, MachineRunOutcome? Outcome,
     long Revision, long WaitSequence, long AdmissionOrder,
@@ -134,7 +125,6 @@ public sealed record MachineRunRow(
 }
 
 /// <summary>Which runs <see cref="IMachineRunStore.ListAsync"/> answers, and which page of them. A filter left null does not filter, and the filters that are set all have to match.</summary>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunQuery
 {
     /// <summary>The largest <see cref="PageSize"/>.</summary>
@@ -163,7 +153,6 @@ public sealed record MachineRunQuery
 }
 
 /// <summary>A choice of statuses. A run matches when it is in any of them; with all three empty nothing matches.</summary>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunStatuses
 {
     /// <summary>Runs in one of these states.</summary>
@@ -179,24 +168,20 @@ public sealed record MachineRunStatuses
 /// <summary>One page of runs, the latest admitted first and, among runs admitted at one instant, the greater execution id first.</summary>
 /// <param name="Rows">The page's rows.</param>
 /// <param name="HasMore">Whether a later page holds any run.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunPage(IReadOnlyList<MachineRunRow> Rows, bool HasMore);
 
 /// <summary>A run's row with its image and history cursor.</summary>
 /// <param name="Row">The row.</param>
 /// <param name="Image">The image as UTF-8 JSON, exactly as stored.</param>
 /// <param name="HistoryCursorJson">The history cursor, opaque to the store.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunSnapshot(MachineRunRow Row, byte[] Image, string HistoryCursorJson);
 
 /// <summary>What one commit adds to the history and the cursor to store after it.</summary>
 /// <param name="Batch">The rows to stage.</param>
 /// <param name="CursorJson">The cursor to store with the run.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunHistory(WorkflowHistoryBatch Batch, string CursorJson);
 
 /// <summary>Where a commit moves the run: <see cref="Running"/>, <see cref="Parked"/> or <see cref="Finished"/>.</summary>
-[Experimental("RWMACHINE001")]
 public abstract record MachineRunTarget
 {
     private MachineRunTarget()
@@ -204,15 +189,12 @@ public abstract record MachineRunTarget
     }
 
     /// <summary>The run holds a place and walks.</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record Running : MachineRunTarget;
 
     /// <summary>The run waits. <paramref name="Keys"/> are the wait keys a delivery finds it by: none for a sleep, at least one for a trigger.</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record Parked(MachineRunParkedKind Kind, IReadOnlyList<string> Keys) : MachineRunTarget;
 
     /// <summary>The run ended with <paramref name="Outcome"/>.</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record Finished(MachineRunOutcome Outcome) : MachineRunTarget;
 }
 
@@ -223,7 +205,6 @@ public abstract record MachineRunTarget
 /// <param name="Target">Where the run goes.</param>
 /// <param name="History">What the commit adds to the history, or null.</param>
 /// <param name="Now">The instant of the change.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunCommit(
     Guid ExecutionId, long ExpectedRevision, byte[] Image, MachineRunTarget Target, MachineRunHistory? History, DateTimeOffset Now);
 
@@ -232,5 +213,4 @@ public sealed record MachineRunCommit(
 /// <param name="WorkflowId">Its workflow.</param>
 /// <param name="Key">The wait key that matched.</param>
 /// <param name="WaitSequence">The park the key belongs to.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineRunWaiter(Guid ExecutionId, Guid WorkflowId, string Key, long WaitSequence);

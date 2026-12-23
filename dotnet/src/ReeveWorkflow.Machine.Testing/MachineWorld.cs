@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using ReeveWorkflow.Core.Execution;
@@ -10,12 +9,10 @@ namespace ReeveWorkflow.Machine.Testing;
 internal sealed record MachineProcess(MachineProgram Program, MachineBlockPolicy Policy, MachineLeafRunner Runner, IServiceProvider Services, MachineLinkedStart? Linked = null);
 
 /// <summary>An event from outside the run, at the instant <paramref name="At"/> of the world's clock: a trigger or a changed dependency naming <paramref name="Key"/>, with the data it carries and, for a predicate wait, the scope variables.</summary>
-[Experimental("RWMACHINE001")]
 public sealed record MachineDelivery(
     DateTimeOffset At, string Key, IReadOnlyDictionary<string, object?>? Data = null, IReadOnlyDictionary<string, object?>? Variables = null);
 
 /// <summary>How the reference driver runs the blocks of a world.</summary>
-[Experimental("RWMACHINE001")]
 public enum MachineLeafMode
 {
     /// <summary>Every leaf runs on the harness's thread, and the fake clock moves to the next due timer whenever a run waits. A block must complete synchronously, wait on the world's time or wait on its own token.</summary>
@@ -27,7 +24,6 @@ public enum MachineLeafMode
 
 /// <summary>One experiment: a compiled workflow, the blocks that run it, the run's start, a fake clock, and the effects the blocks have in the world
 /// outside the process. The block registry, the helper resolver and the service provider are factories, called again for every process, so nothing a host's block holds can cross a crash. Booting again gives a fresh process over the same clock and the same effects.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineWorld
 {
     private readonly Func<IWorkflowBlocks> blocks;

@@ -1,9 +1,6 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Core.Hosting;
 
 /// <summary>The snake_case codes of the refusals of <see cref="IMachineRunStore"/>.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineRunStoreRules
 {
     /// <summary>An admission names an execution id that is stored already. Nothing was written; a run is admitted once, so look the run up instead.</summary>
@@ -29,7 +26,6 @@ public static class MachineRunStoreRules
 }
 
 /// <summary>A refusal of <see cref="IMachineRunStore"/>; <see cref="Code"/> is one of <see cref="MachineRunStoreRules"/>.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineRunStoreException(string code, string message) : Exception(message)
 {
     /// <summary>The refusal's code.</summary>

@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Polly.Timeout;
@@ -15,7 +14,6 @@ namespace ReeveWorkflow.Machine;
 /// the input to apply. It is impure and async; the pure core never calls it. The runner stamps wake instants with the options' <see cref="WorkflowGraphExecutorOptions.TimeProvider"/>
 /// and the driver applies them with its own clock, so the options must read the driver's clock: a runner built without a time provider is refused. A driver or a runner
 /// that does not run a node (a container or a boundary node) is refused with <see cref="MachineRules.ContextNotALeaf"/>, and an image of another program with <see cref="RunImageRules.ProgramMismatch"/>.</summary>
-[Experimental("RWMACHINE001")]
 public sealed partial class MachineLeafRunner
 {
     private const string BlockLoggerCategory = "Workflow.Block";

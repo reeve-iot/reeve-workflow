@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 
 namespace ReeveWorkflow.Abstractions;
@@ -32,7 +31,6 @@ public sealed class WorkflowBlockContext
 
     /// <summary>The ids of the workflows whose starts led to this run, oldest first, exactly as the host gave them. Empty for a run
     /// started with none; null for a context built outside a run. The library neither reads nor checks it.</summary>
-    [Experimental("RWMACHINE001")]
     public IReadOnlyList<Guid>? StartChain { get; init; }
 
     internal IReadOnlyDictionary<string, ClosedPortType>? OutputTypes { get; init; }

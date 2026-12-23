@@ -1,10 +1,7 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Core.Hosting;
 
 /// <summary>The row each machine run keeps: its state machine, its image and its place in the workflow's budget. Every change is one
 /// transaction that also writes the run's history and wait index; the database serialises the budget of a workflow across processes.</summary>
-[Experimental("RWMACHINE001")]
 public interface IMachineRunStore
 {
     /// <summary>Commits the row in state <see cref="MachineRunState.Admitted"/> at revision 1, with a pin row for each of <see cref="MachineRunAdmission.PinnedVersions"/> in the same transaction.</summary>

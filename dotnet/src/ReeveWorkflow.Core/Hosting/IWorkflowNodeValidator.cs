@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
@@ -47,7 +46,6 @@ public sealed record WorkflowNodeValidationRequest(
     /// <param name="program">The program <paramref name="version"/> compiled to
     /// (<see cref="WorkflowCompilationService.EnsureProgramAsync"/>).</param>
     /// <param name="phase">The door that asks.</param>
-    [Experimental("RWMACHINE001")]
     public static WorkflowNodeValidationRequest For(
         WorkflowVersion version, WorkflowProgram program, WorkflowValidationPhase phase)
     {

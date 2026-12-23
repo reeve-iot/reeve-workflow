@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Playground.Host;

@@ -1,6 +1,3 @@
-#pragma warning disable RWMACHINE001
-
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,7 +11,6 @@ namespace ReeveWorkflow.EntityFrameworkCore;
 /// across processes and no two transactions wait for each other. A scope is opened per call.</remarks>
 /// <param name="scopeFactory">Where each call's workflow context comes from.</param>
 /// <param name="metrics">Receives the size of every image written; null records nothing.</param>
-[Experimental("RWMACHINE001")]
 public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory, IWorkflowMetrics? metrics = null) : IMachineRunStore
 {
     private static readonly Expression<Func<MachineRunEntity, MachineRunRow>> ToRow = run => new MachineRunRow(

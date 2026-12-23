@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using Microsoft.EntityFrameworkCore;
 
 namespace ReeveWorkflow.EntityFrameworkCore;

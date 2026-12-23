@@ -195,7 +195,7 @@ public sealed class WaitProgramTests
 
         StepsOf(machine, "w", 2).Should().ContainSingle().Which.Should().Contain("|Skipped|");
         StepsOf(machine, "b", 2).Should().BeEmpty();
-        MachineHistory.Log(machine.Events, 2).Should().Contain("b|Warning|" + ReeveWorkflow.Core.Execution.WorkflowWalkTexts.NodeSkipped);
+        MachineHistory.Log(machine.Events, 2).Should().Contain("b|Warning|" + ReeveWorkflow.Machine.WorkflowWalkTexts.NodeSkipped);
         StepsOf(machine, "c", 2).Should().ContainSingle().Which.Should().Contain("|Succeeded|");
         world.State.CallsOf("b").Should().Be(0);
     }

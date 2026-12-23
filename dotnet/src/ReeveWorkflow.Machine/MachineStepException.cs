@@ -1,9 +1,6 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Machine;
 
 /// <summary>The snake_case codes of the refusals <see cref="MachineCore"/> answers.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineRules
 {
     /// <summary>The instruction pointer is on an instruction the machine does not execute yet.</summary>
@@ -95,7 +92,6 @@ public static class MachineRules
 }
 
 /// <summary>A transition the machine refuses, or a leaf host refuses a wake with. <see cref="Code"/> is one of <see cref="MachineRules"/> or the host's own; the message says what the operator can do.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineStepException(string code, string message, Exception? inner = null) : Exception(message, inner)
 {
     public string Code { get; } = code;

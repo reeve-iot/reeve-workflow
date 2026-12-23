@@ -9,20 +9,6 @@ namespace ReeveWorkflow.Core.Tests.TestSupport;
 
 internal static class TestPrograms
 {
-    public static CompiledWalk Untyped { get; } =
-        CompiledWalk.Root(new WorkflowProgram([new CompiledCanvas(CanvasPath.Root, CanvasSignature.Empty, [], [])]));
-
-    public static CompiledWalk Walk(
-        WorkflowDefinition root,
-        IWorkflowBlocks blocks,
-        IReadOnlyDictionary<string, string>? terms = null,
-        IReadOnlyDictionary<string, string>? parameters = null,
-        IEnumerable<WorkflowExpressionNamespace>? namespaces = null,
-        IHelperResolver? helper = null,
-        WorkflowTypeVocabulary? vocabulary = null,
-        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? nodeTypes = null) =>
-        CompiledWalk.Root(Program(root, blocks, terms, parameters, namespaces, helper, vocabulary, nodeTypes));
-
     public static WorkflowProgram Program(
         WorkflowDefinition root,
         IWorkflowBlocks blocks,

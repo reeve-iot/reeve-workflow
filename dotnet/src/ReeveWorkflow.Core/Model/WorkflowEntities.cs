@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Hosting;
 
 namespace ReeveWorkflow.Core.Model;
@@ -326,7 +325,6 @@ public sealed class WorkflowExecutionLog
     /// <param name="ownerUserId">The user the run belongs to.</param>
     /// <param name="startChainJson">The ids of the workflows whose starts led to this run, oldest first, as a JSON array of strings.</param>
     /// <param name="startKind">The door the start came in by.</param>
-    [Experimental("RWMACHINE001")]
     public WorkflowExecutionLog(Guid id, Guid? automationId, Guid workflowId, Guid workflowVersionId,
         Guid? triggerId, WorkflowExecutionStatus status, DateTimeOffset startedAtUtc, int attemptNumber,
         Guid? ownerUserId, string? startChainJson, WorkflowStartKind? startKind)
@@ -341,17 +339,14 @@ public sealed class WorkflowExecutionLog
 
     public Guid? AutomationId { get; private set; }
 
-    /// <summary>The user the run belongs to, or null for a row the 1.x executor wrote.</summary>
-    [Experimental("RWMACHINE001")]
+    /// <summary>The user the run belongs to, or null for a row recorded before the machine core.</summary>
     public Guid? OwnerUserId { get; private set; }
 
     /// <summary>The ids of the workflows whose starts led to this run, oldest first, as a JSON array of strings; null for a
-    /// row the 1.x executor wrote.</summary>
-    [Experimental("RWMACHINE001")]
+    /// row recorded before the machine core.</summary>
     public string? StartChainJson { get; private set; }
 
-    /// <summary>The door the start came in by; null for a row the 1.x executor wrote.</summary>
-    [Experimental("RWMACHINE001")]
+    /// <summary>The door the start came in by; null for a row recorded before the machine core.</summary>
     public WorkflowStartKind? StartKind { get; private set; }
 
     public Guid WorkflowId { get; private set; }
@@ -415,7 +410,6 @@ public sealed class WorkflowExecutionLog
 
     /// <summary>Moves a run that is still running to its next attempt.</summary>
     /// <param name="attemptNumber">The attempt the run is on now, at least 1.</param>
-    [Experimental("RWMACHINE001")]
     public void MoveToAttempt(int attemptNumber)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(attemptNumber, 1);
@@ -434,15 +428,12 @@ public sealed class WorkflowExecutionStep
         WorkflowExecutionStepStatus status, int sortOrder,
         string? inputsJson, string? outputsJson,
         string? errorMessage, string? errorStackTrace, string? errorJson = null)
-#pragma warning disable RWMACHINE001
         : this(id, executionLogId, nodeId, nodeType, startedAt, endedAt, durationMs, status, sortOrder, inputsJson, outputsJson,
             errorMessage, errorStackTrace, errorJson, 1)
-#pragma warning restore RWMACHINE001
     {
     }
 
     /// <summary>Builds a step of a run that has more than one attempt under one row; <c>attemptNumber</c> is the attempt it belongs to, at least 1.</summary>
-    [Experimental("RWMACHINE001")]
     public WorkflowExecutionStep(Guid id, Guid executionLogId, string nodeId, string nodeType,
         DateTimeOffset startedAt, DateTimeOffset endedAt, long durationMs,
         WorkflowExecutionStepStatus status, int sortOrder,
@@ -496,12 +487,10 @@ public sealed class WorkflowExecutionStep
 
     public string? ErrorJson { get; private set; }
 
-    /// <summary>The attempt of the run the step belongs to; 1 for a step the 1.x executor wrote.</summary>
-    [Experimental("RWMACHINE001")]
+    /// <summary>The attempt of the run the step belongs to; 1 for a step recorded before the machine core.</summary>
     public int AttemptNumber { get; private set; } = 1;
 
-    /// <summary>The calls the step's node sits in, as JSON, as a log entry's call stack names them; null for a node of the root workflow, for a step the 1.x executor wrote and for a machine step written by a version before 1.10.0.</summary>
-    [Experimental("RWMACHINE001")]
+    /// <summary>The calls the step's node sits in, as JSON, as a log entry's call stack names them; null for a node of the root workflow, for a step recorded before the machine core and for a step written by a version before 1.10.0.</summary>
     public string? CallStackJson { get; init; }
 }
 
@@ -514,14 +503,11 @@ public sealed class WorkflowExecutionLogEntry
     public WorkflowExecutionLogEntry(Guid id, Guid executionLogId, string nodeId, string blockTypeId,
         LogEntryLevel level, string message, string? dataJson, int? iterationIndex,
         string? callStackJson, DateTimeOffset timestamp)
-#pragma warning disable RWMACHINE001
         : this(id, executionLogId, nodeId, blockTypeId, level, message, dataJson, iterationIndex, callStackJson, timestamp, 1)
-#pragma warning restore RWMACHINE001
     {
     }
 
     /// <summary>Builds an entry of a run that has more than one attempt under one row; <c>attemptNumber</c> is the attempt it belongs to, at least 1.</summary>
-    [Experimental("RWMACHINE001")]
     public WorkflowExecutionLogEntry(Guid id, Guid executionLogId, string nodeId, string blockTypeId,
         LogEntryLevel level, string message, string? dataJson, int? iterationIndex,
         string? callStackJson, DateTimeOffset timestamp, int attemptNumber)
@@ -561,8 +547,7 @@ public sealed class WorkflowExecutionLogEntry
 
     public DateTimeOffset Timestamp { get; private set; }
 
-    /// <summary>The attempt of the run the entry belongs to; 1 for an entry the 1.x executor wrote.</summary>
-    [Experimental("RWMACHINE001")]
+    /// <summary>The attempt of the run the entry belongs to; 1 for an entry recorded before the machine core.</summary>
     public int AttemptNumber { get; private set; } = 1;
 }
 

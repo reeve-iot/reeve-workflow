@@ -1,6 +1,3 @@
-#pragma warning disable RWMACHINE001
-
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using ReeveWorkflow.Core.Model;
 
@@ -9,7 +6,6 @@ namespace ReeveWorkflow.EntityFrameworkCore;
 /// <summary>Stages what one commit of a run adds to its history on the caller's context: the run's row, its steps and its log entries.
 /// The writer saves and commits nothing. The caller owns the transaction, saves the context in it together with the run state the history belongs to, and
 /// commits; a rolled back transaction leaves no history.</summary>
-[Experimental("RWMACHINE001")]
 public static class WorkflowHistoryWriter
 {
     /// <summary>Adds <paramref name="batch"/> to the change tracker of <paramref name="db"/>.</summary>

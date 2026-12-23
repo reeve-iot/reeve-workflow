@@ -282,7 +282,7 @@ public sealed class MachineHistoryProjectionTests
         whole.Steps.Select(step => (step.NodeId, step.SortOrder, step.Status)).Should().Equal(
             [("a", 0, WorkflowExecutionStepStatus.Succeeded), ("w", 1, WorkflowExecutionStepStatus.Succeeded), ("b", 2, WorkflowExecutionStepStatus.Failed)],
             "the segment after the wake counts afresh, so a limit of one admits the first step of each segment");
-        whole.Entries.Select(entry => entry.Message).Should().Equal(["Block 'Wait' requested suspension."], "no entry is recorded once the run has waited, as in a resumed 1.x segment");
+        whole.Entries.Select(entry => entry.Message).Should().Equal(["Block 'Wait' requested suspension."], "no entry is recorded once the run has waited, as in a resumed segment");
         whole.Ending!.Status.Should().Be(WorkflowExecutionStatus.Failed);
     }
 

@@ -6,8 +6,7 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Execution;
 
-/// <summary>How one attempt at a run ended. The metric label, the run-state row and the retry decision
-/// all read it.</summary>
+/// <summary>How one attempt at a run ended. The metric label and the retry decision read it.</summary>
 public enum WorkflowAttemptOutcome
 {
     /// <summary>The graph finished. Nothing was thrown.</summary>
@@ -68,12 +67,10 @@ public static class WorkflowRunAttempt
 
     /// <summary>How many attempts a run gets: what the policy says, and never fewer than one. A policy that
     /// names no count, or zero, still means the run is made once.</summary>
-    /// <remarks>Until then the runner read the count as written, and a policy with no
-    /// <c>maxAttempts</c> made no attempt at all and answered as if the run had succeeded.</remarks>
     public static int AttemptsAllowed(WorkflowRetryPolicy? retryPolicy) => Math.Max(1, retryPolicy?.MaxAttempts ?? 1);
 
     /// <summary>How long to wait before the next attempt. The doubling runs in double and is clamped, so a
-    /// long-enough policy saturates instead of wrapping — Reeve's extra exponent guard could change no answer.</summary>
+    /// long-enough policy saturates instead of wrapping.</summary>
     /// <param name="retryPolicy">The run's policy.</param>
     /// <param name="attemptNumber">The attempt about to start, not the one that just failed.</param>
     public static int BackoffDelayMs(WorkflowRetryPolicy? retryPolicy, int attemptNumber)

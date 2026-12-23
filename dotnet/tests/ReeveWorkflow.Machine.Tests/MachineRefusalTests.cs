@@ -20,7 +20,7 @@ public class MachineRefusalTests
         var refusal = lower.Should().Throw<MachineLoweringException>().Which;
         refusal.Code.Should().Be(MachineLoweringRules.ContainerNotLowered);
         refusal.Node.Should().Be(MachineNodePath.Of("loop1"));
-        refusal.Message.Should().Contain("1.x executor");
+        refusal.Message.Should().Contain("Use one of those containers instead.");
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class MachineRefusalTests
         var refusal = lower.Should().Throw<MachineLoweringException>().Which;
         refusal.Code.Should().Be(MachineLoweringRules.SubWorkflowNotLinked);
         refusal.Node.Should().Be(MachineNodePath.Of("call"));
-        refusal.Message.Should().Contain("1.x executor");
+        refusal.Message.Should().Contain("MachineLinker");
     }
 
     [Fact]

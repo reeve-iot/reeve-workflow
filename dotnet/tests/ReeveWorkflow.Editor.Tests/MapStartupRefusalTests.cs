@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using System.Collections;
 using System.Reflection;
 using AwesomeAssertions;

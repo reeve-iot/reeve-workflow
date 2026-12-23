@@ -1,14 +1,11 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Machine;
 
 /// <summary>The snake_case codes of the refusals a <see cref="RunImage"/> and its values answer.</summary>
-[Experimental("RWMACHINE001")]
 public static class RunImageRules
 {
     /// <summary>A leaf's output has no canonical JSON form (a non-finite number inside a collection or a map, a value its port term does not
     /// read back, or a value whose writer throws), so the node fails under its error policy. NaN, Infinity and a cycle on a typed port end earlier,
-    /// at the 1.x output gate, with <c>block-output-type-mismatch</c>. For an arbitrary CLR object the refusal means that the
+    /// at the output gate, with <c>block-output-type-mismatch</c>. For an arbitrary CLR object the refusal means that the
     /// value has no JSON form in this process; whether a type has JSON metadata can depend on how the process is built.</summary>
     public const string OutputNotCanonical = "output_not_canonical";
 
@@ -42,7 +39,6 @@ public static class RunImageRules
 
 /// <summary>A run image, or a value going into one, that the machine refuses. <see cref="Code"/> is one of
 /// <see cref="RunImageRules"/>, or <see cref="MachineRules.ImageFrameMismatch"/> for an image whose frames are not the containers around its instruction pointer; the message says what the operator can do.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class RunImageException : Exception
 {
     public RunImageException(string code, string message, Exception? inner = null) : base(message, inner) => Code = code;

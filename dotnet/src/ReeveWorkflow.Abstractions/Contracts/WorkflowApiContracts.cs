@@ -99,7 +99,7 @@ public sealed record WorkflowExecutionDetailResponse(
 {
     /// <summary>As <see cref="WorkflowExecutionResponse.FailureReason"/>.</summary>
     public string? FailureReason { get; init; }
-    /// <summary>When the run was first granted a place; null for a run of the 1.x executor and for a machine run whose row is gone.</summary>
+    /// <summary>When the run was first granted a place; null for a run recorded before the machine core and for a run whose run row is gone.</summary>
     public DateTimeOffset? GrantedAtUtc { get; init; }
 }
 public sealed record WorkflowExecutionStepResponse(
@@ -117,9 +117,9 @@ public sealed record WorkflowExecutionStepResponse(
     string? ErrorStackTrace,
     string? ErrorJson)
 {
-    /// <summary>The attempt of the run the step belongs to; 1 for a step of the 1.x executor.</summary>
+    /// <summary>The attempt of the run the step belongs to; 1 for a step recorded before the machine core.</summary>
     public int AttemptNumber { get; init; } = 1;
-    /// <summary>The calls the node sits in, as <see cref="WorkflowExecutionLogEntryResponse.CallStackJson"/> names them; null for a node of the root workflow, for a step of the 1.x executor and for a machine step written by a version before 1.10.0.</summary>
+    /// <summary>The calls the node sits in, as <see cref="WorkflowExecutionLogEntryResponse.CallStackJson"/> names them; null for a node of the root workflow, for a step recorded before the machine core and for a step written by a version before 1.10.0.</summary>
     public string? CallStackJson { get; init; }
 }
 public sealed record WorkflowExecutionLogEntryResponse(
@@ -133,7 +133,7 @@ public sealed record WorkflowExecutionLogEntryResponse(
     string? CallStackJson,
     DateTimeOffset Timestamp)
 {
-    /// <summary>The attempt of the run the entry belongs to; 1 for an entry of the 1.x executor.</summary>
+    /// <summary>The attempt of the run the entry belongs to; 1 for an entry recorded before the machine core.</summary>
     public int AttemptNumber { get; init; } = 1;
 }
 /// <summary>Everything a C# Script block author can use, generated from the actual compilation environment so

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 
 namespace ReeveWorkflow.Core.Hosting.Defaults;
@@ -61,9 +60,7 @@ public sealed class MeterWorkflowMetrics : IWorkflowMetrics, IDisposable
         suspensionsResolved = meter.CreateCounter<long>(names.SuspensionsResolved, unit: "{suspension}");
         suspensionDuration = meter.CreateHistogram<double>(
             names.SuspensionDuration, unit: "s", advice: ParkBuckets);
-#pragma warning disable RWMACHINE001
         runImageSize = meter.CreateHistogram<long>(names.RunImageSize, unit: "By", advice: ImageBuckets);
-#pragma warning restore RWMACHINE001
     }
 
     /// <inheritdoc />
@@ -111,7 +108,6 @@ public sealed class MeterWorkflowMetrics : IWorkflowMetrics, IDisposable
     }
 
     /// <inheritdoc />
-    [Experimental("RWMACHINE001")]
     public void RecordRunImageSize(long bytes) => runImageSize.Record(bytes);
 
     /// <summary>Closes the meter, which is what stops a listener seeing this host's instruments.</summary>

@@ -185,7 +185,7 @@ public sealed class MachineCallArgumentTests
 
         var driven = await new MachineReferenceDriver(changed).RunAsync();
 
-        var finding = ReeveWorkflow.Core.Execution.WorkflowStartArguments.Check(required, new Dictionary<string, object?> { ["P"] = new Color(1, 2, 3) }, Registry.Current).Findings.Should().ContainSingle().Subject;
+        var finding = ReeveWorkflow.Machine.WorkflowStartArguments.Check(required, new Dictionary<string, object?> { ["P"] = new Color(1, 2, 3) }, Registry.Current).Findings.Should().ContainSingle().Subject;
         driven.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Be(
             $"The start was refused (start-arguments-invalid): 1 problem(s), the first is {finding.Code}: {finding.Message}");
     }

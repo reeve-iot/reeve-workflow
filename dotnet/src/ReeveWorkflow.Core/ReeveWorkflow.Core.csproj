@@ -52,7 +52,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ReeveWorkflow.AspNetCore" />
-    <InternalsVisibleTo Include="ReeveWorkflow.Editor" />
   </ItemGroup>
 
 </Project>

@@ -1,9 +1,6 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Machine.Testing;
 
 /// <summary>The codes of the refusals of the reference driver and the harness.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineDriverRules
 {
     /// <summary>The run took more steps than the driver allows; the core probably loops.</summary>
@@ -47,14 +44,12 @@ public static class MachineDriverRules
 }
 
 /// <summary>A refusal of the reference driver; <see cref="Code"/> is one of <see cref="MachineDriverRules"/>.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineDriverException(string code, string message) : Exception(message)
 {
     public string Code { get; } = code;
 }
 
 /// <summary>What the reference driver was given besides the world.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineDriverOptions
 {
     /// <summary>The most decisions a run may take before the driver refuses it with <see cref="MachineDriverRules.StepLimit"/>.</summary>
@@ -70,7 +65,6 @@ public sealed class MachineDriverOptions
 /// <param name="Image">The image after it.</param>
 /// <param name="Events">What the transition emitted.</param>
 /// <param name="At">The clock when the image was persisted.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineDriveStep(int Index, MachineInput? Input, RunImage Image, IReadOnlyList<MachineEvent> Events, DateTimeOffset At);
 
 /// <summary>A run driven to its end.</summary>
@@ -78,7 +72,6 @@ public sealed record MachineDriveStep(int Index, MachineInput? Input, RunImage I
 /// <param name="Events">Every event, in order.</param>
 /// <param name="Image">The last image.</param>
 /// <param name="Steps">Every persist point, in order.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineDriveResult(MachineOutcome Outcome, IReadOnlyList<MachineEvent> Events, RunImage Image, IReadOnlyList<MachineDriveStep> Steps);
 
 /// <summary>The in-memory reference driver: Decide, run the leaf, Apply, over a fake clock. A backoff or attempt wait moves the clock to its wake time. It persists
@@ -99,7 +92,6 @@ public sealed record MachineDriveResult(MachineOutcome Outcome, IReadOnlyList<Ma
 /// a leaf that moves the clock, with <see cref="MachineDriverRules.AwaitedClockMoved"/>;
 /// and a program with a block that can suspend, at boot, with <see cref="MachineDriverRules.AwaitedBlockCanSuspend"/>.
 /// The driver accepts a leaf only once it has completed and no operation on a world timer is in progress, so the verdict on what the leaf's own awaited work does never depends on thread timing; a timer that work the leaf left running creates is refused by when it is created.</para></summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOptions? options = null)
 {
     private readonly MachineDriverOptions options = options ?? new MachineDriverOptions();

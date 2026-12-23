@@ -1,4 +1,3 @@
-using System.Reflection;
 using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -375,17 +374,6 @@ public sealed class MachineLinkerTests
             link.Callee.Should().Be(D, label);
             link.Node!.ToString().Should().Contain("c", label);
         }
-    }
-
-    [Fact]
-    public void Every_public_type_of_the_machine_is_experimental()
-    {
-        var offenders = typeof(MachineProgram).Assembly.GetExportedTypes().Concat(typeof(MachineWorld).Assembly.GetExportedTypes())
-            .Where(type => type.GetCustomAttributes<System.Diagnostics.CodeAnalysis.ExperimentalAttribute>().All(attribute => attribute.DiagnosticId != "RWMACHINE001"))
-            .Select(type => type.FullName)
-            .ToList();
-
-        offenders.Should().BeEmpty();
     }
 
     private static Dictionary<Guid, Guid> Pins(MachineCompiledWorkflow root, IEnumerable<Guid>? skip = null) =>

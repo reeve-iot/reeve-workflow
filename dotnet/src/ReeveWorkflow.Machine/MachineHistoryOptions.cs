@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
@@ -8,9 +7,8 @@ namespace ReeveWorkflow.Machine;
 /// <param name="OwnerUserId">The user the run belongs to; written on the run's row.</param>
 /// <param name="AutomationId">The automation that fired the run, when a fire named one.</param>
 /// <param name="StartKind">The door the start came in by.</param>
-/// <param name="TraceMode">What a step records, as the 1.x executor's trace mode does: <see cref="WorkflowTraceMode.None"/> records only a step that carries an error, and only <see cref="WorkflowTraceMode.Full"/> records a step's inputs and outputs.</param>
-/// <param name="RecordLogEntries">Whether the node log entries are recorded, as the 1.x run's observation says. The 1.x executor records no entry of a run once it has parked on anything but a durable sleep, and neither does the projection.</param>
-[Experimental("RWMACHINE001")]
+/// <param name="TraceMode">What a step records: <see cref="WorkflowTraceMode.None"/> records only a step that carries an error, and only <see cref="WorkflowTraceMode.Full"/> records a step's inputs and outputs.</param>
+/// <param name="RecordLogEntries">Whether the node log entries are recorded. The projection records no entry of a run once it has parked on anything but a durable sleep.</param>
 public sealed record MachineHistoryOptions(
     Guid? OwnerUserId, Guid? AutomationId, WorkflowStartKind StartKind, WorkflowTraceMode TraceMode, bool RecordLogEntries)
 {

@@ -1,5 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.AspNetCore;
 
 /// <summary>The start path of the execute endpoint of <c>MapWorkflowApi</c>, which the host supplies. The endpoint
@@ -20,7 +18,6 @@ namespace ReeveWorkflow.AspNetCore;
 /// <c>WorkflowRunCancelledException</c> are 499 while the caller is still there. Any other exception is not caught by
 /// the endpoint and reaches the host's own exception handling, which is how a host answers refusals of its own, a 503
 /// with its own code included.</remarks>
-[Experimental("RWMACHINE001")]
 public interface IWorkflowExecuteStarter
 {
     /// <summary>Starts the run and returns its outputs.</summary>
@@ -35,7 +32,6 @@ public interface IWorkflowExecuteStarter
 /// <param name="InputParameters">The request's <c>inputParameters</c>; null for none.</param>
 /// <param name="RecordLogEntries">The request's <c>debugMode</c>, true when absent: whether the run records its node
 /// log entries.</param>
-[Experimental("RWMACHINE001")]
 public sealed record WorkflowExecuteStart(
     Guid WorkflowId,
     Guid CallerUserId,

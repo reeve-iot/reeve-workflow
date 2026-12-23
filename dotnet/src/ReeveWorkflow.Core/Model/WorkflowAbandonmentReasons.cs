@@ -21,7 +21,7 @@ public static class WorkflowAbandonmentReasons
     /// <summary>The journal entry of the run was gone.</summary>
     public const string JournalEntryMissing = "journal_entry_missing";
 
-    /// <summary>The run's state row had already ended.</summary>
+    /// <summary>The run's stored state had already ended.</summary>
     public const string RunStateEnded = "run_state_ended";
 
     /// <summary>The pinned version contains a privileged block (a script) and the workflow's owner no longer holds

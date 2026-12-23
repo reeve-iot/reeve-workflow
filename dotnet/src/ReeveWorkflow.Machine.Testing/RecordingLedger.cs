@@ -1,5 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Machine.Testing;
 
 /// <summary>One invocation of a recording block.</summary>
@@ -8,11 +6,9 @@ namespace ReeveWorkflow.Machine.Testing;
 /// <param name="Inputs">The inputs the block was given.</param>
 /// <param name="Token">The token the block was given.</param>
 /// <param name="ExecutionId">The run.</param>
-[Experimental("RWMACHINE001")]
 public sealed record RecordingCall(string NodeId, int Number, IReadOnlyDictionary<string, object?> Inputs, CancellationToken Token, Guid ExecutionId = default);
 
 /// <summary>The effects recording blocks have in the world outside any process. A crashed process does not lose it, which is why a harness can count what a resumed run repeated.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class RecordingLedger
 {
     private readonly Lock gate = new();

@@ -57,9 +57,7 @@ builder.Services.AddSingleton<IWorkflowRunScopeFactory>(sp => new FixtureRunScop
 builder.Services.AddSingleton(new CompilationOptions { TypeRegistry = registry });
 builder.Services.AddSingleton(sp => new WorkflowCompilationService(
     sp.GetRequiredService<IWorkflowBlocks>(), sp.GetRequiredService<IWorkflowRunScopeFactory>(), sp.GetRequiredService<CompilationOptions>()));
-#pragma warning disable RWMACHINE001
 builder.Services.AddScoped<IWorkflowExecuteStarter, FixtureExecuteStarter>();
-#pragma warning restore RWMACHINE001
 builder.Services.AddSingleton<IWorkflowCatalog>(new FixtureCatalog(store));
 builder.Services.AddSingleton(new ExpressionPreviewService());
 

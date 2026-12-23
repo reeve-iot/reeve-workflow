@@ -1,9 +1,5 @@
 namespace ReeveWorkflow.Core.Execution;
 
-/// <summary>How long a durable sleep was asked to last and when it ends, which is what the outputs of its wake are
-/// built from.</summary>
-public sealed record WorkflowSleepConfig(long DurationMs, DateTimeOffset WakeAtUtc);
-
 /// <summary>The values a wait's outcome (<c>outcome</c>) takes.</summary>
 public static class WorkflowWaitOutcomes
 {

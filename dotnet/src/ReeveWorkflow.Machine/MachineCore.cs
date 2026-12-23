@@ -1,16 +1,14 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine;
 
 /// <summary>A new image and what happened on the way to it.</summary>
-[Experimental("RWMACHINE001")]
 public sealed record MachineStep(RunImage Image, IReadOnlyList<MachineEvent> Events);
 
 /// <summary>The pure step core. It does no I/O, takes no locks, holds no state, never sleeps and reads no clock: the time is a value
 /// the caller gives. The one call out is at <see cref="Start"/>, which asks the static check of the host's trigger namespace, in the compilation options of the policy, for the term of each trigger payload key. Every image it writes is settled: its instruction pointer stands on a leaf that can run, or the run has ended.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineCore
 {
     /// <summary>Begins a run: the image at its first leaf, and the events of its start.</summary>
@@ -18,7 +16,7 @@ public static class MachineCore
     /// node's timeout or retry delay cannot be applied (<see cref="MachineRules.ResilienceNotApplicable"/>).</exception>
     /// <exception cref="MachineStepException">A container's factory is not the one of the standard blocks (<see cref="MachineRules.ContainerFactoryNotStandard"/>).</exception>
     /// <exception cref="WorkflowStartFindingsException">A required parameter is missing (<see cref="WorkflowStartArgumentCodes.Missing"/>), an argument is not a parameter (<see cref="WorkflowStartArgumentCodes.Unknown"/>) or a parameter does not read as its declared type (<see cref="WorkflowStartArgumentCodes.TypeMismatch"/>), or a payload field of the trigger envelope does not read as the term the trigger namespace of the policy's compilation options gives its key
-    /// (<see cref="WorkflowStartArgumentCodes.TypeMismatch"/>); the parameter findings come first, all in one exception, as the 1.x start refuses them. A payload key the namespace gives no term is dropped.</exception>
+    /// (<see cref="WorkflowStartArgumentCodes.TypeMismatch"/>); the parameter findings come first, all in one exception. A payload key the namespace gives no term is dropped.</exception>
     /// <exception cref="WorkflowStartRefusedException">The trigger namespace's check threw while the payload was read (<see cref="WorkflowStartRefusalCodes.AdmissionFaulted"/>).</exception>
     /// <exception cref="RunImageException">A parameter or the trigger has no canonical form (<see cref="RunImageRules.ConstantNotCanonical"/>), or the policy comes from a leaf runner built without compilation options and the workflow declares parameters, the start carries arguments or the envelope carries a payload, so that no type or term reads them.</exception>
     public static MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now)

@@ -137,7 +137,7 @@ public sealed class MachineWaitGapTests
         var answer = (await Deliver(data)).Should().BeOfType<WakeFailed>().Subject;
         var applied = MachineCore.Apply(world.Program, world.Policy, image, answer, world.Clock.GetUtcNow());
 
-        (answer.Error.ExceptionType, answer.Error.EscapesPolicy).Should().Be((nameof(WorkflowResumedFaultException), false), "1.x wraps what the block's resumed outputs throw as a fault of the node");
+        (answer.Error.ExceptionType, answer.Error.EscapesPolicy).Should().Be((nameof(WorkflowResumedFaultException), false), "the machine wraps what the block's resumed outputs throw as a fault of the node");
         applied.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
     }
 

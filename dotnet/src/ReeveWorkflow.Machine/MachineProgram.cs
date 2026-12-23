@@ -1,21 +1,17 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Compilation;
 
 namespace ReeveWorkflow.Machine;
 
 /// <summary>One workflow version a program was lowered from: the digest of the definition that was compiled and the dependency
 /// hash of that compile, which moves when a block's shape does.</summary>
-[Experimental("RWMACHINE001")]
 public sealed record MachineProgramVersion(Guid WorkflowId, Guid VersionId, string DefinitionDigest, string DependencyHash);
 
 /// <summary>The values the run state holds around one instruction: <paramref name="LiveIn"/> when the instruction pointer is at
 /// it, <paramref name="LiveOut"/> after it ran. A value outside both has no later reader and is dropped.</summary>
-[Experimental("RWMACHINE001")]
 internal sealed record MachineLiveness(IReadOnlyList<MachineValueKey> LiveIn, IReadOnlyList<MachineValueKey> LiveOut);
 
 /// <summary>A workflow as a flat list of instructions, with the liveness of each instruction and a fingerprint of the whole.
 /// Two programs are equal when their fingerprints are.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineProgram : IEquatable<MachineProgram>
 {
     private readonly Dictionary<MachineNodePath, MachineLeaf> leaves;
