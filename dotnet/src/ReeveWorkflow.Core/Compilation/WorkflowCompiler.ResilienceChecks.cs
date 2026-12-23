@@ -10,9 +10,9 @@ public static partial class WorkflowCompiler
     private static readonly FrozenDictionary<string, bool> ResilienceNumberKeyIsInteger =
         new Dictionary<string, bool>(StringComparer.Ordinal)
         {
-            [WorkflowGraphExecutor.ConfigTimeoutSeconds] = true,
-            [WorkflowGraphExecutor.ConfigRetryCount] = true,
-            [WorkflowGraphExecutor.ConfigRetryBackoffSeconds] = false,
+            [NodeConfig.ConfigTimeoutSeconds] = true,
+            [NodeConfig.ConfigRetryCount] = true,
+            [NodeConfig.ConfigRetryBackoffSeconds] = false,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private static void CheckResilienceConfig(
@@ -21,7 +21,7 @@ public static partial class WorkflowCompiler
         if (IsExemptFromResilienceChecks(node))
             return;
 
-        foreach (var key in WorkflowGraphExecutor.PollyConfigKeys)
+        foreach (var key in NodeConfig.PollyConfigKeys)
         {
             if (ResilienceNumberKeyIsInteger.TryGetValue(key, out var asInt))
                 CheckResilienceNumber(frame, node, shape, context, key, asInt);
@@ -69,7 +69,7 @@ public static partial class WorkflowCompiler
     private static void CheckTimeoutRange(
         CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape, CompilationContext context)
     {
-        if (!IsConfiguredResilienceValue(node, WorkflowGraphExecutor.ConfigTimeoutSeconds, out var element)
+        if (!IsConfiguredResilienceValue(node, NodeConfig.ConfigTimeoutSeconds, out var element)
             || element.ValueKind != JsonValueKind.Number
             || !element.TryGetInt32(out var seconds)
             || seconds <= WorkflowGraphExecutorOptions.MaxResilienceSeconds)
@@ -79,10 +79,10 @@ public static partial class WorkflowCompiler
 
         context.Diagnostics.Add(new CompilationDiagnostic(
             CompilationRules.ResilienceConfigInvalid,
-            $"Node {context.NodeName(frame.Canvas, node.Id)} sets '{WorkflowGraphExecutor.ConfigTimeoutSeconds}' to {seconds}, and the "
+            $"Node {context.NodeName(frame.Canvas, node.Id)} sets '{NodeConfig.ConfigTimeoutSeconds}' to {seconds}, and the "
             + $"longest deadline this engine can apply is {WorkflowGraphExecutorOptions.MaxResilienceSeconds} "
             + "seconds (one day).",
-            node.Id, WorkflowGraphExecutor.ConfigTimeoutSeconds, frame.Path.Segments, shape.Source));
+            node.Id, NodeConfig.ConfigTimeoutSeconds, frame.Path.Segments, shape.Source));
     }
 
     internal static bool IsExemptFromResilienceChecks(WorkflowNodeDefinition node) =>

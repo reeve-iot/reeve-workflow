@@ -2,14 +2,15 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Tests.TestSupport;
+using ReeveWorkflow.Machine;
 using Xunit;
 
 namespace ReeveWorkflow.Core.Tests.Compilation;
@@ -116,8 +117,7 @@ public sealed class StoredVersionComparisonTests
         var trace = Trace(Base()).Split('\n');
 
         trace.Select(line => line.Split(' ')[0]).Where(first => !Enum.GetNames<LogEntryLevel>().Contains(first))
-            .Should().Equal("a", "a", "b", "c", "b", "outputs");
-        trace.Should().Contain(line => line.StartsWith("a ", StringComparison.Ordinal) && line.EndsWith("k:\"LX\"}", StringComparison.Ordinal));
+            .Should().Equal("a", "a", "b", "b", "c", "outputs");
         trace[^1].Should().StartWith("outputs {w:\"b{t:");
     }
 
@@ -543,7 +543,8 @@ public sealed class StoredVersionComparisonTests
 
     private static void LoopD(JsonObject canvas, JsonObject? body)
     {
-        AddNode(canvas, "d", "Loop");
+        AddNode(canvas, "d", "ForLoop");
+        canvas["nodes"]!.AsArray()[^1]!["configuration"] = new JsonObject { ["To"] = 0.5 };
         if (body is not null)
             canvas["nodes"]!.AsArray()[^1]!["subCanvases"] = new JsonObject { ["Body"] = body };
         AddEdge(canvas, "e-d", "in", "d");
@@ -636,9 +637,9 @@ public sealed class StoredVersionComparisonTests
     }
 
     [Theory]
-    [InlineData(WorkflowGraphExecutor.ConfigTimeoutSeconds, "\"\"")]
-    [InlineData(WorkflowGraphExecutor.ConfigTimeoutSeconds, "\"5\"")]
-    [InlineData(WorkflowGraphExecutor.ConfigRetryEnabled, "\"yes\"")]
+    [InlineData(NodeConfig.ConfigTimeoutSeconds, "\"\"")]
+    [InlineData(NodeConfig.ConfigTimeoutSeconds, "\"5\"")]
+    [InlineData(NodeConfig.ConfigRetryEnabled, "\"yes\"")]
     public void A_stored_wrong_kind_resilience_value_is_refused_instead_of_breaking_the_diff(
         string key, string rawValue)
     {
@@ -647,7 +648,7 @@ public sealed class StoredVersionComparisonTests
             Node(v.Canvas, "b")["configuration"]![key] = JsonNode.Parse(rawValue);
         }, Place.Root);
 
-        var comparison = key == WorkflowGraphExecutor.ConfigRetryEnabled
+        var comparison = key == NodeConfig.ConfigRetryEnabled
             ? Mutated(v => Node(v.Canvas, "b")["configuration"]![key] = JsonValue.Create(false), Place.Root)
             : Base();
         var diff = Diff(malformed, comparison);
@@ -657,10 +658,10 @@ public sealed class StoredVersionComparisonTests
     }
 
     [Theory]
-    [InlineData(WorkflowGraphExecutor.ConfigRetryEnabled, "false", true)]
-    [InlineData(WorkflowGraphExecutor.ConfigRetryCount, "5", true)]
-    [InlineData(WorkflowGraphExecutor.ConfigRetryBackoffSeconds, "4", true)]
-    [InlineData(WorkflowGraphExecutor.ConfigTimeoutSeconds, "5", false)]
+    [InlineData(NodeConfig.ConfigRetryEnabled, "false", true)]
+    [InlineData(NodeConfig.ConfigRetryCount, "5", true)]
+    [InlineData(NodeConfig.ConfigRetryBackoffSeconds, "4", true)]
+    [InlineData(NodeConfig.ConfigTimeoutSeconds, "5", false)]
     public void A_resilience_key_the_pipeline_is_built_from_is_reported_and_only_a_retry_key_as_the_retry_policy(
         string key, string value, bool retry)
     {
@@ -837,7 +838,15 @@ public sealed class StoredVersionComparisonTests
             AddNode(v.Canvas, id, WorkflowGraphHelpers.WorkflowOutputBlockTypeId);
             AddEdge(v.Canvas, "e-" + id, source, id, """{"w9":{"type":"direct","sourceOutputName":"o"}}""");
         }
+
+        if (!ReferenceEquals(v.Canvas, v.Definition))
+            CollectFromBody(v.Definition);
     };
+
+    private static void CollectFromBody(JsonObject root)
+    {
+        Node(root, "c")["outputPorts"] = new JsonArray(Port("w9", "w9"));
+    }
 
     private static JsonObject Port(string name, string source) =>
         new() { ["name"] = name, ["sources"] = new JsonObject { ["Body"] = source } };
@@ -846,15 +855,15 @@ public sealed class StoredVersionComparisonTests
     {
         v.Canvas["nodes"]!.AsArray().Add(new JsonObject
         {
-            ["id"] = "d", ["blockTypeId"] = "Loop", ["outputPorts"] = new JsonArray([.. ports.Select(p => (JsonNode)p.DeepClone())]),
+            ["id"] = "d", ["blockTypeId"] = "ForLoop", ["outputPorts"] = new JsonArray([.. ports.Select(p => (JsonNode)p.DeepClone())]),
             ["subCanvases"] = new JsonObject
             {
                 ["Body"] = JsonNode.Parse("""
                     {"nodes": [{"id": "i", "blockTypeId": "WorkflowInput","position":{"x":0,"y":0},"configuration":{}}, {"id": "w", "blockTypeId": "WorkflowOutput","position":{"x":0,"y":0},"configuration":{}}],
                      "edges": [{"id": "f", "sourceNodeId": "i", "targetNodeId": "w",
-                                "mappings": {"x1": {"type": "direct", "sourceOutputName": "x"}, "y": {"type": "direct", "sourceOutputName": "o"}}}]}
+                                "mappings": {"x1": {"type": "literal", "literalValue": "first"}, "y": {"type": "literal", "literalValue": "second"}}}]}
                     """),
-            }, ["position"] = new JsonObject { ["x"] = 0, ["y"] = 0 }, ["configuration"] = new JsonObject(),
+            }, ["position"] = new JsonObject { ["x"] = 0, ["y"] = 0 }, ["configuration"] = new JsonObject { ["To"] = 0.5 },
         });
         AddEdge(v.Canvas, "e-d", "in", "d");
     };
@@ -911,7 +920,7 @@ public sealed class StoredVersionComparisonTests
         var node = definition.Nodes.Single(n => n.Id == "b");
         var act = Catalogue().Find("Act")!;
         return string.Join(",", from idempotentOnly in (bool[])[false, true] from container in (int?[])[null, 7919]
-            let read = WorkflowGraphExecutor.ReadResilience(WorkflowCompiler.ConfiguredResilienceOf(node), node.Id, act, idempotentOnly, container)
+            let read = NodeResilience.ReadResilience(WorkflowCompiler.ConfiguredResilienceOf(node), node.Id, act, idempotentOnly, container)
             select $"{read.TimeoutSeconds}/{read.EffectiveRetries}/{(read.EffectiveRetries > 0 ? read.RetryBackoffSeconds : 0)}");
     }
 
@@ -960,8 +969,8 @@ public sealed class StoredVersionComparisonTests
         var body = Canvas();
         ((JsonArray)root["nodes"]!).Add(new JsonObject
         {
-            ["id"] = "c", ["blockTypeId"] = "Loop", ["position"] = new JsonObject { ["x"] = 0, ["y"] = 0 },
-            ["configuration"] = new JsonObject(), ["subCanvases"] = new JsonObject { ["Body"] = body },
+            ["id"] = "c", ["blockTypeId"] = "ForLoop", ["position"] = new JsonObject { ["x"] = 0, ["y"] = 0 },
+            ["configuration"] = new JsonObject { ["To"] = 0.5 }, ["subCanvases"] = new JsonObject { ["Body"] = body },
         });
         ((JsonArray)root["edges"]!).Add(new JsonObject { ["id"] = "e3", ["sourceNodeId"] = "in", ["targetNodeId"] = "c", ["mappings"] = new JsonObject() });
         AddNode(root, "fin", WorkflowGraphHelpers.WorkflowOutputBlockTypeId);
@@ -1239,36 +1248,57 @@ public sealed class StoredVersionComparisonTests
         var definition = StoredWorkflowDocument.Read(version.DefinitionText(), out var fault)?.Definition
             ?? throw new InvalidOperationException(fault!.Describe());
         var blocks = new Blocks();
-        var executor = new WorkflowGraphExecutor(
-            new RegisteredWorkflowBlocks([blocks.Act, blocks.Loop, blocks.Fail]), NullLoggerFactory.Instance,
-            NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance, NullHelperResolver.Instance);
-        var outputs = new Dictionary<string, IReadOnlyDictionary<string, object?>>
-        {
-            ["in"] = new Dictionary<string, object?> { ["x"] = "X", ["o"] = "O" },
-        };
-        var log = new List<WorkflowExecutionLogEntry>();
+        var registry = new RegisteredWorkflowBlocks([blocks.Act, blocks.Loop, blocks.Fail]);
+        IReadOnlyList<string> log = [];
+        IReadOnlyList<string> containers = [];
         string end;
         try
         {
             WorkflowGraphHelpers.ValidateRootCanvas(definition);
-            var program = TestPrograms.Walk(definition, new RegisteredWorkflowBlocks([blocks.Act, blocks.Loop, blocks.Fail]));
-            var walked = executor.ExecuteGraphAsync(
-                outputs, Run, Run, Run, NoServices.Instance, log, [], WorkflowTraceMode.None,
-                debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-                inputParametersForRun: null, triggerIdForRun: null, triggerEnvelopeForRun: null,
-                cancellationToken: CancellationToken.None,
-                compiled: program).GetAwaiter().GetResult();
-            end = "outputs " + Render(WorkflowExecutionHelpers.BuildResultOutputs(walked, program));
+            var program = TestPrograms.Program(definition, registry, nodeTypes: CollectedTypes);
+            var compiled = MachineRuns.Pinned(WithStartParameters(program), new CompilationOptions());
+            var run = MachineRuns.RunAsync(compiled, registry, parameters: new Dictionary<string, object?> { ["x"] = "X", ["o"] = "O" })
+                .GetAwaiter().GetResult();
+            log = [.. run.Events.OfType<NodeLogged>().Select(e => $"{e.Level} {e.Node} {e.Message}")];
+            containers = [.. run.Events.OfType<NodeFinished>().Where(e => e.BlockTypeId == "ForLoop")
+                .Select(e => $"{e.Node} body {Rendered(e.Outputs)}")];
+            end = run.Outcome is MachineOutcome.Completed completed
+                ? "outputs " + Rendered(completed.Outputs)
+                : $"{run.Failure().ExceptionType}: {run.Failure().Message}";
         }
         catch (Exception ex)
         {
             end = $"{ex.GetType().Name}: {ex.Message}";
         }
 
-        return string.Join("\n", blocks.Calls.Concat(log.Select(e => $"{e.Level} {e.NodeId} {e.Message}")).Append(end));
+        return string.Join("\n", blocks.Calls.Concat(containers).Concat(log).Append(end));
     }
 
-    private static readonly Guid Run = Guid.Parse("5e1f0000-0000-0000-0000-000000000001");
+    private static string Rendered(IReadOnlyDictionary<string, JsonElement>? values) =>
+        Render(values?.ToDictionary(
+            p => p.Key, p => (object?)(p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText())));
+
+    private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> CollectedTypes =
+        new Dictionary<string, IReadOnlyDictionary<string, string>>
+        {
+            ["c"] = new Dictionary<string, string> { ["w9"] = "Collection<String?>" },
+            ["d"] = new[] { "y", "z", "n", "p", "p1", "p2" }.ToDictionary(name => name, _ => "Collection<String?>"),
+        };
+
+    private static readonly IReadOnlyDictionary<string, ClosedPortType?> BodyOutputTypes =
+        new[] { "w9", "x1", "y" }.ToDictionary(
+            name => name, _ => WorkflowTypeVocabulary.Builtin.ClosedTypeOf(PortTerm.Parse("String?", PortTermGrammar.Document)));
+
+    private static WorkflowProgram WithStartParameters(WorkflowProgram program) =>
+        program with
+        {
+            Canvases =
+            [
+                .. program.Canvases.Select(canvas => canvas.CanvasPath == CanvasPath.Root
+                    ? canvas with { Signature = CompilerTestGraphs.Signature(inputs: [("x", PortValueType.String, false), ("o", PortValueType.String, false)]) }
+                    : canvas with { OutputTypes = BodyOutputTypes }),
+            ],
+        };
 
     private static string Render(object? value) => value switch
     {
@@ -1290,8 +1320,7 @@ public sealed class StoredVersionComparisonTests
 
         public IWorkflowBlockFactory Fail => new Factory("Fail", () => new Recording(this, fail: true));
 
-        public IWorkflowBlockFactory Loop => new Factory("Loop", () => new LoopBlock(this), ["Body"],
-            [new BlockPortDefinition("x", "x", PortValueType.String, false), new BlockPortDefinition("o", "o", PortValueType.String, false)]);
+        public IWorkflowBlockFactory Loop { get; } = new ForLoopBlockFactory();
 
         private sealed class Recording(Blocks blocks, bool fail) : IWorkflowBlockPlugin
         {
@@ -1304,18 +1333,6 @@ public sealed class StoredVersionComparisonTests
                     throw new InvalidOperationException("failed on " + seen);
                 return Task.FromResult<IReadOnlyDictionary<string, object?>>(
                     new Dictionary<string, object?> { ["o"] = context.NodeId + seen, ["r"] = "r" + seen });
-            }
-        }
-
-        private sealed class LoopBlock(Blocks blocks) : IWorkflowBlockPlugin
-        {
-            public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-                IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
-            {
-                var result = await context.SubCanvasExecutor!.ExecuteAsync(
-                    "Body", new Dictionary<string, object?> { ["x"] = "LX", ["o"] = "LO" }, cancellationToken);
-                blocks.Calls.Add($"{context.NodeId} body {Render(result)}");
-                return result;
             }
         }
     }
@@ -1335,11 +1352,5 @@ public sealed class StoredVersionComparisonTests
         public IReadOnlyCollection<BlockPortDefinition> GetSubCanvasInputs(string subCanvasName) => subCanvasInputs ?? [];
         public bool IsIdempotent => true;
         public IWorkflowBlockPlugin Create() => create();
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public static readonly NoServices Instance = new();
-        public object? GetService(Type serviceType) => null;
     }
 }

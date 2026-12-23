@@ -29,18 +29,18 @@ public sealed class FilterBlockTests
     private static readonly RegisteredWorkflowBlocks Blocks = CompiledGraph.Blocks(new Source());
 
     [Fact]
-    public async Task A_Collection_of_Int_keeps_the_items_the_predicate_answers_true_for_as_a_list_of_long()
+    public async Task A_Collection_of_Int_keeps_the_items_the_predicate_answers_true_for_as_longs()
     {
         var outputs = await CompiledGraph.RunAsync(Filter("expr:${item} > 2"), Blocks);
 
-        outputs["f"]["Filtered"].Should().BeOfType<List<long>>().Which.Should().Equal(3L, 5L, 4L);
+        outputs["f"]["Filtered"].Should().BeAssignableTo<IEnumerable<object?>>().Which.Should().Equal(3L, 5L, 4L);
     }
 
     [Fact]
     public async Task Filter_predicate_is_compared_for_each_item()
     {
         var outputs = await CompiledGraph.RunAsync(Filter("expr:${item} > 2"), CompiledGraph.Blocks(new Source([1L, 3L, 2L])));
-        outputs["f"]["Filtered"].Should().BeOfType<List<long>>().Which.Should().Equal(3L);
+        outputs["f"]["Filtered"].Should().BeAssignableTo<IEnumerable<object?>>().Which.Should().Equal(3L);
     }
 
     [Fact]
@@ -48,15 +48,15 @@ public sealed class FilterBlockTests
     {
         var outputs = await CompiledGraph.RunAsync(Filter("expr:${item} == null || ${item} == 5", "Maybe"), Blocks);
 
-        outputs["f"]["Filtered"].Should().BeOfType<List<long?>>().Which.Should().Equal(null, 5L);
+        outputs["f"]["Filtered"].Should().BeAssignableTo<IEnumerable<object?>>().Which.Should().Equal(null, 5L);
     }
 
     [Fact]
-    public async Task A_predicate_that_answers_false_for_every_item_gives_an_empty_collection_of_the_term()
+    public async Task A_predicate_that_answers_false_for_every_item_gives_an_empty_collection()
     {
         var outputs = await CompiledGraph.RunAsync(Filter("expr:false"), Blocks);
 
-        outputs["f"]["Filtered"].Should().BeOfType<List<long>>().Which.Should().BeEmpty();
+        outputs["f"]["Filtered"].Should().BeAssignableTo<IEnumerable<object?>>().Which.Should().BeEmpty();
     }
 
     [Fact]

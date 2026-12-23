@@ -44,21 +44,6 @@ internal sealed class CompiledWalk
 
     public CompiledNode? Node(string nodeId) => nodes.GetValueOrDefault(nodeId);
 
-    public static CompiledWalk? LevelOf(CompiledWalk root, IReadOnlyList<WorkflowContinuationFrame> frames, string? rootNode)
-    {
-        var walk = root;
-        var container = rootNode;
-        foreach (var frame in frames)
-        {
-            if (container is null || walk.Child(container, frame.SubCanvas) is not { } level)
-                return null;
-            walk = level;
-            container = frame.NodeInFlight;
-        }
-
-        return walk;
-    }
-
     internal CompiledNode Required(string nodeId) =>
         Node(nodeId) ?? throw new InvalidOperationException($"Node '{nodeId}' is absent from the compiled program of its canvas.");
 

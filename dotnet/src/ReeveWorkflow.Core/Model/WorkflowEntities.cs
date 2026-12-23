@@ -42,20 +42,13 @@ public enum WorkflowMode
     /// <summary>One run at a time, across every replica: a trigger that finds one running is skipped.</summary>
     Single = 0,
 
-    /// <summary>One run at a time, and the newest trigger wins: it cancels the run in flight, here and on peers,
-    /// and waits for it to let go. Of a burst, only the last starts.</summary>
+    /// <summary>One run at a time, and the newest trigger wins: it cancels the run in flight
+    /// and takes its place. Of a burst, only the last starts.</summary>
     Restart = 1,
 
     /// <summary>Up to <c>MaxConcurrentRuns</c> at once; a trigger that finds them all taken waits for a place, up to
     /// <c>MaxQueuedRuns</c> waiting.</summary>
-    /// <remarks>The queue is deliberately in memory and per replica. A waiting trigger is a caller awaiting its
-    /// run on this process: nothing about it is written down, so a crash or a stop loses it and nothing replays
-    /// it, and a peer's queue is not this one's — a fleet of N replicas holds up to N × <c>MaxQueuedRuns</c>
-    /// waiters, each asked for a cluster place only once it reaches the front and refused as <c>OverflowBehavior</c>
-    /// says if there is none then. Waiters are woken in the order the semaphore wakes them, which is not a promise
-    /// of arrival order. A limit lowered under a full queue keeps the waiters it has and refuses new ones until the
-    /// queue is under it. A trigger that must not be lost belongs in something durable before it reaches the
-    /// engine — an outbox, a broker — not in this queue.</remarks>
+    /// <remarks>A waiting start is written down with its run image, so it outlives the process that admitted it.</remarks>
     Queued = 2,
 
     /// <summary>Up to <c>MaxConcurrentRuns</c> at once; a trigger that finds them all taken is refused as

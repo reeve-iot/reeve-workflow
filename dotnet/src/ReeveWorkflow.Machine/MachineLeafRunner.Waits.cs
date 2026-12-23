@@ -22,7 +22,7 @@ public sealed partial class MachineLeafRunner
         var durationMs = WorkflowExecutionHelpers.SleepDurationOrThrow(bound);
         var time = WorkflowExecutionHelpers.SleepEnd(host.Clock.GetUtcNow(), durationMs);
         IReadOnlyDictionary<string, object?> outputs = new Dictionary<string, object?> { ["Completed"] = true, ["DurationMs"] = durationMs };
-        var gated = ValueGate.Outputs(node, WorkflowNodeRun.WithPassthrough(node, bound, outputs));
+        var gated = ValueGate.Outputs(node, NodePassthrough.Merge(node, bound, outputs));
         WorkflowOutputSize.EnsureWithin(node.NodeId, gated, options.MaxNodeOutputBytes);
         var canonical = RunImageValues.Canonicalize(program, invoke.Node, gated);
         return new LeafWaits(new RunImageWaitSleep(time, durationMs, RunImageWaitRules.CanonicalObject(canonical.Json)), observed);
@@ -284,8 +284,8 @@ public sealed partial class MachineLeafRunner
 
         var context = WorkflowBlockContexts.Create(
             scope.Image.ExecutionId, scope.Leaf.Canvas.Callee?.OwnerId ?? scope.Image.UserId, scope.Host.BlockLogger, scope.Services, scope.Sandbox,
-            subCanvasExecutor: null, node, scope.Expressions.For(node, helperValues, scope.Previous), secrets: null, startChain: [.. scope.Image.StartChain]);
-        return WorkflowGraphExecutor.MapResumedOutputs(mapping, outcome, context, node.Shape.BlockTypeId);
+            node, scope.Expressions.For(node, helperValues, scope.Previous), secrets: null, startChain: [.. scope.Image.StartChain]);
+        return ResumedOutputMapping.Map(mapping, outcome, context, node.Shape.BlockTypeId);
     }
 
     private sealed record CheckResult(bool Satisfied, Dictionary<string, object?>? Written);

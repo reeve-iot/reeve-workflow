@@ -26,17 +26,11 @@ namespace ReeveWorkflow.Core.Model;
 [JsonSerializable(typeof(WorkflowDefinition))]
 [JsonSerializable(typeof(WorkflowRetryPolicy))]
 [JsonSerializable(typeof(WorkflowCheckpointPolicy))]
-[JsonSerializable(typeof(WorkflowSuspensionStatePayload))]
-[JsonSerializable(typeof(List<WorkflowContinuationFrame>))]
-[JsonSerializable(typeof(IReadOnlyList<WorkflowContinuationFrame>))]
 [JsonSerializable(typeof(WorkflowWaitTemplateConfig))]
 [JsonSerializable(typeof(WorkflowStoredTemplateConfig))]
 [JsonSerializable(typeof(WorkflowPredicateWaitConfig))]
 [JsonSerializable(typeof(WorkflowWaitForTriggerConfig))]
 [JsonSerializable(typeof(WorkflowSleepConfig))]
-[JsonSerializable(typeof(WorkflowSubRunOutcomes.Wait))]
-[JsonSerializable(typeof(WorkflowSubRunOutcomes.Outcome))]
-[JsonSerializable(typeof(WorkflowWakeDropNote))]
 [JsonSerializable(typeof(WorkflowNodeErrorNote))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(IReadOnlyList<CompilationDiagnostic>))]
@@ -203,8 +197,6 @@ internal sealed class PortValueJsonConverter : JsonConverter<object>
         }
     }
 }
-
-internal sealed record WorkflowWakeDropNote(Guid? SuspensionId, string Reason, string? Cause);
 
 internal sealed record WorkflowNodeErrorNote(
     [property: JsonPropertyName("type")] string Type,

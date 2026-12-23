@@ -2,8 +2,8 @@ using AwesomeAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Core.Catalog;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
@@ -111,32 +111,11 @@ public class WorkflowHostDefaultsRegistrationTests
         result.Error!.Message.Should().Be("The host has no time zone to read local time in.");
     }
 
-    [Fact]
-    public void The_span_source_is_the_librarys_own_name_until_a_host_says_otherwise()
-    {
-        using var provider = Build();
-
-        provider.GetRequiredService<WorkflowActivitySource>().Name.Should().Be("ReeveWorkflow",
-            "an operator adds one AddSource line, and it does not name whoever adopted this library first");
-    }
-
-    [Fact]
-    public void A_host_that_names_the_span_source_gets_the_one_it_named()
-    {
-        using var provider = Build(configure: o => o.Defaults.Tracing.ActivitySourceName = "acme.dispatch");
-
-        provider.GetRequiredService<WorkflowActivitySource>().Name.Should().Be("acme.dispatch");
-    }
-
     [Theory]
     [InlineData(typeof(IWorkflowStore), typeof(EfWorkflowStore))]
     [InlineData(typeof(IWorkflowRunJournal), typeof(EfWorkflowRunJournal))]
     [InlineData(typeof(IWorkflowRunScopeFactory), typeof(EfWorkflowRunScopeFactory))]
-    [InlineData(typeof(IWorkflowRunStateStore), typeof(EfWorkflowRunStateStore))]
-    [InlineData(typeof(IWorkflowRunRecoveryStore), typeof(EfWorkflowRunRecoveryStore))]
     [InlineData(typeof(IWorkflowMetrics), typeof(MeterWorkflowMetrics))]
-    [InlineData(typeof(IWorkflowNodeObserver), typeof(NullWorkflowNodeObserver))]
-    [InlineData(typeof(IWorkflowExecutionGate), typeof(AlwaysRunningExecutionGate))]
     [InlineData(typeof(IWorkflowAuditSink), typeof(LoggingWorkflowAuditSink))]
     [InlineData(typeof(IWorkflowAuthorization), typeof(ConfiguredWorkflowAuthorization))]
     [InlineData(typeof(IWorkflowBlocks), typeof(RegisteredWorkflowBlocks))]
@@ -147,17 +126,6 @@ public class WorkflowHostDefaultsRegistrationTests
         using var scope = provider.CreateScope();
 
         scope.ServiceProvider.GetRequiredService(seam).Should().BeOfType(expected);
-    }
-
-    [Fact]
-    public void A_run_can_park_and_be_moved_again_with_nothing_written_by_the_host()
-    {
-        using var provider = Build();
-        using var scope = provider.CreateScope();
-
-        scope.ServiceProvider.GetService<IWorkflowSuspensionStore>().Should().BeOfType<EfWorkflowSuspensionStore>();
-        scope.ServiceProvider.GetService<IWorkflowSuspensionResumeStore>()
-            .Should().BeOfType<EfWorkflowSuspensionResumeStore>();
     }
 
     [Fact]
@@ -198,16 +166,6 @@ public class WorkflowHostDefaultsRegistrationTests
     }
 
     [Fact]
-    public void Run_state_is_tracked_because_the_persistence_package_brought_a_store_with_it()
-    {
-        using var provider = Build();
-
-        new WorkflowTransitionRecorder(
-                provider.GetService<IWorkflowRunStateStore>(), NullLogger.Instance)
-            .TracksRunState.Should().BeTrue();
-    }
-
-    [Fact]
     public void No_block_is_sandboxed_until_a_host_says_which_are_strangers()
     {
         using var provider = Build();
@@ -216,24 +174,34 @@ public class WorkflowHostDefaultsRegistrationTests
     }
 
     [Fact]
-    public void A_replica_name_one_character_past_its_column_is_refused_where_the_host_states_it()
+    public void The_expression_preview_endpoint_finds_its_service_without_the_host_registering_it()
     {
-        var refusal = FluentActions.Invoking(
-                () => Build(configure: options => options.Defaults.ReplicaId = new string('r', 101)))
-            .Should().Throw<InvalidOperationException>();
+        using var provider = Build();
 
-        refusal.Which.Message.Should().Contain("101").And.Contain("100")
-            .And.Contain("ReplicaId", "the line names the setting the host stated");
+        provider.GetKeyedService<ExpressionPreviewService>(ExpressionPreviewService.LibraryServiceKey)
+            .Should().NotBeNull();
     }
 
     [Fact]
-    public void A_replica_name_that_exactly_fills_its_column_is_taken()
+    public void The_unkeyed_preview_service_type_stays_the_host_s_to_claim()
     {
-        var name = new string('r', WorkflowHostDefaultsOptions.ReplicaIdColumnWidth);
+        using var provider = Build();
 
-        using var provider = Build(configure: options => options.Defaults.ReplicaId = name);
+        provider.GetService<ExpressionPreviewService>().Should().BeNull();
+    }
 
-        provider.GetRequiredService<WorkflowClusterIdentity>().ReplicaId.Should().Be(name,
-            "the bound is the column's, so a name the column holds is not refused");
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_host_that_built_its_own_preview_service_still_gets_that_one(bool beforeAddWorkflows)
+    {
+        var hostOwn = new ExpressionPreviewService();
+        var register = (IServiceCollection services) => services.TryAddSingleton(hostOwn);
+
+        using var provider = beforeAddWorkflows
+            ? Build(before: register)
+            : Build(after: register);
+
+        provider.GetService<ExpressionPreviewService>().Should().BeSameAs(hostOwn);
     }
 }

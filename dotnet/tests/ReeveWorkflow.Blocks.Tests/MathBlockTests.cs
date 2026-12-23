@@ -30,6 +30,10 @@ public sealed class MathBlockTests
     private static async Task<object?> Result(object a, object b, string? op = null) =>
         (await CompiledGraph.RunAsync(Math(a, b, op), Blocks))["math"]["Result"];
 
+    private static string OutputType(WorkflowDefinition definition) =>
+        CompiledGraph.Compile(definition, Blocks).Program!.Canvases.Single(c => c.CanvasPath.IsRoot)
+            .Nodes.Single(n => n.NodeId == "math").OutputTypes["Result"].Term.ToString();
+
     private static async Task<Dictionary<string, object?>> Failure(object a, object b, string op)
     {
         var outputs = await CompiledGraph.RunAsync(Math(a, b, op, emitError: true), Blocks);
@@ -40,13 +44,15 @@ public sealed class MathBlockTests
     [Fact]
     public async Task Int_with_Int_answers_a_Number()
     {
-        (await Result(7, 3)).Should().BeOfType<double>().Which.Should().Be(10.0);
+        (await Result(7, 3)).Should().Be(10.0);
+        OutputType(Math(7, 3, null)).Should().Be("Number");
     }
 
     [Fact]
     public async Task Int_with_Number_binds_T_to_Number_and_answers_a_Number()
     {
-        (await Result(7, 2.5)).Should().BeOfType<double>().Which.Should().Be(9.5);
+        (await Result(7, 2.5)).Should().Be(9.5);
+        OutputType(Math(7, 2.5, null)).Should().Be("Number");
     }
 
     [Theory]
@@ -54,7 +60,8 @@ public sealed class MathBlockTests
     [InlineData("Pow", 2, 10, 1024.0)]
     public async Task Div_and_Pow_on_Int_answer_a_Number(string op, long a, long b, double expected)
     {
-        (await Result(a, b, op)).Should().BeOfType<double>().Which.Should().Be(expected);
+        Convert.ToDouble(await Result(a, b, op)).Should().Be(expected);
+        OutputType(Math(a, b, op)).Should().Be("Number");
     }
 
     [Theory]

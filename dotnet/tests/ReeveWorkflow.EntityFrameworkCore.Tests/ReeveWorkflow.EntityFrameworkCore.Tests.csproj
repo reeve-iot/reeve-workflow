@@ -15,7 +15,6 @@
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="coverlet.collector" PrivateAssets="all" />
-    <PackageReference Include="NSubstitute" />
     <PackageReference Include="xunit.v3.mtp-off" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
@@ -25,14 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\ReeveWorkflow.Core.Tests\Hosting\RestartGenerationsContract.cs" Link="RestartGenerationsContract.cs" />
-    <Compile Include="..\ReeveWorkflow.Core.Tests\Hosting\SuspensionParkIdentityContract.cs" Link="SuspensionParkIdentityContract.cs" />
     <Compile Include="..\ReeveWorkflow.Core.Tests\Compilation\CompilationScopes.cs" Link="CompilationScopes.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ReeveWorkflow.EntityFrameworkCore\ReeveWorkflow.EntityFrameworkCore.csproj" />
-    <ProjectReference Include="..\..\src\ReeveWorkflow.Blocks\ReeveWorkflow.Blocks.csproj" />
   </ItemGroup>
 
 </Project>

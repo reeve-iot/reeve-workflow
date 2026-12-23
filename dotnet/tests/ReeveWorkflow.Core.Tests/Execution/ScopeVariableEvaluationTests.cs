@@ -1,11 +1,11 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Core.Tests.TestSupport;
 using Xunit;
 
 namespace ReeveWorkflow.Core.Tests.Execution;
@@ -109,7 +109,7 @@ public sealed class ScopeVariableEvaluationTests
     {
         var wrapper = new Wrapper();
         object? seen = null;
-        var sandbox = new Sandbox(new WorkflowBlockSandbox(new NoHostServices(), new NoServices(), e => e, inner => wrapper.Around(inner)));
+        var sandbox = new Sandbox(new WorkflowBlockSandbox(new NoHostServices(), new NoServices(), inner => wrapper.Around(inner)));
 
         await ExecuteAsync(new Hooks([1L], context =>
         {
@@ -144,7 +144,7 @@ public sealed class ScopeVariableEvaluationTests
     {
         var context = new WorkflowBlockContext
         {
-            ExecutionId = Guid.NewGuid(), UserId = Guid.NewGuid(), Logger = NullLogger.Instance, Services = new NoServices(),
+            ExecutionId = Guid.NewGuid(), UserId = Guid.NewGuid(), Logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, Services = new NoServices(),
         };
 
         FluentActions.Invoking(() => context.Expressions.Evaluate("Predicate", new Dictionary<string, object?>()))
@@ -214,17 +214,8 @@ public sealed class ScopeVariableEvaluationTests
         var catalogue = Catalogue(hooks);
         var compiled = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(catalogue), CanvasSignature.Empty);
         compiled.Diagnostics.Should().BeEmpty(string.Join("; ", compiled.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
-        var executor = new WorkflowGraphExecutor(
-            catalogue, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
-            NullHelperResolver.Instance, new WorkflowGraphExecutorOptions(), sandbox: sandbox);
-        var parameters = new Dictionary<string, object?>();
-        await executor.ExecuteGraphAsync(
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = parameters },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), services ?? new NoServices(), [], [], WorkflowTraceMode.Full,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
-            cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(compiled.Program!));
+        await GraphRuns.RunAsync(
+            MachineRuns.Pinned(compiled.Program!), catalogue, services: services ?? new NoServices(), sandbox: sandbox);
     }
 
     private static RegisteredWorkflowBlocks Catalogue(Hooks hooks) => new(

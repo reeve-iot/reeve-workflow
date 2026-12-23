@@ -1,14 +1,11 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
-using ReeveWorkflow.Core.Tests.TestSupport;
 using Xunit;
 
 namespace ReeveWorkflow.Blocks.Tests;
@@ -66,7 +63,7 @@ public sealed class NodeFailureErrorPolicyTests
         var outputs = await RunAsync(new Probe(), Root(Failing(cause, policy)));
 
         outputs["n"].Should().HaveCount(1);
-        outputs["n"]["Result"].Should().Be(7);
+        outputs["n"]["Result"].Should().Be(7L);
     }
 
     [Theory]
@@ -84,14 +81,14 @@ public sealed class NodeFailureErrorPolicyTests
 
     [Theory]
     [MemberData(nameof(Thrown))]
-    public async Task FailWorkflow_throws_the_node_failure_wrapping_what_the_node_threw(Cause cause, Type inner)
+    public async Task FailWorkflow_fails_the_run_naming_the_node_and_what_it_threw(Cause cause, Type inner)
     {
         var probe = new Probe();
         var run = () => RunAsync(probe, Root(Failing(cause, new NodeErrorConfig(NodeErrorPolicy.FailWorkflow)), followedBy: true));
 
-        var thrown = (await run.Should().ThrowAsync<WorkflowNodeExecutionException>()).Which;
-        thrown.NodeId.Should().Be("n");
-        thrown.InnerException.Should().BeOfType(inner);
+        var failure = (await run.Should().ThrowAsync<MachineRunFailedException>()).Which.Failure;
+        failure.NodeId.Should().Be("n");
+        failure.ExceptionType.Should().Be(inner.Name);
         probe.Marks.Should().NotContain("after");
     }
 
@@ -100,19 +97,16 @@ public sealed class NodeFailureErrorPolicyTests
     public async Task A_try_catch_is_told_the_code_and_category_of_the_node_that_failed(Cause cause, string code, string? category)
     {
         var probe = new Probe();
-        var catcher = new WorkflowNodeDefinition
+        var tryCatch = new WorkflowNodeDefinition
         {
-            Id = "catcher",
-            BlockTypeId = CatcherFactory.Id,
-            SubCanvases = new Dictionary<string, WorkflowDefinition> { ["Try"] = Branch(Failing(cause, null)) }
+            Id = "tc",
+            BlockTypeId = "TryCatch",
+            SubCanvases = new Dictionary<string, WorkflowDefinition> { ["Try"] = Branch(Failing(cause, null)), ["Catch"] = Caught() }
         };
 
-        await RunAsync(probe, Root(catcher));
+        await RunAsync(probe, Root(tryCatch));
 
-        var error = probe.Reported.Should().ContainSingle().Subject;
-        error.Code.Should().Be(code);
-        error.Category.Should().Be(category);
-        error.FailedNodeId.Should().Be("n");
+        probe.Caught.Should().ContainSingle().Which.Should().Be((code, category, "n"));
     }
 
     [Fact]
@@ -128,13 +122,26 @@ public sealed class NodeFailureErrorPolicyTests
     public async Task A_null_is_a_value_and_does_not_stop_a_required_input()
     {
         var probe = new Probe();
-        var node = new WorkflowNodeDefinition
+        var definition = new WorkflowDefinition
         {
-            Id = "n", BlockTypeId = NeedsFactory.Id,
-            Config = new Dictionary<string, JsonElement> { ["Needed"] = JsonSerializer.SerializeToElement<string?>(null) }
+            Nodes =
+            [
+                new WorkflowNodeDefinition { Id = "start", BlockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId },
+                new WorkflowNodeDefinition { Id = "producer", BlockTypeId = NullWriterFactory.Id },
+                new WorkflowNodeDefinition { Id = "n", BlockTypeId = NeedsFactory.Id }
+            ],
+            Edges =
+            [
+                new WorkflowConnectionDefinition { Id = "e1", SourceNodeId = "start", TargetNodeId = "producer", Mappings = Json(new { }) },
+                new WorkflowConnectionDefinition
+                {
+                    Id = "e2", SourceNodeId = "producer", TargetNodeId = "n",
+                    Mappings = Json(new Dictionary<string, object> { ["Needed"] = new { type = "direct", sourceOutputName = "Text" } })
+                }
+            ]
         };
 
-        await RunAsync(probe, Root(node));
+        await RunAsync(probe, definition);
 
         probe.Marks.Should().Contain("needs-ran");
     }
@@ -143,7 +150,7 @@ public sealed class NodeFailureErrorPolicyTests
     public async Task A_wire_from_a_node_that_wrote_no_such_output_leaves_the_required_input_absent()
     {
         var probe = new Probe();
-        var producer = new WorkflowNodeDefinition { Id = "producer", BlockTypeId = MarkFactory.Id, Config = new() { ["Mark"] = Json("producer") } };
+        var producer = new WorkflowNodeDefinition { Id = "producer", BlockTypeId = SilentFactory.Id };
         var consumer = new WorkflowNodeDefinition
         {
             Id = "n", BlockTypeId = NeedsFactory.Id, ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError)
@@ -157,11 +164,11 @@ public sealed class NodeFailureErrorPolicyTests
             ],
             Edges =
             [
-                new WorkflowConnectionDefinition { Id = "e1", SourceNodeId = "start", TargetNodeId = "producer" },
+                new WorkflowConnectionDefinition { Id = "e1", SourceNodeId = "start", TargetNodeId = "producer", Mappings = Json(new { }) },
                 new WorkflowConnectionDefinition
                 {
                     Id = "e2", SourceNodeId = "producer", TargetNodeId = "n",
-                    Mappings = JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["Needed"] = new { type = "direct", sourceOutputName = "Missing" } })
+                    Mappings = JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["Needed"] = new { type = "direct", sourceOutputName = "Text" } })
                 }
             ]
         };
@@ -185,12 +192,11 @@ public sealed class NodeFailureErrorPolicyTests
     }
 
     [Fact]
-    public async Task A_value_outside_an_Enum_field_carries_the_code_its_message_leads_with()
+    public async Task A_coded_message_of_the_library_is_the_code_of_the_failed_node()
     {
         var node = new WorkflowNodeDefinition
         {
-            Id = "n", BlockTypeId = "Math",
-            Config = new Dictionary<string, JsonElement> { ["A"] = Json(1), ["B"] = Json(2), ["Op"] = Json("Sqrt") },
+            Id = "n", BlockTypeId = ThrowingFactory.Id, Config = ThrowConfig("enum"),
             ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError)
         };
 
@@ -207,7 +213,7 @@ public sealed class NodeFailureErrorPolicyTests
         {
             Cause.ExpressionDivision => ExpressionNode("expr: 1 / 0"),
             Cause.ExpressionOverflow => ExpressionNode("expr: 9223372036854775807 + 1"),
-            Cause.ExpressionAbsentVariable => ExpressionNode("expr: ${previous.nobody.Value}"),
+            Cause.ExpressionAbsentVariable => ExpressionNode("expr: ${previous.silent.Result} + 1"),
             Cause.Math => new WorkflowNodeDefinition
             {
                 Id = "n", BlockTypeId = "Math",
@@ -231,64 +237,79 @@ public sealed class NodeFailureErrorPolicyTests
 
     private static JsonElement Json<T>(T value) => JsonSerializer.SerializeToElement(value);
 
-    private static WorkflowDefinition Root(WorkflowNodeDefinition node, bool followedBy = false)
+    private static WorkflowDefinition Root(WorkflowNodeDefinition node, bool followedBy = false) => Graph(node, followedBy);
+
+    private static WorkflowDefinition Branch(WorkflowNodeDefinition node) => Graph(node, followedBy: false);
+
+    private static WorkflowDefinition Graph(WorkflowNodeDefinition node, bool followedBy)
     {
         var nodes = new List<WorkflowNodeDefinition>
         {
-            new() { Id = "start", BlockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId },
+            new() { Id = "in", BlockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId },
             node,
         };
-        var edges = new List<WorkflowConnectionDefinition>
+        var edges = new List<WorkflowConnectionDefinition> { new() { Id = "e1", SourceNodeId = "in", TargetNodeId = node.Id, Mappings = Json(new { }) } };
+        if (NeedsASilentProducer(node))
         {
-            new() { Id = "e1", SourceNodeId = "start", TargetNodeId = node.Id },
-        };
+            nodes.Add(new WorkflowNodeDefinition { Id = "silent", BlockTypeId = SilentFactory.Id });
+            edges.Add(new WorkflowConnectionDefinition { Id = "e0", SourceNodeId = "in", TargetNodeId = "silent", Mappings = Json(new { }) });
+            edges.Add(Silent(node));
+        }
+
         if (followedBy)
         {
             nodes.Add(new WorkflowNodeDefinition
             {
                 Id = "after", BlockTypeId = MarkFactory.Id, Config = new Dictionary<string, JsonElement> { ["Mark"] = Json("after") }
             });
-            edges.Add(new WorkflowConnectionDefinition { Id = "e2", SourceNodeId = node.Id, TargetNodeId = "after" });
+            edges.Add(new WorkflowConnectionDefinition { Id = "e2", SourceNodeId = node.Id, TargetNodeId = "after", Mappings = Json(new { }) });
         }
 
         return new WorkflowDefinition { Nodes = nodes, Edges = edges };
     }
 
-    private static WorkflowDefinition Branch(WorkflowNodeDefinition node) => new()
+    private static bool NeedsASilentProducer(WorkflowNodeDefinition node) =>
+        node.BlockTypeId == NeedsFactory.Id && node.Config is not { Count: > 0 }
+        || node.Config is { } config && config.Values.Any(value => value.ToString().Contains("previous.silent", StringComparison.Ordinal));
+
+    private static WorkflowConnectionDefinition Silent(WorkflowNodeDefinition node) => new()
     {
-        Nodes = [new WorkflowNodeDefinition { Id = "in", BlockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId }, node],
-        Edges = [new WorkflowConnectionDefinition { Id = "e", SourceNodeId = "in", TargetNodeId = node.Id }]
+        Id = "e-silent", SourceNodeId = "silent", TargetNodeId = node.Id,
+        Mappings = node.BlockTypeId == NeedsFactory.Id
+            ? JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["Needed"] = new { type = "direct", sourceOutputName = "Text" } })
+            : JsonSerializer.SerializeToElement(new { }),
+    };
+
+    private static WorkflowDefinition Caught() => new()
+    {
+        Nodes =
+        [
+            new WorkflowNodeDefinition { Id = "cin", BlockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId },
+            new WorkflowNodeDefinition { Id = "seen", BlockTypeId = CaughtFactory.Id },
+        ],
+        Edges =
+        [
+            new WorkflowConnectionDefinition
+            {
+                Id = "c", SourceNodeId = "cin", TargetNodeId = "seen",
+                Mappings = JsonSerializer.SerializeToElement(new[] { "Code", "Category", "FailedNodeId" }
+                    .ToDictionary(name => name, name => new { type = "direct", sourceOutputName = name })),
+            },
+        ],
     };
 
     private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunAsync(
         Probe probe, WorkflowDefinition definition)
     {
-        var services = new ServiceCollection();
-        services.AddStandardWorkflowBlocks();
-        services.AddSingleton<IWorkflowBlockFactory>(new ThrowingFactory(probe));
-        services.AddSingleton<IWorkflowBlockFactory>(new NeedsFactory(probe));
-        services.AddSingleton<IWorkflowBlockFactory>(new MarkFactory(probe));
-        services.AddSingleton<IWorkflowBlockFactory>(new CatcherFactory(probe));
-        var blocks = new RegisteredWorkflowBlocks(services.BuildServiceProvider().GetServices<IWorkflowBlockFactory>());
-        var executor = new WorkflowGraphExecutor(
-            blocks, NullLoggerFactory.Instance, new NullWorkflowMetrics(), new NullWorkflowNodeObserver(), NullHelperResolver.Instance);
-
-        var compiled = TestPrograms.Walk(definition, blocks, terms: new Dictionary<string, string> { ["nobody.Value"] = "Int" },
-            nodeTypes: new Dictionary<string, IReadOnlyDictionary<string, string>>
-            {
-                ["n"] = new Dictionary<string, string> { ["$T"] = "Int", ["Result"] = "Number" },
-            });
-        return await executor.ExecuteCompiledAsync(compiled,
-            [], Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new EmptyServices(),
-            [], [], WorkflowTraceMode.Full, false, null, null, depth: 0, visitedNodeIds: [],
-            isInsideTryCatch: false, inputParametersForRun: null, triggerIdForRun: null,
-            triggerEnvelopeForRun: null, cancellationToken: CancellationToken.None);
+        var blocks = CompiledGraph.Blocks(
+            new ThrowingFactory(probe), new NeedsFactory(probe), new MarkFactory(probe), new SilentFactory(), new NullWriterFactory(), new CaughtFactory(probe));
+        return (await MachineGraph.RunAsync(definition, blocks)).Completed().Outputs;
     }
 
     private sealed class Probe
     {
         public List<string> Marks { get; } = [];
-        public List<SubCanvasError> Reported { get; } = [];
+        public List<(string Code, string? Category, string? FailedNodeId)> Caught { get; } = [];
 
         public string? CodeToThrow { get; init; } = HostCode;
     }
@@ -305,8 +326,7 @@ public sealed class NodeFailureErrorPolicyTests
         public string Description => id;
         public string Category => "test";
         public virtual IReadOnlyCollection<BlockPortDefinition> Inputs => [];
-        public IReadOnlyCollection<BlockPortDefinition> Outputs => [new BlockPortDefinition("Result", "Result", PortValueType.Number, false)];
-        public virtual IReadOnlyCollection<string> SubCanvasNames => [];
+        public virtual IReadOnlyCollection<BlockPortDefinition> Outputs => [new BlockPortDefinition("Result", "Result", PortValueType.Number, false)];
         public abstract IWorkflowBlockPlugin Create();
     }
 
@@ -319,9 +339,12 @@ public sealed class NodeFailureErrorPolicyTests
         {
             public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
                 IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
-                (string?)inputs["Kind"] == "coded"
-                    ? throw new HostCodedException(probe.CodeToThrow)
-                    : throw new InvalidOperationException("the block's own failure");
+                (string?)inputs["Kind"] switch
+                {
+                    "coded" => throw new HostCodedException(probe.CodeToThrow),
+                    "enum" => throw new WorkflowConfigValueNotAllowedException("n", "Op", ["Add"], "Sqrt"),
+                    _ => throw new InvalidOperationException("the block's own failure"),
+                };
         }
     }
 
@@ -330,7 +353,7 @@ public sealed class NodeFailureErrorPolicyTests
         public const string Id = "test.needs";
 
         public override IReadOnlyCollection<BlockPortDefinition> Inputs =>
-            [new BlockPortDefinition("Needed", "Needed", PortValueType.String, true)];
+            [new BlockPortDefinition("Needed", "Needed", PortValueType.Of("String?"), true)];
 
         public override IWorkflowBlockPlugin Create() => new Needs(probe);
 
@@ -361,27 +384,64 @@ public sealed class NodeFailureErrorPolicyTests
         }
     }
 
-    private sealed class CatcherFactory(Probe probe) : Factory(Id)
+    private sealed class SilentFactory() : Factory(Id)
     {
-        public const string Id = "test.catcher";
-        public override IReadOnlyCollection<string> SubCanvasNames => ["Try"];
-        public override IWorkflowBlockPlugin Create() => new Catcher(probe);
+        public const string Id = "test.silent";
 
-        private sealed class Catcher(Probe probe) : IWorkflowBlockPlugin
+        public override IReadOnlyCollection<BlockPortDefinition> Outputs =>
+        [
+            new BlockPortDefinition("Result", "Result", PortValueType.Int, false),
+            new BlockPortDefinition("Text", "Text", PortValueType.String, false),
+        ];
+
+        public override IWorkflowBlockPlugin Create() => new Silent();
+
+        private sealed class Silent : IWorkflowBlockPlugin
         {
-            public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-                IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
-            {
-                var result = await context.SubCanvasExecutor!.TryExecuteAsync("Try", inputs, cancellationToken);
-                if (result.Error is { } error)
-                    probe.Reported.Add(error);
-                return new Dictionary<string, object?>();
-            }
+            public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+                IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+                Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
         }
     }
 
-    private sealed class EmptyServices : IServiceProvider
+    private sealed class NullWriterFactory() : Factory(Id)
     {
-        public object? GetService(Type serviceType) => null;
+        public const string Id = "test.null-writer";
+
+        public override IReadOnlyCollection<BlockPortDefinition> Outputs =>
+            [new BlockPortDefinition("Text", "Text", PortValueType.Of("String?"), false)];
+
+        public override IWorkflowBlockPlugin Create() => new NullWriter();
+
+        private sealed class NullWriter : IWorkflowBlockPlugin
+        {
+            public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+                IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+                Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["Text"] = null });
+        }
+    }
+
+    private sealed class CaughtFactory(Probe probe) : Factory(Id)
+    {
+        public const string Id = "test.caught";
+
+        public override IReadOnlyCollection<BlockPortDefinition> Inputs =>
+        [
+            new BlockPortDefinition("Code", "Code", PortValueType.String, false),
+            new BlockPortDefinition("Category", "Category", PortValueType.Of("String?"), false),
+            new BlockPortDefinition("FailedNodeId", "FailedNodeId", PortValueType.Of("String?"), false),
+        ];
+
+        public override IWorkflowBlockPlugin Create() => new Caught(probe);
+
+        private sealed class Caught(Probe probe) : IWorkflowBlockPlugin
+        {
+            public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+                IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
+            {
+                probe.Caught.Add(((string)inputs["Code"]!, inputs.GetValueOrDefault("Category") as string, inputs.GetValueOrDefault("FailedNodeId") as string));
+                return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
+            }
+        }
     }
 }

@@ -1,15 +1,13 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
-using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
-using ReeveWorkflow.Core.Tests.TestSupport;
+using ReeveWorkflow.Machine;
+using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
 namespace ReeveWorkflow.Blocks.Tests;
@@ -67,42 +65,7 @@ public sealed class AbsentDeclaredBranchTests
         Verdict(absent).Should().Equal(verdict, "the compiler grades it as the empty one");
         StoredVersionComparison.Compare(new(1, absent, null, null), new(2, opened, null, null), Blocks(new Probe()))
             .Should().BeEquivalentTo(NoChange, "the two versions run alike");
-        Whole(absent).Should().Be(Whole(opened), "a recovery answers for what the branch runs");
     }
-
-    [Fact]
-    public async Task A_container_below_a_container_of_its_own_id_aborts_the_run_and_is_not_refused()
-    {
-        var inner = new WorkflowNodeDefinition
-        {
-            Id = "twin", BlockTypeId = "ForLoop", Config = new() { ["To"] = Json(1) },
-            SubCanvases = new(StringComparer.Ordinal) { ["Body"] = Read(OpenedEntryOnly) },
-        };
-        var outer = new WorkflowNodeDefinition
-        {
-            Id = "twin", BlockTypeId = "ForLoop", Config = new() { ["To"] = Json(1) },
-            SubCanvases = new(StringComparer.Ordinal) { ["Body"] = Canvas("in", inner) },
-        };
-        var json = Canvas("start", outer).ToJson();
-
-        Verdict(json).Should().NotBeEmpty().And.OnlyContain(l => l.StartsWith("canvas ", StringComparison.Ordinal));
-        (await Trace(json)).Should().Contain(l => l.Contains("Circular reference detected at node 'twin'", StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [InlineData("Other")]
-    [InlineData("body")]
-    public async Task A_name_the_block_does_not_declare_in_that_case_still_fails_the_call(string called)
-    {
-        var caller = new WorkflowNodeDefinition { Id = "caller", BlockTypeId = CallerBlockFactory.Id, Config = new() { ["Call"] = Json(called) } };
-        var declared = new WorkflowNodeDefinition { Id = "caller", BlockTypeId = CallerBlockFactory.Id, Config = new() { ["Call"] = Json("Body") } };
-
-        (await Trace(Canvas("start", declared).ToJson())).Should().Contain(l => l.StartsWith("ended ", StringComparison.Ordinal));
-        (await Trace(Canvas("start", caller).ToJson()))
-            .Should().Contain(l => l.Contains($"Sub-canvas '{called}' not found on node 'caller'", StringComparison.Ordinal));
-    }
-
-    private static readonly Guid RunId = Guid.Parse("21a7e2a0-0000-4000-8000-000000000021");
 
     private static readonly WorkflowDiffResponse NoChange =
         new([], [], [], [], [], new([], [], []), [], new([], [], []));
@@ -190,32 +153,26 @@ public sealed class AbsentDeclaredBranchTests
     private static async Task<List<string>> Trace(string json)
     {
         var probe = new Probe();
-        var steps = new List<WorkflowExecutionStep>();
-        var logs = new List<WorkflowExecutionLogEntry>();
-        string ending;
-        try
-        {
-            var outputs = await Executor(Blocks(probe)).ExecuteGraphAsync(
-                [], RunId, RunId, RunId, EmptyServices.Instance,
-                logs, steps, WorkflowTraceMode.Full, false, null, null, depth: 0, visitedNodeIds: [],
-                isInsideTryCatch: false, inputParametersForRun: null, triggerIdForRun: null,
-                triggerEnvelopeForRun: null, cancellationToken: CancellationToken.None,
-                compiled: CompiledWalk.Root(WorkflowCompiler.Compile(Read(json), new CatalogueBlockShapeSource(Blocks(probe)), CanvasSignature.Empty).Program!));
-            ending = "ended " + JsonSerializer.Serialize(outputs.OrderBy(p => p.Key, StringComparer.Ordinal), WorkflowGraphHelpers.JsonOptions);
-        }
-        catch (Exception ex)
-        {
-            ending = $"threw {ex.GetType().Name}: {ex.Message} / {ex.InnerException?.GetType().Name}: {ex.InnerException?.Message}";
-        }
+        var run = await MachineGraph.RunAsync(Read(json), Blocks(probe));
 
         return
         [
             .. probe.Marks.Select(m => "mark " + m),
-            ending,
-            .. steps.Select(s => $"step {s.NodeId}|{s.NodeType}|{s.Status}|{s.SortOrder}|{s.InputsJson}|{s.OutputsJson}|{s.ErrorMessage}"),
-            .. logs.Select(l => $"log {l.NodeId}|{l.BlockTypeId}|{l.Level}|{l.Message}|{l.DataJson}|{l.IterationIndex}|{l.CallStackJson}"),
+            Verdict(run.Outcome),
+            .. run.Events.OfType<NodeFinished>().Select(n => $"step {n.Node}|{n.BlockTypeId}|{n.Status}|{Text(n.Inputs)}|{Text(n.Outputs)}|{n.Error?.Message}"),
+            .. run.Events.OfType<NodeLogged>().Select(l => $"log {l.Node}|{l.BlockTypeId}|{l.Level}|{l.Message}|{l.IterationIndex}|{l.CallStackJson}"),
         ];
     }
+
+    private static string Verdict(MachineOutcome outcome) => outcome switch
+    {
+        MachineOutcome.Completed completed => "ended " + Text(completed.Outputs),
+        MachineOutcome.Failed failed => $"failed {failed.Failure.Code}|{failed.Failure.NodeId}|{failed.Failure.Message}",
+        _ => outcome.GetType().Name,
+    };
+
+    private static string Text(IReadOnlyDictionary<string, JsonElement>? values) =>
+        values is null ? "-" : JsonSerializer.Serialize(values.OrderBy(p => p.Key, StringComparer.Ordinal).ToDictionary());
 
     private static List<string> Verdict(string json)
     {
@@ -232,21 +189,13 @@ public sealed class AbsentDeclaredBranchTests
         ];
     }
 
-    private static bool Whole(string json) =>
-        WorkflowIdempotence.Whole(Read(json).Nodes.Last(), Blocks(new Probe()));
-
     private static RegisteredWorkflowBlocks Blocks(Probe probe)
     {
         var services = new ServiceCollection();
         services.AddStandardWorkflowBlocks();
         services.AddSingleton<IWorkflowBlockFactory>(new ProbeBlockFactory(probe));
-        services.AddSingleton<IWorkflowBlockFactory>(new CallerBlockFactory());
         return new RegisteredWorkflowBlocks(services.BuildServiceProvider().GetServices<IWorkflowBlockFactory>());
     }
-
-    private static WorkflowGraphExecutor Executor(IWorkflowBlocks blocks) =>
-        new(blocks, NullLoggerFactory.Instance, new NullWorkflowMetrics(), new NullWorkflowNodeObserver(),
-            NullHelperResolver.Instance);
 
     private static JsonElement Json<T>(T value) => JsonSerializer.SerializeToElement(value);
 
@@ -284,34 +233,5 @@ public sealed class AbsentDeclaredBranchTests
                 throw new InvalidOperationException("probe failed");
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["Continue"] = false });
         }
-    }
-
-    private sealed class CallerBlockFactory : IWorkflowBlockFactory
-    {
-        public const string Id = "test.caller";
-
-        public string BlockTypeId => Id;
-        public string DisplayName => "Caller";
-        public string Description => "Calls one branch by name.";
-        public string Category => "test";
-        public bool IsIdempotent => true;
-        public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
-        public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
-        public IReadOnlyCollection<string> SubCanvasNames => ["Body"];
-
-        public IWorkflowBlockPlugin Create() => new CallerBlock();
-    }
-
-    private sealed class CallerBlock : IWorkflowBlockPlugin
-    {
-        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
-            context.SubCanvasExecutor!.ExecuteAsync((string)inputs["Call"]!, inputs, cancellationToken);
-    }
-
-    private sealed class EmptyServices : IServiceProvider
-    {
-        public static readonly EmptyServices Instance = new();
-        public object? GetService(Type serviceType) => null;
     }
 }

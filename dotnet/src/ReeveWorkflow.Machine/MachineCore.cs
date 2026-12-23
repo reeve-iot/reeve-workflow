@@ -89,7 +89,7 @@ public static class MachineCore
             return policy.IsIdempotent(leaf)
                 ? Invoke(image, leaf, resilience, state, now, recovery: true)
                 : new Advance(new LeafFailed(new MachineLeafError(
-                    WorkflowRunRecoverySweep.NotIdempotentReason, null, $"{WorkflowRunRecoverySweep.NotIdempotentReason}: {leaf.Node.NodeId}",
+                    MachineRunReasons.NotIdempotent, null, $"{MachineRunReasons.NotIdempotent}: {leaf.Node.NodeId}",
                     "NotIdempotentRecovery", null, false, true, false), null));
         }
 

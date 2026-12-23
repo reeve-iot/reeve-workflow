@@ -163,7 +163,7 @@ public static class CompilationRules
     /// <summary>A node's own resilience config — <c>timeoutSeconds</c>, <c>retryCount</c>,
     /// <c>retryBackoffSeconds</c>, <c>retryEnabled</c> — carries a value of the wrong kind: a number key
     /// holding something <see cref="System.Text.Json.JsonElement.GetInt32()"/>/<c>GetDouble()</c> cannot
-    /// read, or <c>retryEnabled</c> holding anything but a JSON boolean. <c>WorkflowGraphExecutor.ReadResilience</c>
+    /// read, or <c>retryEnabled</c> holding anything but a JSON boolean. <c>NodeResilience.ReadResilience</c>
     /// throws on exactly this today, mid-run, possibly after earlier nodes already did their work — except
     /// on a <c>WorkflowInput</c> or <c>WorkflowOutput</c> node, which the executor skips before
     /// <c>ReadResilience</c> ever runs, so this refusal skips them too.</summary>

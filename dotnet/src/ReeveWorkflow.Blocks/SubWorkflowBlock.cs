@@ -1,6 +1,3 @@
-using System.Collections.Immutable;
-using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
@@ -9,37 +6,15 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Blocks;
 
-/// <summary>Runs another workflow as one node: cycle- and depth-guarded, pinned to the version the root run
-/// pinned. A host that decides who may run which workflow overrides <see cref="AuthorizeAsync"/>.</summary>
+/// <summary>The block of a node that calls another workflow. The machine links the callee into the run and drives the call itself,
+/// so this block is never executed; which workflows a run may call is what
+/// <see cref="IWorkflowAuthorization.MayReferenceWorkflowAsync"/> answers when the run's versions are chosen.</summary>
 public class SubWorkflowBlock : IWorkflowBlockPlugin
 {
-    private static readonly AsyncLocal<ImmutableStack<Guid>> _callChain = new();
-
-    private const string SubWorkflowBlockTypeId = "SubWorkflow";
-
-    private static int _silentEngineLogged;
-
-    private static void WarnOnceThatNothingReportsBack(WorkflowBlockContext context)
-    {
-        if (Interlocked.Exchange(ref _silentEngineLogged, 1) != 0)
-            return;
-
-        context.Logger.LogWarning(
-            "The engine behind this sub-workflow block does not report whether the run it started parked. A child "
-            + "that parks answers with the outputs it has, which are empty, and this run walks on past the block. "
-            + "Said once for the life of this process.");
-    }
-
-    internal sealed record SubWorkflowWait(Guid ChildExecutionLogId);
-
-    /// <summary>Called once the node's workflow id is known and before anything of it runs. Throw to refuse.</summary>
-    /// <remarks>The id is block configuration rather than something the caller chose, so a host whose runs
-    /// belong to users has to check that this run's user may run that workflow. The default asks
-    /// <see cref="IWorkflowAuthorization.MayReferenceWorkflowAsync"/> of the run scope's authorization for the run's
-    /// user (<see cref="WorkflowBlockContext.UserId"/>, the owner of the calling workflow) and refuses a callee it may not
-    /// reference — by default one another user owns — with the same message as a callee that does not exist. Where the
-    /// container has no <see cref="IWorkflowRunScopeFactory"/> it permits, and the run's pinned manifest, which admission
-    /// builds with the same question, still keeps a foreign callee out. Override to apply a host's own policy.</remarks>
+    /// <summary>A permission question about one callee, which the library does not ask: it is for a host that runs it itself. Throws to refuse.</summary>
+    /// <remarks>The default asks <see cref="IWorkflowAuthorization.MayReferenceWorkflowAsync"/> of the run scope's authorization for the user
+    /// (<see cref="WorkflowBlockContext.UserId"/>) and refuses a callee that may not be referenced with the same message as a callee that does not
+    /// exist. Where the container has no <see cref="IWorkflowRunScopeFactory"/> it permits.</remarks>
     protected virtual async Task AuthorizeAsync(
         Guid workflowId, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
@@ -55,117 +30,18 @@ public class SubWorkflowBlock : IWorkflowBlockPlugin
             throw new WorkflowNotFoundException(workflowId);
     }
 
-    private static IReadOnlyDictionary<string, ClosedPortType> AnswerTypes(WorkflowBlockContext context) =>
-        context.OutputTypes ?? context.Types;
-
-    private static Dictionary<string, object?> Materialised(IEnumerable<KeyValuePair<string, object?>> answer, WorkflowBlockContext context) =>
-        WorkflowCallAnswer.Materialise(answer, AnswerTypes(context));
-
-    public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+    /// <summary>Refuses: the machine lowers a call into the program and never executes this block.</summary>
+    /// <exception cref="WorkflowBlockNotExecutableException">Always.</exception>
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
-        CancellationToken cancellationToken)
-    {
-        var workflowIdStr = BlockInputCoercion.String(inputs, "WorkflowId");
-        if (workflowIdStr is null || !Guid.TryParse(workflowIdStr, out var workflowId))
-        {
-            throw new ArgumentException("WorkflowId is required and must be a valid Guid string.");
-        }
-
-        if (WorkflowSubRunResumeScope.TakeFor(context.NodeId) is { } answered)
-        {
-            if (!answered.Succeeded)
-            {
-                throw new WorkflowNodeExecutionException(
-                    answered.Error ?? $"The workflow run '{answered.ExecutionLogId}' this block started did not succeed.",
-                    context.NodeId ?? string.Empty, SubWorkflowBlockTypeId);
-            }
-
-            return PersistedValueCodec.ReadChildAnswer(
-                answered.OutputsJson ?? throw new InvalidOperationException("The answer of the run this block started is missing."),
-                AnswerTypes(context), context.NodeId);
-        }
-
-        var engine = context.Services.GetRequiredService<IWorkflowEngine>();
-
-        var chain = _callChain.Value ?? ImmutableStack<Guid>.Empty;
-        if (SubWorkflowCallChain.Refusal([.. chain], workflowId) is { } refused)
-            throw refused;
-
-        await AuthorizeAsync(workflowId, context, cancellationToken).ConfigureAwait(false);
-
-        var manifest = WorkflowVersionPinScope.Current;
-        Guid? pinnedChildVersion = null;
-        if (manifest != null)
-        {
-            if (!manifest.TryGetValue(workflowId, out var childVersionId))
-                throw new InvalidOperationException(
-                    $"Sub-workflow '{workflowId}' is not in the run's pinned version manifest. " +
-                    "It was not published when the root run started.");
-            pinnedChildVersion = childVersionId;
-        }
-
-        _callChain.Value = chain.Push(workflowId);
-        try
-        {
-            using var pinScope = WorkflowRunPinScope.Push(new WorkflowRunPin
-            {
-                VersionId = pinnedChildVersion,
-                Manifest = manifest,
-                CallDepth = WorkflowCallDepthScope.Current + 1
-            });
-            using var observationScope = WorkflowRunObservationScope.Push(
-                new WorkflowRunObservation { RecordLogEntries = true });
-            var childOutcome = new WorkflowSubRunOutcome();
-            using var outcomeScope = WorkflowSubRunOutcomeScope.Push(childOutcome);
-            var arguments = inputs.Where(input => input.Key != "WorkflowId").ToDictionary(input => input.Key, input => input.Value);
-            IReadOnlyDictionary<string, object?> outputs;
-            try
-            {
-                outputs = await engine.ExecuteAsync(
-                    workflowId,
-                    fire: null,
-                    inputParameters: arguments,
-                    parentExecutionId: context.ExecutionId,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (
-                ex is WorkflowRunTimedOutException or WorkflowRunCancelledException && !cancellationToken.IsCancellationRequested)
-            {
-                throw new WorkflowNodeExecutionException(
-                    $"Sub-workflow '{workflowId}' did not finish: {ex.Message}",
-                    context.NodeId ?? string.Empty, SubWorkflowBlockTypeId, ex);
-            }
-
-            if (childOutcome is { Reported: true, Parked: true })
-            {
-                throw new WorkflowSuspendException(new SuspendResult(
-                    WorkflowSuspensionKind.SubWorkflow,
-                    JsonSerializer.Serialize(new SubWorkflowWait(childOutcome.ExecutionLogId), BlocksJsonContext.Default.SubWorkflowWait),
-                    DateTimeOffset.MaxValue));
-            }
-
-            if (childOutcome.RefusedBecause is { } refusal)
-            {
-                throw new WorkflowNodeExecutionException(
-                    $"Sub-workflow '{workflowId}' was not started: {refusal}.",
-                    context.NodeId ?? string.Empty, SubWorkflowBlockTypeId);
-            }
-
-            if (!childOutcome.Reported)
-                WarnOnceThatNothingReportsBack(context);
-
-            return Materialised(outputs, context);
-        }
-        finally
-        {
-            _callChain.Value = chain;
-        }
-    }
+        CancellationToken cancellationToken) =>
+        throw new WorkflowBlockNotExecutableException(WorkflowGraphHelpers.SubWorkflowBlockTypeId);
 }
 
 /// <summary>Registers the standard <c>SubWorkflow</c> block. Derive and override <see cref="Create"/> to put a
-/// subclass of <see cref="SubWorkflowBlock"/> behind the same id — that is where an authorisation check goes.</summary>
+/// subclass of <see cref="SubWorkflowBlock"/> behind the same id. The machine never executes the block, so which workflows
+/// a run may call is what <see cref="IWorkflowAuthorization.MayReferenceWorkflowAsync"/> answers, not a check in a subclass.</summary>
 public class SubWorkflowBlockFactory : IWorkflowBlockFactory
 {
     public string BlockTypeId => "SubWorkflow";

@@ -3,7 +3,6 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
@@ -137,7 +136,7 @@ public sealed class ExpressionValueDeliveryTests
         var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks.Catalogue), CanvasSignature.Empty);
         result.Diagnostics.Should().BeEmpty();
 
-        await RunAsync(definition, blocks, Namespace.Previous, null, CompiledWalk.Root(result.Program!));
+        await MachineRuns.RunAsync(MachineRuns.Pinned(result.Program!), blocks.Catalogue);
 
         blocks.Seen["w"].Should().Be(WorkflowErrorCodes.BlockFailed);
     }
@@ -298,29 +297,6 @@ public sealed class ExpressionValueDeliveryTests
                 (scope, _) => Task.FromResult<IExpressionNamespaceResolver>(new TriggerResolver(scope.TriggerEnvelope)));
     }
 
-    private static async Task RunAsync(WorkflowDefinition definition, Blocks blocks, Namespace ns, object? value, CompiledWalk compiled)
-    {
-        var executorOptions = new WorkflowGraphExecutorOptions { ExpressionNamespaces = NamespaceRegistrations(ns).ToList() };
-        var executor = new WorkflowGraphExecutor(
-            blocks.Catalogue, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance, NullHelperResolver.Instance, executorOptions);
-        var parameters = Parameters(ns, value);
-        var trigger = Trigger(ns, value);
-        await executor.ExecuteCompiledAsync(compiled,
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = parameters },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), NoServices.Instance, [], [], WorkflowTraceMode.Full,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: parameters, triggerIdForRun: trigger is null ? null : TriggerId, triggerEnvelopeForRun: trigger,
-            cancellationToken: CancellationToken.None);
-    }
-
-    private static readonly Guid TriggerId = Guid.NewGuid();
-
-    private static Dictionary<string, object?> Parameters(Namespace ns, object? value) =>
-        ns == Namespace.Parameter ? Targets.Select(WireParameter).Append("p").ToDictionary(name => name, _ => value) : new();
-
-    private static TriggerEnvelope? Trigger(Namespace ns, object? value) =>
-        ns == Namespace.Trigger ? new TriggerEnvelope(Instant, new Dictionary<string, object?> { ["t"] = value }) : null;
-
     internal static JsonElement Element(string json) => JsonElement.Parse(json);
 
     public sealed record Point(int X, int Y);
@@ -405,11 +381,6 @@ public sealed class ExpressionValueDeliveryTests
         public IWorkflowBlockPlugin Create() => create();
     }
 
-    private sealed class NoServices : IServiceProvider
-    {
-        public static readonly NoServices Instance = new();
-        public object? GetService(Type serviceType) => null;
-    }
     private sealed class TriggerResolver(TriggerEnvelope? envelope) : IExpressionNamespaceResolver
     {
         public string Namespace => "trigger";

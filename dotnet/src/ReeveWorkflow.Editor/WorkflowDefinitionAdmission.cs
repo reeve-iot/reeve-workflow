@@ -75,7 +75,7 @@ public static class WorkflowDefinitionAdmission
 
     /// <summary>Refuses a definition that puts a block which may park the run inside a container nothing can put
     /// it back inside — one that does not declare <see cref="IWorkflowBlockFactory.OnlyDrivesItsSubCanvases"/>.
-    /// The engine refuses the same placement when a run reaches it; this is that refusal at the save, where the
+    /// A run of such a version is refused too; this is that refusal at the save, where the
     /// author can still move the block.</summary>
     /// <remarks>Refuses what the stored document reader refuses of the definition first, an absent or blank one
     /// included. Says nothing about a block id nothing is registered under: such a run fails on that node anyway,

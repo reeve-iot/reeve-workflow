@@ -309,8 +309,8 @@ internal sealed partial class MachineTransition
         foreach (var (name, value) in loopVariables)
             map[name] = value;
         var admitted = Rule(() => ValueGate.SubCanvasInputs(body.Container.NodeId, body.Branch, body.Canvas, map));
-        if (body.Depth > WorkflowGraphWalk.MaxCallDepth)
-            throw new MachineRuleFailure(new InvalidOperationException(WorkflowWalkTexts.MaxDepth(WorkflowGraphWalk.MaxCallDepth)));
+        if (body.Depth > ContainerRules.MaxBodyDepth)
+            throw new MachineRuleFailure(new InvalidOperationException(WorkflowWalkTexts.MaxDepth(ContainerRules.MaxBodyDepth)));
         foreach (var input in body.InputNodes)
             Write(input, Rule(() => RunImageValues.Canonicalize(program, input, admitted)).Json);
     }
@@ -342,7 +342,7 @@ internal sealed partial class MachineTransition
     private void WriteContainerOutputs(MachineNodePath container, CompiledNode node, IReadOnlyDictionary<string, object?> outputs)
     {
         var bound = ReadInputs(container);
-        var gated = Rule(() => ValueGate.Outputs(node, WorkflowNodeRun.WithPassthrough(node, bound, outputs)));
+        var gated = Rule(() => ValueGate.Outputs(node, NodePassthrough.Merge(node, bound, outputs)));
         Rule(() => WorkflowOutputSize.EnsureWithin(node.NodeId, gated, policy.MaxNodeOutputBytes));
         Write(container, Rule(() => RunImageValues.Canonicalize(program, container, gated)).Json);
     }

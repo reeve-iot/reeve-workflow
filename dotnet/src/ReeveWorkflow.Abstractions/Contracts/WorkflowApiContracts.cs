@@ -332,7 +332,7 @@ public sealed record ExecuteWorkflowRequest(
     IReadOnlyDictionary<string, object?>? InputParameters = null,
     bool DebugMode = true);
 
-/// <summary>409 body when the per-workflow concurrency coordinator rejects a run under
+/// <summary>409 body when the per-workflow concurrency budget rejects a run under
 /// <c>OverflowBehavior.Error</c>. Structured so a caller can tell it from a 404 or a 400.</summary>
 public sealed record WorkflowConcurrencyConflictResponse(
     Guid WorkflowId,

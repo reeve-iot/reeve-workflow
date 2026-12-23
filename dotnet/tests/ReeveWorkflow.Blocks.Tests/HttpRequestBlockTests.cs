@@ -583,7 +583,7 @@ public sealed class HttpRequestBlockTests
             ],
         };
         var run = async () => await CompiledGraph.RunAsync(definition, blocks);
-        (await run.Should().ThrowAsync<WorkflowNodeExecutionException>()).Which.InnerException.Should().BeOfType<HttpRequestException>();
+        (await run.Should().ThrowAsync<MachineRunFailedException>()).Which.Failure.ExceptionType.Should().Be(nameof(HttpRequestException));
     }
 
     [Fact]
@@ -606,7 +606,7 @@ public sealed class HttpRequestBlockTests
             "http", null!, new Dictionary<string, object?> { ["ThrowOnFailure"] = true },
             new Dictionary<string, ReeveWorkflow.Core.Compilation.CompiledExpression>(), [], new Dictionary<string, ReeveWorkflow.Core.Compilation.CanvasPath>(),
             null!, null!, [], []);
-        return ReeveWorkflow.Core.Execution.WorkflowGraphExecutor.MergeConfigIntoInputs(wired, config, node);
+        return ReeveWorkflow.Core.Execution.NodeConfig.MergeConfigIntoInputs(wired, config, node);
     }
 
     [Fact]
@@ -805,24 +805,16 @@ public sealed class HttpRequestBlockTests
 
         var act = async () => await RunAsync(definition, blocks);
 
-        (await act.Should().ThrowAsync<WorkflowNodeExecutionException>()).Which.InnerException!.Message.Should()
+        (await act.Should().ThrowAsync<MachineRunFailedException>()).Which.Message.Should()
             .Be("Input 'Headers' keys 'Accept' and 'accept' name one field; a field is sent once or refused.");
         sent.Should().Be(0);
     }
 
-    private static Task RunAsync(WorkflowDefinition definition, RegisteredWorkflowBlocks blocks, List<WorkflowExecutionStep>? steps = null)
+    private static async Task RunAsync(WorkflowDefinition definition, RegisteredWorkflowBlocks blocks, List<WorkflowExecutionStep>? steps = null)
     {
-        var compiled = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty);
-        compiled.Diagnostics.Should().BeEmpty();
-
-        return new WorkflowGraphExecutor(blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
-                NullHelperResolver.Instance, new WorkflowGraphExecutorOptions())
-            .ExecuteGraphAsync(new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["start"] = new Dictionary<string, object?>() },
-                Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new EmptyServices(), [], steps ?? [], WorkflowTraceMode.Full,
-                debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-                inputParametersForRun: new Dictionary<string, object?>(), triggerIdForRun: null, triggerEnvelopeForRun: null,
-                cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-                mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(compiled.Program!));
+        var run = await MachineGraph.RunAsync(definition, blocks);
+        steps?.AddRange(run.Steps);
+        run.Completed();
     }
 
     private sealed class ListSource : IWorkflowBlockFactory, IWorkflowBlockPlugin

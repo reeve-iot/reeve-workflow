@@ -247,28 +247,6 @@ public sealed class CompilationSweepServiceTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task With_no_gate_registered_the_runner_takes_the_gate_derived_from_the_run_lock_provider(bool lockProvider)
-    {
-        var locks = new DenyingLocks();
-        var database = Database(workflows: lockProvider ? options => options.Seams.RunLockProvider.UseInstance(locks) : null);
-        Seed(database, Valid);
-
-        var run = await Runner(database).RunOnceAsync(default);
-
-        if (lockProvider)
-        {
-            run.Should().BeNull("a peer holds the key");
-            locks.Asked.Should().Equal(WorkflowCompilationSweepRunner.LeaderLockKey);
-        }
-        else
-        {
-            run.Should().NotBeNull("a host with no lock provider sweeps on every replica");
-        }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
     public async Task A_leader_gate_the_host_adds_with_TryAdd_on_either_side_of_AddWorkflows_is_the_one_the_run_goes_through(bool after)
     {
         var gate = new RecordingGate();
@@ -755,18 +733,6 @@ public sealed class CompilationSweepServiceTests : IDisposable
         int seen;
         while ((seen = Volatile.Read(ref target)) < value && Interlocked.CompareExchange(ref target, value, seen) != seen)
         {
-        }
-    }
-
-    private sealed class DenyingLocks : IWorkflowRunLockProvider
-    {
-        public List<string> Asked { get; } = [];
-
-        public Task<IWorkflowRunLock?> TryAcquireAsync(string lockKey, CancellationToken cancellationToken = default)
-        {
-            lock (Asked)
-                Asked.Add(lockKey);
-            return Task.FromResult<IWorkflowRunLock?>(null);
         }
     }
 

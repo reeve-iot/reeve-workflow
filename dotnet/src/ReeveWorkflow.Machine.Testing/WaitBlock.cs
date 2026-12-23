@@ -45,11 +45,11 @@ public sealed class WaitPlan
     }
 }
 
-/// <summary>A block for scenarios that wait. It implements the leaf wait contract, answers what its <see cref="WaitPlan"/> says for its node, and throws the suspension exception from
-/// <c>ExecuteAsync</c> for the same wait, so a call outside the leaf wait contract sees the same wait. It follows the harness's thread contract: it never awaits.</summary>
+/// <summary>A block for scenarios that wait. It implements the leaf wait contract, answers what its <see cref="WaitPlan"/> says for its node, and refuses
+/// <c>ExecuteAsync</c>, which the machine never calls on it. It follows the harness's thread contract: it never awaits.</summary>
 [Experimental("RWMACHINE001")]
 public sealed class WaitBlock(
-    RecordingLedger ledger, WaitPlan plan, TimeProvider clock, string blockTypeId = WaitBlock.DefaultTypeId, bool idempotent = true)
+    RecordingLedger ledger, WaitPlan plan, string blockTypeId = WaitBlock.DefaultTypeId, bool idempotent = true)
     : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
 {
     public const string DefaultTypeId = "wait";
@@ -104,37 +104,8 @@ public sealed class WaitBlock(
     }
 
     public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
-    {
-        var (call, wait) = Planned(inputs, context, cancellationToken);
-        return wait is null ? Task.FromResult(RecordingBlock.WithStartChain(RecordingBlock.Default(call), context)) : throw Suspension(wait);
-    }
-
-    private WorkflowSuspendException Suspension(WorkflowWait wait)
-    {
-        switch (wait)
-        {
-            case WorkflowWaitTrigger { Check: null } trigger:
-                return new WorkflowSuspendException(new SuspendResult(
-                    WorkflowSuspensionKind.WaitForTrigger, JsonSerializer.Serialize(new WorkflowWaitForTriggerConfig(trigger.Keys), CoreJson.Info<WorkflowWaitForTriggerConfig>()), At(trigger.Timeout)));
-            case WorkflowWaitTrigger { Check: { } check } trigger:
-                return new WorkflowSuspendException(new SuspendResult(
-                    WorkflowSuspensionKind.Predicate,
-                    JsonSerializer.Serialize(new WorkflowPredicateWaitConfig(check.Input, trigger.Keys, trigger.HostJson is { } host ? JsonDocument.Parse(host).RootElement.Clone() : null), CoreJson.Info<WorkflowPredicateWaitConfig>()),
-                    At(trigger.Timeout)));
-            case WorkflowWaitRecheck recheck:
-                return new WorkflowSuspendException(new SuspendResult(
-                    WorkflowSuspensionKind.WaitTemplate,
-                    JsonSerializer.Serialize(new WorkflowWaitTemplateConfig { Input = recheck.Check.Input }), At(recheck.Timeout)));
-            case WorkflowWaitUntil until:
-                return new WorkflowSuspendException(new SuspendResult(
-                    WorkflowSuspensionKind.Sleep, JsonSerializer.Serialize(new WorkflowSleepConfig(until.DurationMs, until.Time), CoreJson.Info<WorkflowSleepConfig>()), until.Time));
-            default:
-                throw new InvalidOperationException("The wait plan holds a wait the test block does not know.");
-        }
-    }
-
-    private DateTimeOffset At(TimeSpan? timeout) => clock.GetUtcNow() + (timeout ?? TimeSpan.FromDays(365));
+        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+        throw new WorkflowBlockNotExecutableException(blockTypeId);
 
     public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context)
     {
@@ -158,7 +129,7 @@ public sealed class WaitBlock(
         if (data == "\"rethrow\"")
             throw new SubCanvasRethrowException("the test block rethrew while it built its outputs");
         if (data == "\"suspended\"")
-            throw new SuspendedWorkflowException(new SuspendResult(WorkflowSuspensionKind.WaitForTrigger, "{}", DateTimeOffset.MaxValue), context.NodeId!, Guid.Empty, Guid.Empty, "{}");
+            throw new InvalidOperationException("Workflow suspended at wait block.");
         if (data == "\"unreadable\"")
             throw new PersistedValueReadException(PortTerm.Atom("String"), "the test block cannot read what it was given");
         if (outcome.TryGetProperty("value", out var scoped) && scoped.GetRawText() == "99")

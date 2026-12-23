@@ -1,16 +1,11 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Blocks;
-using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
-using ReeveWorkflow.Core.Tests.TestSupport;
 using Xunit;
 
 namespace ReeveWorkflow.Blocks.Tests;
@@ -40,28 +35,22 @@ public sealed class StandardBlocksOnAGraphTests
     {
         var probe = new Probe();
         var body = Branch("tick");
-        body.Edges!.Single().Mappings = Json(new { });
         var node = Container("IterateOver", new() { ["Body"] = body });
         node.Config = new Dictionary<string, JsonElement>
         {
             ["Collection"] = JsonSerializer.SerializeToElement(new[] { "a", "b", "c" })
         };
-        var root = Root(node);
-        root.Edges!.Single().Mappings = Json(new { });
-
-        await RunCompiled(probe, root);
+        await Run(probe, Root(node));
 
         probe.Marks.Should().Equal(["tick", "tick", "tick"]);
     }
 
     [Fact]
-    public async Task IterateOver_over_a_list_holding_a_NaN_fails_at_the_body_input_Item_and_runs_the_finite_items_before_it()
+    public async Task A_list_holding_a_NaN_fails_at_the_node_that_wrote_it_and_no_body_runs()
     {
         var probe = new Probe();
         var body = Branch("tick");
-        body.Edges!.Single().Mappings = Json(new { });
         var node = Container("IterateOver", new() { ["Body"] = body });
-        node.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError);
         var producer = new WorkflowNodeDefinition { Id = "producer", BlockTypeId = ListProducerFactory.Id };
         var definition = new WorkflowDefinition
         {
@@ -77,12 +66,12 @@ public sealed class StandardBlocksOnAGraphTests
             ],
         };
 
-        var outputs = await RunCompiled(probe, definition);
+        var run = () => Run(probe, definition);
 
-        var error = (Dictionary<string, object?>)outputs["container"]["_error"]!;
-        error["code"].Should().Be("block-output-type-mismatch");
-        ((string)error["message"]!).Should().Contain("input 'Item' of sub-canvas 'Body' of node 'container'").And.Contain("non-finite number");
-        probe.Marks.Should().Equal(["tick"], "the first item is finite and the second is the NaN");
+        var failure = (await run.Should().ThrowAsync<MachineRunFailedException>()).Which.Failure;
+        failure.NodeId.Should().Be("producer");
+        failure.Message.Should().StartWith("Output 'Numbers' of node 'producer' has no canonical JSON form");
+        probe.Marks.Should().BeEmpty();
     }
 
     [Fact]
@@ -90,19 +79,15 @@ public sealed class StandardBlocksOnAGraphTests
     {
         var probe = new Probe();
         var body = Branch("tick");
-        body.Edges!.Single().Mappings = Json(new { });
         var node = Container("ForLoop", new() { ["Body"] = body });
         node.Config = new Dictionary<string, JsonElement>
         {
             ["From"] = Json(0), ["To"] = Json(100), ["Step"] = Json(1), ["MaxIterations"] = Json(4)
         };
 
-        var root = Root(node);
-        root.Edges!.Single().Mappings = Json(new { });
+        var run = () => Run(probe, Root(node));
 
-        var run = () => RunCompiled(probe, root);
-
-        await run.Should().ThrowAsync<WorkflowNodeExecutionException>();
+        await run.Should().ThrowAsync<MachineRunFailedException>();
         probe.Marks.Should().HaveCount(4, "the cap is what stops it, and it stops after the fourth body");
     }
 
@@ -121,7 +106,25 @@ public sealed class StandardBlocksOnAGraphTests
 
         probe.Marks.Should().Equal(["try", "caught", "finally"]);
         outputs["container"]["CaughtError"].Should().Be(true);
-        outputs["container"]["ErrorMessage"].Should().Be("probe failed");
+        outputs["container"]["ErrorMessage"].Should().Be("try failed");
+    }
+
+    [Fact]
+    public async Task A_failing_Finally_after_a_handled_Try_fails_with_the_error_of_Try_first()
+    {
+        var probe = new Probe();
+        var node = Container("TryCatch", new()
+        {
+            ["Try"] = Branch("try", thenThrow: true),
+            ["Catch"] = Branch("caught"),
+            ["Finally"] = Branch("finally", thenThrow: true)
+        });
+
+        var run = () => Run(probe, Root(node));
+
+        (await run.Should().ThrowAsync<MachineRunFailedException>()).Which.Failure.Message.Should()
+            .Be("TryCatch block completed with unhandled sub-canvas errors. (try failed) (finally failed)");
+        probe.Marks.Should().Equal(["try", "caught", "finally"]);
     }
 
     [Fact]
@@ -137,8 +140,8 @@ public sealed class StandardBlocksOnAGraphTests
 
         var run = () => Run(probe, Root(node));
 
-        await run.Should().ThrowAsync<SubCanvasRethrowException>(
-            "a rethrow escapes the node's error policy so an outer Try/Catch can still see it");
+        (await run.Should().ThrowAsync<MachineRunFailedException>("a rethrow escapes the node's error policy so an outer Try/Catch can still see it"))
+            .Which.Failure.Message.Should().Be("probe rethrew");
         probe.Marks.Should().Equal(["try", "caught", "finally"],
             "a Rethrow that skipped Finally would leak whatever Finally exists to release");
     }
@@ -156,57 +159,14 @@ public sealed class StandardBlocksOnAGraphTests
             Config = new Dictionary<string, JsonElement> { ["Url"] = Json("http://stand-in.test/") }
         });
 
-        var outputs = await Executor(blocks).ExecuteGraphAsync(
-            [], Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), EmptyServices.Instance,
-            [], [], WorkflowTraceMode.Full, false, null, null, depth: 0, visitedNodeIds: [],
-            isInsideTryCatch: false, inputParametersForRun: null, triggerIdForRun: null,
-            triggerEnvelopeForRun: null, cancellationToken: CancellationToken.None,
-            compiled: TestPrograms.Walk(definition, blocks));
+        var outputs = (await MachineGraph.RunAsync(definition, blocks)).Completed().Outputs;
 
         outputs["container"]["Body"].Should().Be("stood in for",
             "a graph saved against 'HttpRequest' reaches the host's block, not the package's");
     }
 
-    private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> Run(
-        Probe probe, WorkflowDefinition definition)
-    {
-        var services = new ServiceCollection();
-        services.AddStandardWorkflowBlocks();
-        services.AddSingleton<IWorkflowBlockFactory>(new ProbeBlockFactory(probe));
-        var blocks = new RegisteredWorkflowBlocks(
-            services.BuildServiceProvider().GetServices<IWorkflowBlockFactory>());
-
-        return await Executor(blocks).ExecuteGraphAsync(
-            [], Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), EmptyServices.Instance,
-            [], [], WorkflowTraceMode.Full, false, null, null, depth: 0, visitedNodeIds: [],
-            isInsideTryCatch: false, inputParametersForRun: null, triggerIdForRun: null,
-            triggerEnvelopeForRun: null, cancellationToken: CancellationToken.None,
-            compiled: TestPrograms.Walk(definition, blocks));
-    }
-
-    private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunCompiled(Probe probe, WorkflowDefinition definition)
-    {
-        var services = new ServiceCollection();
-        services.AddStandardWorkflowBlocks();
-        services.AddSingleton<IWorkflowBlockFactory>(new ProbeBlockFactory(probe));
-        services.AddSingleton<IWorkflowBlockFactory>(new ListProducerFactory());
-        var blocks = new RegisteredWorkflowBlocks(services.BuildServiceProvider().GetServices<IWorkflowBlockFactory>());
-        var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty);
-        result.Diagnostics.Should().BeEmpty(string.Join("; ", result.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
-        var parameters = new Dictionary<string, object?>();
-
-        return await Executor(blocks).ExecuteGraphAsync(
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["start"] = parameters },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), EmptyServices.Instance,
-            [], [], WorkflowTraceMode.Full, false, null, null, depth: 0, visitedNodeIds: [],
-            isInsideTryCatch: false, inputParametersForRun: parameters, triggerIdForRun: null,
-            triggerEnvelopeForRun: null, cancellationToken: CancellationToken.None,
-            compiled: CompiledWalk.Root(result.Program!));
-    }
-
-    private static WorkflowGraphExecutor Executor(IWorkflowBlocks blocks, WorkflowGraphExecutorOptions? options = null) =>
-        new(blocks, NullLoggerFactory.Instance, new NullWorkflowMetrics(), new NullWorkflowNodeObserver(),
-            NullHelperResolver.Instance, options);
+    private static Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> Run(Probe probe, WorkflowDefinition definition) =>
+        CompiledGraph.RunAsync(definition, CompiledGraph.Blocks(new ProbeBlockFactory(probe), new ListProducerFactory()));
 
     private static JsonElement Json<T>(T value) => JsonSerializer.SerializeToElement(value);
 
@@ -223,7 +183,7 @@ public sealed class StandardBlocksOnAGraphTests
             new WorkflowNodeDefinition { Id = "start", BlockTypeId = WorkflowGraphHelpers.WorkflowInputBlockTypeId },
             node
         ],
-        Edges = [new WorkflowConnectionDefinition { Id = "e1", SourceNodeId = "start", TargetNodeId = node.Id }]
+        Edges = [new WorkflowConnectionDefinition { Id = "e1", SourceNodeId = "start", TargetNodeId = node.Id, Mappings = Json(new { }) }]
     };
 
     private static WorkflowDefinition Branch(string mark, bool thenThrow = false, bool thenRethrow = false) => new()
@@ -241,7 +201,7 @@ public sealed class StandardBlocksOnAGraphTests
                 }
             }
         ],
-        Edges = [new WorkflowConnectionDefinition { Id = "e", SourceNodeId = "in", TargetNodeId = "probe" }]
+        Edges = [new WorkflowConnectionDefinition { Id = "e", SourceNodeId = "in", TargetNodeId = "probe", Mappings = Json(new { }) }]
     };
 
     private sealed class Probe
@@ -314,16 +274,10 @@ public sealed class StandardBlocksOnAGraphTests
             if (inputs.TryGetValue("Rethrow", out var rethrow) && rethrow is true)
                 throw new SubCanvasRethrowException("probe rethrew");
             if (inputs.TryGetValue("Throw", out var fail) && fail is true)
-                throw new InvalidOperationException("probe failed");
+                throw new InvalidOperationException($"{inputs["Mark"]} failed");
 
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(
                 new Dictionary<string, object?> { ["Continue"] = false });
         }
-    }
-
-    private sealed class EmptyServices : IServiceProvider
-    {
-        public static readonly EmptyServices Instance = new();
-        public object? GetService(Type serviceType) => null;
     }
 }

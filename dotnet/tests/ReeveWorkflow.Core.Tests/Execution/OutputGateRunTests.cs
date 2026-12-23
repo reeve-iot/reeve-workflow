@@ -1,12 +1,12 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Core.Tests.TestSupport;
+using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
 namespace ReeveWorkflow.Core.Tests.Execution;
@@ -27,13 +27,13 @@ public sealed class OutputGateRunTests
         var definition = Definition(Nodes(("bad", "bad", null), ("sink", "sink", null)), Wire("bad", "sink", ("V", "In")));
         definition.Nodes.Single(n => n.Id == "bad").ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError);
 
-        var outputs = await RunAsync(definition, seen, Producer("bad", [("V", Int)], ("V", "five")),
+        var run = await RunAsync(definition, seen, Producer("bad", [("V", Int)], ("V", "five")),
             B("sink", inputs: [("In", Int, false)]));
 
         seen.Inputs["sink"].Should().NotContainKey("In", "the refused value never reaches a reader");
-        var error = (Dictionary<string, object?>)outputs["bad"]["_error"]!;
-        error["code"].Should().Be("block-output-type-mismatch");
-        ((string)error["message"]!).Should().Contain("output 'V' of node 'bad'").And.Contain("String is not a value of 'Int'");
+        var error = run.Step("bad").Outputs!["_error"];
+        error.GetProperty("code").GetString().Should().Be("block-output-type-mismatch");
+        error.GetProperty("message").GetString()!.Should().Contain("output 'V' of node 'bad'").And.Contain("String is not a value of 'Int'");
     }
 
     [Fact]
@@ -43,12 +43,12 @@ public sealed class OutputGateRunTests
         var definition = Definition(Nodes(("p", "p", null), ("q", "q", null)));
         definition.Nodes.Single(n => n.Id == "p").ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError);
 
-        var outputs = await RunAsync(definition, seen,
+        var run = await RunAsync(definition, seen,
             Producer("p", [("V", Int)], ("V", null)),
             Producer("q", [("V", PortValueType.Of("Int?"))], ("V", null)));
 
-        ((Dictionary<string, object?>)outputs["p"]["_error"]!)["code"].Should().Be("block-output-type-mismatch");
-        outputs["q"].Should().ContainKey("V").WhoseValue.Should().BeNull();
+        run.Step("p").Outputs!["_error"].GetProperty("code").GetString().Should().Be("block-output-type-mismatch");
+        run.Step("q").Outputs!["V"].ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Theory]
@@ -60,11 +60,11 @@ public sealed class OutputGateRunTests
         var definition = Definition(Nodes(("p", "p", null)));
         definition.Nodes.Single(n => n.Id == "p").ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError);
 
-        var outputs = await RunAsync(definition, seen, Producer("p", [("N", PortValueType.Number)], ("N", written)));
+        var run = await RunAsync(definition, seen, Producer("p", [("N", PortValueType.Number)], ("N", written)));
 
-        var error = (Dictionary<string, object?>)outputs["p"]["_error"]!;
-        error["code"].Should().Be("block-output-type-mismatch");
-        ((string)error["message"]!).Should().Contain("output 'N' of node 'p'").And.Contain("non-finite number");
+        var error = run.Step("p").Outputs!["_error"];
+        error.GetProperty("code").GetString().Should().Be("block-output-type-mismatch");
+        error.GetProperty("message").GetString()!.Should().Contain("output 'N' of node 'p'").And.Contain("non-finite number");
     }
 
     [Fact]
@@ -75,11 +75,11 @@ public sealed class OutputGateRunTests
         definition.Nodes.Single(n => n.Id == "p").ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError);
         using var nothing = JsonDocument.Parse("null");
 
-        var outputs = await RunAsync(definition, seen, Producer("p", [("J", PortValueType.Json)], ("J", nothing.RootElement.Clone())));
+        var run = await RunAsync(definition, seen, Producer("p", [("J", PortValueType.Json)], ("J", nothing.RootElement.Clone())));
 
-        var error = (Dictionary<string, object?>)outputs["p"]["_error"]!;
-        error["code"].Should().Be("block-output-type-mismatch");
-        ((string)error["message"]!).Should().Contain("output 'J' of node 'p'");
+        var error = run.Step("p").Outputs!["_error"];
+        error.GetProperty("code").GetString().Should().Be("block-output-type-mismatch");
+        error.GetProperty("message").GetString()!.Should().Contain("output 'J' of node 'p'");
     }
 
     [Fact]
@@ -88,12 +88,12 @@ public sealed class OutputGateRunTests
         var seen = new Seen();
         var definition = Definition(Nodes(("p", "p", null), ("sink", "sink", null)), Wire("p", "sink", ("V", "In")));
 
-        var outputs = await RunAsync(definition, seen,
+        var run = await RunAsync(definition, seen,
             Producer("p", [("V", Int)], ("V", 5), ("Junk", "x")),
             Sink());
 
-        outputs["p"].Keys.Should().Equal("V");
-        outputs["p"]["V"].Should().BeOfType<long>().Which.Should().Be(5L);
+        run.Step("p").Outputs!.Keys.Should().Equal("V");
+        run.Step("p").Outputs!["V"].GetInt64().Should().Be(5L);
         seen.Inputs["sink"]["In"].Should().BeOfType<long>();
     }
 
@@ -103,10 +103,10 @@ public sealed class OutputGateRunTests
         var seen = new Seen();
         var definition = Definition(Nodes(("loop", "generic", null)));
 
-        var outputs = await RunAsync(definition, seen, B("generic", outputs: [("Res", PortValueType.OfDeclaration("Collection<$R>"))],
+        var run = await RunAsync(definition, seen, B("generic", outputs: [("Res", PortValueType.OfDeclaration("Collection<$R>"))],
             run: (_, _) => new Dictionary<string, object?> { ["Res"] = new List<object?>() }, typeParameters: [new WorkflowTypeParameter("R")]));
 
-        outputs["loop"].Should().NotContainKey("Res", "nothing binds $R and nothing reads Res, so the compile dropped it");
+        run.Step("loop").Outputs.Should().NotContainKey("Res", "nothing binds $R and nothing reads Res, so the compile dropped it");
     }
 
     [Fact]
@@ -116,11 +116,11 @@ public sealed class OutputGateRunTests
         var definition = Definition(Nodes(("boom", "boom", null), ("sink", "sink", null)), Wire("boom", "sink", ("V", "In")));
         definition.Nodes.Single(n => n.Id == "boom").ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.ContinueWithDefault, """{"V":2}""");
 
-        var outputs = await RunAsync(definition, seen,
+        var run = await RunAsync(definition, seen,
             B("boom", outputs: [("V", Int)], run: (_, _) => throw new InvalidOperationException("the block failed")),
             Sink());
 
-        outputs["boom"]["V"].Should().BeOfType<long>().Which.Should().Be(2L);
+        run.Step("boom").Outputs!["V"].GetInt64().Should().Be(2L);
         seen.Inputs["sink"]["In"].Should().Be(2L);
     }
 
@@ -138,56 +138,42 @@ public sealed class OutputGateRunTests
     }
 
     [Fact]
-    public async Task A_container_hands_its_body_an_int_on_Int_as_a_long()
+    public void A_key_the_body_does_not_declare_is_left_out_and_an_int_on_Int_is_handed_to_it_as_a_long()
     {
-        var seen = new Seen();
-        var definition = WithBody();
-
-        await RunAsync(definition, seen, Container(("Index", 3), ("Name", "n")),
-            B("probe", inputs: [("Index", Int, false), ("Name", PortValueType.String, false)]));
-
-        seen.Inputs["probe"]["Index"].Should().BeOfType<long>().Which.Should().Be(3L);
-        seen.Inputs["probe"]["Name"].Should().Be("n");
-    }
-
-    [Fact]
-    public void A_key_the_body_does_not_declare_is_left_out_of_what_a_container_hands_it()
-    {
-        var definition = WithBody();
-        var registered = Blocks(new Seen(), Container(), B("probe", inputs: [("Index", Int, false), ("Name", PortValueType.String, false)]));
-        var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(registered), CanvasSignature.Empty);
-        result.Diagnostics.Should().BeEmpty();
-        var body = result.Program!.Canvases.Single(c => c.CanvasPath == CanvasPath.Root.Child("box", "Body"));
+        var body = BodyOf(WithBody());
 
         var handed = ValueGate.SubCanvasInputs("box", "Body", body,
             new Dictionary<string, object?> { ["Index"] = 3, ["Name"] = "n", ["Junk"] = "x" });
 
         handed.Keys.Should().BeEquivalentTo(["Index", "Name"]);
-        handed["Index"].Should().BeOfType<long>();
+        handed["Index"].Should().BeOfType<long>().Which.Should().Be(3L);
+        handed["Name"].Should().Be("n");
     }
 
     [Theory]
     [InlineData("Index", null, "null is not a value of 'Int'")]
     [InlineData("Name", 7, "Int32 is not a value of 'String'")]
-    public async Task A_container_that_hands_null_or_a_wrong_type_to_a_body_input_fails_naming_the_sub_canvas_and_the_port(
+    public void A_container_that_hands_null_or_a_wrong_type_to_a_body_input_is_refused_naming_the_sub_canvas_and_the_port(
         string key, object? value, string reason)
     {
-        var seen = new Seen();
-        var definition = WithBody();
-        definition.Nodes.Single(n => n.Id == "box").ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError);
+        var body = BodyOf(WithBody());
 
-        var outputs = await RunAsync(definition, seen, Container((key, value)), B("probe", inputs: [("Index", Int, false), ("Name", PortValueType.String, false)]));
+        var hand = () => ValueGate.SubCanvasInputs("box", "Body", body, new Dictionary<string, object?> { [key] = value });
 
-        var error = (Dictionary<string, object?>)outputs["box"]["_error"]!;
-        error["code"].Should().Be("block-output-type-mismatch");
-        ((string)error["message"]!).Should().Contain($"input '{key}' of sub-canvas 'Body' of node 'box'").And.Contain(reason);
-        seen.Inputs.Should().NotContainKey("probe");
+        var refused = hand.Should().Throw<WorkflowOutputTypeMismatchException>().Which;
+        refused.Code.Should().Be("block-output-type-mismatch");
+        refused.Message.Should().Contain($"input '{key}' of sub-canvas 'Body' of node 'box'").And.Contain(reason);
     }
 
-    private static Block Container(params (string Key, object? Value)[] hands) =>
-        B("container", run: (_, context) => context.SubCanvasExecutor!.ExecuteAsync(
-                "Body", hands.ToDictionary(h => h.Key, h => h.Value), CancellationToken.None).GetAwaiter().GetResult(),
-            subCanvasInputs: [("Index", Int), ("Name", PortValueType.String)]);
+    private static CompiledCanvas BodyOf(WorkflowDefinition definition)
+    {
+        var registered = Blocks(new Seen(), Container(), B("probe", inputs: [("Index", Int, false), ("Name", PortValueType.String, false)]));
+        var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(registered), CanvasSignature.Empty);
+        result.Diagnostics.Should().BeEmpty(string.Join("; ", result.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
+        return result.Program!.Canvases.Single(c => c.CanvasPath == CanvasPath.Root.Child("box", "Body"));
+    }
+
+    private static Block Container() => B("container", subCanvasInputs: [("Index", Int), ("Name", PortValueType.String)]);
 
     private static WorkflowDefinition WithBody()
     {
@@ -237,23 +223,12 @@ public sealed class OutputGateRunTests
 
     private static RegisteredWorkflowBlocks Blocks(Seen seen, params Block[] blocks) => new([.. blocks.Select(b => b.Factory(seen))]);
 
-    private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunAsync(
-        WorkflowDefinition definition, Seen seen, params Block[] blocks)
+    private static Task<MachineDriveResult> RunAsync(WorkflowDefinition definition, Seen seen, params Block[] blocks)
     {
         var registered = Blocks(seen, blocks);
         var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(registered), CanvasSignature.Empty);
         result.Diagnostics.Should().BeEmpty(string.Join("; ", result.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
-        var executor = new WorkflowGraphExecutor(
-            registered, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
-            NullHelperResolver.Instance, new WorkflowGraphExecutorOptions());
-        var parameters = new Dictionary<string, object?>();
-        return await executor.ExecuteGraphAsync(
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = parameters },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new NoServices(), [], [], WorkflowTraceMode.Full,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
-            cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(result.Program!));
+        return MachineRuns.RunAsync(MachineRuns.Pinned(result.Program!), registered);
     }
 
     private delegate IReadOnlyDictionary<string, object?> Run(IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context);
@@ -299,10 +274,5 @@ public sealed class OutputGateRunTests
             seen.Inputs[id] = inputs;
             return Task.FromResult(run is null ? new Dictionary<string, object?>() : run(inputs, context));
         }
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
     }
 }

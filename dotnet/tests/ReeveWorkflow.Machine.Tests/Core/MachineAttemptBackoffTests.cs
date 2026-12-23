@@ -199,7 +199,7 @@ public sealed class MachineAttemptBackoffTests
         var loop = Box("f", "ForLoop", [("To", 1), ("timeoutSeconds", 60)], Body(body));
         var world = new WaitWorld(CoreWorld.Custom(
             Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
-            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, plan, clock)], clock: clock), plan, clock);
+            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, plan)], clock: clock), plan, clock);
         var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(timeoutSeconds: 600, retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 1000 }), T).Image;
         var (waiting, wait) = await MachineFaultedWakeTests.ToTheWaitIn(world, image, T, "w");
         waiting = MachineCore.Apply(world.Program, world.Policy, waiting, new LeafStarted(wait), T).Image;

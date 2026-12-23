@@ -179,7 +179,7 @@ public sealed class RepeatedMemberNameTests
     [Fact]
     public void A_default_output_text_that_repeats_an_output_name_does_not_read_and_says_which()
     {
-        var outputs = WorkflowGraphExecutor.ReadDefaultOutputs("""{"Result":1,"Result":2}""", out var unparsed);
+        var outputs = DefaultOutputsJson.Read("""{"Result":1,"Result":2}""", out var unparsed);
 
         outputs.Should().BeEmpty();
         unparsed.Should().Contain("'Result'").And.Contain("$");

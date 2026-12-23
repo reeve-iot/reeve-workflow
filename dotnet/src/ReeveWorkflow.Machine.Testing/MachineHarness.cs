@@ -260,14 +260,14 @@ public static class MachineHarness
         }
 
         var refused = where + $" (crash in the middle of leaf '{pending}', which is not idempotent)";
-        if (result.Outcome is not MachineOutcome.Failed { Failure: { } failure } || failure.Code != WorkflowRunRecoverySweep.NotIdempotentReason || failure.NodeId != pending.NodeId)
-            throw Fail(scenario, cut, $"{refused}: the run must end Failed with {WorkflowRunRecoverySweep.NotIdempotentReason} at '{pending.NodeId}', and it ended {actualOutcome}.", null);
+        if (result.Outcome is not MachineOutcome.Failed { Failure: { } failure } || failure.Code != MachineRunReasons.NotIdempotent || failure.NodeId != pending.NodeId)
+            throw Fail(scenario, cut, $"{refused}: the run must end Failed with {MachineRunReasons.NotIdempotent} at '{pending.NodeId}', and it ended {actualOutcome}.", null);
         if (resumed.Events.OfType<NodeStarted>().Any() || resumed.Events.OfType<NodeFinished>().Any())
             throw Fail(scenario, cut, $"{refused}: the resumed run started or finished a leaf, and a block that is not idempotent must not run again.", null);
-        var message = $"{WorkflowRunRecoverySweep.NotIdempotentReason}: {pending.NodeId}";
+        var message = $"{MachineRunReasons.NotIdempotent}: {pending.NodeId}";
         var expectedEnd = new RunFinished(
             resumeAt, image.Clock.Attempt, WorkflowExecutionStatus.Failed, message,
-            new MachineFailure(WorkflowRunRecoverySweep.NotIdempotentReason, null, message, pending.NodeId, leaf.BlockTypeId, "NotIdempotentRecovery"), null, false, null);
+            new MachineFailure(MachineRunReasons.NotIdempotent, null, message, pending.NodeId, leaf.BlockTypeId, "NotIdempotentRecovery"), null, false, null);
         var expectedImage = image with
         {
             LiveValues = [],
@@ -279,7 +279,7 @@ public static class MachineHarness
             Pending = new RunImageNotPending(),
             Ending = new RunImageEnding(
                 RunImageEndingKind.Failed,
-                new RunImageFailure(WorkflowRunRecoverySweep.NotIdempotentReason, null, message, pending.NodeId, leaf.BlockTypeId, "NotIdempotentRecovery")),
+                new RunImageFailure(MachineRunReasons.NotIdempotent, null, message, pending.NodeId, leaf.BlockTypeId, "NotIdempotentRecovery")),
         };
         Same(scenario, cut, refused, "events", baseline.Events.Take(cumulative).Append(MachineCanonical.Json(expectedEnd)).ToList(), actualEvents);
         Same(scenario, cut, refused, "final image", [MachineCanonical.Image(expectedImage)], [actualImage]);

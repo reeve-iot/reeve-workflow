@@ -9,15 +9,8 @@ internal static class MachineErrors
 {
     public static MachineLeafError Of(Exception ex, bool retryable, bool escapes = false)
     {
-        if (ex is WorkflowSuspendException)
-        {
-            return new MachineLeafError(MachineRules.BlockSuspends, null,
-                "The block asked to suspend the run with the 1.x suspend exception and does not implement IWorkflowLeafWaits, which the machine needs to hold a wait. Implement the contract, or run this workflow with the 1.x executor.",
-                ex.GetType().Name, ex.StackTrace, false, true, false);
-        }
-
         var coded = WorkflowFailureCoding.Of(ex);
-        var escapesPolicy = escapes || WorkflowGraphExecutor.EscapesErrorPolicy(ex);
+        var escapesPolicy = escapes || NodeErrorEscapes.EscapesErrorPolicy(ex);
         return new MachineLeafError(
             ex is RunImageException image ? image.Code : coded.Code, coded.Category, ex.Message, ex.GetType().Name, ex.StackTrace, retryable,
             escapesPolicy, !escapesPolicy || WorkflowRunAttempt.Classify(ex, false) == WorkflowAttemptOutcome.Failed);

@@ -42,7 +42,7 @@ public sealed record PortShape(string Name, PortValueType Type, bool IsRequired)
 
 /// <summary>One configuration field as the compiler sees it. <c>DefaultValue</c> and <c>Description</c> are
 /// dropped because nothing in the engine applies them — a node's own config is what
-/// <c>WorkflowGraphExecutor.MergeConfigIntoInputs</c> merges, never the schema default.</summary>
+/// <c>NodeConfig.MergeConfigIntoInputs</c> merges, never the schema default.</summary>
 /// <remarks><c>AllowedValues</c> is what an Enum field accepts, in declared order; the fingerprint hashes it.</remarks>
 public sealed record ConfigFieldShape(string Name, ConfigFieldType Type, bool Required,
     IReadOnlyList<string>? AllowedValues = null);

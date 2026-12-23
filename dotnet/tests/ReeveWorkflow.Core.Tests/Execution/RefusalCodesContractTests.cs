@@ -20,7 +20,7 @@ public sealed class RefusalCodesContractTests
     }
 
     private static IReadOnlyList<Assembly> LibraryAssemblies { get; } =
-        [typeof(WorkflowErrorCodes).Assembly, typeof(WorkflowGraphExecutor).Assembly];
+        [typeof(WorkflowErrorCodes).Assembly, typeof(WorkflowRunAdmission).Assembly];
 
     private static Type ClassNamed(string name)
     {

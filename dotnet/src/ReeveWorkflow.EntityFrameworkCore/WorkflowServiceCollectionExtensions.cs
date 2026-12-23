@@ -42,8 +42,6 @@ public static class WorkflowServiceCollectionExtensions
                 "AddWorkflows was given no database provider. Call options.ConfigureDbContext(b => b.UseNpgsql(...)).");
         }
 
-        RefuseAReplicaNameNoColumnHolds(options.Defaults);
-
         var sweep = options.CompilationSweep.CheckedCopy();
 
         foreach (var configurator in options.Configurators)
@@ -68,13 +66,6 @@ public static class WorkflowServiceCollectionExtensions
             new EfMachineRunStore(sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<IWorkflowMetrics>()));
 #pragma warning restore RWMACHINE001
 
-        services.AddSingleton(sp =>
-            new WorkflowClusterIdentity(sp.GetRequiredService<WorkflowHostDefaultsOptions>().ReplicaId));
-        services.AddSingleton(options.Defaults.SignalChannels);
-
-        services.AddSingleton(options.Defaults.Tracing);
-        services.AddSingleton(sp => new WorkflowActivitySource(sp.GetRequiredService<WorkflowTracingOptions>()));
-
         options.Seams.Register(services);
         AddCompilationSweep(services, sweep);
 
@@ -95,18 +86,6 @@ public static class WorkflowServiceCollectionExtensions
         return new WorkflowBuilder(services);
     }
 
-    private static void RefuseAReplicaNameNoColumnHolds(WorkflowHostDefaultsOptions defaults)
-    {
-        if (defaults.ReplicaId is not { Length: > WorkflowHostDefaultsOptions.ReplicaIdColumnWidth } name)
-            return;
-
-        throw new InvalidOperationException(
-            $"Defaults.ReplicaId is {name.Length} characters long, and the owned_by_replica_id column holds "
-            + $"{WorkflowHostDefaultsOptions.ReplicaIdColumnWidth}: this process's name is written onto every "
-            + "run-state row it owns, so shorten it. A longer one fails every one of those writes once a run is "
-            + "under way.");
-    }
-
     private static void AddCompilationSweep(IServiceCollection services, WorkflowCompilationSweepOptions sweep)
     {
         services.TryAddScoped(sp => new WorkflowCompilationSweeper(
@@ -117,7 +96,7 @@ public static class WorkflowServiceCollectionExtensions
 
         services.TryAddSingleton(sp => new WorkflowCompilationSweepRunner(
             sp.GetRequiredService<IServiceScopeFactory>(), sweep,
-            sp.GetService<IWorkflowLeaderGate>() ?? WorkflowLeaderGates.DerivedFrom(sp),
+            sp.GetService<IWorkflowLeaderGate>() ?? new SingleReplicaLeaderGate(),
             sp.GetService<ILogger<WorkflowCompilationSweepRunner>>()));
 
         if (!sweep.Enabled)

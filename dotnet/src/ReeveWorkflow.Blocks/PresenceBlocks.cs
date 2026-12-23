@@ -49,17 +49,11 @@ public sealed class CoalesceBlockFactory : IWorkflowBlockFactory
 /// <summary>Runs <c>Present</c> with the value when <c>Value</c> holds one that is not null, otherwise <c>Absent</c>.</summary>
 public sealed class IfPresentBlock : IWorkflowBlockPlugin
 {
-    public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
-        CancellationToken cancellationToken)
-    {
-        if (context.SubCanvasExecutor is null)
-            throw new InvalidOperationException("IfPresent block requires a SubCanvasExecutor.");
-
-        var branchName = ContainerRules.IfPresentBranch(inputs);
-        return await context.SubCanvasExecutor.ExecuteAsync(branchName, inputs, cancellationToken).ConfigureAwait(false);
-    }
+        CancellationToken cancellationToken) =>
+        throw new WorkflowBlockNotExecutableException("IfPresent");
 }
 
 public sealed class IfPresentBlockFactory : IWorkflowBlockFactory

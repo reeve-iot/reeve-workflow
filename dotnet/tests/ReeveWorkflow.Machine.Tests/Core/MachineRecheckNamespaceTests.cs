@@ -81,7 +81,7 @@ public sealed class MachineRecheckNamespaceTests
         state.Output("b", RecordsTime(clock, seen));
         var plan = new WaitPlan().Recheck("w", Interval, null, WaitTimeout);
         var world = CoreWorld.Custom(
-            WaitGraph(condition), MachineFixtures.ChainSignature, state, [new WaitBlock(state, plan, clock)], services,
+            WaitGraph(condition), MachineFixtures.ChainSignature, state, [new WaitBlock(state, plan)], services,
             new CompilationOptions { NamespaceRegistrations = [space] }, [space], clock: clock);
         return Started(world);
     }
@@ -120,7 +120,7 @@ public sealed class MachineRecheckNamespaceTests
             var state = new RecordingLedger();
             state.Output("b", RecordsTime(clock, seen));
             var plan = new WaitPlan().Recheck("w", Interval, null, WaitTimeout);
-            Func<IWorkflowBlocks> blocks = () => LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, plan, clock));
+            Func<IWorkflowBlocks> blocks = () => LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, plan));
             var helpers = new HelperTrueFrom(clock, TimeSpan.FromSeconds(12));
             var compiled = MachineCompiledWorkflow.CompileAsync(
                 graph, new CatalogueBlockShapeSource(blocks()), MachineFixtures.ChainSignature, new CompilationOptions { HelperResolver = helpers }).GetAwaiter().GetResult();
@@ -140,7 +140,7 @@ public sealed class MachineRecheckNamespaceTests
     {
         var clock = new FakeTimeProvider(T);
         var state = new RecordingLedger();
-        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, new WaitPlan(), clock));
+        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, new WaitPlan()));
         var options = new CompilationOptions { HelperResolver = new HelperTrueFrom(clock, TimeSpan.Zero) };
         var graph = WaitGraph("expr:${helper.k} == \"hv\"");
 
@@ -183,7 +183,7 @@ public sealed class MachineRecheckNamespaceTests
     {
         var clock = new FakeTimeProvider(T);
         var state = new RecordingLedger();
-        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, new WaitPlan(), clock));
+        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, new WaitPlan()));
         var graph = WaitGraph("expr:${helper.k} == ${helper.k}");
 
         var asText = await MachineCompiledWorkflow.CompileAsync(

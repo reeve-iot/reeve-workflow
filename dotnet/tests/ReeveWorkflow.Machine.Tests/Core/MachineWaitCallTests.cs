@@ -18,7 +18,7 @@ public sealed class MachineWaitCallTests
         var clock = new FakeTimeProvider(T);
         var state = new RecordingLedger();
         var plan = new WaitPlan().Trigger("w", ["k"]);
-        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, plan, clock));
+        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, plan));
         var working = Node("t", ScriptBlock.Id);
         CoreWorld.Configure(working, ("timeoutSeconds", 100));
         var callee = ReeveWorkflow.Machine.Testing.MachineCompiledWorkflow.Compile(
@@ -27,7 +27,7 @@ public sealed class MachineWaitCallTests
                 [Edge("e0", "start", "w", ("Name", "In")), Edge("e1", "w", "t", ("Out", "In")), Edge("o", "t", "out", ("Out", "Result"))]),
             new CatalogueBlockShapeSource(blocks), CallPrograms.Sig, null, null, CallPrograms.A, CallPrograms.VersionOf(CallPrograms.A));
         var world = CoreWorld.Custom(
-            CallPrograms.Root(CallPrograms.Call("call", CallPrograms.A)), CallPrograms.Sig, state, [new WaitBlock(state, plan, clock)], clock: clock, callees: [callee]);
+            CallPrograms.Root(CallPrograms.Call("call", CallPrograms.A)), CallPrograms.Sig, state, [new WaitBlock(state, plan)], clock: clock, callees: [callee]);
         if (work is { } duration)
         {
             state.Behaviours["t"] = async call =>

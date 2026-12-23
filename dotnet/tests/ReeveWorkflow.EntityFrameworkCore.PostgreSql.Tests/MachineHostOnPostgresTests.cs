@@ -140,7 +140,7 @@ public sealed class MachineHostOnPostgresTests(PostgresServer server)
         services.AddLogging();
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<IWorkflowBlockFactory>(new RecordingBlock(ledger, idempotent: true));
-        services.AddSingleton<IWorkflowBlockFactory>(new WaitBlock(ledger, plan, clock, "wait"));
+        services.AddSingleton<IWorkflowBlockFactory>(new WaitBlock(ledger, plan, "wait"));
         services.AddWorkflows(workflows => workflows.ConfigureDbContext(context => context.UseNpgsql(connectionString)))
             .AddPostgreSqlSchema()
             .AddWorkflowEngine();

@@ -333,7 +333,7 @@ internal static class MachineLowering
                 inputs.Add(path.Child("$input", branch));
             var bodyContext = new MachineCanvasContext(
                 child.Canvas.CanvasPath, path, branch, inputs[0],
-                InlineSubCanvasExecutor.BodyParameterSignature(child.Canvas.Signature, node.Passthrough), context.Callee);
+                BodySignatures.WithPassthrough(child.Canvas.Signature, node.Passthrough), context.Callee);
             foreach (var input in inputs)
                 written.Add(input);
             var outputNodes = child.Canvas.OutputNodeOrder.Select(child.Required).ToList();

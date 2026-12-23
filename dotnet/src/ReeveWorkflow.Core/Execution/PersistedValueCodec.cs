@@ -21,25 +21,6 @@ internal static class PersistedValueCodec
 {
     private const string FrameKind = "frame";
 
-    internal static string WriteNodeOutputs(
-        IEnumerable<KeyValuePair<string, IReadOnlyDictionary<string, object?>>> outputs, CompiledWalk walk)
-    {
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
-        {
-            writer.WriteStartObject();
-            foreach (var (nodeId, values) in outputs)
-            {
-                writer.WritePropertyName(nodeId);
-                WriteOutputs(writer, values, walk.Node(nodeId));
-            }
-
-            writer.WriteEndObject();
-        }
-
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
-
     internal static void WriteOutputs(Utf8JsonWriter writer, IReadOnlyDictionary<string, object?> outputs, CompiledNode? node)
     {
         writer.WriteStartObject();
@@ -210,23 +191,6 @@ internal static class PersistedValueCodec
         return read;
     }
 
-    internal static IReadOnlyDictionary<string, object?> ReadChildAnswer(
-        string? json, IReadOnlyDictionary<string, ClosedPortType> types, string? nodeId)
-    {
-        var read = new Dictionary<string, object?>(StringComparer.Ordinal);
-        using var document = Parse(json, "child", nodeId);
-        if (document is null)
-            return read;
-        foreach (var entry in document.RootElement.EnumerateObject())
-        {
-            read[entry.Name] = types.TryGetValue(entry.Name, out var type)
-                ? Read(type, entry.Value, "child", nodeId, entry.Name)
-                : UntypedAny(entry.Value);
-        }
-
-        return read;
-    }
-
     internal static IReadOnlyDictionary<string, ClosedPortType?> CallTypes(CompiledNode container, string subCanvas, CompiledCanvas called)
     {
         var types = new Dictionary<string, ClosedPortType?>(called.OutputTypes, StringComparer.Ordinal);
@@ -288,37 +252,6 @@ internal static class PersistedValueCodec
             values[property.Name] = Read(type, property.Value, path, null, property.Name);
             terms[property.Name] = type;
         }
-    }
-
-    internal static void ReadPosition(
-        IReadOnlyList<WorkflowContinuationFrame> frames, string? continuationJson, CompiledWalk root, string rootNode)
-    {
-        if (frames.Count == 0 && !string.IsNullOrWhiteSpace(continuationJson))
-            throw new PersistedPayloadException(FrameKind, rootNode, null, "the position does not read");
-        var walk = root;
-        var container = rootNode;
-        foreach (var frame in frames)
-        {
-            if (walk.Node(container) is null)
-                throw new PersistedPayloadException(FrameKind, container, null, "the pinned program has no such container");
-            foreach (var (subCanvas, calls) in frame.CompletedBySubCanvas)
-            {
-                var called = walk.Child(container, subCanvas)
-                    ?? throw new PersistedPayloadException("call", container, null, $"the pinned program has no sub-canvas '{subCanvas}'");
-                var types = CallTypes(walk.Node(container)!, subCanvas, called.Canvas);
-                foreach (var call in calls)
-                    ReadAnswer(call.OutputsJson, types, "call", container);
-            }
-
-            var level = walk.Child(container, frame.SubCanvas)
-                ?? throw new PersistedPayloadException(FrameKind, container, null, $"the pinned program has no sub-canvas '{frame.SubCanvas}'");
-            ReadNodeOutputs(frame.PreviousOutputsJson, level.Canvas, FrameKind);
-            walk = level;
-            container = frame.NodeInFlight;
-        }
-
-        if (walk.Node(container) is null)
-            throw new PersistedPayloadException(frames.Count == 0 ? "outputs" : FrameKind, container, null, "the pinned program has no such node");
     }
 
     internal static Dictionary<string, IReadOnlyDictionary<string, object?>> ForDisplay(string? json)

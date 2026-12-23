@@ -7,8 +7,8 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Execution;
 
-/// <summary>Stateless, pure helpers for <see cref="WorkflowRunner"/> that need a run to mean anything:
-/// executed outputs, expression-context mapping, and suspension/resume payloads. No field or shared state here.</summary>
+/// <summary>Stateless, pure helpers that need a run to mean anything:
+/// executed outputs and expression-context mapping. No field or shared state here.</summary>
 public static class WorkflowExecutionHelpers
 {
     internal static Dictionary<string, object?> BuildResultOutputs(
@@ -203,46 +203,6 @@ public static class WorkflowExecutionHelpers
     internal static IReadOnlyDictionary<string, object?>? RunParametersOf(
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> previousOutputs, string? inputNodeId) =>
         inputNodeId is not null && previousOutputs.TryGetValue(inputNodeId, out var parameters) ? parameters : null;
-
-    internal static string BuildSuspensionStatePayload(
-        Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
-        CompiledWalk walk,
-        Guid? triggerId,
-        TriggerEnvelope? triggerEnvelope,
-        string? inputNodeId,
-        string? continuationJson = null,
-        string? rootNodeInFlight = null)
-    {
-        var payload = new WorkflowSuspensionStatePayload
-        {
-            VariablesJson = System.Text.Json.JsonSerializer.Serialize(
-                BuildVariablesSnapshot(executedOutputs), CoreJson.Info<IReadOnlyDictionary<string, object?>>()),
-            PreviousOutputsJson = PersistedValueCodec.WriteNodeOutputs(executedOutputs, walk),
-            TriggerEnvelopeJson = PersistedValueCodec.WriteTriggerEnvelope(triggerId, triggerEnvelope),
-            ExecutionStateId = null,
-            PinnedVersionsJson = WorkflowVersionPinScope.CurrentJson(),
-            InputNodeId = inputNodeId is not null && executedOutputs.ContainsKey(inputNodeId) ? inputNodeId : null,
-            CallDepth = WorkflowCallDepthScope.Current,
-            ContinuationJson = continuationJson,
-            NodeInFlight = rootNodeInFlight
-        };
-        return System.Text.Json.JsonSerializer.Serialize(payload, CoreJson.Info<WorkflowSuspensionStatePayload>());
-    }
-
-    /// <summary>A resumed wait node's outputs in their terms' types: <c>Outcome</c>, <c>TriggerData</c> and <c>LastEvaluation</c>,
-    /// the last two null on a timeout, beside the keys the audit reads, which the output gate drops.</summary>
-    /// <exception cref="JsonException">The outcome does not read.</exception>
-    public static Dictionary<string, object?> BuildResumeBlockOutput(ResumeContext ctx)
-    {
-        var outputs = new Dictionary<string, object?>
-        {
-            ["resumedAt"] = DateTimeOffset.UtcNow.ToString("o"),
-            ["suspensionId"] = ctx.SuspensionId.ToString()
-        };
-
-        FillResumeOutputs(outputs, ctx.OutcomeJson, ctx.Kind);
-        return outputs;
-    }
 
     internal static void FillResumeOutputs(Dictionary<string, object?> outputs, string outcomeJson, WorkflowSuspensionKind kind)
     {

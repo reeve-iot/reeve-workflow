@@ -98,10 +98,9 @@ public sealed partial class MachineLeafRunner
 
         var node = scope.Node;
         var inputs = await WorkflowNodeInputs.BindAsync(
-            node, scope.Factory, scope.Previous, scope.Expressions, host.HelperResolver, null, cancellationToken,
-            refuseQuietCancellationOfHelperRead: true).ConfigureAwait(false);
+            node, scope.Factory, scope.Previous, scope.Expressions, host.HelperResolver, cancellationToken).ConfigureAwait(false);
 
-        var observed = MachineObserved.Cut(WorkflowGraphExecutor.RecordedInputs(services, node, inputs.Bound, WorkflowTraceMode.Full), options.MaxPayloadValueBytes);
+        var observed = MachineObserved.Cut(RecordedNodeInputs.RecordedInputs(services, node, inputs.Bound, WorkflowTraceMode.Full), options.MaxPayloadValueBytes);
         if (inputs.Refusal is { } refusal)
             return new LeafFailed(ErrorOf(refusal, retryable: refusal.InnerException is OperationCanceledException), observed);
 
@@ -204,7 +203,7 @@ public sealed partial class MachineLeafRunner
 
         try
         {
-            var gated = ValueGate.Outputs(node, WorkflowNodeRun.WithPassthrough(node, inputs.Bound, outputs));
+            var gated = ValueGate.Outputs(node, NodePassthrough.Merge(node, inputs.Bound, outputs));
             WorkflowOutputSize.EnsureWithin(node.NodeId, gated, options.MaxNodeOutputBytes);
             return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, gated).Json, observed);
         }

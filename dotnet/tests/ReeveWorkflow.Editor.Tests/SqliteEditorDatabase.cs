@@ -17,7 +17,6 @@ public sealed class SqliteEditorDatabase : IDisposable
     public SqliteEditorDatabase(
         Action<WorkflowEditorOptions>? configureEditor = null,
         Action<ReeveWorkflow.EntityFrameworkCore.WorkflowPersistenceOptions>? configureHost = null,
-        Action<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>? configureEngine = null,
         TimeProvider? clock = null,
         IQueryExpressionInterceptor? queryInterceptor = null)
     {
@@ -29,7 +28,7 @@ public sealed class SqliteEditorDatabase : IDisposable
         services.AddSingleton<TimeProvider>(clock ?? Clock);
         services.AddSingleton<IWorkflowBlockFactory>(new PortlessBlock("noop"));
         services.AddSingleton<IWorkflowBlockFactory>(new WaitingBlock());
-        var workflows = services.AddWorkflows(options =>
+        services.AddWorkflows(options =>
         {
             options.ConfigureDbContext(builder =>
             {
@@ -46,9 +45,6 @@ public sealed class SqliteEditorDatabase : IDisposable
                 ServiceLifetime.Scoped);
             configureEditor?.Invoke(options);
         });
-
-        if (configureEngine is not null)
-            workflows.AddWorkflowEngine(configureEngine);
 
         provider = services.BuildServiceProvider(new ServiceProviderOptions
         {

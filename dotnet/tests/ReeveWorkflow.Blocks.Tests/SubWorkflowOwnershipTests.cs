@@ -15,57 +15,33 @@ public sealed class SubWorkflowOwnershipTests
     private static readonly DateTimeOffset T0 = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task A_callee_another_user_owns_is_refused_as_not_found_and_never_started()
+    public async Task A_callee_another_user_owns_is_refused_as_not_found()
     {
-        var caller = Guid.NewGuid();
         var callee = new Workflow(Guid.NewGuid(), "theirs", null, Guid.NewGuid(), T0);
-        var engine = Substitute.For<IWorkflowEngine>();
 
-        var act = () => new SubWorkflowBlock().ExecuteAsync(
-            new Dictionary<string, object?> { ["WorkflowId"] = callee.Id.ToString() },
-            Context(caller, engine, callee), CancellationToken.None);
+        var act = () => new Asking().AskAsync(callee.Id, Context(Guid.NewGuid(), callee));
 
         (await act.Should().ThrowAsync<WorkflowNotFoundException>()).Which.Message.Should().Contain(callee.Id.ToString());
-        await engine.DidNotReceiveWithAnyArgs().ExecuteAsync(default, default, default);
     }
 
     [Fact]
-    public async Task A_callee_the_same_user_owns_is_started()
+    public async Task A_callee_the_same_user_owns_is_permitted()
     {
         var caller = Guid.NewGuid();
         var callee = new Workflow(Guid.NewGuid(), "mine", null, caller, T0);
-        var engine = Substitute.For<IWorkflowEngine>();
-        engine.ExecuteAsync(default, default, default).ReturnsForAnyArgs(new Dictionary<string, object?>());
 
-        await new SubWorkflowBlock().ExecuteAsync(
-            new Dictionary<string, object?> { ["WorkflowId"] = callee.Id.ToString() },
-            Context(caller, engine, callee), CancellationToken.None);
+        var act = () => new Asking().AskAsync(callee.Id, Context(caller, callee));
 
-        await engine.ReceivedWithAnyArgs(1).ExecuteAsync(default, default, default);
+        await act.Should().NotThrowAsync();
     }
 
-    [Fact]
-    public async Task A_subclass_still_decides_for_itself()
+    private sealed class Asking : SubWorkflowBlock
     {
-        var caller = Guid.NewGuid();
-        var callee = new Workflow(Guid.NewGuid(), "theirs", null, Guid.NewGuid(), T0);
-        var engine = Substitute.For<IWorkflowEngine>();
-        engine.ExecuteAsync(default, default, default).ReturnsForAnyArgs(new Dictionary<string, object?>());
-
-        await new PermitsEverything().ExecuteAsync(
-            new Dictionary<string, object?> { ["WorkflowId"] = callee.Id.ToString() },
-            Context(caller, engine, callee), CancellationToken.None);
-
-        await engine.ReceivedWithAnyArgs(1).ExecuteAsync(default, default, default);
+        public Task AskAsync(Guid workflowId, WorkflowBlockContext context) =>
+            AuthorizeAsync(workflowId, context, CancellationToken.None);
     }
 
-    private sealed class PermitsEverything : SubWorkflowBlock
-    {
-        protected override Task AuthorizeAsync(Guid workflowId, WorkflowBlockContext context, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-    }
-
-    private static WorkflowBlockContext Context(Guid userId, IWorkflowEngine engine, Workflow callee)
+    private static WorkflowBlockContext Context(Guid userId, Workflow callee)
     {
         var store = Substitute.For<IWorkflowStore>();
         store.LoadAsync(callee.Id, Arg.Any<CancellationToken>()).Returns(callee);
@@ -74,7 +50,7 @@ public sealed class SubWorkflowOwnershipTests
         scope.Authorization.Returns(new OwnerOnly());
         var scopes = Substitute.For<IWorkflowRunScopeFactory>();
         scopes.CreateScope().Returns(scope);
-        var services = new ServiceCollection().AddSingleton(engine).AddSingleton(scopes).BuildServiceProvider();
+        var services = new ServiceCollection().AddSingleton(scopes).BuildServiceProvider();
         return new WorkflowBlockContext
         {
             ExecutionId = Guid.NewGuid(),

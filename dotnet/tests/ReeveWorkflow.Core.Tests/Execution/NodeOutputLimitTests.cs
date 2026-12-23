@@ -1,17 +1,13 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Tests.TestSupport;
+using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
 namespace ReeveWorkflow.Core.Tests.Execution;
 
-/// <summary>The hard cap on one node's outputs fails the node instead of keeping the value.</summary>
 public sealed class NodeOutputLimitTests
 {
     private const string Big = "test.big";
@@ -22,10 +18,9 @@ public sealed class NodeOutputLimitTests
     {
         var ran = new List<string>();
 
-        var act = () => Run(textLength: 2_000, limit: 1_000, ran);
+        var result = await Run(textLength: 2_000, limit: 1_000, ran);
 
-        var failure = (await act.Should().ThrowAsync<WorkflowNodeExecutionException>()).Which;
-        failure.ToString().Should().Contain(WorkflowErrorCodes.BlockOutputTooLarge);
+        result.Failure().Code.Should().Be(WorkflowErrorCodes.BlockOutputTooLarge);
         ran.Should().Equal(["big"], "the node after the oversized one never sees its value");
     }
 
@@ -64,13 +59,9 @@ public sealed class NodeOutputLimitTests
             .Should().Throw<ArgumentOutOfRangeException>();
     }
 
-    private static Task Run(int textLength, long limit, List<string> ran)
+    private static Task<MachineDriveResult> Run(int textLength, long limit, List<string> ran)
     {
         var registry = new Registry(ran, textLength);
-        var executor = new WorkflowGraphExecutor(
-            registry, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance,
-            NullWorkflowNodeObserver.Instance, NullHelperResolver.Instance,
-            new WorkflowGraphExecutorOptions { MaxNodeOutputBytes = limit });
         var definition = new WorkflowDefinition
         {
             Nodes =
@@ -86,28 +77,25 @@ public sealed class NodeOutputLimitTests
             ]
         };
 
-        return executor.ExecuteGraphAsync(
-            [], Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), EmptyServices.Instance,
-            [], [], WorkflowTraceMode.Errors, debugMode: false, iterationIndex: null, callStackJson: null,
-            depth: 0, visitedNodeIds: [], isInsideTryCatch: false, inputParametersForRun: null,
-            triggerIdForRun: null, triggerEnvelopeForRun: null, cancellationToken: CancellationToken.None,
-            stateExecutionId: null, compiled: TestPrograms.Walk(definition, registry));
+        return GraphRuns.RunAsync(
+            GraphRuns.Unchecked(definition, registry), registry,
+            time => new WorkflowGraphExecutorOptions { TimeProvider = time, MaxNodeOutputBytes = limit });
     }
 
     private sealed class Registry(List<string> ran, int textLength) : IWorkflowBlocks
     {
         public IWorkflowBlockFactory? Find(string blockTypeId) => blockTypeId switch
         {
-            Big => new LambdaFactory(Big, _ =>
+            Big => new Writes(Big, () =>
             {
                 ran.Add("big");
                 return new Dictionary<string, object?> { ["Text"] = new string('x', textLength) };
-            }, outputs: [LambdaFactory.Port("Text", PortValueType.String)]),
-            After => new LambdaFactory(After, _ =>
+            }, [new("Text", "Text", PortValueType.String, false)]),
+            After => new Writes(After, () =>
             {
                 ran.Add("after");
                 return new Dictionary<string, object?>();
-            }),
+            }, []),
             _ => null
         };
 
@@ -115,9 +103,21 @@ public sealed class NodeOutputLimitTests
         public IReadOnlyCollection<IWorkflowBlockFactory> GetAll() => [];
     }
 
-    private sealed class EmptyServices : IServiceProvider
+    private sealed class Writes(
+        string id, Func<IReadOnlyDictionary<string, object?>> write, IReadOnlyCollection<BlockPortDefinition> outputs)
+        : IWorkflowBlockFactory, IWorkflowBlockPlugin
     {
-        public static readonly EmptyServices Instance = new();
-        public object? GetService(Type serviceType) => null;
+        public string BlockTypeId => id;
+        public string DisplayName => id;
+        public string Description => string.Empty;
+        public string Category => "test";
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
+        public IReadOnlyCollection<BlockPortDefinition> Outputs => outputs;
+        public bool IsIdempotent => true;
+        public IWorkflowBlockPlugin Create() => this;
+
+        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+            Task.FromResult(write());
     }
 }

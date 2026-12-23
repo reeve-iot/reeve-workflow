@@ -247,54 +247,16 @@ public sealed class WorkflowEditorTests
     }
 
     [Fact]
-    public async Task A_checkpoint_policy_with_no_heartbeat_behind_it_is_refused()
+    public async Task A_checkpoint_policy_that_reads_is_stored_on_the_workflow()
     {
-        using var db = new SqliteEditorDatabase(configureEngine: options =>
-        {
-            options.RunHeartbeatInterval = null;
-            options.Recovery.Enabled = false;
-        });
-
-        var create = () => db.EditAsync(editor => editor.CreateAsync(Owner,
-            new CreateWorkflowRequest("Ship", null, Definition,
-                CheckpointPolicyJson: """{"Mode":"BeforeNonIdempotentOnly"}""")));
-
-        (await create.Should().ThrowAsync<InvalidWorkflowEditRequestException>())
-            .WithMessage("*RunHeartbeatInterval*");
-    }
-
-    [Fact]
-    public async Task A_checkpoint_policy_whose_interval_outlives_the_sweep_s_cutoff_is_refused()
-    {
-        using var db = new SqliteEditorDatabase(configureEngine: options =>
-        {
-            options.Recovery.AbandonedAfter = TimeSpan.FromMinutes(1);
-            options.RunHeartbeatInterval = TimeSpan.FromSeconds(10);
-        });
-
-        var create = () => db.EditAsync(editor => editor.CreateAsync(Owner,
-            new CreateWorkflowRequest("Ship", null, Definition,
-                CheckpointPolicyJson: """{"Mode":"Heartbeat","HeartbeatSeconds":60}""")));
-
-        (await create.Should().ThrowAsync<InvalidWorkflowEditRequestException>())
-            .WithMessage("*AbandonedAfter*", "a checkpoint older than the cutoff is re-entered from behind the run");
-    }
-
-    [Fact]
-    public async Task A_checkpoint_policy_the_engine_allows_is_stored_on_the_workflow()
-    {
-        using var db = new SqliteEditorDatabase(configureEngine: options =>
-        {
-            options.Recovery.AbandonedAfter = TimeSpan.FromMinutes(1);
-            options.RunHeartbeatInterval = TimeSpan.FromSeconds(10);
-        });
+        using var db = new SqliteEditorDatabase();
         const string policy = """{"Mode":"Heartbeat","HeartbeatSeconds":30}""";
 
         var created = await db.EditAsync(editor => editor.CreateAsync(Owner,
             new CreateWorkflowRequest("Ship", null, Definition, CheckpointPolicyJson: policy)));
 
         var stored = await db.ReadAsync(context => context.Workflows.SingleAsync(w => w.Id == created.Workflow.Id));
-        stored.CheckpointPolicyJson.Should().Be(policy, "a run reads the column, not the response");
+        stored.CheckpointPolicyJson.Should().Be(policy, "the column holds what the request stated");
         created.Workflow.CheckpointPolicyJson.Should().Be(policy);
     }
 

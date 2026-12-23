@@ -38,8 +38,8 @@ internal static class BlockDeclarationRules
             return null;
         if (shape.Inputs.FirstOrDefault(p => p.Name == name) is not { } input)
             return new("WaitBoundFrom", $"names the input '{name}', which the block does not declare");
-        if (Execution.WorkflowGraphExecutor.PollyConfigKeys.Contains(name)
-            || name.StartsWith(Execution.WorkflowGraphExecutor.DesignTimeConfigPrefix, StringComparison.Ordinal))
+        if (Execution.NodeConfig.PollyConfigKeys.Contains(name)
+            || name.StartsWith(Execution.NodeConfig.DesignTimeConfigPrefix, StringComparison.Ordinal))
             return new("WaitBoundFrom", $"names the input '{name}', which no configuration value can feed, because the engine reads that name itself");
         return Parse(input) is { Kind: PortTermKind.Atom, Name: "Int" or "Number" }
             ? null

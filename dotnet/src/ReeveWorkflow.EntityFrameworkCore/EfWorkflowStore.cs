@@ -25,14 +25,6 @@ public sealed class EfWorkflowStore(WorkflowDbContext db) : IWorkflowStore
             .FirstOrDefaultAsync(v => v.Id == versionId, cancellationToken);
 
     /// <inheritdoc />
-    public Task<WorkflowVersion?> LoadVersionNumberedAsync(
-        Guid workflowId, int versionNumber, CancellationToken cancellationToken) =>
-        db.WorkflowVersions
-            .AsNoTracking()
-            .FirstOrDefaultAsync(
-                v => v.WorkflowId == workflowId && v.VersionNumber == versionNumber, cancellationToken);
-
-    /// <inheritdoc />
     public async Task<(Guid VersionId, string DefinitionJson)?> LoadCurrentVersionOfAsync(
         Guid workflowId, CancellationToken cancellationToken)
     {

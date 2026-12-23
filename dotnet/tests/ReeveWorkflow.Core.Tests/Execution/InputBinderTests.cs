@@ -1,12 +1,12 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Core.Tests.TestSupport;
+using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
 namespace ReeveWorkflow.Core.Tests.Execution;
@@ -61,38 +61,19 @@ public sealed class InputBinderTests
     }
 
     [Fact]
-    public async Task A_required_input_a_resolver_answered_stops_the_node_when_it_holds_no_value()
-    {
-        var seen = new Seen();
-        var definition = Definition(
-            Nodes(("src", "src", null), ("call", "call", new { WorkflowId = "child" })), Wire("src", "call", ("Maybe", "Count")));
-        definition.Nodes.Single(n => n.Id == "call").ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError);
-        var environment = new NodePortEnvironmentBuilder()
-            .Add(CanvasPath.Root, "call", NodePortResolution.Resolved("child", new CanvasSignature([new PortShape("Count", Int, true)], [])))
-            .Build();
-
-        var outputs = await RunAsync(definition, Blocks(seen,
-            Factory("src", [], [("Maybe", Int)]),
-            Factory("call", [("WorkflowId", PortValueType.String, true)], [], resolvedElsewhere: true)), environment);
-
-        seen.Inputs.Should().NotContainKey("call", "the node stops before its block runs");
-        ((Dictionary<string, object?>)outputs["call"]["_error"]!)["code"].Should().Be("required-input-value-absent");
-    }
-
-    [Fact]
     public async Task A_value_off_its_producers_term_fails_the_producer_and_the_receiver_never_sees_it()
     {
         var seen = new Seen();
         var definition = Definition(Nodes(("bad", "bad", null), ("sink", "sink", null)), Wire("bad", "sink", ("V", "In")));
         definition.Nodes.Single(n => n.Id == "bad").ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError);
 
-        var outputs = await RunAsync(definition, Blocks(seen,
+        var run = await RunAsync(definition, Blocks(seen,
             Factory("bad", [], [("V", Int)]), Factory("sink", [("In", Number, false)], [])));
 
         seen.Inputs["sink"].Should().NotContainKey("In", "the refused value never reaches a reader");
-        var error = (Dictionary<string, object?>)outputs["bad"]["_error"]!;
-        error["code"].Should().Be("block-output-type-mismatch");
-        ((string)error["message"]!).Should().Contain("output 'V' of node 'bad'").And.Contain("String is not a value of 'Int'");
+        var error = run.Step("bad").Outputs!["_error"];
+        error.GetProperty("code").GetString().Should().Be("block-output-type-mismatch");
+        error.GetProperty("message").GetString()!.Should().Contain("output 'V' of node 'bad'").And.Contain("String is not a value of 'Int'");
     }
 
     [Fact]
@@ -181,32 +162,21 @@ public sealed class InputBinderTests
         new([.. factories.Select(f => f(seen))]);
 
     private static Func<Seen, IWorkflowBlockFactory> Factory(
-        string id, (string Name, PortValueType Type, bool Required)[] inputs, (string Name, PortValueType Type)[] outputs,
-        bool resolvedElsewhere = false) =>
+        string id, (string Name, PortValueType Type, bool Required)[] inputs, (string Name, PortValueType Type)[] outputs) =>
         seen => new TestFactory(id, seen,
             [.. inputs.Select(i => new BlockPortDefinition(i.Name, i.Name, i.Type, i.Required))],
-            [.. outputs.Select(o => new BlockPortDefinition(o.Name, o.Name, o.Type, false))], resolvedElsewhere);
+            [.. outputs.Select(o => new BlockPortDefinition(o.Name, o.Name, o.Type, false))]);
 
-    private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunAsync(
-        WorkflowDefinition definition, RegisteredWorkflowBlocks blocks, NodePortEnvironment? environment = null)
+    private static Task<MachineDriveResult> RunAsync(
+        WorkflowDefinition definition, RegisteredWorkflowBlocks blocks)
     {
-        var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty, environment: environment);
+        var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty);
         result.Diagnostics.Should().BeEmpty(string.Join("; ", result.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
-        var executor = new WorkflowGraphExecutor(
-            blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
-            NullHelperResolver.Instance, new WorkflowGraphExecutorOptions());
-        var parameters = new Dictionary<string, object?>();
-        return await executor.ExecuteGraphAsync(
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = parameters },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new NoServices(), [], [], WorkflowTraceMode.Full,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
-            cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(result.Program!));
+        return MachineRuns.RunAsync(MachineRuns.Pinned(result.Program!), blocks);
     }
 
     private sealed class TestFactory(
-        string id, Seen seen, BlockPortDefinition[] inputs, BlockPortDefinition[] outputs, bool resolvedElsewhere) : IWorkflowBlockFactory
+        string id, Seen seen, BlockPortDefinition[] inputs, BlockPortDefinition[] outputs) : IWorkflowBlockFactory
     {
         public string BlockTypeId => id;
         public string DisplayName => id;
@@ -215,8 +185,6 @@ public sealed class InputBinderTests
         public bool IsIdempotent => true;
         public IReadOnlyCollection<BlockPortDefinition> Inputs => inputs;
         public IReadOnlyCollection<BlockPortDefinition> Outputs => outputs;
-        public bool PortsAreResolvedElsewhere => resolvedElsewhere;
-        public string? RunsWorkflowFrom => resolvedElsewhere ? "WorkflowId" : null;
         public IWorkflowBlockPlugin Create() => new Recording(id, seen);
     }
 
@@ -236,10 +204,5 @@ public sealed class InputBinderTests
                 _ => new Dictionary<string, object?>(),
             });
         }
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
     }
 }

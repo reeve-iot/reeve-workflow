@@ -1,13 +1,10 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
 using Xunit;
 
@@ -145,7 +142,7 @@ public sealed class ForLoopCollectingOutputTests
     {
         var outputs = await Run(Loop(stored, "Squares"), "Collection<Int?>");
 
-        outputs["loop"]["Squares"].Should().BeOfType<List<long?>>().Which.Should().Equal(0L, null, 4L);
+        outputs["loop"]["Squares"].Should().BeAssignableTo<IEnumerable<object?>>().Which.Should().Equal(0L, null, 4L);
         outputs["loop"]["Iterations"].Should().Be(3);
         outputs["sink"]["Text"].Should().Be("0,null,4");
     }
@@ -155,7 +152,7 @@ public sealed class ForLoopCollectingOutputTests
     {
         var outputs = await Run(Loop("Int", "Squares", to: 0), "Collection<Int?>");
 
-        outputs["loop"]["Squares"].Should().BeOfType<List<long?>>().Which.Should().BeEmpty();
+        outputs["loop"]["Squares"].Should().BeAssignableTo<IEnumerable<object?>>().Which.Should().BeEmpty();
         outputs["sink"]["Text"].Should().Be("");
     }
 
@@ -168,8 +165,8 @@ public sealed class ForLoopCollectingOutputTests
 
         var outputs = await Run(loop, "Collection<Int?>");
 
-        outputs["loop"]["Squares"].Should().BeOfType<List<long?>>().Which.Should().Equal(0L, null, 4L);
-        outputs["loop"]["Labels"].Should().BeOfType<List<string?>>().Which.Should().Equal("n0", "n1", "n2");
+        outputs["loop"]["Squares"].Should().BeAssignableTo<IEnumerable<object?>>().Which.Should().Equal(0L, null, 4L);
+        outputs["loop"]["Labels"].Should().BeAssignableTo<IEnumerable<object?>>().Which.Should().Equal("n0", "n1", "n2");
     }
 
     private static WorkflowNodeDefinition Loop(string stored, string name, int to = 3) => new()
@@ -235,17 +232,7 @@ public sealed class ForLoopCollectingOutputTests
         var blocks = Blocks(sinkTakes);
         var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty);
         result.Diagnostics.Should().BeEmpty(string.Join("; ", result.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
-        var executor = new WorkflowGraphExecutor(
-            blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
-            NullHelperResolver.Instance, new WorkflowGraphExecutorOptions());
-        var parameters = new Dictionary<string, object?>();
-        return await executor.ExecuteGraphAsync(
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = parameters },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new NoServices(), [], [], WorkflowTraceMode.Full,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
-            cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(result.Program!));
+        return (await MachineGraph.RunAsync(definition, blocks)).Completed().Outputs;
     }
 
     private sealed class Emit : IWorkflowBlockFactory, IWorkflowBlockPlugin
@@ -320,10 +307,5 @@ public sealed class ForLoopCollectingOutputTests
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(
                 new Dictionary<string, object?> { ["Text"] = string.Join(",", items.Select(i => i?.ToString() ?? "null")) });
         }
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
     }
 }

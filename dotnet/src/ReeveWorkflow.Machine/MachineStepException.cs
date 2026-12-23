@@ -45,9 +45,6 @@ public static class MachineRules
     /// <summary>A block type the program runs is not registered.</summary>
     public const string BlockNotRegistered = "machine_block_not_registered";
 
-    /// <summary>A block asked to suspend the run with the 1.x suspend exception and does not implement the leaf wait contract, which the machine holds.</summary>
-    public const string BlockSuspends = "machine_block_suspends";
-
     /// <summary>A leaf runs a container block whose factory is not the one of the standard blocks, which the machine lowers by block type id.</summary>
     public const string ContainerFactoryNotStandard = "machine_container_factory_not_standard";
 

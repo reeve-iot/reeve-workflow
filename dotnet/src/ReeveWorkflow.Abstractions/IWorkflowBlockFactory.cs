@@ -31,13 +31,13 @@ public interface IWorkflowBlockFactory
     IReadOnlyCollection<BlockPortDefinition> GetSubCanvasInputs(string subCanvasName) => [];
     IReadOnlyCollection<BlockPortDefinition> GetSubCanvasOutputs(string subCanvasName) => [];
 
-    /// <summary>Whether re-invoking this block after a crash produces the same observable outcome; false makes the
-    /// engine fail the execution instead of retrying. ADVISORY: the host never verifies the claim.</summary>
+    /// <summary>Whether re-invoking this block after a crash produces the same observable outcome; false makes a
+    /// run recovered while the block was running fail instead of running it again. ADVISORY: the host never verifies the claim.</summary>
     bool IsIdempotent => false;
 
     /// <summary>True for a container that does nothing of its own: its effect is exactly what its sub-canvases
     /// hold, and which of them it calls, with what, and how many times is decided only by its inputs and by what
-    /// those calls returned. A recovery may then replay the calls that finished and re-enter the one that did not.</summary>
+    /// those calls returned. A block that may park can be placed only inside such a container.</summary>
     /// <remarks>Separate from <see cref="IsIdempotent"/>, which answers about a retry: a loop retried restarts its
     /// body from the first iteration, so every loop answers no there and still belongs here. ADVISORY, like
     /// <see cref="IsIdempotent"/> — a container that consults a clock or a live service to decide how many times to
@@ -51,7 +51,7 @@ public interface IWorkflowBlockFactory
     /// false, an author is told by a run that failed instead of while they are still looking at the graph.</summary>
     /// <remarks>What the editor refuses a placement on: a block that may park cannot sit inside a container that
     /// does not declare <see cref="OnlyDrivesItsSubCanvases"/>, because nothing could put the run back inside it.
-    /// The engine refuses the same placement when the run reaches it, by the block actually parking; this is that
+    /// The machine refuses the same placement when the version is lowered; this is that
     /// refusal moved to the save, where an author can still do something about it. A durable sleep is not one of
     /// these: where it cannot park it is served in the process, which is slower and not wrong.</remarks>
     bool CanSuspend => false;

@@ -88,16 +88,6 @@ public class WorkflowHostSeamSlotTests
             Task.FromResult<WorkflowBlockSandbox?>(null);
     }
 
-    private sealed class HostSuspensions : IWorkflowSuspensionStore
-    {
-        public Task<Core.Model.WorkflowSuspension> SuspendAsync(
-            SuspendRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task CancelByExecutionAsync(Guid executionLogId, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-        public void RegisterForResumption(Core.Model.WorkflowSuspension suspension) { }
-        public void TearDownByExecution(Guid executionLogId) { }
-    }
-
     [Fact]
     public void A_host_that_names_its_blocks_once_has_answered_the_walk_and_the_palette_both()
     {
@@ -108,20 +98,6 @@ public class WorkflowHostSeamSlotTests
         blocks.GetAll().Should().ContainSingle()
             .Which.BlockTypeId.Should().Be(
                 "the.one", "the palette and the walk must be reading one collection, not two");
-    }
-
-    [Fact]
-    public void The_execution_gate_takes_a_function_rather_than_a_class()
-    {
-        var suspended = true;
-
-        using var provider = Build(configure: options => options.Seams.ExecutionGate.Use(() => suspended));
-        var gate = provider.GetRequiredService<IWorkflowExecutionGate>();
-        var whileSuspended = gate.IsExecutionSuspended;
-        suspended = false;
-
-        whileSuspended.Should().BeTrue();
-        gate.IsExecutionSuspended.Should().BeFalse("the gate is read per run attempt, not captured once");
     }
 
     private static ServiceProvider Build(
@@ -224,21 +200,13 @@ public class WorkflowHostSeamSlotTests
     }
 
     [Fact]
-    public void A_host_with_its_own_place_to_park_a_run_replaces_the_one_this_package_fills()
-    {
-        using var with = Build(configure: options => options.Seams.SuspensionStore.Use<HostSuspensions>());
-
-        with.GetRequiredService<IWorkflowSuspensionStore>().Should().BeOfType<HostSuspensions>();
-    }
-
-    [Fact]
     public void An_unfilled_slot_reads_as_the_library_answer_and_a_filled_one_reads_as_the_host()
     {
         var options = new WorkflowPersistenceOptions();
         options.Seams.Metrics.Use<HostMetrics>();
 
         options.Seams.Metrics.IsHostSupplied.Should().BeTrue();
-        options.Seams.NodeObserver.IsHostSupplied.Should().BeFalse();
+        options.Seams.Catalog.IsHostSupplied.Should().BeFalse();
     }
 
     [Fact]

@@ -336,7 +336,7 @@ public class WorkflowDbContext : DbContext
             builder.Property(e => e.WaitUntilUtc).HasColumnName("wait_until_utc");
             builder.Property(e => e.WaitForEventKey).HasColumnName("wait_for_event_key").HasMaxLength(200);
             builder.Property(e => e.OwnedByReplicaId).HasColumnName("owned_by_replica_id")
-                .HasMaxLength(WorkflowHostDefaultsOptions.ReplicaIdColumnWidth);
+                .HasMaxLength(100);
             builder.Property(e => e.LastTransitionUtc).HasColumnName("last_transition_utc").IsRequired();
             builder.Property(e => e.StartedAtUtc).HasColumnName("started_at_utc").IsRequired();
             builder.Property(e => e.CompletedAtUtc).HasColumnName("completed_at_utc");

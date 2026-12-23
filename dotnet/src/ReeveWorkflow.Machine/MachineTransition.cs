@@ -88,7 +88,7 @@ internal sealed partial class MachineTransition
                 CancelBeforeTheNextAttempt(restarting);
                 return;
             case Cancel:
-                End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null);
+                End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEndingMessages.Cancelled, null);
                 return;
             case RunDeadlineReached:
                 if (RunImageWaitRules.HoldsDeadlines(Image.Pending) || Image.Clock.Deadline is not { } deadline || now < deadline)
@@ -579,7 +579,7 @@ internal sealed partial class MachineTransition
         try
         {
             string? unparsed = null;
-            var defaults = subject.Compiled.BindDefaultOutputs() ?? WorkflowGraphExecutor.ReadDefaultOutputs(config.DefaultOutputJson, out unparsed);
+            var defaults = subject.Compiled.BindDefaultOutputs() ?? DefaultOutputsJson.Read(config.DefaultOutputJson, out unparsed);
             defaults = ValueGate.Outputs(subject.Compiled, defaults);
             if (unparsed is not null)
                 Log(subject, LogEntryLevel.Warning, WorkflowNodeFailureRules.DefaultOutputUnparsedLog(unparsed));
@@ -718,7 +718,7 @@ internal sealed partial class MachineTransition
         }
 
         OpenAttempt(restarting, null);
-        End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null);
+        End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEndingMessages.Cancelled, null);
     }
 
     private void BeginAttempt(MachineInput input)
@@ -741,7 +741,7 @@ internal sealed partial class MachineTransition
 
     private void TimedOut() => End(
         RunImageEndingKind.TimedOut, WorkflowExecutionStatus.TimedOut,
-        WorkflowRunEnding.TimedOutMessage(Image.Run.TimeoutSeconds), null);
+        WorkflowRunEndingMessages.TimedOut(Image.Run.TimeoutSeconds), null);
 
     private void End(RunImageEndingKind kind, WorkflowExecutionStatus status, string message, RunImageFailure? failure)
     {

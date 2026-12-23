@@ -202,34 +202,6 @@ public sealed class MachineContainerTests
         ContainerRules.WhileContinues(new Dictionary<string, object?>()).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task The_blocks_and_the_rules_fail_alike_on_a_non_boolean_condition()
-    {
-        var context = new WorkflowBlockContext
-        {
-            ExecutionId = Guid.NewGuid(), UserId = Guid.NewGuid(), SubCanvasExecutor = new NoCall(),
-            Logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, Services = new NoServices(),
-        };
-
-        var block = () => new IfElseBlock().ExecuteAsync(new Dictionary<string, object?> { ["Condition"] = 1L }, context, CancellationToken.None);
-
-        (await block.Should().ThrowAsync<ArgumentException>()).WithMessage("Input 'Condition' is required and must be a boolean.");
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
-    }
-
-    private sealed class NoCall : ISubCanvasExecutor
-    {
-        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(string subCanvasName, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("no call expected");
-
-        public Task<SubCanvasResult> TryExecuteAsync(string subCanvasName, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("no call expected");
-    }
-
     internal static MachineScenario AwaitedLoop()
     {
         return new MachineScenario("an awaited loop", () =>

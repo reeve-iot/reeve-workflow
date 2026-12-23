@@ -55,14 +55,14 @@ internal static class ProgramChange
                 Edge("o", "call", "out", ("Result", "Result")),
             ]);
         var world = CoreWorld.Custom(
-            graph, CallPrograms.Sig, state, [new SourceBlock(), new CountBlock(state), new WaitBlock(state, plan, clock)], clock: clock, callees: [callee]);
+            graph, CallPrograms.Sig, state, [new SourceBlock(), new CountBlock(state), new WaitBlock(state, plan)], clock: clock, callees: [callee]);
         return new WaitWorld(world, plan, clock);
     }
 
     public static MachineCompiledWorkflow WithAnotherWaitShape(WaitWorld world)
     {
         var blocks = LeafWorld.BlocksWith(
-            new RecordingBlock(world.State, true, false, ScriptBlock.Id, "Script"), new ShapeChangedWait(new WaitBlock(world.State, world.Plan, world.Clock)));
+            new RecordingBlock(world.State, true, false, ScriptBlock.Id, "Script"), new ShapeChangedWait(new WaitBlock(world.State, world.Plan)));
         var root = world.World.Root;
         return MachineCompiledWorkflow.Compile(
             root.Definition!, new CatalogueBlockShapeSource(blocks), root.Signature, root.Compilation, root.Verdict.DefinitionDigest, root.WorkflowId, root.Verdict.WorkflowVersionId);

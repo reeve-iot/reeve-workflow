@@ -58,7 +58,7 @@ public sealed class MachineWakeProcessTests
     private sealed class MarkingSandbox : IWorkflowBlockSandbox
     {
         public Task<WorkflowBlockSandbox?> SandboxAsync(IWorkflowBlockFactory factory, IServiceProvider services, CancellationToken cancellationToken) =>
-            Task.FromResult<WorkflowBlockSandbox?>(new WorkflowBlockSandbox(new NoHostServices(), services, inner => inner, inner => new Marked(inner)));
+            Task.FromResult<WorkflowBlockSandbox?>(new WorkflowBlockSandbox(new NoHostServices(), services, inner => new Marked(inner)));
 
         private sealed class NoHostServices : IWorkflowHostServices
         {
@@ -87,7 +87,7 @@ public sealed class MachineWakeProcessTests
         var compilation = new CompilationOptions { HelperResolver = new ProcessHelpers(0) }.WithHelperChecks(
             new Dictionary<HelperPath, NamespacePathCheckAnswer> { [Path] = new(NamespacePathCheck.Yes, "String") });
         var core = CoreWorld.Custom(
-            graph, Support.MachineFixtures.ChainSignature, state, [new Probe(seen), new WaitBlock(state, plan, clock)], compilation: compilation, clock: clock);
+            graph, Support.MachineFixtures.ChainSignature, state, [new Probe(seen), new WaitBlock(state, plan)], compilation: compilation, clock: clock);
         var source = core.World;
         var helperProcesses = 0;
         var serviceProcesses = 0;

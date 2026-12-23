@@ -2,7 +2,7 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Core.Hosting;
 
-/// <summary>A host-side buffer of run-log entries the engine did not produce, drained into the run's record
+/// <summary>A host-side buffer of run-log entries the library did not produce, drained into the run's record
 /// when the journal saves it. Optional, and a host may register several.</summary>
 /// <remarks>This exists so a host can add its own entries to a run without owning the whole journal. A host that
 /// records, say, every outbound HTTP call a workflow made has a fact about the run that belongs under the run's

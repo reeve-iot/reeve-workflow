@@ -33,7 +33,7 @@ internal static class ParkingScenarios
                 paths.ToDictionary(path => path, _ => (object?)(clock.GetUtcNow() >= T + after ? "hv" : "no")));
     }
 
-    private sealed class ReasonWait(TimeProvider clock) : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
+    private sealed class ReasonWait : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
     {
         public string BlockTypeId => "reason-wait";
         public string DisplayName => "Reason wait";
@@ -54,9 +54,7 @@ internal static class ParkingScenarios
 
         public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
             IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
-            throw new WorkflowSuspendException(new SuspendResult(
-                WorkflowSuspensionKind.WaitTemplate, JsonSerializer.Serialize(new WorkflowWaitTemplateConfig { Input = WaitBlock.ConditionPort.Name }),
-                clock.GetUtcNow() + TimeSpan.FromDays(365)));
+            throw new WorkflowBlockNotExecutableException(BlockTypeId);
 
         public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context) =>
             new Dictionary<string, object?> { ["Out"] = $"{context.NodeId}({outcome.GetProperty("_resumeReason").GetString()})" };
@@ -152,7 +150,7 @@ internal static class ParkingScenarios
         var clock = new FakeTimeProvider(T);
         var state = new RecordingLedger();
         var plan = new WaitPlan().Trigger("w", ["k"]);
-        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, plan, clock));
+        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, plan));
         var callee = MachineCompiledWorkflow.Compile(
             Graph(
                 [StartNode(), Node("w", WaitBlock.DefaultTypeId), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
@@ -161,7 +159,7 @@ internal static class ParkingScenarios
         var loop = Box("f", "ForLoop", Config(("To", 2)), Body(Canvas([CallPrograms.Call("k", CallPrograms.A)], Edge("e0", "bin", "k"))), null, null);
         var world = CoreWorld.Custom(
             Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
-            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, plan, clock)], clock: clock, callees: [callee]);
+            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, plan)], clock: clock, callees: [callee]);
         return world.World.WithStart(world.Begin() with { UserId = world.Root.OwnerId })
             .WithDeliveries([new MachineDelivery(T.AddHours(1), "k"), new MachineDelivery(T.AddHours(2), "k")]);
     });
@@ -231,7 +229,7 @@ internal static class ParkingScenarios
         var clock = new FakeTimeProvider(T);
         var state = new RecordingLedger();
         var plan = new WaitPlan().Trigger("w1", ["k1"]).Recheck("w2", TimeSpan.FromSeconds(10));
-        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, plan, clock));
+        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, plan));
         var second = Node("w2", WaitBlock.DefaultTypeId);
         CoreWorld.Configure(second, (WaitBlock.ConditionPort.Name, "expr:1 == 1"));
         var callee = MachineCompiledWorkflow.Compile(
@@ -240,7 +238,7 @@ internal static class ParkingScenarios
                 [Edge("e0", "start", "w1", ("Name", "In")), Edge("e1", "w1", "w2", ("Out", "In")), Edge("o", "w2", "out", ("Out", "Result"))]),
             new CatalogueBlockShapeSource(blocks), CallPrograms.Sig, null, null, CallPrograms.A, CallPrograms.VersionOf(CallPrograms.A));
         return CoreWorld.Custom(
-            CallPrograms.Root(CallPrograms.Call("call", CallPrograms.A)), CallPrograms.Sig, state, [new WaitBlock(state, plan, clock)], clock: clock, callees: [callee]);
+            CallPrograms.Root(CallPrograms.Call("call", CallPrograms.A)), CallPrograms.Sig, state, [new WaitBlock(state, plan)], clock: clock, callees: [callee]);
     }
 
     internal static MachineScenario TwoWaitsInACallee()
@@ -296,7 +294,7 @@ internal static class ParkingScenarios
                 [StartNode(), Node("a", ScriptBlock.Id), wait, Node("b", ScriptBlock.Id), Output()],
                 [Edge("e0", "start", "a", ("Name", "In")), Edge("e1", "a", "w", ("Out", "In")), Edge("e2", "w", "b", ("Out", "In")), Edge("o", "b", "out", ("Out", "Result"))]);
             var core = CoreWorld.Custom(
-                graph, Support.MachineFixtures.ChainSignature, state, [new ReasonWait(clock) { Keys = keys }], clock: clock, helpers: helpers);
+                graph, Support.MachineFixtures.ChainSignature, state, [new ReasonWait { Keys = keys }], clock: clock, helpers: helpers);
             return WithRecheckInterval(
                 core.World.WithStart(core.Begin() with { UserId = core.Root.OwnerId }).WithDeliveries([new MachineDelivery(T.AddMinutes(1), keys[0])]), ReasonWait.Interval);
         });
@@ -319,7 +317,7 @@ internal static class ParkingScenarios
                     Edge("o", "b", "out", ("Out", "Result")),
                 ]);
             var core = CoreWorld.Custom(
-                graph, Support.MachineFixtures.ChainSignature, state, [new WaitBlock(state, plan, clock)], durableSleeps: ["WaitForDuration"], clock: clock);
+                graph, Support.MachineFixtures.ChainSignature, state, [new WaitBlock(state, plan)], durableSleeps: ["WaitForDuration"], clock: clock);
             return new WaitWorld(core, plan, clock);
         }, [new MachineDelivery(T.AddMinutes(1), "k")]);
     }

@@ -250,15 +250,11 @@ public sealed class MachineCoreReviewTests
         MachineCore.Apply(world.Program, world.Policy, image, answer, clock.GetUtcNow()).Image.Ending!.Kind.Should().Be(RunImageEndingKind.TimedOut);
     }
 
-    [Theory]
-    [InlineData("definition")]
-    [InlineData("suspend")]
-    public async Task A_failure_that_is_never_attempted_again_is_not_attempted_again(string kind)
+    [Fact]
+    public async Task A_failure_that_is_never_attempted_again_is_not_attempted_again()
     {
         var world = Chain(["a", "b"]);
-        world.State.Throw("b", _ => kind == "definition"
-            ? new InvalidWorkflowDefinitionException("the block cannot run this")
-            : new WorkflowSuspendException(new SuspendResult(WorkflowSuspensionKind.Sleep, "{}", Start)));
+        world.State.Throw("b", _ => new InvalidWorkflowDefinitionException("the block cannot run this"));
         var retry = new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 };
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin(retry: retry));

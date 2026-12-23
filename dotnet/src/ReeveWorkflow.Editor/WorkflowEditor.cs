@@ -39,7 +39,6 @@ public sealed class WorkflowEditor(
     IWorkflowDefinitionSecrets secrets,
     TimeProvider? clock = null,
     IWorkflowBlocks? blocks = null,
-    WorkflowEngineOptions? engine = null,
     IWorkflowNodeValidator? nodeValidator = null,
     ILogger<WorkflowEditor>? logger = null) : IWorkflowEditor
 {
@@ -778,14 +777,8 @@ public sealed class WorkflowEditor(
 
     private void EnsureCheckpointPolicyIsAllowed(string? checkpointPolicyJson)
     {
-        if (WorkflowCheckpointPolicy.Read(checkpointPolicyJson, WorkflowGraphHelpers.JsonOptions, out var mode) is { } unreadable)
+        if (WorkflowCheckpointPolicy.Read(checkpointPolicyJson, WorkflowGraphHelpers.JsonOptions, out _) is { } unreadable)
             throw new InvalidWorkflowEditRequestException(unreadable);
-
-        if (mode is null || engine is null)
-            return;
-
-        if (WorkflowCheckpointPolicy.RefusedBy(mode, engine.RunHeartbeatInterval, engine.Recovery.AbandonedAfter) is { } refusal)
-            throw new InvalidWorkflowEditRequestException(refusal);
     }
 
     private static void ApplyConcurrency(Workflow workflow, string? mode, int? maxConcurrentRuns,

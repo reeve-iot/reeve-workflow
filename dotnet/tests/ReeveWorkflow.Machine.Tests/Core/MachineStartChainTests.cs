@@ -209,7 +209,7 @@ public sealed class MachineStartChainTests
         var graph = Graph(
             [StartNode(), Node("a", WaitBlock.DefaultTypeId), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
             [Edge("e0", "start", "a", ("Name", "In")), Edge("eo", "a", "out", ("Out", "Result"))]);
-        var world = CoreWorld.Custom(graph, Support.MachineFixtures.ChainSignature, state, [new ChainTamperingWait(new WaitBlock(state, plan, clock))], clock: clock);
+        var world = CoreWorld.Custom(graph, Support.MachineFixtures.ChainSignature, state, [new ChainTamperingWait(new WaitBlock(state, plan))], clock: clock);
         var start = world.BeginWith(Parameters, triggerId: Trigger, timeoutSeconds: 3600, startChain: Lineage);
         var machine = world.World.WithStart(start).WithDeliveries([new MachineDelivery(CoreWorld.Start.AddHours(1), "k")]);
 

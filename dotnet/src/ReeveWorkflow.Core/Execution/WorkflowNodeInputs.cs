@@ -24,52 +24,43 @@ internal sealed class WorkflowNodeInputs
 
     public Exception? Refusal { get; private set; }
 
-    public static async Task<WorkflowNodeInputs> BindAsync(
-        WorkflowGraphWalk walk, CompiledNode node, IWorkflowBlockFactory factory) =>
-        await BindAsync(
-            node, factory, walk.ExecutedOutputs, walk.Expressions, walk.Executor.HelperResolver,
-            WorkflowResumedFailure.TakeFor(walk.Scope.ExecutionId, node.NodeId), walk.Scope.CancellationToken).ConfigureAwait(false);
-
     internal static async Task<WorkflowNodeInputs> BindAsync(
         CompiledNode node, IWorkflowBlockFactory factory, Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
-        WorkflowWalkExpressions expressions, IHelperResolver helperResolver, Exception? resumedFailure, CancellationToken cancellationToken,
-        bool refuseQuietCancellationOfHelperRead = false)
+        WorkflowWalkExpressions expressions, IHelperResolver helperResolver, CancellationToken cancellationToken)
     {
         var inputs = new WorkflowNodeInputs(BlockSecrets.InputsOf(node));
         inputs.Refusal = await inputs.RefusalOfAsync(
-            node, factory, executedOutputs, expressions, helperResolver, readsHelpers: resumedFailure is null, refuseQuietCancellationOfHelperRead, cancellationToken).ConfigureAwait(false);
-        if (resumedFailure is not null)
-            inputs.Refusal = resumedFailure;
+            node, factory, executedOutputs, expressions, helperResolver, cancellationToken).ConfigureAwait(false);
         return inputs;
     }
 
     private async Task<Exception?> RefusalOfAsync(
         CompiledNode node, IWorkflowBlockFactory factory, Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
-        WorkflowWalkExpressions expressions, IHelperResolver helperResolver, bool readsHelpers, bool refuseQuietCancellationOfHelperRead,
+        WorkflowWalkExpressions expressions, IHelperResolver helperResolver,
         CancellationToken cancellationToken)
     {
         var refusal = Resolve(node, executedOutputs);
         if (refusal is null)
-            WorkflowGraphExecutor.MergeCompiledConfigIntoInputs(Bound, node);
+            NodeConfig.MergeCompiledConfigIntoInputs(Bound, node);
 
         var helperPaths = node.HelperPaths;
-        if (refusal is null && readsHelpers && helperPaths.Count > 0)
-            refusal = await ReadHelpersAsync(node, helperPaths, helperResolver, refuseQuietCancellationOfHelperRead, cancellationToken).ConfigureAwait(false);
+        if (refusal is null && helperPaths.Count > 0)
+            refusal = await ReadHelpersAsync(node, helperPaths, helperResolver, cancellationToken).ConfigureAwait(false);
 
         var rawInputNames = WorkflowExecutionHelpers.ExpressionInputNames(factory);
         if (refusal is null && WorkflowExecutionHelpers.HasExpressionInputs(Bound, rawInputNames))
             refusal = Evaluate(node, rawInputNames, executedOutputs, expressions);
 
         return refusal
-            ?? (Exception?)WorkflowGraphExecutor.RefuseValueOutsideEnum(factory, node, Bound)
-            ?? WorkflowGraphExecutor.RefuseAbsentRequiredInput(node, Bound);
+            ?? (Exception?)NodeInputRules.RefuseValueOutsideEnum(factory, node, Bound)
+            ?? NodeInputRules.RefuseAbsentRequiredInput(node, Bound);
     }
 
     private Exception? Resolve(CompiledNode node, Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs)
     {
         try
         {
-            Bound = WorkflowGraphExecutor.ResolveInputs(node, executedOutputs, Wired);
+            Bound = NodeConfig.ResolveInputs(node, executedOutputs, Wired);
             return null;
         }
         catch (Exception ex) when (ex is PortConversionException or JsonProjectionException)
@@ -80,7 +71,7 @@ internal sealed class WorkflowNodeInputs
     }
 
     private async Task<Exception?> ReadHelpersAsync(
-        CompiledNode node, IReadOnlyCollection<HelperPath> helperPaths, IHelperResolver helperResolver, bool refuseQuietCancellation,
+        CompiledNode node, IReadOnlyCollection<HelperPath> helperPaths, IHelperResolver helperResolver,
         CancellationToken cancellationToken)
     {
         try
@@ -88,7 +79,7 @@ internal sealed class WorkflowNodeInputs
             HelperValues = await helperResolver.ReadAsync(helperPaths, cancellationToken).ConfigureAwait(false);
             return null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || (refuseQuietCancellation && !cancellationToken.IsCancellationRequested))
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return HelperReadFailure(node, ex);
         }
@@ -105,7 +96,7 @@ internal sealed class WorkflowNodeInputs
         try
         {
             var scope = expressions.Scope(HelperValues, executedOutputs);
-            WorkflowGraphExecutor.EvaluateExpressionInputs(Bound, node, scope, rawInputNames);
+            NodeInputRules.EvaluateExpressionInputs(Bound, node, scope, rawInputNames);
             return null;
         }
         catch (Exception ex) when (ex is ExpressionEvaluationException or PortConversionException)

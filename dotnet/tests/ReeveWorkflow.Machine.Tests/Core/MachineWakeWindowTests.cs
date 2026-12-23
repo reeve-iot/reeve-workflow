@@ -67,7 +67,7 @@ public sealed class MachineWakeWindowTests
         var loop = Box("f", "ForLoop", [("To", 1), ("timeoutSeconds", 10)], Body(body));
         var world = CoreWorld.Custom(
             Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
-            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, waitPlan, clock)], clock: clock, helpers: helpers,
+            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, waitPlan)], clock: clock, helpers: helpers,
             compilation: new CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
                 new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") }));
         return new WaitWorld(world, waitPlan, clock);

@@ -477,12 +477,12 @@ public sealed class MachineHistoryProjectionTests
     {
         var failed = Ended(retry: true, status: WorkflowExecutionStatus.Failed);
         var cursor = Project([Started(), failed]).Cursor;
-        var cancelled = new RunFinished(Start.AddSeconds(9), 2, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null, null, false, null);
+        var cancelled = new RunFinished(Start.AddSeconds(9), 2, WorkflowExecutionStatus.Cancelled, "Workflow execution was cancelled.", null, null, false, null);
 
         var batch = MachineHistoryProjection.Project([Started(2), cancelled], cursor, Options()).Batch;
 
         (batch.Opened, batch.Attempt).Should().Be((null, 2));
-        (batch.Ending!.Status, batch.Ending.ErrorMessage).Should().Be((WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage));
+        (batch.Ending!.Status, batch.Ending.ErrorMessage).Should().Be((WorkflowExecutionStatus.Cancelled, "Workflow execution was cancelled."));
     }
 
     private static MachineFailure Named(string code = "machine_block_not_registered") => new(code, null, "the run was ended by name", null, null, null);

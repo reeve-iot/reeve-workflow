@@ -107,7 +107,7 @@ public sealed class KernelRecoveryTests
         }
 
         var image = rig.Store.ImageOf(rig.ExecutionId);
-        image.Ending!.Failure!.Code.Should().Be(WorkflowRunRecoverySweep.NotIdempotentReason, $"cut {cut}");
+        image.Ending!.Failure!.Code.Should().Be(MachineRunReasons.NotIdempotent, $"cut {cut}");
         rig.Observer.Events.Skip(cumulative - rig.Started.Events.Count).OfType<NodeStarted>().Should().BeEmpty($"cut {cut}: a leaf that is not idempotent does not run again");
     }
 }

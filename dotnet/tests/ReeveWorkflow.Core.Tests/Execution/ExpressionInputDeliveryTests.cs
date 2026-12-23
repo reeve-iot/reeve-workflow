@@ -1,13 +1,12 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Tests.TestSupport;
+using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
 namespace ReeveWorkflow.Core.Tests.Execution;
@@ -54,7 +53,7 @@ public sealed class ExpressionInputDeliveryTests
             "\"Predicate\":\"expr:${previous.src.v} > 3\"", "\"Predicate\":\"expr:${helper.k} + ${helper.k} > 0\""), out var fault)?.Definition
             ?? throw new InvalidOperationException(fault!.Describe());
 
-        await RunAsync(new Dictionary<string, IReadOnlyDictionary<string, object?>>(), NullWorkflowNodeObserver.Instance, definition, resolver);
+        await RunAsync([], definition, resolver);
 
         resolver.ReadBatches.Should().ContainSingle().Which.Select(path => string.Join('.', path.Segments)).Should().ContainSingle().Which.Should().Be("k");
     }
@@ -84,7 +83,7 @@ public sealed class ExpressionInputDeliveryTests
         var definition = StoredWorkflowDocument.Read(Definition, out var fault)?.Definition
             ?? throw new InvalidOperationException(fault!.Describe());
 
-        await RunAsync(new Dictionary<string, IReadOnlyDictionary<string, object?>>(), NullWorkflowNodeObserver.Instance, definition, resolver);
+        await RunAsync([], definition, resolver);
 
         resolver.CheckCalls.Should().Be(0);
         resolver.ReadBatches.Should().BeEmpty();
@@ -129,13 +128,11 @@ public sealed class ExpressionInputDeliveryTests
             "\"Predicate\":\"expr:${previous.src.v} > 3\"", "\"Predicate\":\"expr:${helper.k} > 0\""), out var fault)?.Definition
             ?? throw new InvalidOperationException(fault!.Describe());
         definition.Nodes.Single(node => node.Id == "w").ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError);
-        var observer = new StartedInputs();
 
-        var outputs = await RunAsync(new Dictionary<string, IReadOnlyDictionary<string, object?>>(), observer, definition, resolver);
+        var run = await RunAsync([], definition, resolver);
 
-        outputs["w"].Should().ContainKey("_error");
-        ((Dictionary<string, object?>)outputs["w"]["_error"]!).Should().Contain("code", WorkflowErrorCodes.ExpressionRuntimeError);
-        observer.Inputs["w"].Should().ContainKey("Label", "the node-start record retains bound inputs when helper reading fails");
+        run.Step("w").Outputs!["_error"].GetProperty("code").GetString().Should().Be(WorkflowErrorCodes.ExpressionRuntimeError);
+        run.Step("w").Inputs!.Should().ContainKey("Label", "the node's record retains bound inputs when helper reading fails");
     }
 
     [Fact]
@@ -160,7 +157,7 @@ public sealed class ExpressionInputDeliveryTests
         resolver.Value = "before";
 
         var seen = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
-        await RunAsync(seen, NullWorkflowNodeObserver.Instance, definition, resolver, () => resolver.Value = "written");
+        await RunAsync(seen, definition, resolver, () => resolver.Value = "written");
 
         seen["r"]["Value"].Should().Be("before");
         seen["w"]["Label"].Should().Be("written");
@@ -178,26 +175,26 @@ public sealed class ExpressionInputDeliveryTests
         filter.Config!["Predicate"] = System.Text.Json.JsonSerializer.SerializeToElement("expr:${helper.k} > 0");
 
         var seen = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
-        await RunAsync(seen, NullWorkflowNodeObserver.Instance, definition, resolver);
+        await RunAsync(seen, definition, resolver);
 
         seen["w"]["FilterEvaluations"].Should().Be(4);
         resolver.ReadBatches.Should().ContainSingle();
     }
 
     [Fact]
-    public async Task A_later_expression_failure_leaves_both_inputs_as_text_in_the_started_node_record()
+    public async Task A_later_expression_failure_leaves_both_inputs_as_text_in_the_node_record()
     {
-        var observer = new StartedInputs();
         var definition = StoredWorkflowDocument.Read(Definition.Replace(
             "\"Label\":\"expr:\\\"a\\\" + \\\"b\\\"\"",
             "\"Label\":\"expr:\\\"a\\\" + \\\"b\\\"\",\"First\":\"expr:${previous.src.v} + 1\",\"Second\":\"expr:${previous.src.v} / 0\""), out var fault)?.Definition
             ?? throw new InvalidOperationException(fault!.Describe());
         definition.Nodes.Single(node => node.Id == "w").ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.EmitError);
-        var outputs = await RunAsync(new Dictionary<string, IReadOnlyDictionary<string, object?>>(), observer, definition);
 
-        outputs["w"].Should().ContainKey("_error");
-        observer.Inputs["w"]["First"].Should().Be("expr:${previous.src.v} + 1");
-        observer.Inputs["w"]["Second"].Should().Be("expr:${previous.src.v} / 0");
+        var run = await RunAsync([], definition);
+
+        run.Step("w").Outputs!.Keys.Should().Equal("_error");
+        run.Step("w").Inputs!["First"].GetString().Should().Be("expr:${previous.src.v} + 1");
+        run.Step("w").Inputs!["Second"].GetString().Should().Be("expr:${previous.src.v} / 0");
     }
 
     [Fact]
@@ -212,7 +209,7 @@ public sealed class ExpressionInputDeliveryTests
     }
 
     private static RegisteredWorkflowBlocks Catalogue(
-        Dictionary<string, IReadOnlyDictionary<string, object?>> seen, Action? afterSource = null, bool includeFilter = false) => new(
+        Dictionary<string, IReadOnlyDictionary<string, object?>> seen, Action? afterSource = null) => new(
     [
         new Factory("src", seen, [], [new("v", "v", PortValueType.Int, false)], afterSource),
         new Factory("helper-reader", seen, [new("Value", "Value", PortValueType.String, false)], []),
@@ -232,29 +229,19 @@ public sealed class ExpressionInputDeliveryTests
     {
         var definition = StoredWorkflowDocument.Read(Definition, out var fault)?.Definition
             ?? throw new InvalidOperationException(fault!.Describe());
-        await RunAsync(seen, NullWorkflowNodeObserver.Instance, definition);
+        await RunAsync(seen, definition);
     }
 
-    private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunAsync(
-        Dictionary<string, IReadOnlyDictionary<string, object?>> seen, IWorkflowNodeObserver observer, WorkflowDefinition definition,
+    private static async Task<MachineDriveResult> RunAsync(
+        Dictionary<string, IReadOnlyDictionary<string, object?>> seen, WorkflowDefinition definition,
         IHelperResolver? helper = null, Action? afterSource = null)
     {
-        var includeFilter = definition.Nodes.Any(node => node.BlockTypeId == "Filter");
-        var blocks = Catalogue(seen, afterSource, includeFilter);
-        var executor = new WorkflowGraphExecutor(
-            blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, observer,
-            helper ?? NullHelperResolver.Instance, new WorkflowGraphExecutorOptions());
-        var parameters = new Dictionary<string, object?>();
+        var blocks = Catalogue(seen, afterSource);
         var options = new CompilationOptions { HelperResolver = helper ?? NullHelperResolver.Instance };
-        var compilation = await WorkflowCompiler.CompileAsync(definition,
-            new CatalogueBlockShapeSource(Catalogue(seen, afterSource, includeFilter)), CanvasSignature.Empty, options);
+        var compilation = await WorkflowCompiler.CompileAsync(
+            definition, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty, options);
         compilation.Diagnostics.Should().BeEmpty(string.Join("; ", compilation.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
-        return await executor.ExecuteGraphAsync(
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = parameters },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new NoServices(), [], [], WorkflowTraceMode.Full,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
-            cancellationToken: CancellationToken.None, compiled: CompiledWalk.Root(compilation.Program!));
+        return await MachineRuns.RunAsync(MachineRuns.Pinned(compilation.Program!, options), blocks, helper ?? NullHelperResolver.Instance);
     }
 
     private sealed class CountingHelperResolver(bool throwRead = false) : IHelperResolver
@@ -288,15 +275,6 @@ public sealed class ExpressionInputDeliveryTests
             ValueTask.FromResult<IReadOnlyDictionary<HelperPath, object?>>(new Dictionary<HelperPath, object?>());
     }
 
-    private sealed class StartedInputs : IWorkflowNodeObserver
-    {
-        public Dictionary<string, IReadOnlyDictionary<string, object?>> Inputs { get; } = [];
-        public Task NotifyNodeStartedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default)
-        { Inputs[nodeId] = inputs; return Task.CompletedTask; }
-        public Task NotifyNodeCompletedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, IReadOnlyDictionary<string, object?> outputs, long durationMs, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task NotifyNodeFailedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, string error, long durationMs, CancellationToken cancellationToken = default) => Task.CompletedTask;
-    }
-
     private sealed class Factory(
         string id, Dictionary<string, IReadOnlyDictionary<string, object?>> seen,
         BlockPortDefinition[] inputs, BlockPortDefinition[] outputs, Action? afterExecute = null) : IWorkflowBlockFactory
@@ -327,10 +305,5 @@ public sealed class ExpressionInputDeliveryTests
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(
                 id == "src" ? new Dictionary<string, object?> { ["v"] = 5L } : new Dictionary<string, object?>());
         }
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
     }
 }

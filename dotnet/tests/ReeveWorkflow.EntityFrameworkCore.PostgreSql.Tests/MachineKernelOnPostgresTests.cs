@@ -295,7 +295,7 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
             Clock = new ManualClock(Start);
             options = new WorkflowGraphExecutorOptions { TimeProvider = Clock };
             var standard = new ServiceCollection().AddStandardWorkflowBlocks().BuildServiceProvider().GetServices<IWorkflowBlockFactory>();
-            var wait = new WaitBlock(ledger, plan, Clock);
+            var wait = new WaitBlock(ledger, plan);
             plan.Trigger("w", ["k"]);
             blocks = new RegisteredWorkflowBlocks(standard.Append(new RecordingBlock(ledger, true, false, "script", "Script")).Append(wait));
             var nodes = waits ? new[] { "a", "w", "b" } : ["a", "b", "c"];

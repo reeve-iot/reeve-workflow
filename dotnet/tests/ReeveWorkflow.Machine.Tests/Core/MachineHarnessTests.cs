@@ -132,7 +132,7 @@ public sealed class MachineHarnessTests
         public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
         {
             var step = base.Apply(program, policy, image, input, now);
-            if (input is not LeafFailed { Error.Code: WorkflowRunRecoverySweep.NotIdempotentReason })
+            if (input is not LeafFailed { Error.Code: MachineRunReasons.NotIdempotent })
                 return step;
             var leaf = program.LeafOf(((RunImageStarted)image.Pending).Node.ToMachine())!;
             return step with { Events = [new NodeLogged(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, LogEntryLevel.Error, "recovery refused", null), .. step.Events] };
@@ -144,7 +144,7 @@ public sealed class MachineHarnessTests
         public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
         {
             var step = base.Apply(program, policy, image, input, now);
-            if (input is not LeafFailed { Error.Code: WorkflowRunRecoverySweep.NotIdempotentReason })
+            if (input is not LeafFailed { Error.Code: MachineRunReasons.NotIdempotent })
                 return step;
             var leaf = program.LeafOf(((RunImageStarted)image.Pending).Node.ToMachine())!;
             var finished = new NodeFinished(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, WorkflowExecutionStepStatus.Failed, now, now, 0, null, null, null);
@@ -168,7 +168,7 @@ public sealed class MachineHarnessTests
         public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
         {
             var step = base.Apply(program, policy, image, input, now);
-            return input is LeafFailed { Error.Code: WorkflowRunRecoverySweep.NotIdempotentReason }
+            return input is LeafFailed { Error.Code: MachineRunReasons.NotIdempotent }
                 ? step with { Image = step.Image with { Run = step.Image.Run with { InitialDelayMs = 9 } } }
                 : step;
         }

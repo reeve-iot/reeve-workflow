@@ -13,7 +13,7 @@ internal readonly record struct MachineResilience(
 
     private static MachineResilience Of(MachineLeaf leaf, MachineBlockPolicy policy, bool container)
     {
-        var read = WorkflowGraphExecutor.ReadResilience(
+        var read = NodeResilience.ReadResilience(
             leaf.Compiled.Resilience, leaf.Node.NodeId, policy.IsIdempotent(leaf.BlockTypeId), container, policy.RetryOnlyIdempotentBlocks,
             policy.DefaultContainerTimeoutSeconds);
         return new MachineResilience(read.TimeoutSeconds, read.EffectiveRetries, read.RetryCount, read.RetryBackoffSeconds, read.RetryCountIgnored);
@@ -59,7 +59,7 @@ internal readonly record struct MachineResilience(
         var resilience = Of(leaf, policy);
         try
         {
-            WorkflowGraphExecutor.RefuseAWaitTheWalkCannotApply(
+            NodeResilience.RefuseAWaitTheWalkCannotApply(
                 resilience.EffectiveRetries, resilience.BackoffSeconds, resilience.TimeoutSeconds, leaf.Node.NodeId);
         }
         catch (InvalidWorkflowDefinitionException ex)

@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace ReeveWorkflow.Abstractions;
 
-/// <summary>Implemented by the plugin of a block that parks: the resumer asks it for the node's outputs from the wait's outcome
+/// <summary>Implemented by the plugin of a block that parks: the driver asks it for the node's outputs from the wait's outcome
 /// instead of building them itself. A block that parks a <c>Predicate</c> wait must implement it.</summary>
 public interface IWorkflowResumedOutputs
 {

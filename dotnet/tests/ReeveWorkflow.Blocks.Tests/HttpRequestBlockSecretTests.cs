@@ -2,13 +2,11 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
 using Xunit;
 
@@ -161,8 +159,8 @@ public sealed partial class HttpRequestBlockSecretTests
 
         var act = async () => await world.RunAsync(World.Wired(new Dictionary<string, string> { ["Authorization: Bearer x"] = "" }));
 
-        var failure = (await act.Should().ThrowAsync<WorkflowNodeExecutionException>()).Which;
-        failure.InnerException!.Message.Should().Be(
+        var failure = (await act.Should().ThrowAsync<MachineRunFailedException>()).Which;
+        failure.Message.Should().Be(
             "Input 'Headers' key 'Authorization...' is not a field name; a name is a token, and its character 14 is not a token character.");
         failure.ToString().Should().NotContain("Bearer x");
         var step = world.Steps.Single(candidate => candidate.NodeId == "http");
@@ -340,8 +338,6 @@ public sealed partial class HttpRequestBlockSecretTests
         public List<WorkflowExecutionLogEntry> Logs { get; } = [];
         public CollectingLogger? Logger { get; init; }
         public Func<IReadOnlyDictionary<string, object?>, WorkflowBlockContext, Task>? Probe { get; set; }
-        public IWorkflowDebugHook? DebugHook { get; init; }
-        public IWorkflowNodeObserver NodeObserver { get; init; } = NullWorkflowNodeObserver.Instance;
 
         public static Scenario Configured(Dictionary<string, string> headers, bool emitError = false) =>
             new(Config(JsonSerializer.SerializeToElement(headers)), new { }, [], emitError);
@@ -399,22 +395,16 @@ public sealed partial class HttpRequestBlockSecretTests
         {
             var producer = scenario.Producer ?? new MapSource(scenario.Source);
             var blocks = Blocks(factory, producer);
-            var compiled = WorkflowCompiler.Compile(Definition(node, scenario, producer), new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty);
-            compiled.Diagnostics.Should().BeEmpty(string.Join("; ", compiled.Diagnostics.Select(d => $"{d.RuleId}: {d.Message}")));
             var services = new ServiceCollection();
             if (codec is not null)
                 services.AddSingleton<IWorkflowSecretCodec>(codec);
             if (Logger is not null)
                 services.AddSingleton<Microsoft.Extensions.Logging.ILogger<BlockSecrets>>(new TypedLogger(Logger));
-            return await new WorkflowGraphExecutor(blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance,
-                    NodeObserver, NullHelperResolver.Instance, new WorkflowGraphExecutorOptions())
-                .ExecuteGraphAsync(
-                    new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["start"] = new Dictionary<string, object?>() },
-                    WorkflowId, Guid.NewGuid(), Guid.NewGuid(), services.BuildServiceProvider(), Logs, Steps, WorkflowTraceMode.Full,
-                    debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-                    inputParametersForRun: new Dictionary<string, object?>(), triggerIdForRun: null, triggerEnvelopeForRun: null,
-                    cancellationToken: CancellationToken.None, debugHook: DebugHook, debugCounter: null, stateExecutionId: null,
-                    mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(compiled.Program!));
+            var run = await MachineGraph.RunAsync(
+                Definition(node, scenario, producer), blocks, services.BuildServiceProvider(), WorkflowId);
+            Steps.AddRange(run.Steps);
+            Logs.AddRange(run.Logs);
+            return run.Completed().Outputs;
         }
 
         public IReadOnlyList<CompilationDiagnostic> Diagnose(Scenario scenario, params string[] passthrough)

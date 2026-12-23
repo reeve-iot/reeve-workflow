@@ -56,22 +56,14 @@ public sealed class MachineLeafContextTests
 
     [Theory]
     [MemberData(nameof(LeafBlocks))]
-    public async Task A_library_leaf_runs_with_the_machine_built_context_and_no_async_local_set_and_answers_as_the_1x_executor_does(string name)
+    public async Task A_library_leaf_runs_with_the_machine_built_context(string name)
     {
         var world = WorldOf(name);
-        var clock = LeafWorld.Clock();
-        var services = LeafWorld.Services();
-        var host = LeafWorld.Host(world.Blocks, clock);
-        var armed = new List<string>();
+        var runner = LeafWorld.Runner(world.Blocks, LeafWorld.Clock());
 
-        var onTheMachine = await world.RunOnTheMachineAsync(services, host, beforeLeaf: _ => armed.AddRange(AsyncLocalProbe.Set()));
-        var onOneX = await world.RunOnOneXAsync(services, clock);
+        var outputs = await world.RunOnTheMachineAsync(LeafWorld.Services(), runner);
 
-        armed.Should().BeEmpty();
-        AsyncLocalProbe.Set().Should().BeEmpty();
-        LeafWorld.Canonical(world.Program, LeafWorld.Node, onTheMachine[LeafWorld.Node]).Should().Be(Cases[name].Expected);
-        LeafWorld.Canonical(world.Program, LeafWorld.Node, onOneX[LeafWorld.Node])
-            .Should().Be(LeafWorld.Canonical(world.Program, LeafWorld.Node, onTheMachine[LeafWorld.Node]));
+        LeafWorld.Canonical(outputs[LeafWorld.Node]).Should().Be(Cases[name].Expected);
     }
 
     [Fact]
@@ -88,48 +80,16 @@ public sealed class MachineLeafContextTests
     }
 
     [Fact]
-    public async Task Rethrow_throws_its_message_from_the_machine_built_context_as_it_does_on_the_1x_executor()
+    public async Task Rethrow_throws_its_message_from_the_machine_built_context()
     {
         var world = LeafWorld.Of("Rethrow", new() { ["Message"] = "boom" });
-        var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock());
+        var leaf = world.Program.LeafOf(world.Leaf(LeafWorld.Node))!;
+        var image = world.ImageBefore(LeafWorld.Node, LeafWorld.SourceOutputs(world.Program));
 
-        var onTheMachine = () => world.RunOnTheMachineAsync(LeafWorld.Services(), host);
+        var answer = await world.RunLeafAsync(image, leaf, LeafWorld.Runner(world.Blocks, LeafWorld.Clock()), LeafWorld.Services());
 
-        (await onTheMachine.Should().ThrowAsync<SubCanvasRethrowException>()).Which.Message.Should().Be("boom");
-        var onOneX = () => world.RunOnOneXAsync(LeafWorld.Services(), LeafWorld.Clock());
-        (await onOneX.Should().ThrowAsync<SubCanvasRethrowException>()).Which.Message.Should().Be("boom");
-    }
-
-    [Fact]
-    public async Task A_probe_block_reads_every_async_local_the_engine_sets_and_finds_each_unset_while_it_runs()
-    {
-        var probe = new ProbeBlock();
-        var world = LeafWorld.Of(ProbeBlock.Id, new() { ["Prev"] = "expr:${previous.src.Text}", ["When"] = "expr:${now}" }, [],
-            LeafWorld.BlocksWith(new SourceBlock(), probe));
-        var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock());
-
-        await world.RunOnTheMachineAsync(LeafWorld.Services(), host);
-
-        probe.Seen.Should().ContainSingle().Which.AsyncLocalsSet.Should().BeEmpty();
-        probe.Seen[0].HasSubCanvasExecutor.Should().BeFalse();
-    }
-
-    public static TheoryData<string> AsyncLocalFields() => [.. AsyncLocalProbe.Fields.Select(field => field.Name)];
-
-    [Theory]
-    [MemberData(nameof(AsyncLocalFields))]
-    public async Task The_async_local_probe_reports_exactly_the_async_local_that_is_set(string name)
-    {
-        var probe = new ProbeBlock();
-        var world = LeafWorld.Of(ProbeBlock.Id, new() { ["Prev"] = "expr:${previous.src.Text}" }, [],
-            LeafWorld.BlocksWith(new SourceBlock(), probe));
-        var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock());
-
-        using (AsyncLocalProbe.Fields.Single(field => field.Name == name).Arm())
-            await world.RunOnTheMachineAsync(LeafWorld.Services(), host);
-
-        probe.Seen.Should().ContainSingle().Which.AsyncLocalsSet.Should().Equal(name);
-        AsyncLocalProbe.Set().Should().BeEmpty();
+        var error = answer.Should().BeOfType<LeafFailed>().Subject.Error;
+        (error.ExceptionType, error.Message).Should().Be((nameof(SubCanvasRethrowException), "boom"));
     }
 
     [Fact]
@@ -154,7 +114,6 @@ public sealed class MachineLeafContextTests
             ["Prev"] = "42", ["Param"] = "Ada", ["Topic"] = "door", ["Exec"] = "33333333-3333-3333-3333-333333333333", ["When"] = LeafWorld.Now,
         });
         first.Revealed["k"].Should().Be("plain(AAA)@n/Key/k/");
-        first.HasSubCanvasExecutor.Should().BeFalse();
     }
 
     [Fact]
@@ -181,15 +140,15 @@ public sealed class MachineLeafContextTests
                 factoryCalls++;
                 return Task.FromResult<IExpressionNamespaceResolver>(new CountingNamespace());
             })];
-        var host = LeafWorld.Host(world.Blocks, LeafWorld.Clock(), namespaces);
+        var runner = LeafWorld.Runner(world.Blocks, LeafWorld.Clock(), namespaces);
 
-        await world.RunOnTheMachineAsync(LeafWorld.Services(), host);
+        await world.RunOnTheMachineAsync(LeafWorld.Services(), runner);
 
         factoryCalls.Should().Be(world.Program.Instructions.OfType<MachineLeaf>().Count());
     }
 
     [Fact]
-    public async Task A_protected_header_is_revealed_by_the_machine_as_the_1x_executor_reveals_it()
+    public async Task A_protected_header_is_revealed_by_the_machine()
     {
         var sent = new List<string>();
         var config = new Dictionary<string, object?>
@@ -201,18 +160,16 @@ public sealed class MachineLeafContextTests
         var services = LeafWorld.Services(s => s.AddSingleton<IWorkflowSecretCodec>(new RevealingCodec()));
         var clock = LeafWorld.Clock();
 
-        await world.RunOnTheMachineAsync(services, LeafWorld.Host(world.Blocks, clock));
-        await world.RunOnOneXAsync(services, clock);
+        await world.RunOnTheMachineAsync(services, LeafWorld.Runner(world.Blocks, clock));
 
-        sent.Should().HaveCount(2);
-        sent[0].Should().Be(sent[1]).And.StartWith("plain(AAA)");
+        sent.Should().ContainSingle().Which.Should().StartWith("plain(AAA)");
     }
 
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]
-    public async Task The_machine_context_reads_what_the_1x_context_reads(bool withParameters, bool sandboxed)
+    public async Task The_machine_context_reads_the_parameters_trigger_namespaces_and_secrets(bool withParameters, bool sandboxed)
     {
         var probe = new ProbeBlock();
         var config = new Dictionary<string, object?>
@@ -238,18 +195,21 @@ public sealed class MachineLeafContextTests
             Terms = new Dictionary<string, ClosedPortType> { ["Topic"] = text },
         };
 
-        await world.RunOnOneXAsync(services, LeafWorld.Clock(), parameters, HostNamespaces(), triggerId, envelope, sandbox);
         var trigger = RunImageValues.CanonicalizeTrigger(triggerId, envelope).Trigger;
-        await world.RunOnTheMachineAsync(services, LeafWorld.Host(world.Blocks, LeafWorld.Clock(), HostNamespaces(), sandbox), parameters, trigger);
+        await world.RunOnTheMachineAsync(services, LeafWorld.Runner(world.Blocks, LeafWorld.Clock(), HostNamespaces(), sandbox), parameters, trigger);
 
-        probe.Seen.Should().HaveCount(2);
-        probe.Seen[1].Should().BeEquivalentTo(probe.Seen[0], options => options.Excluding(snapshot => snapshot.AsyncLocalsSet));
-        probe.Seen[1].Sandboxed.Should().Be(sandboxed);
-        probe.Seen[1].HasHostServices.Should().Be(sandboxed);
+        var seen = probe.Seen.Should().ContainSingle().Subject;
+        var mark = sandboxed ? "!" : "";
+        (seen.ExecutionId, seen.UserId, seen.NodeId).Should().Be((LeafWorld.ExecutionId, LeafWorld.UserId, LeafWorld.Node));
+        (seen.Sandboxed, seen.HasHostServices).Should().Be((sandboxed, sandboxed));
+        seen.Evaluated["Prev"].Should().Be("42" + mark);
+        seen.Evaluated["Topic"].Should().Be("door" + mark);
+        seen.Evaluated["Exec"].Should().Be(LeafWorld.ExecutionId + mark);
+        seen.Revealed["k"].Should().StartWith("plain(AAA)@n/Key/k/");
         if (!withParameters)
-            probe.Seen[1].Evaluated["Param"].Should().BeNull();
+            seen.Evaluated["Param"].Should().BeNull();
         else
-            probe.Seen[1].Evaluated["Start"].Should().Be(sandboxed ? "Ada!" : "Ada");
+            (seen.Evaluated["Param"], seen.Evaluated["Start"]).Should().Be(("Ada" + mark, "Ada" + mark));
     }
 
     private static IReadOnlyList<ReeveWorkflow.Core.Expressions.WorkflowExpressionNamespace> HostNamespaces() =>
@@ -293,8 +253,9 @@ public sealed class MachineLeafContextTests
             namespaces = HostNamespaces();
         }
 
-        var host = LeafWorld.Host(world.Blocks, clock, namespaces);
-        await world.RunLeafAsync(image, (MachineLeaf)world.Program.Instructions[world.Program.IndexOf(LeafWorld.Node)], host, services);
+        var runner = LeafWorld.Runner(world.Blocks, clock, namespaces);
+        var answer = await world.RunLeafAsync(image, (MachineLeaf)world.Program.Instructions[world.Program.IndexOf(LeafWorld.Node)], runner, services);
+        answer.Should().BeOfType<LeafCompleted>();
         return probe.Seen.Should().ContainSingle().Subject;
     }
 

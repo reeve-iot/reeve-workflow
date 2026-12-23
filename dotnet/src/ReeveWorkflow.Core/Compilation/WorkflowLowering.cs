@@ -189,7 +189,7 @@ public static partial class WorkflowCompiler
     private static Dictionary<string, object?> CoercedConfig(
         WorkflowNodeDefinition node, BlockShape shape, Dictionary<string, PortTerm> inputTerms, WorkflowTypeVocabulary vocabulary)
     {
-        var merged = WorkflowGraphExecutor.MergeConfigBeforeCompile(EmptyMergedInputs, node.Config ?? EmptyConfig);
+        var merged = NodeConfig.MergeConfigBeforeCompile(EmptyMergedInputs, node.Config ?? EmptyConfig);
         foreach (var key in merged.Keys.ToList())
         {
             var raw = node.Config![key];
@@ -362,7 +362,7 @@ public static partial class WorkflowCompiler
     {
         if (policy is not { Policy: NodeErrorPolicy.ContinueWithDefault, DefaultOutputJson: var json })
             return null;
-        var outputs = WorkflowGraphExecutor.ReadDefaultOutputs(json, out var unparsed);
+        var outputs = DefaultOutputsJson.Read(json, out var unparsed);
         if (unparsed is not null)
             return null;
         if (outputs.Count > 0)
@@ -401,10 +401,10 @@ public static partial class WorkflowCompiler
         IsExemptFromResilienceChecks(node)
             ? new ConfiguredResilience(null, null, null, null)
             : new ConfiguredResilience(
-                ConfiguredResilienceInt(node, WorkflowGraphExecutor.ConfigTimeoutSeconds),
-                ConfiguredResilienceBool(node, WorkflowGraphExecutor.ConfigRetryEnabled),
-                ConfiguredResilienceInt(node, WorkflowGraphExecutor.ConfigRetryCount),
-                ConfiguredResilienceDouble(node, WorkflowGraphExecutor.ConfigRetryBackoffSeconds));
+                ConfiguredResilienceInt(node, NodeConfig.ConfigTimeoutSeconds),
+                ConfiguredResilienceBool(node, NodeConfig.ConfigRetryEnabled),
+                ConfiguredResilienceInt(node, NodeConfig.ConfigRetryCount),
+                ConfiguredResilienceDouble(node, NodeConfig.ConfigRetryBackoffSeconds));
 
     private static int? ConfiguredResilienceInt(WorkflowNodeDefinition node, string key) =>
         IsConfiguredResilienceValue(node, key, out var element) ? element.GetInt32() : null;

@@ -2,26 +2,23 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Blocks.Tests;
 
 public sealed class PresenceBlockTests
 {
-    private static WorkflowBlockContext Context(ISubCanvasExecutor? executor = null) => new()
+    private static WorkflowBlockContext Context() => new()
     {
         ExecutionId = Guid.NewGuid(),
         UserId = Guid.NewGuid(),
         Logger = Substitute.For<ILogger>(),
         Services = Substitute.For<IServiceProvider>(),
-        SubCanvasExecutor = executor,
     };
 
     [Theory]
@@ -49,33 +46,6 @@ public sealed class PresenceBlockTests
         falsy["Result"].Should().Be(false);
         empty["Result"].Should().Be("");
         absent["Result"].Should().Be("d");
-    }
-
-    [Theory]
-    [InlineData(3L, "Present")]
-    [InlineData(null, "Absent")]
-    public async Task IfPresent_runs_Present_for_a_value_and_Absent_for_a_null(object? value, string branch)
-    {
-        var executor = Substitute.For<ISubCanvasExecutor>();
-        executor.ExecuteAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<CancellationToken>())
-            .Returns(call => new Dictionary<string, object?> { ["Out"] = call.ArgAt<string>(0) });
-
-        var result = await new IfPresentBlock().ExecuteAsync(
-            new Dictionary<string, object?> { ["Value"] = value }, Context(executor), CancellationToken.None);
-
-        result["Out"].Should().Be(branch);
-    }
-
-    [Fact]
-    public async Task IfPresent_runs_Absent_when_Value_has_no_key()
-    {
-        var executor = Substitute.For<ISubCanvasExecutor>();
-        executor.ExecuteAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<CancellationToken>())
-            .Returns(call => new Dictionary<string, object?> { ["Out"] = call.ArgAt<string>(0) });
-
-        var result = await new IfPresentBlock().ExecuteAsync(new Dictionary<string, object?>(), Context(executor), CancellationToken.None);
-
-        result["Out"].Should().Be("Absent");
     }
 
     [Fact]
@@ -174,17 +144,7 @@ public sealed class PresenceBlockTests
         var blocks = new RegisteredWorkflowBlocks(services.BuildServiceProvider().GetServices<IWorkflowBlockFactory>());
         var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty);
         result.Diagnostics.Should().BeEmpty(string.Join("; ", result.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
-        var executor = new WorkflowGraphExecutor(
-            blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
-            NullHelperResolver.Instance, new WorkflowGraphExecutorOptions());
-        var parameters = new Dictionary<string, object?>();
-        return await executor.ExecuteGraphAsync(
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = parameters },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new NoServices(), [], [], WorkflowTraceMode.Full,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
-            cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(result.Program!));
+        return (await MachineGraph.RunAsync(definition, blocks)).Completed().Outputs;
     }
 
     private sealed class Marks
@@ -231,10 +191,5 @@ public sealed class PresenceBlockTests
             marks.Seen.Add(id == PresentId ? $"present:{inputs["Value"]}:{inputs["Value"]?.GetType().Name}" : "absent");
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
         }
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
     }
 }

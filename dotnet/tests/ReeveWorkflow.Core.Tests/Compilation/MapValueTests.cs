@@ -435,17 +435,6 @@ public sealed class MapValueTests
     }
 
     [Fact]
-    public void The_variables_snapshot_writes_a_map_as_an_object_with_sorted_keys_wherever_it_nests()
-    {
-        var map = Closed("Map<String,Int>").CreateMap([Entry("b", 2L), Entry("a", 1L)]);
-        var nested = Closed("Collection<Map<String,Int>>").CreateList([map]);
-
-        var json = WorkflowVariablesEncoder.Encode(new Dictionary<string, object?> { ["m"] = map, ["l"] = nested });
-
-        json.Should().Be("""{"l":[{"a":1,"b":2}],"m":{"a":1,"b":2}}""");
-    }
-
-    [Fact]
     public void A_map_does_not_feed_a_collection_input_so_IterateOver_over_a_map_is_refused()
     {
         var graph = Graph([StartNode(), Node("s", "src"), Node("loop", "box")], [Edge("e1", "start", "s"), Edge("e2", "s", "loop", ("Out", "Collection"))]);
