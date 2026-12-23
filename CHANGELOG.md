@@ -7,7 +7,7 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-23
 
 The 1.x executor is gone, and the machine core with its driver kernel is the one way to run a workflow. A host that
 runs its workflows on the 1.x engine moves to a driver of its own on 1.10.0, where both exist, and then upgrades. A
