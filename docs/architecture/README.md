@@ -7,7 +7,7 @@ configures and sees is in [operations/](../operations/README.md); the types and 
 ## What it is
 
 reeve-workflow is a workflow-graph engine in two halves that ship separately. Four npm packages model and edit a
-graph. Fourteen NuGet packages (.NET 11) check and execute one. Either half works without the other: the editor
+graph. Thirteen NuGet packages (.NET 11) check and execute one. Either half works without the other: the editor
 runs against any server that speaks its HTTP surface, and the engine runs with no editor at all.
 
 It is a library, not an application. It has no server of its own, no design system and no domain. A host supplies
@@ -44,7 +44,6 @@ The .NET packages:
 | `ReeveWorkflow.Debug` | Breakpoints, stepping and state snapshots over a running graph. |
 | `ReeveWorkflow.Blocks` | The opt-in standard blocks: branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP, sub-workflow, waits. |
 | `ReeveWorkflow.Redis` | Cluster seams over Redis: run-slot gate, fire de-duplication, signal transport. |
-| `ReeveWorkflow.Npgsql` | Cluster seams over PostgreSQL advisory locks: the run lock and the leader gate. |
 | `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: a compiled workflow as a flat program, a run as a plain-JSON image, pure `Decide` and `Apply` functions over them, the projection of their events to the history tables, and a host-neutral driver kernel that runs a run over the store; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
 | `ReeveWorkflow.Machine.Testing` | Experimental (`RWMACHINE001`), for tests only, no test framework: an in-memory reference driver on a fake clock, the cut-anywhere harness and records of what the machine showed in a run; see [machine-testing.md](machine-testing.md). |
 
@@ -117,8 +116,7 @@ steps, its outputs and its findings.
 
 On one replica nothing beyond the database is needed. With several, the library needs two things the host
 chooses: a place to count run slots and de-duplicate fires and signals (`ReeveWorkflow.Redis`), and a lock service
-for the `Single` and `Restart` modes and for electing the replica that runs singleton jobs
-(`ReeveWorkflow.Npgsql`, on PostgreSQL advisory locks). A host that declares peers without these seams is refused at
+of its own for the `Single` and `Restart` modes and for electing the replica that runs singleton jobs. A host that declares peers without these seams is refused at
 startup rather than falling back to single-process behaviour. Setup and failure behaviour are in
 [operations/clustering.md](../operations/clustering.md).
 

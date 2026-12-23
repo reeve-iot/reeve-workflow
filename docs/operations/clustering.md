@@ -66,7 +66,7 @@ session lost to an idle timeout or a failover is a new session, and the leases t
 themselves invalid. Dropping the session releases every lock the process holds.
 
 Advisory locks have one namespace per database. Two deployments sharing a database set distinct
-[`KeyPrefix`](configuration.md#npgsqlworkflowlockoptions) values, or they take each other's locks and leadership.
+`KeyPrefix` values, or they take each other's locks and leadership.
 
 ### Redis (`ReeveWorkflow.Redis`)
 

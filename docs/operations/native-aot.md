@@ -11,7 +11,7 @@ The warnings it does get name the members that need a process able to generate c
 | `ReeveWorkflow.Abstractions`, `ReeveWorkflow.Core`, `ReeveWorkflow.Blocks`, `ReeveWorkflow.Machine` | Yes. The engine, the compiler, the expression language, the standard blocks and the machine program. |
 | `ReeveWorkflow.Machine.Testing` | No, and it has no need to: it is test support that compares run history by reflection. |
 | `ReeveWorkflow.AspNetCore` | Yes. The endpoints are compiled by the Request Delegate Generator and carry their own JSON metadata. |
-| `ReeveWorkflow.Npgsql`, `ReeveWorkflow.Redis`, `ReeveWorkflow.DependencyInjection` | Yes. |
+| `ReeveWorkflow.Redis`, `ReeveWorkflow.DependencyInjection` | Yes. |
 | `ReeveWorkflow.EntityFrameworkCore`, `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | No: they need dynamic code. See below. |
 | `ReeveWorkflow.Editor`, `ReeveWorkflow.History`, `ReeveWorkflow.Debug` | Only as far as the EF Core persistence they depend on, so no. |
 

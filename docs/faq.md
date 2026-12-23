@@ -12,7 +12,7 @@ fire de-duplication, the run lock, or Restart ordering. Each would degrade to in
 than configured without saying so. A seam registered in the container after `AddWorkflows`, or under a key,
 is not visible to the check.
 
-**Fix.** Fill each named seam in its slot (`Seams.RunLockProvider.UseNpgsqlLocks(...)`,
+**Fix.** Fill each named seam in its slot (`Seams.RunLockProvider.Use<T>()`,
 `Seams.RunSlotGate.UseRedis()`, `Seams.FireDedup.UseRedis()`), or set `Defaults.IsMultiReplica = false` if this
 really is one process. See [operations/clustering.md](operations/clustering.md).
 
@@ -183,7 +183,7 @@ another), where the compiler cannot read what that transaction wrote.
 
 Either `Defaults.IsMultiReplica` is false on a deployment that has peers (the run-slot gate, fire
 de-duplication and the Restart watch are consulted only when it is true), or a coordination backend was
-unreachable. Redis and advisory-lock outages fail open: the run proceeds on the in-process permit, which can
+unreachable. Redis and lock-provider outages fail open: the run proceeds on the in-process permit, which can
 over-admit across replicas, and each such admission logs `degrade-open`. A slot whose owner did not release it
 (a crash, a Redis error on release) is held until `RunSlotTtl` prunes it. Treat the run budget as best-effort
 during an outage. See [operations/clustering.md](operations/clustering.md#failure-behaviour).

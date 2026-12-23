@@ -8,7 +8,6 @@ using AotConsumer;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.AspNetCore;
@@ -19,7 +18,6 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Hosting.Defaults;
-using ReeveWorkflow.Npgsql;
 
 var connectionString = Environment.GetEnvironmentVariable("REEVE_AOT_POSTGRES") is { Length: > 0 } configured
     ? configured
@@ -38,8 +36,6 @@ var registry = new WorkflowTypeRegistry(
     },
 ]);
 CheckVocabulary(checks, registry);
-
-await CheckRunLockAsync(checks, connectionString, cancellationToken);
 
 await using var dataSource = NpgsqlDataSource.Create(connectionString);
 var store = new PostgresWorkflowStore(dataSource);
@@ -118,22 +114,6 @@ static void CheckVocabulary(Checks checks, WorkflowTypeRegistry registry)
             WorkflowRegistrationCodes.PortTypeRegistrationInvalid, refusal?.Code);
         checks.True("the refusal names the For<T> factory", refusal?.Message.Contains("WorkflowTypeRecord.For<Fahrenheit>(\"Fahrenheit\")", StringComparison.Ordinal) == true);
     }
-}
-
-static async Task CheckRunLockAsync(Checks checks, string connectionString, CancellationToken cancellationToken)
-{
-    var options = new NpgsqlWorkflowLockOptions { ConnectionString = connectionString, KeyPrefix = "aot-fixture:" };
-    await using var first = new NpgsqlWorkflowRunLockProvider(options, NullLogger<NpgsqlWorkflowRunLockProvider>.Instance);
-    await using var second = new NpgsqlWorkflowRunLockProvider(options, NullLogger<NpgsqlWorkflowRunLockProvider>.Instance);
-
-    var key = Guid.NewGuid().ToString("N");
-    var held = await first.TryAcquireAsync(key, cancellationToken);
-    checks.True("the Npgsql run lock is taken on PostgreSQL", held is not null && await held.IsValidAsync(cancellationToken));
-    checks.True("a second session cannot take a held run lock", await second.TryAcquireAsync(key, cancellationToken) is null);
-    if (held is not null)
-        await held.DisposeAsync();
-    await using var again = await second.TryAcquireAsync(key, cancellationToken);
-    checks.True("a released run lock can be taken again", again is not null);
 }
 
 static async Task CheckBlockCatalogueAsync(Checks checks, HttpClient http, CancellationToken cancellationToken)

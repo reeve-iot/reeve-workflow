@@ -1,15 +1,13 @@
 # aot-consumer
 
 A small host published with NativeAOT. It proves that the packages it references (`ReeveWorkflow.AspNetCore`,
-`ReeveWorkflow.Blocks`, `ReeveWorkflow.Npgsql`, and through them `Core` and `Abstractions`) publish without a trim or
-AOT warning and behave in a native binary as they do under the JIT.
+`ReeveWorkflow.Blocks`, and through them `Core` and `Abstractions`) publish without a trim or AOT warning and behave in a native binary as they do under the JIT.
 
 The host composes the engine by hand, keeps its workflows and runs in PostgreSQL through Npgsql (`PostgresWorkflowStore.cs`),
 registers a value-type port type with `WorkflowTypeRecord.For<T>`, and serves the block, expression and workflow
 endpoints. It then checks, against itself over HTTP and against the database:
 
 - the port-type vocabulary, and that a value-type record built with the constructor is refused only in the native binary;
-- the run lock on PostgreSQL advisory locks;
 - the block catalogue, an expression preview, and a run whose outputs come back over HTTP and are stored in the journal;
 - the refusals of a repeated JSON member and of an unknown workflow.
 

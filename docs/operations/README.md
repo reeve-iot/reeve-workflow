@@ -23,7 +23,6 @@ references and a schema the library owns in the host's database.
 | --- | --- |
 | NuGet packages | .NET 11. Each package carries `lib/net11.0` only and is marked AOT-compatible (the EF Core persistence still needs dynamic code; see [native-aot.md](native-aot.md)), so the host targets `net11.0` or later and runs on the .NET 11 runtime (ASP.NET Core for `ReeveWorkflow.AspNetCore` and `ReeveWorkflow.Editor`). The packages are built against EF Core 11 and Npgsql 11, so the host's own EF Core and Npgsql references are 11.x too. |
 | `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | PostgreSQL with the TimescaleDB extension available (the test suites run PostgreSQL 18 with TimescaleDB). The library's migration runs `CREATE EXTENSION` for TimescaleDB and makes the execution-step table a hypertable, so the migrating role must be allowed to create the extension. A server without TimescaleDB fails the first migration. |
-| `ReeveWorkflow.Npgsql` | PostgreSQL (advisory locks), reachable on a connection of its own. Depends on `Reeve.EntityFrameworkCore.AdvisoryLocks`, which comes from nuget.org. |
 | `ReeveWorkflow.Redis` | A Redis server (the test suites run Redis 7) and an `IConnectionMultiplexer` (StackExchange.Redis 3.x) registered by the host. |
 | `@reeve-iot/workflow-core`, `@reeve-iot/workflow-adapters` | React 18 or 19 as a peer dependency. |
 | `@reeve-iot/workflow-mui` | React and React DOM 18 or 19, `@mui/material` and `@mui/icons-material` 9, `@emotion/react` and `@emotion/styled` 11, all as peer dependencies. |
@@ -63,7 +62,6 @@ A prerelease (`X.Y.Z-rc.N`) is published under the dist-tag `next` and a release
 | `ReeveWorkflow.History` | You want run history and superseded versions swept on a schedule. |
 | `ReeveWorkflow.Debug` | You want breakpoints, stepping and state snapshots over running graphs. |
 | `ReeveWorkflow.Blocks` | You want the standard blocks (branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP). |
-| `ReeveWorkflow.Npgsql` | You run several replicas and want the run lock (and the leader gate derived from it) on PostgreSQL advisory locks. |
 | `ReeveWorkflow.Redis` | You run several replicas and want the run-slot budget, fire de-duplication and the cluster signal on Redis. |
 
 ```bash

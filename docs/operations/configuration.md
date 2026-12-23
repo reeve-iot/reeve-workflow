@@ -13,7 +13,6 @@ reads them itself and assigns them in the callback.
 | `services.AddStandardWorkflowBlocks(b => ...)` | [`StandardWorkflowBlockOptions`](#standardworkflowblockoptions) | `ReeveWorkflow.Blocks` |
 | `services.AddWorkflowRetention(r => ...)` | [`WorkflowRetentionOptions`](#workflowretentionoptions) | `ReeveWorkflow.History` |
 | `services.AddWorkflowDebug(d => ...)`, `AddWorkflowDebugRetention(d => ...)` | [`WorkflowDebugOptions`](#workflowdebugoptions) | `ReeveWorkflow.Debug` |
-| `o.Seams.RunLockProvider.UseNpgsqlLocks(l => ...)` | [`NpgsqlWorkflowLockOptions`](#npgsqlworkflowlockoptions) | `ReeveWorkflow.Npgsql` |
 | `o.Seams.RunSlotGate.UseRedis(r => ...)` | [`RedisWorkflowOptions`](#redisworkflowoptions) | `ReeveWorkflow.Redis` |
 | `o.Seams.FireDedup.UseRedis(r => ...)` | [`RedisFireDedupOptions`](#redisfirededupoptions) | `ReeveWorkflow.Redis` |
 | `o.Seams.ClusterSignal.UseRedis()` | none; channel names are in [`Defaults.SignalChannels`](#workflowclustersignalchannels) | `ReeveWorkflow.Redis` |
@@ -48,7 +47,6 @@ message naming the setting.
 | Engine resolution | `Recovery.Enabled`, `Seams.RunStateStore` is a host store, and `Seams.RunRecoveryStore` is the library's default, which reads a table that store does not write. |
 | Engine resolution | `DurableSleep.ParkWhenAtLeast` is set and the registered `IWorkflowEngine` is not the library's `WorkflowEngine` and no `IWorkflowRunCoordinatorPool` is registered. A host that wraps the engine registers the inner engine's `Coordinators` as `IWorkflowRunCoordinatorPool`. |
 | Waker construction | `ExpressionNamespaces` is null, or non-empty without a `NamespaceScopeFactory`. |
-| `UseNpgsqlLocks` | `ConnectionString` is empty, when the lock provider is built. |
 | `FireDedup.UseRedis()`, `ClusterSignal.UseRedis()` | No `IConnectionMultiplexer` is registered, when the seam is resolved. `RunSlotGate.UseRedis()` is the exception: without a multiplexer it admits on the in-process permit alone. |
 | Leader-gated sweeps | The run-lock provider the leader gate is derived from was registered with a scoped lifetime. |
 | After the host started | A `Map*Api` route group has neither `.RequireAuthorization(...)` nor `.AllowAnonymous()`. |
@@ -263,17 +261,6 @@ steps, wait suspensions, ended run-state rows, and the rows of finished machine 
 | `OrphanedSessionTimeoutSeconds` | 300 | 30 to 3 600 | Inactivity after which a paused session is abandoned and its run killed; a half-stepped run holds its slot and its locks. |
 | `CommandAckTimeoutSeconds` | 5 | 1 to 60 | How long a command sent to the replica holding the run waits for its confirmation; past it the answer is `Unconfirmed` (the command may still have been applied). |
 | `KillWaitTimeoutSeconds` | 30 | 1 to 600 | How long a delete waits, after a kill was applied, for the run to end before it gives up and keeps the session. |
-
-## NpgsqlWorkflowLockOptions
-
-`Seams.RunLockProvider.UseNpgsqlLocks(l => ...)`. Every replica of one deployment must agree on `KeyPrefix`
-and `LockId`.
-
-| Property | Type | Default | Effect |
-| --- | --- | --- | --- |
-| `ConnectionString` | `string?` | required | The connection the package opens its own session on, held open for the life of the process. Its own, not the application's pool: an advisory lock belongs to the session that took it. The package turns pooling off and drops `Multiplexing` from the string, and sets a 30-second keep-alive when the string sets none, so a session killed by an idle timeout or a failover is noticed. |
-| `KeyPrefix` | `string` | empty | Prepended to every lock key. Set it when two deployments share one database: advisory locks have one namespace per database and the library's keys are constants, so two unprefixed deployments take each other's locks and leadership without noticing. |
-| `LockId` | `Func<string, long>` | `DeriveLockId` (SHA-256 of the key, first eight bytes, little-endian) | Turns a key into the 64-bit advisory-lock number. A cross-replica and cross-application contract. |
 
 ## RedisWorkflowOptions
 
