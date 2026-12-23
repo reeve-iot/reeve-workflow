@@ -57,7 +57,7 @@ internal static class RunImageWaitRules
             case RunImageWaitRecheck recheck:
                 if (recheck.Interval <= TimeSpan.Zero)
                     return "a recheck wait holds an interval that is not positive";
-                return Keys(recheck.Keys, nonEmpty: false) ?? Timeout(recheck.Timeout) ?? CheckInput(recheck.Check) ?? Host(null);
+                return Keys(recheck.Keys, nonEmpty: false) ?? Timeout(recheck.Timeout) ?? CheckInput(recheck.Check) ?? Host(recheck.HostJson);
             case RunImageWaitSleep sleep:
                 return sleep.DurationMs < 0 ? "a sleep wait holds a negative duration" : ObjectJson(sleep.OutputsJson, "the sleep's outputs");
             default:

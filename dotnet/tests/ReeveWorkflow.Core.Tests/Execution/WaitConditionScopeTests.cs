@@ -54,12 +54,16 @@ public sealed class WaitConditionScopeTests
     }
 
     [Theory]
-    [InlineData(""" {"a":1,"a":2} """)]
-    [InlineData(""" {"a":{"k":1,"k":2}} """)]
-    public async Task A_wait_whose_host_data_repeats_a_member_name_never_parks_and_fails_the_node(string hostJson)
+    [MemberData(nameof(UnusableHostData))]
+    public async Task A_wait_whose_host_data_is_not_a_JSON_document_of_unique_names_never_parks_and_fails_the_node(string kind, string hostJson)
     {
         var clock = new FakeTimeProvider(MachineRuns.Start);
-        var plan = new WaitPlan().Trigger("wait", ["k"], TimeSpan.FromMinutes(1), hostJson: hostJson);
+        var plan = kind switch
+        {
+            "trigger" => new WaitPlan().Trigger("wait", ["k"], TimeSpan.FromMinutes(1), hostJson: hostJson),
+            "until" => new WaitPlan().Until("wait", clock, TimeSpan.FromMinutes(1), hostJson),
+            _ => new WaitPlan().Recheck("wait", TimeSpan.FromSeconds(10), timeout: TimeSpan.FromMinutes(1), hostJson: hostJson),
+        };
         var blocks = new UncheckedWorkflowBlocks([new WaitBlock(new RecordingLedger(), plan)]);
 
         var result = await RunAsync(blocks, clock, "expr:true", "alice", TimeZoneInfo.Utc);
@@ -67,6 +71,19 @@ public sealed class WaitConditionScopeTests
         result.Events.OfType<NodeWaiting>().Should().BeEmpty();
         result.Failure().NodeId.Should().Be("wait");
         result.Failure().Code.Should().Be(WorkflowErrorCodes.SuspendConfigInvalid);
+    }
+
+    public static TheoryData<string, string> UnusableHostData()
+    {
+        var rows = new TheoryData<string, string>();
+        foreach (var kind in new[] { "trigger", "until", "recheck" })
+        {
+            rows.Add(kind, """ {"a":1,"a":2} """);
+            rows.Add(kind, """ {"a":{"k":1,"k":2}} """);
+            rows.Add(kind, "not json");
+        }
+
+        return rows;
     }
 
     [Fact]

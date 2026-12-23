@@ -15,6 +15,6 @@ public sealed class WorkflowNodeErrorNoteWireTests
             new DateTimeOffset(2026, 9, 17, 8, 0, 0, TimeSpan.Zero));
 
         JsonSerializer.Serialize(note, MachineNoteJsonContext.Default.WorkflowNodeErrorNote).Should().Be(
-            """{"type":"TimeoutException","message":"Too slow.","blockTypeId":"HttpRequest","nodeId":"call","caughtBy":"errorPolicy","policy":"Skip","timestampUtc":"2026-09-17T08:00:00\u002B00:00"}""");
+            """{"type":"TimeoutException","message":"Too slow.","blockTypeId":"HttpRequest","nodeId":"call","caughtBy":"errorPolicy","policy":"Skip","timestampUtc":"2026-09-17T08:00:00+00:00"}""");
     }
 }

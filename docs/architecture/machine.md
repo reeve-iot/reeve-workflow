@@ -510,8 +510,8 @@ A wait is bounded by its node's timeout. A block that waits for a trigger, a con
 that holds the bound in `WaitBoundFrom`, and a node of it with no bound is refused at compile as `wait-bound-required`;
 a sleep is bounded by its duration. A bound fed by a wire or an expression is not checked at compile time: a run-time
 value of zero or less is the host block's to refuse. Nothing is promised beyond the bound: a long wait is best effort, and ends by name
-when the program changes. A trigger wait with no key, or a timeout that is not positive, is refused as
-`suspend-config-invalid`.
+when the program changes. A trigger wait with no key, a timeout that is not positive, or host data that is not JSON or
+repeats a member name is refused as `suspend-config-invalid`.
 
 A wake takes one of four forms: `Woken`, `WaitTimedOut`, `WaitRechecked` (the check was false) or `WakeFailed`.
 `MachineLeafRunner.ResumeAsync` answers a time, a timeout or a recheck that is due, and `DeliverAsync` a delivery by
@@ -556,7 +556,7 @@ A step refusal is a `MachineStepException`; its code is one of these.
 | `machine_region_not_due` | A region was restarted before its retry backoff was over, or when it is not in backoff. |
 | `machine_wait_already_timed_out` | The wait has already timed out, so a later wake is refused. |
 | `machine_wake_asked_outside_the_wait` | An answer to a wait says its call began before the wait began or after the instant the core applies it. |
-| `machine_wait_spec_invalid` | A wait the leaf asked for is not canonical: a blank or repeated key, a timeout or interval that is not positive. |
+| `machine_wait_spec_invalid` | A wait the leaf asked for is not canonical: a blank or repeated key, a timeout or interval that is not positive, or host data that is not JSON or repeats a member name. |
 | `machine_block_cannot_wait` | A leaf asked to wait and its block is neither a durable sleep nor a block with the leaf wait contract. |
 | `machine_wait_block_changed` | The block a run waits at lost the leaf wait contract or its place among the durable sleeps. |
 | `machine_wake_key_unknown` | A delivery names a key the wait does not wait for. |

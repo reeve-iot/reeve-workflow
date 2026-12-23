@@ -29,15 +29,15 @@ public sealed class WaitPlan
         return this;
     }
 
-    public WaitPlan Recheck(string node, TimeSpan? interval, IReadOnlyCollection<string>? keys = null, TimeSpan? timeout = null)
+    public WaitPlan Recheck(string node, TimeSpan? interval, IReadOnlyCollection<string>? keys = null, TimeSpan? timeout = null, string? hostJson = null)
     {
-        Nodes[node] = _ => new WorkflowWaitRecheck(interval, new WorkflowWaitCheck(WaitBlock.ConditionPort.Name), keys, timeout);
+        Nodes[node] = _ => new WorkflowWaitRecheck(interval, new WorkflowWaitCheck(WaitBlock.ConditionPort.Name), keys, timeout, hostJson);
         return this;
     }
 
-    public WaitPlan Until(string node, TimeProvider clock, TimeSpan duration)
+    public WaitPlan Until(string node, TimeProvider clock, TimeSpan duration, string? hostJson = null)
     {
-        Nodes[node] = _ => new WorkflowWaitUntil(clock.GetUtcNow() + duration, (long)duration.TotalMilliseconds);
+        Nodes[node] = _ => new WorkflowWaitUntil(clock.GetUtcNow() + duration, (long)duration.TotalMilliseconds, hostJson);
         return this;
     }
 }
