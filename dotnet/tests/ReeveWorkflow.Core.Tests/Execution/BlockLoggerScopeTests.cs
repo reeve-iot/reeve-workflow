@@ -31,7 +31,7 @@ public sealed class BlockLoggerScopeTests
 
         _ = new MachineLeafRunner(
             new NoBlocks(), recording, NullHelperResolver.Instance,
-            new WorkflowGraphExecutorOptions { TimeProvider = TimeProvider.System }, TimeSpan.FromSeconds(5));
+            new WorkflowGraphExecutorOptions { TimeProvider = TimeProvider.System }, TimeSpan.FromSeconds(5), null);
 
         recording.Categories.Should().Equal("Workflow.Block");
     }

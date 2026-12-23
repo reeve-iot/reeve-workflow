@@ -276,8 +276,8 @@ returns a program that cannot start a run. Each distinct callee is lowered once.
 call instruction, and every callee ends in one return. At start the linker applies the start refusals of the core to the
 linked program, then asks the host's `ILinkGate` once per distinct callee, last. A resume asks no gate.
 
-A callee is read when the program is linked, so one deleted or unpublished afterwards does not stop a later call of that
-program. A callee block type that is not registered refuses the start. The host's argument validator is not bounded by
+A callee is read when the program is linked, so one deleted, unpublished or given import warnings afterwards does not
+stop a later call of that program. A callee block type that is not registered refuses the start. The host's argument validator is not bounded by
 the call's timeout and runs once per call execution, not once per retry.
 
 | Code | Refused |

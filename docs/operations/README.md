@@ -156,9 +156,12 @@ host that does not ask runs privileged blocks unchecked.
 
 `IWorkflowAuthorization.MayReferenceWorkflowAsync(principalId, workflow)` decides which workflows an owner may use
 as a sub-workflow. The default (a default interface method) allows only the owner's own workflows. A callee the owner
-may not reference is treated as one that does not exist everywhere it is resolved: draft analysis
-(`WorkflowCompilationService.AnalyzeAsync(ownerId, …)`), import validation, version compiles and the `SubWorkflow`
-block's `AuthorizeAsync`, which only a host that runs that block itself calls. A host where workflows are shared overrides it.
+may not reference is treated as one that does not exist in draft analysis
+(`WorkflowCompilationService.AnalyzeAsync(ownerId, …)`), import validation, a compile without a pin manifest (a save
+or a publish) and the `SubWorkflow` block's `AuthorizeAsync`, which only a host that runs that block itself calls. A
+compile under a pin manifest asks nothing: the manifest decides, so the host's start step leaves a forbidden callee out
+of it (see [building a program and starting a run](../architecture/machine-drivers.md#building-a-program-and-starting-a-run)).
+A host where workflows are shared overrides it.
 
 Every route group returned by `MapWorkflowApi`, `MapWorkflowEditorApi`, `MapWorkflowBlockApi` and
 `MapWorkflowExpressionApi` must end in `.RequireAuthorization(...)` or `.AllowAnonymous()`. A group with neither

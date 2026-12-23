@@ -138,7 +138,8 @@ public sealed class WorkflowHostSeams
     /// key segment also converts a fire's payload at admission; without one, the payload's keys are dropped.</summary>
     public IList<WorkflowExpressionNamespace> ExpressionNamespaces => defaults.ExpressionNamespaces;
 
-    /// <summary>What a block the host did not write is allowed to reach. No library default.</summary>
+    /// <summary>What a block the host did not write is allowed to reach. No library default, and the library does not read it: the host
+    /// resolves <see cref="IWorkflowBlockSandbox"/> from its services and passes it to the machine leaf runner it builds.</summary>
     public WorkflowSeam<IWorkflowBlockSandbox> BlockSandbox { get; }
 
     internal void Register(IServiceCollection services)

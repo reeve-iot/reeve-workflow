@@ -72,28 +72,40 @@ at start and at resume: a `jsonb` column answers another text than the one saved
 
 To start a run, the host does these in this order:
 
-1. Ask its `IWorkflowStartAdmission`.
-2. Ask the scripting gate, `WorkflowScriptingGate.PermitsAsync` with `WorkflowScriptingGate.AtAdmission` and the workflow's
+1. Load the workflow and its current version, and refuse with `WorkflowValidationException` one that has no published
+   version or has import warnings (`Workflow.HasImportWarnings`). Build the pin manifest with
+   `WorkflowVersionManifestBuilder.BuildAsync`. Its callback answers a callee's current version, or null when the callee
+   does not exist, has none, or `IWorkflowAuthorization.MayReferenceWorkflowAsync` denies it to the owner of the root
+   workflow. A callee left out of the manifest is refused by the compile in step 4.
+2. Ask its `IWorkflowStartAdmission`.
+3. Ask the scripting gate, `WorkflowScriptingGate.PermitsAsync` with `WorkflowScriptingGate.AtAdmission` and the workflow's
    id as the subject, and refuse a denied start with `WorkflowScriptingPermissionException`.
-3. Compile with the pin manifest the run is admitted under. It refuses an invalid version and may record why with
+4. Compile with the pin manifest. It refuses an invalid version and may record why with
    `WorkflowStartRefusalEntries.For`, which makes the journal entry for a diagnostic, for a validator's finding
    and for a compile that could not be answered.
-4. Admit the arguments with `MachineStartAdmission.AdmitArgumentsAsync`.
-5. Ask its `IWorkflowNodeValidator` with `WorkflowNodeValidationRequest.For(version, program,
+5. Admit the arguments with `MachineStartAdmission.AdmitArgumentsAsync`.
+6. Ask its `IWorkflowNodeValidator` with `WorkflowNodeValidationRequest.For(version, program,
    WorkflowValidationPhase.Admission)`, once for each version the run reaches.
-6. Link with `LinkStartAsync`, call `MachineCore.Start`, store the start with `MachineRunAdmissions.AdmitAsync` and call
+7. Link with `LinkStartAsync`, call `MachineCore.Start`, store the start with `MachineRunAdmissions.AdmitAsync` and call
    `ReconcileAsync`.
+
+**Suspending execution.** The library has no switch that suspends execution. A host that has one, such as a safe mode,
+refuses new starts before step 1 and activates and steps no run while it is on, so a parked run stays parked. A
+callee's state is read when the program is linked: a callee that is deleted, unpublished or given import warnings
+afterwards does not stop a later call of that run.
 
 A host that registers the engine with `AddWorkflowEngine` builds its `MachineLeafRunner` from
 `GetWorkflowExecutorOptions()` on its service provider, so the runner reads the composed settings; their
-`TimeProvider` is the registered one, or the system clock.
+`TimeProvider` is the registered one, or the system clock. The runner sandboxes a block only when the host passes it
+the sandbox: the host resolves `IWorkflowBlockSandbox` (the `Seams.BlockSandbox` slot) and hands it to the
+constructor, or passes null to run every block unsandboxed.
 
 To resume a run, `IMachineProgramSource.RootForResumeAsync` compiles the versions in `RunImage.PinnedVersions`, passing
 them as the pin manifest, and asks the scripting gate.
 
 **The scripting gate.** The gate judges the nodes of one version, for the owner of its workflow. The machine holds the
 callees in the caller's program and nothing in the library asks about them, so the host asks about the root and about
-every callee, each with its own workflow and version: at start in step 2 (the callees from the pin manifest), and after it with
+every callee, each with its own workflow and version: at start in step 3 (the callees from the pin manifest), and after it with
 `WorkflowScriptingGate.AtResume` and the run's execution id as the subject, in these places:
 
 - in the program source, at every activation;

@@ -50,7 +50,7 @@ public sealed class MachineWaitRunnerTests
         var unset = WaitWorlds.Chain(["w"], _ => true, (plan, _) => plan.Recheck("w", null), node => CoreWorld.Configure(node, ("Condition", "expr:1 == 2")));
         var explicitly = Template("expr:1 == 2");
         var runner = new MachineLeafRunner(
-            unset.World.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, unset.World.Options, TimeSpan.FromSeconds(7));
+            unset.World.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, unset.World.Options, TimeSpan.FromSeconds(7), null);
         var image = Started(unset);
         var invoke = (InvokeLeaf)MachineCore.Decide(unset.Program, unset.Policy, image, Start);
 
@@ -58,7 +58,7 @@ public sealed class MachineWaitRunnerTests
         var fromWorld = await RunAsync(unset, image);
         var fromPlan = await RunAsync(explicitly, Started(explicitly));
 
-        fromRunner.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(7));
+        fromRunner.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(7), null);
         fromWorld.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(5));
         fromPlan.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(10));
     }
@@ -71,7 +71,7 @@ public sealed class MachineWaitRunnerTests
         var world = Template("expr:1 == 2");
 
         var refused = () => new MachineLeafRunner(
-            world.World.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, world.World.Options, TimeSpan.FromSeconds(seconds));
+            world.World.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, world.World.Options, TimeSpan.FromSeconds(seconds), null);
 
         refused.Should().Throw<ArgumentOutOfRangeException>();
     }

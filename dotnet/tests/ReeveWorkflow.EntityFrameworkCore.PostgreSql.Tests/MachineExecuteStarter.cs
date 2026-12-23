@@ -28,9 +28,15 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
         var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
         var db = services.GetRequiredService<WorkflowDbContext>();
         var workflow = await db.Workflows.AsNoTracking().SingleAsync(found => found.Id == start.WorkflowId, cancellationToken);
-        var version = await db.WorkflowVersions.AsNoTracking()
-            .SingleAsync(found => found.Id == workflow.CurrentVersionId, cancellationToken);
+        if (workflow.CurrentVersionId is not { } versionId)
+            throw new WorkflowValidationException("Workflow has no published version.");
+        if (workflow.HasImportWarnings)
+            throw new WorkflowValidationException("Workflow has import references this host could not resolve.");
+
+        var version = await db.WorkflowVersions.AsNoTracking().SingleAsync(found => found.Id == versionId, cancellationToken);
         var pins = await PinsAsync(db, workflow, version, cancellationToken);
+        var request = new WorkflowStartRequest(workflow.Id, version.Id, WorkflowStartKind.Manual);
+        await AskAdmissionAsync(request, cancellationToken);
         var executionId = Guid.NewGuid();
         var runner = Runner();
 
@@ -41,17 +47,18 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
             await RefuseDoesNotCompileAsync(db, compiled.Verdict, start, executionId, clock.GetUtcNow(), cancellationToken);
 
         var hostStop = services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
-        await AdmitAsync(runner, Root(workflow, compiled, pins), workflow, version, start, executionId, clock, cancellationToken, hostStop);
+        await ValidateNodesAsync(db, pins, cancellationToken);
+        await AdmitAsync(runner, Root(workflow, compiled, pins), workflow, request, start, executionId, clock, cancellationToken, hostStop);
         return await DriveAsync(runner, executionId, clock, cancellationToken, hostStop);
     }
 
     private MachineLeafRunner Runner() => new(
         services.GetRequiredService<IWorkflowBlocks>(), services.GetRequiredService<ILoggerFactory>(),
         services.GetService<IHelperResolver>() ?? NullHelperResolver.Instance, services.GetWorkflowExecutorOptions(),
-        RecheckInterval, null, services.GetRequiredService<CompilationOptions>());
+        RecheckInterval, services.GetService<IWorkflowBlockSandbox>(), services.GetRequiredService<CompilationOptions>());
 
     private async Task AdmitAsync(
-        MachineLeafRunner runner, MachineLinkRoot root, Workflow workflow, WorkflowVersion version, WorkflowExecuteStart start,
+        MachineLeafRunner runner, MachineLinkRoot root, Workflow workflow, WorkflowStartRequest request, WorkflowExecuteStart start,
         Guid executionId, TimeProvider clock, CancellationToken cancellationToken, CancellationToken hostStop)
     {
         var executor = services.GetWorkflowExecutorOptions();
@@ -59,7 +66,6 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
             executionId, root.OwnerId, start.InputParameters ?? new Dictionary<string, object?>(), null, null, [],
             workflow.ExecutionTimeoutSeconds,
             WorkflowRunAttempt.ParseRetryPolicy(workflow.RetryPolicyJson, WorkflowGraphHelpers.JsonOptions, logger));
-        var request = new WorkflowStartRequest(root.WorkflowId, version.Id, WorkflowStartKind.Manual);
         await MachineStartAdmission.AdmitArgumentsAsync(runner, root, run, request, services, cancellationToken);
         var linked = await MachineLinker.LinkStartAsync(
             root, new OpenGate(),
@@ -137,17 +143,49 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
     private MachineLinkRoot Root(Workflow workflow, CompiledWorkflowVersion compiled, IReadOnlyDictionary<Guid, Guid> pins) =>
         Root(workflow, compiled, pins, new Callees(services, pins));
 
-    private static Task<IReadOnlyDictionary<Guid, Guid>> PinsAsync(
+    private Task<IReadOnlyDictionary<Guid, Guid>> PinsAsync(
         WorkflowDbContext db, Workflow workflow, WorkflowVersion version, CancellationToken cancellationToken) =>
         WorkflowVersionManifestBuilder.BuildAsync(
             workflow.Id, version.Id, version.DefinitionJson,
             async (childId, token) =>
             {
                 var child = await db.Workflows.AsNoTracking().Include(found => found.CurrentVersion)
-                    .SingleOrDefaultAsync(found => found.Id == childId && found.CreatedByUserId == workflow.CreatedByUserId, token);
-                return child?.CurrentVersion is { } current ? (current.Id, current.DefinitionJson) : null;
+                    .SingleOrDefaultAsync(found => found.Id == childId, token);
+                if (child?.CurrentVersion is not { } current
+                    || !await services.GetRequiredService<IWorkflowAuthorization>()
+                        .MayReferenceWorkflowAsync(workflow.CreatedByUserId, child, token))
+                    return null;
+
+                return (current.Id, current.DefinitionJson);
             },
             cancellationToken);
+
+    private async Task AskAdmissionAsync(WorkflowStartRequest request, CancellationToken cancellationToken)
+    {
+        if (services.GetService<IWorkflowStartAdmission>() is not { } admission)
+            return;
+
+        var decision = await admission.DecideAsync(request, cancellationToken);
+        if (!decision.IsAdmitted)
+            throw new WorkflowStartRefusedException(request.WorkflowId, decision.Code!, decision.Message!);
+    }
+
+    private async Task ValidateNodesAsync(
+        WorkflowDbContext db, IReadOnlyDictionary<Guid, Guid> pins, CancellationToken cancellationToken)
+    {
+        if (services.GetService<IWorkflowNodeValidator>() is not { } validator)
+            return;
+
+        foreach (var (workflowId, versionId) in pins)
+        {
+            var version = await db.WorkflowVersions.AsNoTracking().SingleAsync(found => found.Id == versionId, cancellationToken);
+            var compiled = await services.GetRequiredService<WorkflowCompilationService>().EnsureProgramAsync(version, pins, cancellationToken);
+            var findings = await validator.ValidateAsync(
+                WorkflowNodeValidationRequest.For(version, compiled.Program!, WorkflowValidationPhase.Admission), cancellationToken);
+            if (findings.Count > 0)
+                throw new WorkflowStartFindingsException(workflowId, versionId, WorkflowFailureReasons.NodeValidationRefused, findings);
+        }
+    }
 
     private async Task<bool> PermitsScriptsAsync(
         WorkflowDbContext db, IReadOnlyDictionary<Guid, Guid> pins, string reason, Guid? runId, CancellationToken cancellationToken)

@@ -29,7 +29,7 @@ public sealed partial class MachineLeafRunner
 
     public MachineLeafRunner(
         IWorkflowBlocks blocks, ILoggerFactory loggers, IHelperResolver helpers, WorkflowGraphExecutorOptions options,
-        TimeSpan recheckInterval, IWorkflowBlockSandbox? sandbox = null, CompilationOptions? compilation = null)
+        TimeSpan recheckInterval, IWorkflowBlockSandbox? sandbox, CompilationOptions? compilation = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(loggers);

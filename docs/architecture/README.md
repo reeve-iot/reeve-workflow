@@ -150,7 +150,9 @@ To the .NET half, through the `Seams` slots of the options:
 
 `AddWorkflows` answers every seam the library can answer itself: stores, read side, blocks, metrics, audit and
 authorisation, which grants nothing until told to. The start admission, node validator, argument validator and block
-sandbox have no default: left empty they admit and find nothing. Options and defaults are in
+sandbox have no default: left empty they admit and find nothing. The library does not read the block sandbox seam
+itself: the host resolves `IWorkflowBlockSandbox` and passes it to the `MachineLeafRunner` it builds, and a runner
+given null sandboxes nothing. Options and defaults are in
 [operations/configuration.md](../operations/configuration.md).
 
 To the editor: a port-type registry, a block catalogue, persistence of definitions (or `adapters` over the client),

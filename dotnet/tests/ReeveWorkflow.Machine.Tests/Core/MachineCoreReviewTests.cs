@@ -268,7 +268,7 @@ public sealed class MachineCoreReviewTests
     public async Task A_block_that_is_not_registered_is_logged_before_the_run_fails()
     {
         var world = Chain(["a"]);
-        var bare = new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5));
+        var bare = new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5), null);
         var (_, image, invoke) = Ready(world);
 
         var failed = await bare.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);

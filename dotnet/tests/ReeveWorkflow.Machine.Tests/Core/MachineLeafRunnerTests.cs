@@ -134,7 +134,7 @@ public sealed class MachineLeafRunnerTests
         var world = Chain(["a"]);
 
         var refused = () => new MachineLeafRunner(
-            world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, new WorkflowGraphExecutorOptions(), TimeSpan.FromSeconds(5));
+            world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, new WorkflowGraphExecutorOptions(), TimeSpan.FromSeconds(5), null);
 
         refused.Should().Throw<ArgumentException>().WithParameterName("options");
     }
@@ -145,7 +145,7 @@ public sealed class MachineLeafRunnerTests
         var world = Chain(["a"]);
         var (_, image, a) = await ReadyAsync(world);
         var without = new MachineLeafRunner(
-            LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5));
+            LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5), null);
 
         var answer = await without.RunAsync(world.Program, image, a, world.NewServices(), CancellationToken.None);
 
@@ -165,7 +165,7 @@ public sealed class MachineLeafRunnerTests
         {
             [ScriptBlock.Id] = new("Script", false, false, false, false, false),
         }, null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, new WorkflowGraphExecutorOptions().MaxPayloadValueBytes));
-        new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5))
+        new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5), null)
             .PolicyFor(world.Program).Blocks.Should().BeEmpty();
     }
 }
