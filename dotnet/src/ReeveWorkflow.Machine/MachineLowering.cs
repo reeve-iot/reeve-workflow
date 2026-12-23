@@ -324,7 +324,7 @@ internal static class MachineLowering
         {
             var child = walk.Child(node.NodeId, branch)
                 ?? throw new MachineLoweringException(MachineLoweringRules.ContainerShapeUnexpected, path,
-                    $"Node '{node.NodeId}' (block '{node.Shape.BlockTypeId}') has no compiled sub-canvas '{branch}'.");
+                    $"Node '{node.NodeId}' (block '{node.Shape.BlockTypeId}') has no compiled sub-canvas '{branch}'. Add the '{branch}' canvas to the node and publish the workflow again.");
             var inputs = child.Canvas.Nodes.Where(n => n.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId)
                 .Select(n => path.Child(n.NodeId, branch)).ToList();
             if (inputs.Count == 0)

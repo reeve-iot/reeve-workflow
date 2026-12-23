@@ -339,14 +339,14 @@ public sealed class WorkflowExecutionLog
 
     public Guid? AutomationId { get; private set; }
 
-    /// <summary>The user the run belongs to, or null for a row recorded before the machine core.</summary>
+    /// <summary>The user the run belongs to, or null for older rows.</summary>
     public Guid? OwnerUserId { get; private set; }
 
     /// <summary>The ids of the workflows whose starts led to this run, oldest first, as a JSON array of strings; null for a
-    /// row recorded before the machine core.</summary>
+    /// older row.</summary>
     public string? StartChainJson { get; private set; }
 
-    /// <summary>The door the start came in by; null for a row recorded before the machine core.</summary>
+    /// <summary>The door the start came in by; null for older rows.</summary>
     public WorkflowStartKind? StartKind { get; private set; }
 
     public Guid WorkflowId { get; private set; }
@@ -483,10 +483,10 @@ public sealed class WorkflowExecutionStep
 
     public string? ErrorJson { get; private set; }
 
-    /// <summary>The attempt of the run the step belongs to; 1 for a step recorded before the machine core.</summary>
+    /// <summary>The attempt of the run the step belongs to; 1 for older rows.</summary>
     public int AttemptNumber { get; private set; } = 1;
 
-    /// <summary>The calls the step's node sits in, as JSON, as a log entry's call stack names them; null for a node of the root workflow, for a step recorded before the machine core and for a step written by a version before 1.10.0.</summary>
+    /// <summary>The calls the step's node sits in, as JSON, as a log entry's call stack names them; null for a node of the root workflow, and for older rows.</summary>
     public string? CallStackJson { get; init; }
 }
 
@@ -543,7 +543,7 @@ public sealed class WorkflowExecutionLogEntry
 
     public DateTimeOffset Timestamp { get; private set; }
 
-    /// <summary>The attempt of the run the entry belongs to; 1 for an entry recorded before the machine core.</summary>
+    /// <summary>The attempt of the run the entry belongs to; 1 for older rows.</summary>
     public int AttemptNumber { get; private set; } = 1;
 }
 

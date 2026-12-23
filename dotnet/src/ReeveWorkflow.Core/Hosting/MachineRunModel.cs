@@ -120,7 +120,7 @@ public sealed record MachineRunRow(
     /// <summary>When the row was last changed.</summary>
     public DateTimeOffset UpdatedAt { get; init; }
 
-    /// <summary>The version of the run's own workflow it was started with; null when the pins name no version of the run's own workflow and for a run admitted by a version before 1.10.0.</summary>
+    /// <summary>The version of the run's own workflow it was started with; null when the pins name no version of the run's own workflow and for older rows.</summary>
     public Guid? RootVersionId { get; init; }
 }
 
