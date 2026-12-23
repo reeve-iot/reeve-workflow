@@ -19,28 +19,6 @@ internal sealed class PersistedPayloadException(string path, string? nodeId, str
 
 internal static class PersistedValueCodec
 {
-    private const string FrameKind = "frame";
-
-    internal static void WriteOutputs(Utf8JsonWriter writer, IReadOnlyDictionary<string, object?> outputs, CompiledNode? node)
-    {
-        writer.WriteStartObject();
-        foreach (var (port, value) in outputs)
-        {
-            writer.WritePropertyName(port);
-            WriteValue(writer, node is not null && node.OutputTypes.TryGetValue(port, out var type) ? type : null, value);
-        }
-
-        writer.WriteEndObject();
-    }
-
-    internal static string WriteOutputs(IReadOnlyDictionary<string, object?> outputs, CompiledNode? node)
-    {
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
-            WriteOutputs(writer, outputs, node);
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
-
     internal static string WriteAnswer(
         IReadOnlyDictionary<string, object?> outputs, IReadOnlyDictionary<string, ClosedPortType?> outputTypes)
     {
@@ -124,55 +102,6 @@ internal static class PersistedValueCodec
             JsonSerializer.Serialize(writer, value, CoreJson.Any);
     }
 
-    internal static Dictionary<string, IReadOnlyDictionary<string, object?>> ReadNodeOutputs(
-        string? json, CompiledCanvas canvas, string path)
-    {
-        var result = new Dictionary<string, IReadOnlyDictionary<string, object?>>(StringComparer.Ordinal);
-        using var document = Parse(json, path);
-        if (document is null)
-            return result;
-
-        var nodes = canvas.Nodes.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
-        foreach (var entry in document.RootElement.EnumerateObject())
-        {
-            if (!nodes.TryGetValue(entry.Name, out var node))
-                throw new PersistedPayloadException(path, entry.Name, null, "the pinned program has no such node");
-            result[entry.Name] = ReadOutputs(entry.Value, node, path);
-        }
-
-        return result;
-    }
-
-    internal static IReadOnlySet<string> NodeIds(string? json)
-    {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        using var document = Parse(json, "outputs");
-        if (document is not null)
-        {
-            foreach (var entry in document.RootElement.EnumerateObject())
-                ids.Add(entry.Name);
-        }
-
-        return ids;
-    }
-
-    internal static IReadOnlyDictionary<string, object?> ReadOutputs(JsonElement outputs, CompiledNode node, string path)
-    {
-        if (outputs.ValueKind != JsonValueKind.Object)
-            throw new PersistedPayloadException(path, node.NodeId, null, "the node's outputs are not a JSON object");
-        var read = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var entry in outputs.EnumerateObject())
-        {
-            if (!node.OutputNames.Contains(entry.Name))
-                continue;
-            read[entry.Name] = node.OutputTypes.TryGetValue(entry.Name, out var type)
-                ? Read(type, entry.Value, path, node.NodeId, entry.Name)
-                : UntypedAny(entry.Value);
-        }
-
-        return read;
-    }
-
     internal static IReadOnlyDictionary<string, object?> ReadAnswer(
         string? json, IReadOnlyDictionary<string, ClosedPortType?> outputTypes, string path, string? nodeId)
     {
@@ -252,34 +181,6 @@ internal static class PersistedValueCodec
             values[property.Name] = Read(type, property.Value, path, null, property.Name);
             terms[property.Name] = type;
         }
-    }
-
-    internal static Dictionary<string, IReadOnlyDictionary<string, object?>> ForDisplay(string? json)
-    {
-        var result = new Dictionary<string, IReadOnlyDictionary<string, object?>>(StringComparer.Ordinal);
-        JsonDocument? document;
-        try
-        {
-            document = Parse(json, "outputs");
-        }
-        catch (PersistedPayloadException)
-        {
-            return result;
-        }
-
-        using (document)
-        {
-            if (document is null)
-                return result;
-            foreach (var node in document.RootElement.EnumerateObject())
-            {
-                result[node.Name] = node.Value.ValueKind == JsonValueKind.Object
-                    ? node.Value.EnumerateObject().ToDictionary(p => p.Name, p => UntypedAny(p.Value), StringComparer.Ordinal)
-                    : new Dictionary<string, object?>();
-            }
-        }
-
-        return result;
     }
 
     internal static object? Read(ClosedPortType type, JsonElement value, string path, string? nodeId, string? port)

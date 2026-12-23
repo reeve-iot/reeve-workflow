@@ -105,13 +105,6 @@ internal static class WorkflowStartArguments
     internal static WorkflowExpressionNamespace? TriggerNamespace(CompilationOptions options) =>
         options.NamespaceRegistrations.FirstOrDefault(r => r.Namespace == "trigger");
 
-    internal static Func<string, ClosedPortType?> PayloadTerms(CompilationOptions options)
-    {
-        var trigger = TriggerNamespace(options);
-        var vocabulary = options.Vocabulary;
-        return key => PayloadTermOf(key, trigger, vocabulary);
-    }
-
     internal static ClosedPortType? PayloadTermOf(string key, WorkflowExpressionNamespace? trigger, WorkflowTypeVocabulary vocabulary)
     {
         if (trigger is not { KeySegments: 1 })

@@ -143,22 +143,6 @@ public static class WorkflowExecutionHelpers
         return false;
     }
 
-    /// <summary>Flattens executed-outputs into a single variables snapshot (last-write wins across nodes).
-    /// SECURITY: the result must not be logged.</summary>
-    public static IReadOnlyDictionary<string, object?> BuildVariablesSnapshot(
-        Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs)
-    {
-        var snapshot = new Dictionary<string, object?>();
-        foreach (var kvp in executedOutputs)
-        {
-            foreach (var output in kvp.Value)
-            {
-                snapshot[output.Key] = output.Value;
-            }
-        }
-        return snapshot;
-    }
-
     /// <summary>Resolve the integer DurationMs input value the binder delivered as a long.</summary>
     public static long ResolveSleepDurationMs(IReadOnlyDictionary<string, object?> inputs)
     {
@@ -183,9 +167,6 @@ public static class WorkflowExecutionHelpers
             ? throw new OverflowException($"DurationMs is {durationMs}, which is beyond the last time a clock can name (overflow).")
             : now.AddMilliseconds(durationMs);
 
-    internal static Compilation.CanvasSignature? RootSignature(string? inputParametersJson) =>
-        Compilation.CanvasSignature.TryRead(inputParametersJson, null, out var signature, out _) ? signature : null;
-
     internal static IReadOnlyDictionary<string, object?>? ParameterScope(
         IReadOnlyDictionary<string, object?>? supplied, Compilation.CanvasSignature? signature)
     {
@@ -199,10 +180,6 @@ public static class WorkflowExecutionHelpers
             read[name] = null;
         return read;
     }
-
-    internal static IReadOnlyDictionary<string, object?>? RunParametersOf(
-        IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> previousOutputs, string? inputNodeId) =>
-        inputNodeId is not null && previousOutputs.TryGetValue(inputNodeId, out var parameters) ? parameters : null;
 
     internal static void FillResumeOutputs(Dictionary<string, object?> outputs, string outcomeJson, WorkflowSuspensionKind kind)
     {

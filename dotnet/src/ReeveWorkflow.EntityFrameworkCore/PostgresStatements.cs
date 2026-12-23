@@ -86,16 +86,6 @@ internal static class PostgresStatements
 
         public string StoreType(string property) => Property(property).GetRelationalTypeMapping().StoreType;
 
-        public object? ToProvider(string property, object? value) =>
-            Property(property).GetTypeMapping().Converter is { } converter && value is not null
-                ? converter.ConvertToProvider(value)
-                : value;
-
-        public object? FromProvider(string property, object? value) =>
-            Property(property).GetTypeMapping().Converter is { } converter && value is not null and not DBNull
-                ? converter.ConvertFromProvider(value)
-                : value;
-
         private static string Quote(string identifier) => "\"" + identifier.Replace("\"", "\"\"") + "\"";
 
         private IProperty Property(string name) =>

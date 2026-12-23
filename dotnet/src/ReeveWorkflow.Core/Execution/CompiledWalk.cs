@@ -17,8 +17,6 @@ internal sealed class CompiledWalk
 
     public CompiledCanvas Canvas { get; }
 
-    internal string? InputNodeId => Canvas.Nodes.FirstOrDefault(n => n.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId)?.NodeId;
-
     internal IReadOnlySet<string> Downstream(string nodeId)
     {
         var downstream = new HashSet<string>(StringComparer.Ordinal);
