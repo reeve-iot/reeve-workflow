@@ -18,13 +18,14 @@ the general procedure. The upgrade to 2.0.0 has a page of its own: [Upgrading to
 1. Read the **Upgrading** notes in [../../CHANGELOG.md](../../CHANGELOG.md) for every version between the one you
    run and the one you are moving to, in order. Steps are not repeated in later versions.
 2. Make the code changes they ask for, and move every reeve-workflow package to the new version in one change.
-3. Back up the database if any of those versions changes the schema or rewrites stored data.
-4. Migrate, then deploy: apply the library's migrations before a replica on the new version serves (see
+3. When a version's notes say the versions must not overlap, stop every replica now.
+4. Back up the database if any of those versions changes the schema or rewrites stored data.
+5. Migrate, then deploy: apply the library's migrations before a replica on the new version serves (see
    [Applying migrations](#applying-migrations)). A version's notes say when a migration may also run after the
    deploy.
-5. Roll the replicas, following the [rolling-upgrade rules](#rolling-upgrades). When a version's notes say the
-   versions must not overlap, do not roll: stop every replica, migrate, then start the replicas on the new version.
-6. Run the [compilation sweep](#after-the-upgrade) to list the workflow versions that do not compile under the new version.
+6. Start the replicas on the new version if you stopped them, and otherwise roll them, following the
+   [rolling-upgrade rules](#rolling-upgrades).
+7. Run the [compilation sweep](#after-the-upgrade) to list the workflow versions that do not compile under the new version.
 
 ## Schema ownership
 

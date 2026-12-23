@@ -42,19 +42,29 @@ backup goes back.
 - Without a registered `IWorkflowLeaderGate` the retention and compilation sweeps use `SingleReplicaLeaderGate`, so
   every replica runs every pass.
 - History retention, version retention and the Editor's delete check read machine runs only.
+- The library no longer applies `WorkflowEngineOptions.TraceMode`. The host's driver passes it in
+  `MachineRunColumns.TraceMode`.
 - No type is marked `[Experimental]`; the diagnostic `RWMACHINE001` no longer exists.
-- Helpers only the machine used are no longer public (`WorkflowResumeDecisions`, `WorkflowDurableSleep`,
-  `WorkflowSleepConfig`, `WorkflowExecutionHelpers.ResolveSleepDurationMs`).
+- A failure that passes a loop, a branch, a container or a called workflow keeps the code and category of its cause.
+  `MachineFailure`, the error a `TryCatch` catches and the container's `_error` name the cause instead of
+  `block-failed`. Change workflows and host code that compare with `block-failed` there.
+- Helpers only the machine used are no longer public (`WorkflowDurableSleep`, `WorkflowSleepConfig`,
+  `WorkflowExecutionHelpers.ResolveSleepDurationMs`).
+- `WorkflowResumeDecisions` no longer has `ResolveResumeAuditKind` and `ResolveResumeManifest`, and
+  `WorkflowWaitOutcomes` no longer has `Faulted` and `Unevaluable`. Nothing writes these outcomes any more.
+- `RunImageCatchRethrew` holds the code and category of the failure it passes on.
 - `ReeveWorkflow.Core` no longer depends on `Polly.Core`; `ReeveWorkflow.Machine` does.
 - Refusal messages of the machine no longer advise the 1.x executor. Their codes are unchanged.
 - The warnings about unresolved secrets are logged under `ReeveWorkflow.Machine.BlockSecrets`.
 
 ### Fixed
 
-- `AddWorkflowEngine` refuses a `MaxPayloadValueBytes` of zero or less. Such a value passed startup and then failed
-  every run.
-- A wait whose host data repeats a member name is refused as `suspend-config-invalid` instead of faulting the leaf
-  runner.
+- `AddWorkflowEngine` and the `MachineLeafRunner` constructor refuse a `MaxPayloadValueBytes` below 1. Such a value
+  passed startup and then failed every run.
+- A wait whose host data is not JSON or repeats a member name, also a recheck wait, is refused as
+  `suspend-config-invalid` instead of faulting the leaf runner.
+- The machine writes a node's error note and a sleep's outcome, and fingerprints a map in a node's configuration,
+  without reflection, so a NativeAOT process can.
 
 ### Added
 
@@ -74,7 +84,7 @@ short:
    `IWorkflowExecuteStarter` before `MapWorkflowApi`, and an `IWorkflowLeaderGate` if more than one replica runs.
 3. Guard your own migrations that name a dropped table. Accept and drop `checkpointPolicyJson` in export files written
    before 2.0.0.
-4. Back up the database, stop every replica, apply the migration `WorkflowRemoveOneXRuns`, and start the replicas on
+4. Stop every replica, back up the database, apply the migration `WorkflowRemoveOneXRuns`, and start the replicas on
    2.0.0. A host on another provider ends its unfinished 1.x runs itself before its own migration drops the tables.
 
 ## [1.10.0] - 2026-12-22
