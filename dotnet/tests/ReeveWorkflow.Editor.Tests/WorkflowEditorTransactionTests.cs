@@ -188,7 +188,7 @@ public sealed class WorkflowEditorTransactionTests
     }
 
     [Fact]
-    public async Task A_delete_that_fails_after_purging_the_run_rows_leaves_them_where_they_were()
+    public async Task A_delete_whose_transaction_rolls_back_keeps_the_workflow_and_its_finished_runs()
     {
         using var db = new SqliteEditorDatabase(editor =>
             editor.Transaction.Use<RollingBackTransaction>(ServiceLifetime.Scoped));
@@ -206,21 +206,15 @@ public sealed class WorkflowEditorTransactionTests
             await context.SaveChangesAsync();
             context.WorkflowVersions.Add(seededVersion);
             seeded.SetCurrentVersion(seededVersion, now);
-            context.WorkflowExecutionStates.Add(new Core.Model.WorkflowExecutionState(
-                Guid.NewGuid(), created.Workflow.Id, workflowVersion: 1,
-                nameof(Core.Hosting.WorkflowRunStateStatus.Completed), "{}", null, null,
-                SqliteEditorDatabase.Clock.GetUtcNow()));
-            return await context.SaveChangesAsync();
+            await context.SaveChangesAsync();
+            return await MachineRunRows.InsertAsync(context, created.Workflow.Id, Owner, "Finished", outcome: "Completed");
         });
 
         await db.EditAsync(e => e.DeleteAsync(Owner, created.Workflow.Id));
 
         (await db.ReadAsync(context => context.Workflows.AnyAsync(w => w.Id == created.Workflow.Id)))
             .Should().BeTrue();
-        (await db.ReadAsync(context => context.WorkflowExecutionStates
-            .CountAsync(e => e.WorkflowId == created.Workflow.Id))).Should().Be(1,
-            because: "ExecuteDelete issues its own statement, and a purge outside the seam's transaction "
-                     + "would have taken the run row even as the workflow it belonged to survived");
+        (await db.ReadAsync(MachineRunRows.CountAsync)).Should().Be(1);
     }
 
     private sealed class RollingBackTransaction(WorkflowDbContext context) : IWorkflowEditorTransaction
@@ -336,8 +330,8 @@ public sealed class WorkflowEditorStagingTests
 
         await delete.Should().ThrowAsync<WorkflowHasActiveExecutionsException>();
         (await db.ReadAsync(c => c.Workflows.AnyAsync(w => w.Id == id))).Should().BeTrue();
-        (await db.ReadAsync(c => c.WorkflowExecutionStates.CountAsync(e => e.WorkflowId == id)))
-            .Should().Be(1, because: "the run the guard did not see must survive the purge that follows it");
+        (await db.ReadAsync(MachineRunRows.CountAsync))
+            .Should().Be(1, because: "the run that started under the delete must survive it");
     }
 
     [Fact]
@@ -413,10 +407,7 @@ public sealed class WorkflowEditorStagingTests
         public async Task<IWorkflowEditorTransactionScope> BeginAsync(CancellationToken cancellationToken = default)
         {
             var workflowId = await context.Workflows.Select(w => w.Id).FirstAsync(cancellationToken);
-            context.WorkflowExecutionStates.Add(new Core.Model.WorkflowExecutionState(
-                Guid.NewGuid(), workflowId, 1, nameof(Core.Hosting.WorkflowRunStateStatus.Running),
-                "{}", null, null, SqliteEditorDatabase.Clock.GetUtcNow()));
-            await context.SaveChangesAsync(cancellationToken);
+            await MachineRunRows.InsertAsync(context, workflowId, Owner, "Running");
             context.ChangeTracker.Clear();
 
             return await new WorkflowContextEditorTransaction(context).BeginAsync(cancellationToken);

@@ -372,42 +372,6 @@ public sealed class WorkflowEditorTests
         stored.Name.Should().Be("Ship");
     }
 
-    [Fact]
-    public async Task Delete_takes_the_run_rows_that_hold_the_workflow_back_with_it()
-    {
-        using var db = new SqliteEditorDatabase();
-        var created = await db.EditAsync(editor =>
-            editor.CreateAsync(Owner, new CreateWorkflowRequest("Ship", null, Definition)));
-        await SeedRunAsync(db, created.Workflow.Id, WorkflowRunStateStatus.Completed);
-
-        await db.EditAsync(editor => editor.DeleteAsync(Owner, created.Workflow.Id));
-
-        (await db.ReadAsync(context => context.Workflows.AnyAsync(w => w.Id == created.Workflow.Id)))
-            .Should().BeFalse();
-        (await db.ReadAsync(context => context.WorkflowExecutionStates.AnyAsync(e => e.WorkflowId == created.Workflow.Id)))
-            .Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData(WorkflowRunStateStatus.Running)]
-    [InlineData(WorkflowRunStateStatus.Sleeping)]
-    [InlineData(WorkflowRunStateStatus.Waiting)]
-    [InlineData(WorkflowRunStateStatus.Pending)]
-    [InlineData(WorkflowRunStateStatus.Suspended)]
-    public async Task Delete_is_refused_while_a_run_can_still_come_back(WorkflowRunStateStatus status)
-    {
-        using var db = new SqliteEditorDatabase();
-        var created = await db.EditAsync(editor =>
-            editor.CreateAsync(Owner, new CreateWorkflowRequest("Ship", null, Definition)));
-        await SeedRunAsync(db, created.Workflow.Id, status);
-
-        var delete = () => db.EditAsync(editor => editor.DeleteAsync(Owner, created.Workflow.Id));
-
-        await delete.Should().ThrowAsync<WorkflowHasActiveExecutionsException>();
-        (await db.ReadAsync(context => context.Workflows.AnyAsync(w => w.Id == created.Workflow.Id)))
-            .Should().BeTrue();
-    }
-
     [Theory]
     [InlineData("Admitted", null)]
     [InlineData("Queued", null)]
@@ -416,18 +380,17 @@ public sealed class WorkflowEditorTests
     [InlineData("Parked", "Sleep")]
     [InlineData("Parked", "Trigger")]
     [InlineData("Parked", "Recheck")]
-    public async Task Delete_is_refused_while_a_machine_run_has_not_finished_and_counts_it_with_the_1x_runs(string state, string? parkedKind)
+    public async Task Delete_is_refused_while_a_machine_run_has_not_finished(string state, string? parkedKind)
     {
         using var db = new SqliteEditorDatabase();
         var created = await db.EditAsync(editor =>
             editor.CreateAsync(Owner, new CreateWorkflowRequest("Ship", null, Definition)));
-        await SeedRunAsync(db, created.Workflow.Id, WorkflowRunStateStatus.Running);
         await SeedMachineRunAsync(db, created.Workflow.Id, state, parkedKind, outcome: null, admissionOrder: 1);
         await SeedMachineRunAsync(db, created.Workflow.Id, "Finished", parkedKind: null, outcome: "Completed", admissionOrder: 2);
 
         var delete = () => db.EditAsync(editor => editor.DeleteAsync(Owner, created.Workflow.Id));
 
-        (await delete.Should().ThrowAsync<WorkflowHasActiveExecutionsException>()).Which.ActiveExecutionCount.Should().Be(2);
+        (await delete.Should().ThrowAsync<WorkflowHasActiveExecutionsException>()).Which.ActiveExecutionCount.Should().Be(1);
         (await db.ReadAsync(context => context.Workflows.AnyAsync(w => w.Id == created.Workflow.Id)))
             .Should().BeTrue();
     }
@@ -443,35 +406,14 @@ public sealed class WorkflowEditorTests
 
         await db.EditAsync(editor => editor.DeleteAsync(Owner, created.Workflow.Id));
 
-        (await db.ReadAsync(context => context.Database.SqlQuery<int>($"SELECT count(*) AS Value FROM machine_runs").SingleAsync()))
-            .Should().Be(0);
+        (await db.ReadAsync(MachineRunRows.CountAsync)).Should().Be(0);
     }
 
-    private static Task<int> SeedMachineRunAsync(
+    private static Task<Guid> SeedMachineRunAsync(
         SqliteEditorDatabase db, Guid workflowId, string state, string? parkedKind, string? outcome, long admissionOrder) =>
-        db.InScopeAsync(sp =>
-        {
-            var context = sp.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext>();
-            var now = SqliteEditorDatabase.Clock.GetUtcNow();
-            return context.Database.ExecuteSqlAsync($"""
-                INSERT INTO machine_runs
-                    (execution_id, workflow_id, state, parked_kind, outcome, revision, wait_sequence, admission_order, image,
-                     history_cursor, owner_user_id, start_kind, trace_mode, record_log_entries, admitted_at, updated_at)
-                VALUES ({Guid.NewGuid()}, {workflowId}, {state}, {parkedKind}, {outcome}, 1, 0, {admissionOrder}, {new byte[] { 1 }},
-                    {"{}"}, {Owner}, 0, 0, 0, {now}, {now})
-                """);
-        });
-
-    private static Task<int> SeedRunAsync(SqliteEditorDatabase db, Guid workflowId, WorkflowRunStateStatus status) =>
-        db.InScopeAsync(async sp =>
-        {
-            var context = sp.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext>();
-            context.WorkflowExecutionStates.Add(new WorkflowExecutionState(
-                Guid.NewGuid(), workflowId, workflowVersion: 1, status.ToString(),
-                variablesJson: "{}", triggerSource: null, ownedByReplicaId: null,
-                startedAtUtc: SqliteEditorDatabase.Clock.GetUtcNow()));
-            return await context.SaveChangesAsync();
-        });
+        db.InScopeAsync(sp => MachineRunRows.InsertAsync(
+            sp.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext>(), workflowId, Owner, state, parkedKind, outcome,
+            admissionOrder));
 
     private const string UnreadableRow = """{"nodes":[{"id":"a","blockTypeId":"Harmless","position":{"x":0,"y":0},"configuration":{}}],"Nodes":[{"id":"a","blockTypeId":"RunScript","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""";
 

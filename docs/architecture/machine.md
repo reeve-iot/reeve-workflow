@@ -166,8 +166,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   (`execution_id`, `workflow_id`, `version_id`; primary key over the three, indexes on `version_id` and on `workflow_id`).
   Deleting a workflow deletes its own runs' rows and so their pins. A pin that names the workflow as a callee in another
   workflow's run stays, because the table has no foreign key to workflows or versions. The Editor refuses to delete a
-  workflow that has a run not yet `Finished` (`WorkflowHasActiveExecutionsException`, which also counts unfinished rows of
-  `automation.workflow_executions_state`); finished
+  workflow that has a run not yet `Finished` (`WorkflowHasActiveExecutionsException`); finished
   runs do not block the delete and go with it. On PostgreSQL the delete locks the workflow's row (`FOR UPDATE`) before it
   reads or counts anything, so an admission in flight commits first and is counted, and a later one waits and is refused as
   `run_store_workflow_missing`.

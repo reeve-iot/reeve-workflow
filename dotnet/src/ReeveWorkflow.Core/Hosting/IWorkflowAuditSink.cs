@@ -18,9 +18,9 @@ public static class WorkflowAuditEventKinds
     /// <summary>A run was cancelled because its workflow was deleted while it was executing.</summary>
     public const string RunCancelledByDelete = "run.cancelled_by_delete";
 
-    /// <summary>The first start after an upgrade cancelled a run that had not ended. Its subject is the run-state row.</summary>
-    /// <remarks><c>Data</c> names the workflow, the version number, the status before and the journal entries ended.
-    /// Written after the cancellation commits, so a crash in between loses it.</remarks>
+    /// <summary>A run was cancelled because an upgrade ended it.</summary>
+    /// <remarks>The library emits no event of this kind, and its migrations emit none at all. A host that wants one
+    /// writes it for the runs whose failure reason is <see cref="Model.WorkflowFailureReasons.CancelledByUpgrade"/>.</remarks>
     public const string RunCancelledByUpgrade = "run.cancelled_by_upgrade";
 
     /// <summary>A trigger was refused a run slot and no run started.</summary>

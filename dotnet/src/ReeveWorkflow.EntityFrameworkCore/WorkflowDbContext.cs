@@ -32,27 +32,7 @@ public class WorkflowDbContext : DbContext
 
     public DbSet<WorkflowExecutionStep> WorkflowExecutionSteps => Set<WorkflowExecutionStep>();
 
-    public DbSet<WorkflowExecutionState> WorkflowExecutionStates => Set<WorkflowExecutionState>();
-
-    public DbSet<WorkflowSuspension> WorkflowSuspensions => Set<WorkflowSuspension>();
-
-    public DbSet<WorkflowSuspensionDependencyKey> WorkflowSuspensionDependencyKeys => Set<WorkflowSuspensionDependencyKey>();
-
-    public DbSet<WorkflowDebugSession> WorkflowDebugSessions => Set<WorkflowDebugSession>();
-
-    public DbSet<WorkflowDebugSnapshot> WorkflowDebugSnapshots => Set<WorkflowDebugSnapshot>();
-
-    public DbSet<WorkflowDebugBlob> WorkflowDebugBlobs => Set<WorkflowDebugBlob>();
-
-    public DbSet<WorkflowRestartGeneration> WorkflowRestartGenerations => Set<WorkflowRestartGeneration>();
-
-    public DbSet<WorkflowRestartWaiter> WorkflowRestartWaiters => Set<WorkflowRestartWaiter>();
-
     public DbSet<WorkflowCompilation> WorkflowCompilations => Set<WorkflowCompilation>();
-
-    private const int RunStateFillFactor = 70;
-
-    private const string PostgresStorageParameter = "Npgsql:StorageParameter:";
 
     private static readonly ValueConverter<IReadOnlyDictionary<string, string>?, string> HostMetadataConverter = new(
         map => JsonSerializer.Serialize(map, PersistenceJsonContext.Default.IReadOnlyDictionaryStringString),
@@ -245,7 +225,6 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.AttemptNumber).HasColumnName("attempt_number").IsRequired().HasDefaultValue(1);
             builder.Property(entity => entity.ErrorMessage).HasColumnName("error_message").HasMaxLength(2000);
             builder.Property(entity => entity.OutputsJson).HasColumnName("outputs_json").HasColumnType("jsonb");
-            builder.Property(entity => entity.ResultOutputsJson).HasColumnName("result_outputs_json").HasColumnType("jsonb");
             builder.Property(entity => entity.FailureReason).HasColumnName("failure_reason").HasMaxLength(64);
             builder.Property(entity => entity.AutomationId).HasColumnName("automation_id");
 #pragma warning disable RWMACHINE001
@@ -321,183 +300,7 @@ public class WorkflowDbContext : DbContext
             builder.HasIndex(entity => new { entity.ExecutionLogId, entity.SortOrder });
         });
 
-        modelBuilder.Entity<WorkflowExecutionState>(builder =>
-        {
-            builder.ToTable("workflow_executions_state", "automation", table => table.HasCheckConstraint(
-                "CK_workflow_executions_state_status",
-                "status IN ('Pending','Running','Sleeping','Waiting','Completed','Failed','Cancelled','Suspended')"));
-            builder.HasKey(e => e.ExecutionId);
-            builder.Property(e => e.ExecutionId).HasColumnName("execution_id");
-            builder.Property(e => e.WorkflowId).HasColumnName("workflow_id").IsRequired();
-            builder.Property(e => e.WorkflowVersion).HasColumnName("workflow_version").IsRequired();
-            builder.Property(e => e.Status).HasColumnName("status").HasMaxLength(20).IsRequired();
-            builder.Property(e => e.CurrentBlockPath).HasColumnName("current_block_path").HasMaxLength(500).IsRequired();
-            builder.Property(e => e.VariablesJson).HasColumnName("variables_json").HasColumnType("jsonb").IsRequired();
-            builder.Property(e => e.WaitUntilUtc).HasColumnName("wait_until_utc");
-            builder.Property(e => e.WaitForEventKey).HasColumnName("wait_for_event_key").HasMaxLength(200);
-            builder.Property(e => e.OwnedByReplicaId).HasColumnName("owned_by_replica_id")
-                .HasMaxLength(100);
-            builder.Property(e => e.LastTransitionUtc).HasColumnName("last_transition_utc").IsRequired();
-            builder.Property(e => e.StartedAtUtc).HasColumnName("started_at_utc").IsRequired();
-            builder.Property(e => e.CompletedAtUtc).HasColumnName("completed_at_utc");
-            builder.Property(e => e.FailureReason).HasColumnName("failure_reason").HasMaxLength(2000);
-            builder.Property(e => e.TriggerSource).HasColumnName("trigger_source").HasMaxLength(200);
-            builder.Property(e => e.Version).HasColumnName("version").IsRequired();
-            builder.Property(e => e.PinnedVersionsJson).HasColumnName("pinned_versions_json").HasColumnType("jsonb");
-            builder.Property(e => e.ParentExecutionId).HasColumnName("parent_execution_id");
-
-            builder.HasOne(e => e.Workflow)
-                .WithMany()
-                .HasForeignKey(e => e.WorkflowId)
-                .OnDelete(DeleteBehavior.Restrict);
-
-            builder.HasIndex(e => new { e.Status, e.WaitUntilUtc })
-                .HasDatabaseName("ix_workflow_executions_state_status_wait_until");
-
-            builder.HasIndex(e => new { e.WorkflowId, e.Status })
-                .HasDatabaseName("ix_workflow_executions_state_workflow_status");
-
-            builder.HasIndex(e => new { e.WorkflowId, e.StartedAtUtc, e.ExecutionId })
-                .HasDatabaseName("ix_workflow_executions_state_workflow_started");
-
-            builder.Metadata.SetAnnotation(PostgresStorageParameter + "fillfactor", RunStateFillFactor);
-
-            builder.HasIndex(e => e.WaitForEventKey)
-                .HasFilter("\"wait_for_event_key\" IS NOT NULL")
-                .HasDatabaseName("ix_workflow_executions_state_event_key");
-        });
-
-        modelBuilder.Entity<WorkflowRestartGeneration>(builder =>
-        {
-            builder.ToTable("workflow_restart_generations", "automation");
-            builder.HasKey(entity => entity.WorkflowId);
-            builder.Property(entity => entity.WorkflowId).HasColumnName("workflow_id");
-            builder.Property(entity => entity.Issued).HasColumnName("issued").IsRequired();
-            builder.Property(entity => entity.Started).HasColumnName("started").IsRequired();
-        });
-
         MapMachineRuns(modelBuilder);
-
-        modelBuilder.Entity<WorkflowRestartWaiter>(builder =>
-        {
-            builder.ToTable("workflow_restart_waiters", "automation");
-            builder.HasKey(entity => new { entity.WorkflowId, entity.Generation });
-            builder.Property(entity => entity.WorkflowId).HasColumnName("workflow_id");
-            builder.Property(entity => entity.Generation).HasColumnName("generation");
-            builder.Property(entity => entity.LiveUntilUnixMs).HasColumnName("live_until_unix_ms").IsRequired();
-        });
-
-        modelBuilder.Entity<WorkflowSuspension>(builder =>
-        {
-            builder.ToTable("workflow_suspensions", "automation");
-            builder.HasKey(e => e.Id);
-            builder.Property(e => e.Id).HasColumnName("id");
-            builder.Property(e => e.ExecutionLogId).HasColumnName("execution_log_id").IsRequired();
-            builder.Property(e => e.WorkflowId).HasColumnName("workflow_id").IsRequired();
-            builder.Property(e => e.BlockId).HasColumnName("block_id").HasMaxLength(500).IsRequired();
-            builder.Property(e => e.Kind)
-                .HasColumnName("kind")
-                .HasConversion<int>()
-                .IsRequired();
-            builder.Property(e => e.Status)
-                .HasColumnName("status")
-                .HasConversion<string>()
-                .HasMaxLength(20)
-                .IsRequired();
-            builder.Property(e => e.ConfigJson).HasColumnName("config_json").HasColumnType("jsonb").IsRequired();
-            builder.Property(e => e.StatePayloadJson).HasColumnName("state_payload_json").HasColumnType("jsonb").IsRequired();
-            builder.Property(e => e.SuspendedAtUtc).HasColumnName("suspended_at_utc").IsRequired();
-            builder.Property(e => e.TimeoutAtUtc).HasColumnName("timeout_at_utc").IsRequired();
-            builder.Property(e => e.ResolvedAtUtc).HasColumnName("resolved_at_utc");
-            builder.Property(e => e.OutcomeJson).HasColumnName("outcome_json").HasColumnType("text");
-            builder.Property(e => e.TakeCount).HasColumnName("take_count").IsRequired().HasDefaultValue(0);
-
-            builder.HasOne(e => e.ExecutionLog)
-                .WithMany()
-                .HasForeignKey(e => e.ExecutionLogId)
-                .OnDelete(DeleteBehavior.Cascade);
-
-            builder.HasOne(e => e.Workflow)
-                .WithMany()
-                .HasForeignKey(e => e.WorkflowId)
-                .OnDelete(DeleteBehavior.Restrict);
-
-            builder.HasIndex(e => new { e.Status, e.TimeoutAtUtc })
-                .HasDatabaseName("ix_workflow_suspensions_status_timeout");
-
-            builder.HasIndex(e => new { e.SuspendedAtUtc, e.Id })
-                .HasFilter(ParkedWaitKinds.SpeculativeIndexFilter)
-                .HasDatabaseName("ix_workflow_suspensions_parked_speculative");
-
-            builder.HasIndex(e => new { e.ResolvedAtUtc, e.Id })
-                .HasFilter("\"status\" IN ('Resumed', 'TimedOut')")
-                .HasDatabaseName("ix_workflow_suspensions_taken");
-
-            builder.HasIndex(e => e.ExecutionLogId)
-                .HasDatabaseName("ix_workflow_suspensions_execution_log_id");
-        });
-
-        modelBuilder.Entity<WorkflowSuspensionDependencyKey>(builder =>
-        {
-            builder.ToTable("workflow_suspension_dependency_keys", "automation");
-            builder.HasKey(row => new { row.SuspensionId, row.DependencyKey });
-            builder.Property(row => row.SuspensionId).HasColumnName("suspension_id");
-            builder.Property(row => row.DependencyKey).HasColumnName("dependency_key").HasColumnType("text");
-            builder.HasOne<WorkflowSuspension>().WithMany().HasForeignKey(row => row.SuspensionId).OnDelete(DeleteBehavior.Cascade);
-            builder.HasIndex(row => new { row.DependencyKey, row.SuspensionId }).HasDatabaseName("ix_workflow_suspension_dependency_keys_key");
-        });
-
-        modelBuilder.Entity<WorkflowDebugSession>(builder =>
-        {
-            builder.ToTable("workflow_debug_sessions", "automation");
-            builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.Id).HasColumnName("id");
-            builder.Property(entity => entity.WorkflowId).HasColumnName("workflow_id").IsRequired();
-            builder.Property(entity => entity.WorkflowExecutionLogId).HasColumnName("workflow_execution_log_id");
-            builder.Property(entity => entity.OwnerUserId).HasColumnName("owner_user_id").IsRequired();
-            builder.Property(entity => entity.Status).HasColumnName("status").HasConversion<int>().IsRequired();
-            builder.Property(entity => entity.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
-            builder.Property(entity => entity.LastActivityUtc).HasColumnName("last_activity_utc").IsRequired();
-
-            builder.HasOne(entity => entity.Workflow)
-                .WithMany()
-                .HasForeignKey(entity => entity.WorkflowId)
-                .OnDelete(DeleteBehavior.Cascade);
-
-            builder.HasOne<WorkflowExecutionLog>()
-                .WithMany()
-                .HasForeignKey(entity => entity.WorkflowExecutionLogId)
-                .OnDelete(DeleteBehavior.SetNull);
-
-            builder.HasIndex(entity => entity.OwnerUserId);
-            builder.HasIndex(entity => entity.WorkflowExecutionLogId);
-        });
-
-        modelBuilder.Entity<WorkflowDebugSnapshot>(builder =>
-        {
-            builder.ToTable("workflow_debug_snapshots", "automation");
-            builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.Id).HasColumnName("id");
-            builder.Property(entity => entity.DebugSessionId).HasColumnName("debug_session_id").IsRequired();
-            builder.Property(entity => entity.NodeId).HasColumnName("node_id").HasColumnType("text").IsRequired();
-            builder.Property(entity => entity.CapturedAtUtc).HasColumnName("captured_at_utc").IsRequired();
-
-            builder.HasOne(entity => entity.DebugSession)
-                .WithMany(entity => entity.Snapshots)
-                .HasForeignKey(entity => entity.DebugSessionId)
-                .OnDelete(DeleteBehavior.Cascade);
-
-            builder.HasIndex(entity => entity.DebugSessionId);
-        });
-
-        modelBuilder.Entity<WorkflowDebugBlob>(builder =>
-        {
-            builder.ToTable("workflow_debug_blobs", "automation");
-            builder.HasKey(entity => entity.Key);
-            builder.Property(entity => entity.Key).HasColumnName("key").HasMaxLength(200);
-            builder.Property(entity => entity.Content).HasColumnName("content").IsRequired();
-            builder.Property(entity => entity.WrittenAtUtc).HasColumnName("written_at_utc").IsRequired();
-        });
 
         modelBuilder.Entity<WorkflowCompilation>(builder =>
         {

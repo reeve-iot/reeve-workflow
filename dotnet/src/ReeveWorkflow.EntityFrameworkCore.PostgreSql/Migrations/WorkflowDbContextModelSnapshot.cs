@@ -16,7 +16,7 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222210048_WorkflowMachineRunHistoryReads";
+    public override string LastMigrationId => "20261223121912_WorkflowRemoveOneXRuns";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -180,96 +180,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("workflow_compilations", "automation");
             });
 
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowDebugBlob", b =>
-            {
-                b.Property<string>("Key")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
-                    .HasColumnName("key");
-
-                b.Property<byte[]>("Content")
-                    .IsRequired()
-                    .HasColumnType("bytea")
-                    .HasColumnName("content");
-
-                b.Property<DateTimeOffset>("WrittenAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("written_at_utc");
-
-                b.HasKey("Key");
-
-                b.ToTable("workflow_debug_blobs", "automation");
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowDebugSession", b =>
-            {
-                b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("id");
-
-                b.Property<DateTimeOffset>("CreatedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("created_at_utc");
-
-                b.Property<DateTimeOffset>("LastActivityUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("last_activity_utc");
-
-                b.Property<Guid>("OwnerUserId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("owner_user_id");
-
-                b.Property<int>("Status")
-                    .HasColumnType("integer")
-                    .HasColumnName("status");
-
-                b.Property<Guid?>("WorkflowExecutionLogId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("workflow_execution_log_id");
-
-                b.Property<Guid>("WorkflowId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("workflow_id");
-
-                b.HasKey("Id");
-
-                b.HasIndex("OwnerUserId");
-
-                b.HasIndex("WorkflowExecutionLogId");
-
-                b.HasIndex("WorkflowId");
-
-                b.ToTable("workflow_debug_sessions", "automation");
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowDebugSnapshot", b =>
-            {
-                b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("id");
-
-                b.Property<DateTimeOffset>("CapturedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("captured_at_utc");
-
-                b.Property<Guid>("DebugSessionId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("debug_session_id");
-
-                b.Property<string>("NodeId")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("node_id");
-
-                b.HasKey("Id");
-
-                b.HasIndex("DebugSessionId");
-
-                b.ToTable("workflow_debug_snapshots", "automation");
-            });
-
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowExecutionLog", b =>
             {
                 b.Property<Guid>("Id")
@@ -308,10 +218,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("OwnerUserId")
                     .HasColumnType("uuid")
                     .HasColumnName("owner_user_id");
-
-                b.Property<string>("ResultOutputsJson")
-                    .HasColumnType("jsonb")
-                    .HasColumnName("result_outputs_json");
 
                 b.Property<string>("StartChainJson")
                     .HasColumnType("jsonb")
@@ -403,109 +309,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("workflow_execution_log_entries", "automation");
             });
 
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowExecutionState", b =>
-            {
-                b.Property<Guid>("ExecutionId")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("execution_id");
-
-                b.Property<DateTimeOffset?>("CompletedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("completed_at_utc");
-
-                b.Property<string>("CurrentBlockPath")
-                    .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)")
-                    .HasColumnName("current_block_path");
-
-                b.Property<string>("FailureReason")
-                    .HasMaxLength(2000)
-                    .HasColumnType("character varying(2000)")
-                    .HasColumnName("failure_reason");
-
-                b.Property<DateTimeOffset>("LastTransitionUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("last_transition_utc");
-
-                b.Property<string>("OwnedByReplicaId")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)")
-                    .HasColumnName("owned_by_replica_id");
-
-                b.Property<Guid?>("ParentExecutionId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("parent_execution_id");
-
-                b.Property<string>("PinnedVersionsJson")
-                    .HasColumnType("jsonb")
-                    .HasColumnName("pinned_versions_json");
-
-                b.Property<DateTimeOffset>("StartedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("started_at_utc");
-
-                b.Property<string>("Status")
-                    .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)")
-                    .HasColumnName("status");
-
-                b.Property<string>("TriggerSource")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
-                    .HasColumnName("trigger_source");
-
-                b.Property<string>("VariablesJson")
-                    .IsRequired()
-                    .HasColumnType("jsonb")
-                    .HasColumnName("variables_json");
-
-                b.Property<int>("Version")
-                    .HasColumnType("integer")
-                    .HasColumnName("version");
-
-                b.Property<string>("WaitForEventKey")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
-                    .HasColumnName("wait_for_event_key");
-
-                b.Property<DateTimeOffset?>("WaitUntilUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("wait_until_utc");
-
-                b.Property<Guid>("WorkflowId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("workflow_id");
-
-                b.Property<int>("WorkflowVersion")
-                    .HasColumnType("integer")
-                    .HasColumnName("workflow_version");
-
-                b.HasKey("ExecutionId");
-
-                b.HasIndex("WaitForEventKey")
-                    .HasDatabaseName("ix_workflow_executions_state_event_key")
-                    .HasFilter("\"wait_for_event_key\" IS NOT NULL");
-
-                b.HasIndex("Status", "WaitUntilUtc")
-                    .HasDatabaseName("ix_workflow_executions_state_status_wait_until");
-
-                b.HasIndex("WorkflowId", "Status")
-                    .HasDatabaseName("ix_workflow_executions_state_workflow_status");
-
-                b.HasIndex("WorkflowId", "StartedAtUtc", "ExecutionId")
-                    .HasDatabaseName("ix_workflow_executions_state_workflow_started");
-
-                b.ToTable("workflow_executions_state", "automation", t =>
-                    {
-                        t.HasCheckConstraint("CK_workflow_executions_state_status", "status IN ('Pending','Running','Sleeping','Waiting','Completed','Failed','Cancelled','Suspended')");
-                    });
-
-                b.HasAnnotation("Npgsql:StorageParameter:fillfactor", 70);
-            });
-
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowExecutionStep", b =>
             {
                 b.Property<DateTimeOffset>("StartedAt")
@@ -574,129 +377,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .HasAnnotation("TimescaleDB:IsHypertable", true)
                     .HasAnnotation("TimescaleDB:MigrateData", true)
                     .HasAnnotation("TimescaleDB:TimeColumnName", "StartedAt");
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowRestartGeneration", b =>
-            {
-                b.Property<Guid>("WorkflowId")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("workflow_id");
-
-                b.Property<long>("Issued")
-                    .HasColumnType("bigint")
-                    .HasColumnName("issued");
-
-                b.Property<long>("Started")
-                    .HasColumnType("bigint")
-                    .HasColumnName("started");
-
-                b.HasKey("WorkflowId");
-
-                b.ToTable("workflow_restart_generations", "automation");
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowRestartWaiter", b =>
-            {
-                b.Property<Guid>("WorkflowId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("workflow_id");
-
-                b.Property<long>("Generation")
-                    .HasColumnType("bigint")
-                    .HasColumnName("generation");
-
-                b.Property<long>("LiveUntilUnixMs")
-                    .HasColumnType("bigint")
-                    .HasColumnName("live_until_unix_ms");
-
-                b.HasKey("WorkflowId", "Generation");
-
-                b.ToTable("workflow_restart_waiters", "automation");
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowSuspension", b =>
-            {
-                b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("id");
-
-                b.Property<string>("BlockId")
-                    .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)")
-                    .HasColumnName("block_id");
-
-                b.Property<string>("ConfigJson")
-                    .IsRequired()
-                    .HasColumnType("jsonb")
-                    .HasColumnName("config_json");
-
-                b.Property<Guid>("ExecutionLogId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("execution_log_id");
-
-                b.Property<int>("Kind")
-                    .HasColumnType("integer")
-                    .HasColumnName("kind");
-
-                b.Property<string>("OutcomeJson")
-                    .HasColumnType("text")
-                    .HasColumnName("outcome_json");
-
-                b.Property<DateTimeOffset?>("ResolvedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("resolved_at_utc");
-
-                b.Property<string>("StatePayloadJson")
-                    .IsRequired()
-                    .HasColumnType("jsonb")
-                    .HasColumnName("state_payload_json");
-
-                b.Property<string>("Status")
-                    .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)")
-                    .HasColumnName("status");
-
-                b.Property<DateTimeOffset>("SuspendedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("suspended_at_utc");
-
-                b.Property<int>("TakeCount")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(0)
-                    .HasColumnName("take_count");
-
-                b.Property<DateTimeOffset>("TimeoutAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("timeout_at_utc");
-
-                b.Property<Guid>("WorkflowId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("workflow_id");
-
-                b.HasKey("Id");
-
-                b.HasIndex("ExecutionLogId")
-                    .HasDatabaseName("ix_workflow_suspensions_execution_log_id");
-
-                b.HasIndex("WorkflowId");
-
-                b.HasIndex("ResolvedAtUtc", "Id")
-                    .HasDatabaseName("ix_workflow_suspensions_taken")
-                    .HasFilter("\"status\" IN ('Resumed', 'TimedOut')");
-
-                b.HasIndex("Status", "TimeoutAtUtc")
-                    .HasDatabaseName("ix_workflow_suspensions_status_timeout");
-
-                b.HasIndex("SuspendedAtUtc", "Id")
-                    .HasDatabaseName("ix_workflow_suspensions_parked_speculative")
-                    .HasFilter("\"status\" = 'Suspended' AND \"kind\" IN (0, 1, 3, 4)");
-
-                b.ToTable("workflow_suspensions", "automation");
             });
 
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowVersion", b =>
@@ -932,24 +612,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("machine_run_waits", "automation");
             });
 
-        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.WorkflowSuspensionDependencyKey", b =>
-            {
-                b.Property<Guid>("SuspensionId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("suspension_id");
-
-                b.Property<string>("DependencyKey")
-                    .HasColumnType("text")
-                    .HasColumnName("dependency_key");
-
-                b.HasKey("SuspensionId", "DependencyKey");
-
-                b.HasIndex("DependencyKey", "SuspensionId")
-                    .HasDatabaseName("ix_workflow_suspension_dependency_keys_key");
-
-                b.ToTable("workflow_suspension_dependency_keys", "automation");
-            });
-
         modelBuilder.Entity("ReeveWorkflow.Core.Model.Workflow", b =>
             {
                 b.HasOne("ReeveWorkflow.Core.Model.WorkflowVersion", "CurrentVersion")
@@ -965,33 +627,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("CurrentVersion");
 
                 b.Navigation("DraftVersion");
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowDebugSession", b =>
-            {
-                b.HasOne("ReeveWorkflow.Core.Model.WorkflowExecutionLog", null)
-                    .WithMany()
-                    .HasForeignKey("WorkflowExecutionLogId")
-                    .OnDelete(DeleteBehavior.SetNull);
-
-                b.HasOne("ReeveWorkflow.Core.Model.Workflow", "Workflow")
-                    .WithMany()
-                    .HasForeignKey("WorkflowId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.Navigation("Workflow");
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowDebugSnapshot", b =>
-            {
-                b.HasOne("ReeveWorkflow.Core.Model.WorkflowDebugSession", "DebugSession")
-                    .WithMany("Snapshots")
-                    .HasForeignKey("DebugSessionId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.Navigation("DebugSession");
             });
 
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowExecutionLog", b =>
@@ -1024,17 +659,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("ExecutionLog");
             });
 
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowExecutionState", b =>
-            {
-                b.HasOne("ReeveWorkflow.Core.Model.Workflow", "Workflow")
-                    .WithMany()
-                    .HasForeignKey("WorkflowId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.Navigation("Workflow");
-            });
-
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowExecutionStep", b =>
             {
                 b.HasOne("ReeveWorkflow.Core.Model.WorkflowExecutionLog", "ExecutionLog")
@@ -1044,25 +668,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("ExecutionLog");
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowSuspension", b =>
-            {
-                b.HasOne("ReeveWorkflow.Core.Model.WorkflowExecutionLog", "ExecutionLog")
-                    .WithMany()
-                    .HasForeignKey("ExecutionLogId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("ReeveWorkflow.Core.Model.Workflow", "Workflow")
-                    .WithMany()
-                    .HasForeignKey("WorkflowId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.Navigation("ExecutionLog");
-
-                b.Navigation("Workflow");
             });
 
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowVersion", b =>
@@ -1110,20 +715,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ExecutionId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.WorkflowSuspensionDependencyKey", b =>
-            {
-                b.HasOne("ReeveWorkflow.Core.Model.WorkflowSuspension", null)
-                    .WithMany()
-                    .HasForeignKey("SuspensionId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowDebugSession", b =>
-            {
-                b.Navigation("Snapshots");
             });
 
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowExecutionLog", b =>

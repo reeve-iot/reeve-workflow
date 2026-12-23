@@ -392,8 +392,6 @@ public sealed class WorkflowExecutionLog
 
     public string? OutputsJson { get; private set; }
 
-    internal string? ResultOutputsJson { get; private set; }
-
     /// <summary>Why the run ended as it did, where <see cref="Status"/> alone does not say: one of
     /// <see cref="WorkflowFailureReasons"/>, or null.</summary>
     public string? FailureReason { get; private set; }
@@ -439,8 +437,6 @@ public sealed class WorkflowExecutionLog
         ArgumentOutOfRangeException.ThrowIfLessThan(attemptNumber, 1);
         AttemptNumber = attemptNumber;
     }
-
-    internal void RecordResultForParent(string? json) => ResultOutputsJson = json;
 }
 
 public sealed class WorkflowExecutionStep
@@ -601,168 +597,4 @@ public enum WorkflowSuspensionKind
     /// <summary>A host's wait on a node's <c>Expression&lt;Boolean&gt;</c> input (<see cref="Execution.WorkflowPredicateWaitConfig"/>):
     /// evaluated only when the host wakes the row with the input's scope variables.</summary>
     Predicate = 4
-}
-
-public enum WorkflowSuspensionStatus
-{
-    Suspended = 0,
-    Resumed = 1,
-    TimedOut = 2,
-    Cancelled = 3
-}
-
-/// <summary>Persists a workflow run paused on a wait_for_trigger/wait_template block. Transient runtime
-/// state — deliberately excluded from config export and treated as operational, not configuration.</summary>
-public sealed class WorkflowSuspension
-{
-    private WorkflowSuspension() { }
-
-    public WorkflowSuspension(
-        Guid id,
-        Guid executionLogId,
-        Guid workflowId,
-        string blockId,
-        WorkflowSuspensionKind kind,
-        string configJson,
-        string statePayloadJson,
-        DateTimeOffset suspendedAtUtc,
-        DateTimeOffset timeoutAtUtc)
-    {
-        if (id == Guid.Empty) throw new ArgumentException("Id is required.", nameof(id));
-        if (executionLogId == Guid.Empty) throw new ArgumentException("ExecutionLogId is required.", nameof(executionLogId));
-        if (workflowId == Guid.Empty) throw new ArgumentException("WorkflowId is required.", nameof(workflowId));
-        if (string.IsNullOrWhiteSpace(blockId)) throw new ArgumentException("BlockId is required.", nameof(blockId));
-        if (string.IsNullOrWhiteSpace(configJson)) throw new ArgumentException("ConfigJson is required.", nameof(configJson));
-        if (string.IsNullOrWhiteSpace(statePayloadJson)) throw new ArgumentException("StatePayloadJson is required.", nameof(statePayloadJson));
-
-        Id = id;
-        ExecutionLogId = executionLogId;
-        WorkflowId = workflowId;
-        BlockId = blockId.Trim();
-        Kind = kind;
-        Status = WorkflowSuspensionStatus.Suspended;
-        ConfigJson = configJson;
-        StatePayloadJson = statePayloadJson;
-        SuspendedAtUtc = suspendedAtUtc;
-        TimeoutAtUtc = timeoutAtUtc;
-    }
-
-    public Guid Id { get; private set; }
-
-    /// <summary>FK to <see cref="WorkflowExecutionLog"/>.</summary>
-    public Guid ExecutionLogId { get; private set; }
-
-    public WorkflowExecutionLog ExecutionLog { get; private set; } = null!;
-
-    /// <summary>FK to <see cref="Workflow"/> — denormalised for fast index scans.</summary>
-    public Guid WorkflowId { get; private set; }
-
-    public Workflow Workflow { get; private set; } = null!;
-
-    /// <summary>The workflow node id of the suspended block.</summary>
-    public string BlockId { get; private set; } = null!;
-
-    public WorkflowSuspensionKind Kind { get; private set; }
-
-    public WorkflowSuspensionStatus Status { get; private set; }
-
-    /// <summary>Serialised block-specific config (trigger ids or expression string).</summary>
-    public string ConfigJson { get; private set; } = null!;
-
-    /// <summary>Serialised run state: workflow variables, previous-node outputs, trigger envelope.
-    /// Capped at 256 KiB by the service layer.</summary>
-    public string StatePayloadJson { get; private set; } = null!;
-
-    /// <summary>When the run was suspended.</summary>
-    public DateTimeOffset SuspendedAtUtc { get; private set; }
-
-    /// <summary>When the suspension times out if not satisfied first.</summary>
-    public DateTimeOffset TimeoutAtUtc { get; private set; }
-
-    /// <summary>When the suspension was resolved (any terminal state).</summary>
-    public DateTimeOffset? ResolvedAtUtc { get; private set; }
-
-    /// <summary>Outcome written back when the row is resolved: "satisfied" or "timed_out".</summary>
-    public string? OutcomeJson { get; private set; }
-
-    /// <summary>How many times a waker has taken the row, counting a takeover of a take whose taker died. The
-    /// version a takeover is fenced on, so two replicas taking over one abandoned take move it once.</summary>
-    public int TakeCount { get; private set; }
-}
-
-/// <summary>EF Core entity backing workflow_executions_state: transient execution state the engine
-/// regenerates continuously. Deliberately excluded from config export — operational, not configuration.</summary>
-public sealed class WorkflowExecutionState
-{
-    private WorkflowExecutionState() { }
-
-    /// <summary>The nine-argument shape. Kept beside the one below rather than given
-    /// a tenth optional parameter: an added parameter is a new method, and the old one stops existing.</summary>
-    public WorkflowExecutionState(
-        Guid executionId,
-        Guid workflowId,
-        int workflowVersion,
-        string status,
-        string variablesJson,
-        string? triggerSource,
-        string? ownedByReplicaId,
-        DateTimeOffset startedAtUtc,
-        string? pinnedVersionsJson = null)
-        : this(executionId, workflowId, workflowVersion, status, variablesJson, triggerSource,
-            ownedByReplicaId, startedAtUtc, pinnedVersionsJson, parentExecutionId: null)
-    {
-    }
-
-    public WorkflowExecutionState(
-        Guid executionId,
-        Guid workflowId,
-        int workflowVersion,
-        string status,
-        string variablesJson,
-        string? triggerSource,
-        string? ownedByReplicaId,
-        DateTimeOffset startedAtUtc,
-        string? pinnedVersionsJson,
-        Guid? parentExecutionId)
-    {
-        ExecutionId = executionId;
-        WorkflowId = workflowId;
-        WorkflowVersion = workflowVersion;
-        Status = status;
-        CurrentBlockPath = string.Empty;
-        VariablesJson = variablesJson;
-        TriggerSource = triggerSource;
-        OwnedByReplicaId = ownedByReplicaId;
-        LastTransitionUtc = startedAtUtc;
-        StartedAtUtc = startedAtUtc;
-        Version = 1;
-        PinnedVersionsJson = pinnedVersionsJson;
-        ParentExecutionId = parentExecutionId;
-    }
-
-    public Guid ExecutionId { get; private set; }
-    public Guid WorkflowId { get; private set; }
-    public int WorkflowVersion { get; private set; }
-    /// <summary>Status stored as string; see <c>WorkflowExecutionStateStatus</c> enum in Application layer.</summary>
-    public string Status { get; private set; } = "Pending";
-    public string CurrentBlockPath { get; private set; } = string.Empty;
-    /// <summary>Canonical JSON; NEVER logged.</summary>
-    public string VariablesJson { get; private set; } = "{}";
-    public DateTimeOffset? WaitUntilUtc { get; private set; }
-    public string? WaitForEventKey { get; private set; }
-    public string? OwnedByReplicaId { get; private set; }
-    public DateTimeOffset LastTransitionUtc { get; private set; }
-    public DateTimeOffset StartedAtUtc { get; private set; }
-    public DateTimeOffset? CompletedAtUtc { get; private set; }
-    public string? FailureReason { get; private set; }
-    public string? TriggerSource { get; private set; }
-    /// <summary>Optimistic-concurrency version; incremented on every successful CAS transition.</summary>
-    public int Version { get; private set; }
-    /// <summary>Serialised {workflowId → versionId} manifest pinned at root start; null for none.</summary>
-    public string? PinnedVersionsJson { get; private set; }
-    /// <summary>The run that dispatched this one, or null when nothing did — its journal id, not a key into
-    /// this table. A sub-workflow's row is not a run anything may start on its own.</summary>
-    public Guid? ParentExecutionId { get; private set; }
-
-    public Workflow Workflow { get; private set; } = null!;
 }

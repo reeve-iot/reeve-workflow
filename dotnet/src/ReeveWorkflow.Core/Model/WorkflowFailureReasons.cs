@@ -23,6 +23,6 @@ public static class WorkflowFailureReasons
     ///</summary>
     public const string NodeValidationRefused = "node-validation-refused";
 
-    /// <summary>The first start after an upgrade cancelled the run because it had not ended: a run begun before the upgrade is not resumed. The run-state row and the run's journal entry both carry it.</summary>
+    /// <summary>The upgrade to 2.0 ended the run: it had not finished, and the executor that ran it is gone. The migration writes it on the run's row, which is <c>Cancelled</c>.</summary>
     public const string CancelledByUpgrade = "cancelled-by-upgrade";
 }

@@ -30,8 +30,6 @@ public sealed class WorkflowExecutionHistoryRetentionService(
         WorkflowExecutionStatus.TimedOut
     ];
 
-    public static readonly IReadOnlyList<string> TerminalStateStatuses = ["Completed", "Failed", "Cancelled"];
-
     private readonly WorkflowExecutionHistoryRetentionOptions retention = options.Value.ExecutionHistory;
 
     private readonly TimeSpan sweepBudget = TimeSpan.FromSeconds(Math.Clamp(options.Value.ExecutionHistory.MaxSweepSeconds, 1, 3_600));
@@ -84,11 +82,10 @@ public sealed class WorkflowExecutionHistoryRetentionService(
             var cutoff = clock.GetUtcNow().AddDays(-Math.Clamp(retention.RetentionDays, 1, 3650));
 
             var (logsDeleted, logsLeft) = await DeleteExpiredExecutionLogsAsync(db, cutoff, cancellationToken);
-            var (statesDeleted, statesLeft) = await DeleteExpiredExecutionStatesAsync(db, cutoff, cancellationToken);
             var (runsDeleted, runsLeft) = await DeleteExpiredMachineRunsAsync(db, cutoff, cancellationToken);
-            backlogLeft = logsLeft || statesLeft || runsLeft;
+            backlogLeft = logsLeft || runsLeft;
 
-            if (logsDeleted == 0 && statesDeleted == 0 && runsDeleted == 0)
+            if (logsDeleted == 0 && runsDeleted == 0)
             {
                 logger.ExecutionHistoryNothingExpired(cutoff);
                 return;
@@ -96,7 +93,6 @@ public sealed class WorkflowExecutionHistoryRetentionService(
 
             logger.ExecutionHistoryDeleted(
                 logsDeleted,
-                statesDeleted,
                 runsDeleted,
                 cutoff,
                 backlogLeft);
@@ -119,17 +115,6 @@ public sealed class WorkflowExecutionHistoryRetentionService(
             .Take(batchSize)
             .ToListAsync(cancellationToken);
 
-    /// <summary>Execution ids of terminal distributed-state rows that aged out, oldest first.</summary>
-    public static Task<List<Guid>> SelectExpiredExecutionStateIdsAsync(
-        WorkflowDbContext db, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken)
-        => db.WorkflowExecutionStates
-            .Where(state => TerminalStateStatuses.Contains(state.Status)
-                && (state.CompletedAtUtc ?? state.LastTransitionUtc) < cutoff)
-            .OrderBy(state => state.CompletedAtUtc ?? state.LastTransitionUtc)
-            .Select(state => state.ExecutionId)
-            .Take(batchSize)
-            .ToListAsync(cancellationToken);
-
     internal static Task<List<Guid>> SelectExpiredMachineRunIdsAsync(
         WorkflowDbContext db, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken)
         => db.Set<MachineRunEntity>()
@@ -144,13 +129,6 @@ public sealed class WorkflowExecutionHistoryRetentionService(
         => await DeleteInBatchesAsync(
             batchSize => SelectExpiredExecutionLogIdsAsync(db, cutoff, batchSize, cancellationToken),
             ids => db.WorkflowExecutionLogs.Where(log => ids.Contains(log.Id)).ExecuteDeleteAsync(cancellationToken),
-            cancellationToken);
-
-    private async Task<(int Deleted, bool Left)> DeleteExpiredExecutionStatesAsync(
-        WorkflowDbContext db, DateTimeOffset cutoff, CancellationToken cancellationToken)
-        => await DeleteInBatchesAsync(
-            batchSize => SelectExpiredExecutionStateIdsAsync(db, cutoff, batchSize, cancellationToken),
-            ids => db.WorkflowExecutionStates.Where(state => ids.Contains(state.ExecutionId)).ExecuteDeleteAsync(cancellationToken),
             cancellationToken);
 
     private async Task<(int Deleted, bool Left)> DeleteExpiredMachineRunsAsync(

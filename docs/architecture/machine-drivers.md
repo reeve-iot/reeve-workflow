@@ -263,8 +263,7 @@ while it starts): its outputs cannot be rebuilt without the program, so the fron
 error to its caller, and a trigger start writes an admission audit entry carrying the code. `MachineRunAdmissions.AdmitAsync`
 also passes the versions the image pins (`RunImage.PinnedVersions`) as `MachineRunAdmission.PinnedVersions`, which the store
 keeps as pins while the run is unfinished. `WorkflowVersionRetentionService` asks
-`IMachineRunStore.FindPinnedAsync` which of its candidate versions an unfinished run pins and keeps them, besides the versions the
-unfinished rows of `automation.workflow_executions_state` pin. A host's plugin-uninstall check calls it too, for the versions and workflows the plugin's blocks belong to; that
+`IMachineRunStore.FindPinnedAsync` which of its candidate versions an unfinished run pins and keeps them. A host's plugin-uninstall check calls it too, for the versions and workflows the plugin's blocks belong to; that
 call is the host's (R7), and nothing in the library makes it. Both are questions to the database and never a reading of images. The sweep reads the pins once and its delete
 statement repeats the check, so the remaining race is an admission that commits after that statement, which needs a version that
 was superseded and older than the retention period at the moment its run was admitted. That is accepted: for a callee version the
