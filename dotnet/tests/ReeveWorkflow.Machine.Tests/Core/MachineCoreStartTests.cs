@@ -48,7 +48,7 @@ public sealed class MachineCoreStartTests
     [Theory]
     [InlineData(0)]
     [InlineData(-30)]
-    public void A_node_timeout_of_zero_or_less_is_not_refused_because_1x_applies_it_as_one_second(int timeoutSeconds)
+    public void A_node_timeout_of_zero_or_less_is_not_refused_because_it_is_applied_as_one_second(int timeoutSeconds)
     {
         var world = Chain(["a", "b"], Tuned(("timeoutSeconds", timeoutSeconds), ("retryEnabled", false)));
 
@@ -62,7 +62,7 @@ public sealed class MachineCoreStartTests
     }
 
     [Fact]
-    public void A_negative_retry_backoff_is_not_refused_because_1x_applies_it_as_no_backoff()
+    public void A_negative_retry_backoff_is_not_refused_because_it_is_applied_as_no_backoff()
     {
         var world = Chain(["a"], node =>
         {

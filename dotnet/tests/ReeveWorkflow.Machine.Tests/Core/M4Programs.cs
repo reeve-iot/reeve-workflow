@@ -15,8 +15,6 @@ internal static class M4Programs
 
     public const string CancelledBackoff = "the deadline during a retry backoff";
 
-    public static IEnumerable<string> Recorded => Table.Keys.Where(name => name != CancelledBackoff && !ContainerPrograms.NotRecorded.Contains(name));
-
     public static MachineScenario Of(string name)
     {
         var scenario = Table[name];
@@ -65,7 +63,7 @@ internal static class M4Programs
             world.State.Throw("b", _ => new HttpRequestException("net"));
             return world;
         });
-        table["a failure 1.x does not retry"] = Plain(() =>
+        table["a failure that is not retried"] = Plain(() =>
         {
             var world = Chain(["a", "b", "c"], Node("b", NodeErrorPolicy.FailWorkflow, ("retryCount", 3), ("retryBackoffSeconds", 0)));
             world.State.Throw("b", _ => new InvalidOperationException("boom"));

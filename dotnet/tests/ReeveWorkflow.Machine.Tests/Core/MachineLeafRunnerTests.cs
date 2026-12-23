@@ -68,7 +68,7 @@ public sealed class MachineLeafRunnerTests
     [InlineData("quiet", "block-failed", true, false)]
     [InlineData("plain", "block-failed", false, false)]
     [InlineData("suspend", MachineRules.BlockSuspends, false, true)]
-    public async Task A_failure_is_coded_and_classified_as_1x_retries_it(string kind, string code, bool retryable, bool escapes)
+    public async Task A_failure_is_coded_and_classified_as_the_retry_policy_reads_it(string kind, string code, bool retryable, bool escapes)
     {
         var world = Chain(["a"]);
         world.State.Throw("a", _ => kind switch
@@ -89,7 +89,7 @@ public sealed class MachineLeafRunnerTests
     }
 
     [Fact]
-    public async Task An_output_the_gate_refuses_fails_the_leaf_with_the_1x_code_and_no_retry()
+    public async Task An_output_the_gate_refuses_fails_the_leaf_with_its_code_and_no_retry()
     {
         var world = Chain(["a"]);
         world.State.Behaviours["a"] = _ => Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["Out"] = 5 });

@@ -11,6 +11,11 @@ public sealed class RecordedHistoryTests
 
     public static TheoryData<string> Families() => [.. RecordedScenarios.Families.Keys];
 
+    [Fact]
+    public void The_stored_record_files_are_those_of_the_families() =>
+        Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "Records"), "*.json").Select(Path.GetFileNameWithoutExtension)
+            .Should().BeEquivalentTo(RecordedScenarios.Families.Keys);
+
     [Theory(Timeout = 120_000)]
     [MemberData(nameof(Families))]
     public async Task Every_scenario_of_a_family_shows_what_its_record_holds_and_no_record_is_missing_or_surplus(string family)

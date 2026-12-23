@@ -65,7 +65,7 @@ public sealed class MachineHistoryProjectionTests
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 
     [Fact]
-    public async Task A_plain_run_opens_its_row_with_what_the_caller_and_the_events_say_and_ends_it_as_one_x_ends_a_run()
+    public async Task A_plain_run_opens_its_row_with_what_the_caller_and_the_events_say_and_ends_it_as_the_run_ended()
     {
         var world = Chain(["a", "b"]);
         var driven = await DriveAsync(world, world.Begin(startChain: [Guid.Parse("66666666-6666-6666-6666-666666666666")]));
@@ -140,7 +140,7 @@ public sealed class MachineHistoryProjectionTests
     }
 
     [Fact]
-    public void The_outputs_of_a_succeeded_run_are_cut_as_one_x_cuts_them()
+    public void The_outputs_of_a_succeeded_run_are_cut_to_the_payload_cap()
     {
         var finished = new RunFinished(Start, 1, WorkflowExecutionStatus.Succeeded, null, null, Map($$"""{"text":"{{new string('y', 30)}}"}"""), false, null);
 
@@ -218,7 +218,7 @@ public sealed class MachineHistoryProjectionTests
     }
 
     [Fact]
-    public async Task A_container_body_node_is_named_by_its_own_id_as_one_x_names_it()
+    public async Task A_container_body_node_is_named_by_its_own_id_as_the_graph_names_it()
     {
         var world = M4Programs.Of("container: WhileLoop that stops on the third body").Create();
         var driven = await new MachineReferenceDriver(world).RunAsync();

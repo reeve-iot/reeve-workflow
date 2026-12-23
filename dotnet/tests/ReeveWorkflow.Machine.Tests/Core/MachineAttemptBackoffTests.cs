@@ -71,7 +71,7 @@ public sealed class MachineAttemptBackoffTests
         events.OfType<RunStarted>().Should().ContainSingle("the attempt the cancel came before never began");
         cancelled.Events.Should().BeEmpty("the failed attempt has already ended");
         MachineHistory.Steps(events, 1).Should().Equal(
-            """a|script|Failed|boom|{"blockTypeId":"script","caughtBy":null,"message":"boom","nodeId":"a","policy":"FailWorkflow","type":"InvalidOperationException"}|{"In":"n"}|-""");
+            """a|script|Failed|boom|{"blockTypeId":"script","caughtBy":null,"message":"boom","nodeId":"a","policy":"FailWorkflow","timestampUtc":"2026-12-17T10:30:00\u002B00:00","type":"InvalidOperationException"}|{"In":"n"}|-""");
     }
 
     [Fact]

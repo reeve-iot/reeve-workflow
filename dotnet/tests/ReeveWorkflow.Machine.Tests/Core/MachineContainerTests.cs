@@ -70,7 +70,7 @@ public sealed class MachineContainerTests
     }
 
     [Fact]
-    public async Task A_container_timeout_ends_the_region_on_fake_time_with_the_message_of_1x()
+    public async Task A_container_timeout_ends_the_region_on_fake_time_with_its_message()
     {
         var world = World("container: a timeout under FailWorkflow");
 

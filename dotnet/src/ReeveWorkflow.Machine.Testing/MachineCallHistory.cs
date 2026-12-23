@@ -1,6 +1,6 @@
 namespace ReeveWorkflow.Machine.Testing;
 
-internal sealed record MachineCallInstance(MachineNodePath Site, List<MachineEvent> Events);
+internal sealed record MachineCallInstance(MachineNodePath Site, int Number, int EnteredIn, List<MachineEvent> Events);
 
 internal static class MachineCallHistory
 {
@@ -8,34 +8,34 @@ internal static class MachineCallHistory
     {
         var root = new List<MachineEvent>();
         var calls = new List<MachineCallInstance>();
-        var open = new Dictionary<MachineNodePath, MachineCallInstance>();
-        foreach (var machineEvent in events.Where(entry => entry.Attempt == attempt))
+        var latest = new Dictionary<MachineNodePath, MachineCallInstance>();
+        foreach (var machineEvent in events.Where(entry => entry.Attempt <= attempt))
         {
             if (machineEvent is CallEntered entered)
             {
-                var instance = new MachineCallInstance(entered.Node, []);
+                var instance = new MachineCallInstance(entered.Node, calls.Count, entered.Attempt, []);
                 calls.Add(instance);
-                open[entered.Node] = instance;
-                continue;
+                latest[entered.Node] = instance;
             }
-
-            var node = machineEvent switch
+            else if (machineEvent.Attempt == attempt && NodeOf(machineEvent) is { } node)
             {
-                NodeStarted started => started.Node,
-                NodeLogged logged => logged.Node,
-                NodeFinished finished => finished.Node,
-                _ => null,
-            };
-            if (node is null)
-                continue;
-            var owner = open.Where(entry => IsInside(entry.Key, node)).OrderByDescending(entry => entry.Key.Segments.Count).Select(entry => entry.Value).FirstOrDefault();
-            (owner?.Events ?? root).Add(machineEvent);
-            if (machineEvent is NodeFinished done && open.ContainsKey(done.Node))
-                open.Remove(done.Node);
+                (Owner(latest.Values, node)?.Events ?? root).Add(machineEvent);
+            }
         }
 
-        return (root, calls);
+        return (root, [.. calls.Where(call => call.EnteredIn == attempt || call.Events.Count > 0)]);
     }
+
+    private static MachineNodePath? NodeOf(MachineEvent machineEvent) => machineEvent switch
+    {
+        NodeStarted started => started.Node,
+        NodeLogged logged => logged.Node,
+        NodeFinished finished => finished.Node,
+        _ => null,
+    };
+
+    private static MachineCallInstance? Owner(IEnumerable<MachineCallInstance> calls, MachineNodePath node) =>
+        calls.Where(call => IsInside(call.Site, node)).OrderByDescending(call => call.Site.Segments.Count).FirstOrDefault();
 
     private static bool IsInside(MachineNodePath site, MachineNodePath node)
     {

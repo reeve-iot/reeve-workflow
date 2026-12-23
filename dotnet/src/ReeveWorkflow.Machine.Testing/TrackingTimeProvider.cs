@@ -46,8 +46,6 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
     public TimeProvider RunnerView => runnerView ??= new ViewOf(this, TimerOrigin.Runner);
 
-    public FakeTimeProvider Fake => inner;
-
     public Task Changed
     {
         get

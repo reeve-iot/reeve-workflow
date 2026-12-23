@@ -107,7 +107,7 @@ public sealed class MachineWaitRunnerTests
     [InlineData("nokeys")]
     [InlineData("zerotimeout")]
     [InlineData("noexpression")]
-    public async Task A_wait_that_does_not_hold_together_fails_the_leaf_with_the_1x_code_for_a_bad_park(string flaw)
+    public async Task A_wait_that_does_not_hold_together_fails_the_leaf_with_the_code_for_a_bad_park(string flaw)
     {
         var world = WaitWorlds.Chain(
             ["w"], _ => true, (plan, _) => plan.Nodes["w"] = _ => flaw switch

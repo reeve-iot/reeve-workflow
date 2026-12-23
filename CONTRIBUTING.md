@@ -104,6 +104,12 @@ generated from them and committed. A test regenerates the files and compares, so
 an endpoint changes, copy the new description over the surface file, run the tests once, move the `*.actual` file the
 failure names over the generated module, and fix whatever fails to compile.
 
+### The machine's recorded histories
+
+`dotnet/tests/ReeveWorkflow.Machine.Tests/Records` holds what the machine shows for each recorded scenario. When a change
+of that behaviour is intended, run the Machine tests once, copy the `<family>.json.actual` file the failure names from the
+test's output directory over `Records/<family>.json`, and review the diff as part of the change.
+
 ### Editor end-to-end tests
 
 The Playwright suite in `examples/playground/e2e` runs the editor in a browser against the example host, with

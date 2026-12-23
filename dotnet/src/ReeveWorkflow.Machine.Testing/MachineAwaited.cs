@@ -81,12 +81,9 @@ internal static class MachineAwaited
         }
     }
 
-    public static void RefuseToFireOtherTimers(MachineWorld world, string what, DateTimeOffset target) =>
-        RefuseToFireOtherTimers(world.Tracking, what, target);
-
-    public static void RefuseToFireOtherTimers(TrackingTimeProvider tracking, string what, DateTimeOffset target)
+    public static void RefuseToFireOtherTimers(MachineWorld world, string what, DateTimeOffset target)
     {
-        if (tracking.LiveOtherDueAtOrBefore(target) is { } timer)
+        if (world.Tracking.LiveOtherDueAtOrBefore(target) is { } timer)
         {
             throw new MachineDriverException(
                 MachineDriverRules.AwaitedAdvanceFiresATimer,
@@ -108,7 +105,7 @@ internal static class MachineAwaited
             case AwaitedViolated violated:
                 throw new MachineDriverException(
                     MachineDriverRules.AwaitedTimerOutsideALeaf,
-                    $"A timer of the world's clock due at {violated.Timer.DueAt:O} was created while no leaf ran: between leaves, in the cut-anywhere harness between the cut and the resume. Work a leaf left running does that, and so does one of the world's factories (blocks, helpers, options, services) called while a process boots. Awaited leaf mode refuses it because the clock moves between steps; a leaf must not leave background work that uses the world's clock, and a factory must not create a timer of the world's clock with a due time.");
+                    $"A timer of the world's clock due at {violated.Timer.DueAt:O} was created while no leaf ran: between leaves, or in the cut-anywhere harness between the cut and the resume. Work a leaf left running does that, and so does one of the world's factories (blocks, helpers, options, services) called while a process boots. Awaited leaf mode refuses it because the clock moves between steps; a leaf must not leave background work that uses the world's clock, and a factory must not create a timer of the world's clock with a due time.");
         }
     }
 

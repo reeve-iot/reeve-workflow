@@ -115,10 +115,10 @@ public sealed class MachineCallArgumentTests
         const string message = "The start was refused (start-arguments-invalid): 1 problem(s), the first is host-says-no: that is not a light.";
         validator.Asked.Should().HaveCount(1, "a refused start is not retried");
         var shown = status == "Succeeded" ? string.Empty : message;
-        outputs ??= $$$"""{"_error":{"blockTypeId":"SubWorkflow","code":"block-failed","exceptionType":"WorkflowStartFindingsException","message":"{{{message}}}","nodeId":"call"}}""";
+        outputs ??= $$$"""{"_error":{"blockTypeId":"SubWorkflow","code":"block-failed","exceptionType":"WorkflowStartFindingsException","message":"{{{message}}}","nodeId":"call","timestampUtc":"2026-12-17T10:30:00\u002B00:00"}}""";
         Steps(driven).Should().Equal(
             Emitted,
-            $$$"""call|SubWorkflow|{{{status}}}|{{{shown}}}|{"blockTypeId":"SubWorkflow","caughtBy":{{{caughtBy}}},"message":"{{{message}}}","nodeId":"call","policy":"{{{policyName}}}","type":"WorkflowStartFindingsException"}|{{{Inputs}}}|{{{outputs}}}""");
+            $$$"""call|SubWorkflow|{{{status}}}|{{{shown}}}|{"blockTypeId":"SubWorkflow","caughtBy":{{{caughtBy}}},"message":"{{{message}}}","nodeId":"call","policy":"{{{policyName}}}","timestampUtc":"2026-12-17T10:30:00\u002B00:00","type":"WorkflowStartFindingsException"}|{{{Inputs}}}|{{{outputs}}}""");
         MachineHistory.Log(MachineCallHistory.Project(driven.Events, 1).Root, 1).Should().Equal(
             $"call|{level}|Block 'Run Sub-Workflow' failed with error ({policyName} policy): {message}{logTail}");
         if (policy == NodeErrorPolicy.FailWorkflow)
@@ -137,7 +137,7 @@ public sealed class MachineCallArgumentTests
             driven.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Be(message);
             Steps(driven).Should().Equal(
                 Emitted,
-                $$$"""call|SubWorkflow|Failed|{{{message}}}|{"blockTypeId":"SubWorkflow","caughtBy":null,"message":"{{{message}}}","nodeId":"call","policy":"FailWorkflow","type":"WorkflowStartRefusedException"}|{{{Inputs}}}|-""");
+                $$$"""call|SubWorkflow|Failed|{{{message}}}|{"blockTypeId":"SubWorkflow","caughtBy":null,"message":"{{{message}}}","nodeId":"call","policy":"FailWorkflow","timestampUtc":"2026-12-17T10:30:00\u002B00:00","type":"WorkflowStartRefusedException"}|{{{Inputs}}}|-""");
         }
     }
 
@@ -169,7 +169,7 @@ public sealed class MachineCallArgumentTests
         var call = MachineCallHistory.Project(driven.Events, 1).Calls.Should().ContainSingle().Subject;
         MachineHistory.Steps(call.Events, 1).Should().Equal(
             Emitted,
-            $$$"""s|SubWorkflow|Succeeded||{"blockTypeId":"SubWorkflow","caughtBy":"errorPolicy","message":"{{{cycle}}}","nodeId":"s","policy":"EmitError","type":"InvalidOperationException"}|{{{Inputs}}}|{"_error":{"blockTypeId":"SubWorkflow","code":"block-failed","exceptionType":"InvalidOperationException","message":"{{{cycle}}}","nodeId":"s"}}""",
+            $$$"""s|SubWorkflow|Succeeded||{"blockTypeId":"SubWorkflow","caughtBy":"errorPolicy","message":"{{{cycle}}}","nodeId":"s","policy":"EmitError","timestampUtc":"2026-12-17T10:30:00\u002B00:00","type":"InvalidOperationException"}|{{{Inputs}}}|{"_error":{"blockTypeId":"SubWorkflow","code":"block-failed","exceptionType":"InvalidOperationException","message":"{{{cycle}}}","nodeId":"s","timestampUtc":"2026-12-17T10:30:00\u002B00:00"}}""",
             """c|count|Succeeded||-|-|{"Continue":true,"N":1,"Out":"c#1"}""");
     }
 

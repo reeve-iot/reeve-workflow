@@ -48,7 +48,8 @@ public static class MachineHarness
 
     /// <summary>Runs the scenario on the machine once, without a break, and answers what it showed, so a test can compare it with a record it keeps.
     /// The record holds how the run ended, one run-ending message per attempt, and the steps and log entries of every attempt in the order of <see cref="MachineRunRecord"/>.
-    /// It depends only on the world the scenario builds: time stamps inside an <c>_error</c> value are left out, and every other instant comes from the world's clock.</summary>
+    /// It depends only on the world the scenario builds, and every instant in it comes from the world's clock.
+    /// The record holds no event instants: an instant appears only as part of a value, such as the <c>timestampUtc</c> of an <c>_error</c>.</summary>
     /// <exception cref="MachineDriverException">The reference driver refuses the run, see <see cref="MachineDriverRules"/>.</exception>
     public static async Task<MachineRunRecord> RecordAsync(MachineScenario scenario)
     {
@@ -69,7 +70,6 @@ public static class MachineHarness
         var log = new List<string>();
         var callSteps = new List<string>();
         var callLog = new List<string>();
-        var calls = 0;
         foreach (var number in attempts)
         {
             var finished = machine.Events.OfType<RunFinished>().FirstOrDefault(ending => ending.Attempt == number);
@@ -80,7 +80,7 @@ public static class MachineHarness
             log.AddRange(MachineHistory.Log(root, number).Select(line => label + line));
             foreach (var call in entered)
             {
-                var callee = $"attempt {number}, call {calls++}: ";
+                var callee = $"attempt {number}, call {call.Number}: ";
                 callSteps.AddRange(MachineHistory.Steps(call.Events, number, maxPayloadValueBytes).Select(line => callee + line));
                 callLog.AddRange(MachineHistory.Log(call.Events, number).Select(line => callee + line));
             }

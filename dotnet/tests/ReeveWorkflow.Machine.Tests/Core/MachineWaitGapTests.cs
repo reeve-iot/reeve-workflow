@@ -138,7 +138,7 @@ public sealed class MachineWaitGapTests
 
         driven.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         MachineHistory.Steps(driven.Events, 1).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).Should().Equal(
-            """s|WaitForDuration|Failed|block-output-too-large: the outputs of node 's' are larger than the 30-byte limit on one node's outputs.|{"blockTypeId":"WaitForDuration","caughtBy":null,"message":"block-output-too-large: the outputs of node \u0027s\u0027 are larger than the 30-byte limit on one node\u0027s outputs.","nodeId":"s","policy":"FailWorkflow","type":"WorkflowNodeOutputTooLargeException"}|{"DurationMs":5000}|-""");
+            """s|WaitForDuration|Failed|block-output-too-large: the outputs of node 's' are larger than the 30-byte limit on one node's outputs.|{"blockTypeId":"WaitForDuration","caughtBy":null,"message":"block-output-too-large: the outputs of node \u0027s\u0027 are larger than the 30-byte limit on one node\u0027s outputs.","nodeId":"s","policy":"FailWorkflow","timestampUtc":"2026-12-17T10:30:00\u002B00:00","type":"WorkflowNodeOutputTooLargeException"}|{"DurationMs":5000}|-""");
         driven.Events.OfType<NodeWaiting>().Should().BeEmpty("the machine fails the node before it waits");
         driven.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "s").At.Should().Be(T);
         machineWorld.Clock.GetUtcNow().Should().Be(T, "the machine's clock never moved");

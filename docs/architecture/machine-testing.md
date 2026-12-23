@@ -101,6 +101,8 @@ set; a leaf that is not idempotent must end the run `block_not_idempotent_during
 In `Steps` and `Log` the lines of the root workflow come first, attempt by attempt, each starting `attempt N: `; the lines
 of each call follow, each starting `attempt N, call K: `, where K is the zero-based position of the call among the calls of
 the run in the order they were entered. Outputs over the world's payload cap or under a sensitive name appear as the
-sanitizer leaves them. The record depends only on the world the scenario builds: the time stamp inside an `_error` value is
-left out, and every other instant comes from the world's clock. The harness compares nothing itself; keeping the record and
-deciding that a difference from it is intended is the test's job.
+sanitizer leaves them. The record depends only on the world the scenario builds, and every instant in it comes from the
+world's clock. It holds no event instants, neither when a step started or ended nor when a run finished: an instant appears
+only as part of a value, such as the `timestampUtc` of an `_error`. A callee that a later attempt restarts at a wake inside
+it keeps the number of its call. Compare two records by their content or as JSON, not with `==`. The harness compares
+nothing itself; keeping the record and deciding that a difference from it is intended is the test's job.

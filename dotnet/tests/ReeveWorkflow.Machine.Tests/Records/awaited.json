@@ -70,8 +70,8 @@
       "attempt 2: boom"
     ],
     "Steps": [
-      "attempt 1: a|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"a\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-",
-      "attempt 2: a|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"a\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-"
+      "attempt 1: a|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"a\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-",
+      "attempt 2: a|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"a\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:20\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-"
     ],
     "Log": [
       "attempt 1: a|Error|Block 'Script' failed with error (FailWorkflow policy): boom",
@@ -117,7 +117,7 @@
     ],
     "Steps": [
       "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a:hi a\"}",
-      "attempt 1: b|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a:hi a\"}|-",
+      "attempt 1: b|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a:hi a\"}|-",
       "attempt 2: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a:hi a\"}",
       "attempt 2: b|script|Succeeded||-|{\"In\":\"a:hi a\"}|{\"Extra\":\"x\",\"Out\":\"b:hi b\"}"
     ],

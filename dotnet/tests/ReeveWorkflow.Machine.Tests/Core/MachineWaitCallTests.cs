@@ -106,9 +106,7 @@ public sealed class MachineWaitCallTests
     [Fact]
     public async Task A_faulted_wake_inside_a_called_workflow_with_a_run_retry_resumes_from_every_cut_in_both_modes()
     {
-        var scenario = new MachineScenario(
-            "call: a faulted wake inside a callee with a run retry",
-            () => CallWorld(null) is var world ? world.World.WithStart(world.Begin(retry: ThreeAttempts)).WithDeliveries(FaultAfterAnHour()) : throw new InvalidOperationException());
+        var scenario = FaultedWakeInACallee();
 
         var pumped = await MachineHarness.CutAnywhereAsync(scenario);
         var awaited = await MachineHarness.CutAnywhereAsync(new MachineScenario(scenario.Name, () => scenario.Create().WithLeafMode(MachineLeafMode.Awaited)));
@@ -117,13 +115,19 @@ public sealed class MachineWaitCallTests
         awaited.Cuts.Should().Be(pumped.Cuts);
     }
 
+    internal static MachineScenario FaultedWakeInACallee() => new("call: a faulted wake inside a callee with a run retry", () =>
+    {
+        var world = CallWorld(null);
+        return world.World.WithStart(world.Begin(retry: ThreeAttempts)).WithDeliveries(FaultAfterAnHour());
+    });
+
     private const string CalleeFaultMessage = "Block 'wait' could not build its resumed outputs: the test block cannot build its outputs";
 
-    private const string CalleeFaultStep =
-        """w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{"blockTypeId":"wait","caughtBy":null,"message":"Block \u0027wait\u0027 could not build its resumed outputs: the test block cannot build its outputs","nodeId":"w","policy":"FailWorkflow","type":"WorkflowResumedFaultException"}|{"In":"n"}|-""";
+    private static string CalleeFaultStep(int second) =>
+        $$"""w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{"blockTypeId":"wait","caughtBy":null,"message":"Block \u0027wait\u0027 could not build its resumed outputs: the test block cannot build its outputs","nodeId":"w","policy":"FailWorkflow","timestampUtc":"2026-12-17T11:30:0{{second}}\u002B00:00","type":"WorkflowResumedFaultException"}|{"In":"n"}|-""";
 
-    private const string CallerFaultStep =
-        """call|SubWorkflow|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{"blockTypeId":"SubWorkflow","caughtBy":null,"message":"Block \u0027wait\u0027 could not build its resumed outputs: the test block cannot build its outputs","nodeId":"call","policy":"FailWorkflow","type":"WorkflowNodeExecutionException"}|{"Name":"n","WorkflowId":"aaaaaaaa-0000-0000-0000-00000000000a"}|-""";
+    private static string CallerFaultStep(int second) =>
+        $$"""call|SubWorkflow|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{"blockTypeId":"SubWorkflow","caughtBy":null,"message":"Block \u0027wait\u0027 could not build its resumed outputs: the test block cannot build its outputs","nodeId":"call","policy":"FailWorkflow","timestampUtc":"2026-12-17T11:30:0{{second}}\u002B00:00","type":"WorkflowNodeExecutionException"}|{"Name":"n","WorkflowId":"aaaaaaaa-0000-0000-0000-00000000000a"}|-""";
 
     private const string CalleeFaultLog = "w|Error|Block 'Wait' failed with error (FailWorkflow policy): " + CalleeFaultMessage;
 
@@ -140,14 +144,18 @@ public sealed class MachineWaitCallTests
         world.State.CallsOf("w").Should().Be(1, "the callee's block never runs again");
         driven.Events.OfType<NodeWaiting>().Should().ContainSingle("the callee never parks again");
         var (first, calls) = MachineCallHistory.Project(driven.Events, 1);
-        MachineHistory.Steps(first, 1).Should().Equal(CallerFaultStep);
+        MachineHistory.Steps(first, 1).Should().Equal(CallerFaultStep(0));
         MachineHistory.Log(first, 1).Should().Equal(CallerFaultLog);
-        MachineHistory.Steps(calls[0].Events, 1).Should().Equal(CalleeFaultStep);
+        MachineHistory.Steps(calls[0].Events, 1).Should().Equal(CalleeFaultStep(0));
         foreach (var attempt in new[] { 2, 3 })
         {
-            var (root, _) = MachineCallHistory.Project(driven.Events, attempt);
-            MachineHistory.Steps(root, attempt).Should().Equal([CalleeFaultStep, CallerFaultStep], $"the replayed steps of attempt {attempt}");
-            MachineHistory.Log(root, attempt).Should().Equal([CalleeFaultLog, CallerFaultLog], $"the replayed log of attempt {attempt}");
+            var (root, replayed) = MachineCallHistory.Project(driven.Events, attempt);
+            MachineHistory.Steps(root, attempt).Should().Equal([CallerFaultStep(attempt - 1)], $"the caller's step of attempt {attempt}");
+            MachineHistory.Log(root, attempt).Should().Equal([CallerFaultLog], $"the caller's log of attempt {attempt}");
+            var callee = replayed.Should().ContainSingle().Subject;
+            callee.Number.Should().Be(0, "the callee belongs to the call of the first attempt");
+            MachineHistory.Steps(callee.Events, attempt).Should().Equal([CalleeFaultStep(attempt - 1)], $"the replayed step of the callee on attempt {attempt}");
+            MachineHistory.Log(callee.Events, attempt).Should().Equal([CalleeFaultLog], $"the replayed log of the callee on attempt {attempt}");
         }
     }
 }

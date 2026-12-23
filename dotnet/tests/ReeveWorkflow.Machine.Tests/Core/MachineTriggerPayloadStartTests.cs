@@ -263,7 +263,7 @@ public sealed class MachineTriggerPayloadStartTests
     }
 
     [Fact]
-    public void An_argument_the_workflow_does_not_declare_is_refused_as_1x_refuses_it()
+    public void An_argument_the_workflow_does_not_declare_is_refused_by_name()
     {
         var world = Reading();
 
@@ -274,7 +274,7 @@ public sealed class MachineTriggerPayloadStartTests
     }
 
     [Fact]
-    public void A_payload_value_that_does_not_read_as_its_term_refuses_the_start_with_the_text_1x_gives()
+    public void A_payload_value_that_does_not_read_as_its_term_refuses_the_start_with_the_text_of_the_binder()
     {
         var world = Reading();
         var start = Fire(world, TriggerId, ("k", 5L));

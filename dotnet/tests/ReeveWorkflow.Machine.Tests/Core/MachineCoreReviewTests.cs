@@ -188,7 +188,7 @@ public sealed class MachineCoreReviewTests
     }
 
     [Fact]
-    public async Task A_helper_read_that_fails_or_is_cancelled_while_the_caller_is_not_is_the_refusal_1x_makes_and_the_step_keeps_its_inputs()
+    public async Task A_helper_read_that_fails_or_is_cancelled_while_the_caller_is_not_is_refused_and_the_step_keeps_its_inputs()
     {
         var failures = new Exception[] { new TaskCanceledException("the read gave up"), new HttpRequestException("the read gave up") };
         foreach (var failure in failures)
@@ -253,7 +253,7 @@ public sealed class MachineCoreReviewTests
     [Theory]
     [InlineData("definition")]
     [InlineData("suspend")]
-    public async Task A_failure_1x_never_attempts_again_is_not_attempted_again(string kind)
+    public async Task A_failure_that_is_never_attempted_again_is_not_attempted_again(string kind)
     {
         var world = Chain(["a", "b"]);
         world.State.Throw("b", _ => kind == "definition"

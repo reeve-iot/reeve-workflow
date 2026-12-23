@@ -10,7 +10,7 @@ public sealed class MachineCoreCanonicalOutputTests
     private static readonly MachineNodePath E = MachineNodePath.Of("e");
 
     [Fact]
-    public async Task A_leaf_output_that_passes_the_1x_gate_and_cannot_be_written_fails_the_leaf_as_not_canonical_without_a_retry_and_without_escaping_the_policy()
+    public async Task A_leaf_output_that_passes_the_output_gate_and_cannot_be_written_fails_the_leaf_as_not_canonical_without_a_retry_and_without_escaping_the_policy()
     {
         var world = LibraryPrograms.BoomWorld(NodeErrorPolicy.FailWorkflow);
         var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;

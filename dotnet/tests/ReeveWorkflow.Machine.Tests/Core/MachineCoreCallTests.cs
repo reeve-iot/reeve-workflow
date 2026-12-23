@@ -115,7 +115,7 @@ public sealed class MachineCoreCallTests
     }
 
     [Fact]
-    public async Task A_cycle_and_the_eleventh_level_fail_the_call_node_with_the_1x_texts_and_the_cycle_is_checked_first()
+    public async Task A_cycle_and_the_eleventh_level_fail_the_call_node_with_their_own_texts_and_the_cycle_is_checked_first()
     {
         var (_, cycle) = await Drive("call: a cycle through another callee fails the call node under EmitError");
         var (_, deep) = await Drive("call: a chain of eleven callees fails at the eleventh level under EmitError");

@@ -42,9 +42,9 @@
     ],
     "Steps": [
       "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
-      "attempt 1: b|script|Failed|every attempt|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"every attempt\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 1: b|script|Failed|every attempt|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"every attempt\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-",
       "attempt 2: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
-      "attempt 2: b|script|Failed|every attempt|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"every attempt\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-"
+      "attempt 2: b|script|Failed|every attempt|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"every attempt\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-"
     ],
     "Log": [
       "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): every attempt",
@@ -254,6 +254,33 @@
     ],
     "Log": [
       "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "call: a faulted wake inside a callee with a run retry",
+    "Attempts": 3,
+    "Outcome": "failed:block-failed|call|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+    "Messages": [
+      "attempt 1: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 3: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"call\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T11:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|-",
+      "attempt 2: call|SubWorkflow|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"call\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T11:30:01\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|-",
+      "attempt 3: call|SubWorkflow|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"call\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T11:30:02\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|-",
+      "attempt 1, call 0: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T11:30:00\\u002B00:00\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"n\"}|-",
+      "attempt 2, call 0: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T11:30:01\\u002B00:00\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"n\"}|-",
+      "attempt 3, call 0: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T11:30:02\\u002B00:00\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"n\"}|-"
+    ],
+    "Log": [
+      "attempt 1: call|Error|Block 'Run Sub-Workflow' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: call|Error|Block 'Run Sub-Workflow' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 3: call|Error|Block 'Run Sub-Workflow' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 1, call 0: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1, call 0: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2, call 0: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 3, call 0: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
     ]
   },
   {

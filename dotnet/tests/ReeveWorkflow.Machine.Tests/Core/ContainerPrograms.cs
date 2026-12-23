@@ -133,8 +133,6 @@ internal static class ContainerPrograms
     internal static WorkflowDefinition Leafy(string node, string block = CountBlock.Id) =>
         Canvas([Lib(node, block)], Edge("e0", "bin", node), Edge("o", node, "bout", ("Out", "v")));
 
-    public static readonly IReadOnlySet<string> NotRecorded = new HashSet<string>(StringComparer.Ordinal) { CancelledBackoff, RegionDeadlineInRetryDelay };
-
     public static MachineCoreDrivenTests.Scenario Big(int count = 10_000) => Run(() =>
     {
         var ledger = new RecordingLedger();

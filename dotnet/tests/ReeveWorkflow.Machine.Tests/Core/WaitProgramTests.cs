@@ -35,30 +35,30 @@ public sealed class WaitProgramTests
     private static Dictionary<string, WaitScenario> BuildRetried() => new(StringComparer.Ordinal)
     {
         [Faulted().Name] = Faulted(),
-        [SkipName] = new(SkipName, WaitPrograms.SkippedWithALaterFailure, FaultAfterAMinute(), null, TwoAttempts()),
+        [SkipName] = new(SkipName, WaitPrograms.SkippedWithALaterFailure, FaultAfterAMinute(), TwoAttempts()),
         [ContinueName] = new(
             ContinueName, () => WaitPrograms.Faulting(NodeErrorPolicy.ContinueWithDefault, """{"Out":"dflt","Outcome":"x","Data":""}""", "b"),
-            FaultAfterAMinute(), null, TwoAttempts()),
-        [EmitName] = new(EmitName, () => WaitPrograms.Faulting(NodeErrorPolicy.EmitError, null, "b"), FaultAfterAMinute(), null, TwoAttempts()),
+            FaultAfterAMinute(), TwoAttempts()),
+        [EmitName] = new(EmitName, () => WaitPrograms.Faulting(NodeErrorPolicy.EmitError, null, "b"), FaultAfterAMinute(), TwoAttempts()),
         ["a wake whose block rethrows while it builds its outputs"] = new(
             "a wake whose block rethrows while it builds its outputs", () => WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow),
-            [new MachineDelivery(T.AddMinutes(1), "k", new Dictionary<string, object?> { ["data"] = "rethrow" })], null, TwoAttempts()),
+            [new MachineDelivery(T.AddMinutes(1), "k", new Dictionary<string, object?> { ["data"] = "rethrow" })], TwoAttempts()),
         ["a wake whose block suspends while it builds its outputs"] = new(
             "a wake whose block suspends while it builds its outputs", () => WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow),
-            [new MachineDelivery(T.AddMinutes(1), "k", new Dictionary<string, object?> { ["data"] = "suspended" })], null, TwoAttempts()),
+            [new MachineDelivery(T.AddMinutes(1), "k", new Dictionary<string, object?> { ["data"] = "suspended" })], TwoAttempts()),
         ["a faulted wake in a loop body"] = new(
-            "a faulted wake in a loop body", () => WaitPrograms.FaultedInALoop(1, NodeErrorPolicy.FailWorkflow), FaultAfterAMinute(), null, TwoAttempts()),
+            "a faulted wake in a loop body", () => WaitPrograms.FaultedInALoop(1, NodeErrorPolicy.FailWorkflow), FaultAfterAMinute(), TwoAttempts()),
         ["a faulted wake in a try body with a later failure"] = new(
-            "a faulted wake in a try body with a later failure", WaitPrograms.FaultedInATryBody, FaultAfterAMinute(), null, TwoAttempts()),
+            "a faulted wake in a try body with a later failure", WaitPrograms.FaultedInATryBody, FaultAfterAMinute(), TwoAttempts()),
         [SecondWakeName] = new(
             SecondWakeName, () => WaitPrograms.FaultedInALoop(2, NodeErrorPolicy.ContinueWithDefault, """{"Out":"dflt","Outcome":"x","Data":""}"""),
-            [.. FaultAfterAMinute(), new MachineDelivery(T.AddMinutes(2), "k")], null, TwoAttempts()),
+            [.. FaultAfterAMinute(), new MachineDelivery(T.AddMinutes(2), "k")], TwoAttempts()),
         ["a faulted wake whose inputs are over the payload cap"] = new(
             "a faulted wake whose inputs are over the payload cap", () => WithAnInputOverTheCap(WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow)),
-            FaultAfterAMinute(), null, TwoAttempts()),
+            FaultAfterAMinute(), TwoAttempts()),
         ["a faulted wake of a node whose retry count is not used"] = new(
             "a faulted wake of a node whose retry count is not used", () => WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow, unusedRetryCount: true),
-            FaultAfterAMinute(), null, TwoAttempts()),
+            FaultAfterAMinute(), TwoAttempts()),
     };
 
     private static WaitWorld WithAnInputOverTheCap(WaitWorld world)
@@ -73,7 +73,7 @@ public sealed class WaitProgramTests
         () => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"])),
         [
             new MachineDelivery(T.AddMinutes(1), "k", new Dictionary<string, object?> { ["data"] = "fault" }),
-        ], null, new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 });
+        ], new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 });
 
     private static Dictionary<string, WaitScenario> Build() => new(StringComparer.Ordinal)
     {
@@ -96,7 +96,7 @@ public sealed class WaitProgramTests
                 world.State.Throw("b", call => call < 2 ? new InvalidOperationException("again") : null);
                 return world;
             },
-            [new MachineDelivery(T.AddMinutes(1), "k")], null, new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 }),
+            [new MachineDelivery(T.AddMinutes(1), "k")], new WorkflowRetryPolicy { MaxAttempts = 3, InitialDelayMs = 0 }),
         ["a trigger wait whose inputs are over the payload cap"] = new(
             "a trigger wait whose inputs are over the payload cap",
             () => WithAnInputOverTheCap(WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"]))),

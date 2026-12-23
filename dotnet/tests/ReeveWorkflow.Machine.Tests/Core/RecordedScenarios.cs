@@ -9,7 +9,7 @@ internal static class RecordedScenarios
         new Dictionary<string, Func<EchoServer, IEnumerable<MachineScenario>>>(StringComparer.Ordinal)
         {
             ["calls"] = _ => CallPrograms.Names.Select(CallPrograms.Of),
-            ["programs"] = _ => M4Programs.Recorded.Select(M4Programs.Of),
+            ["programs"] = _ => M4Programs.Names.Select(M4Programs.Of),
             ["waits"] = _ => Waits(),
             ["parking"] = _ => Parking(),
             ["harness"] = _ => Harness(),
@@ -36,6 +36,7 @@ internal static class RecordedScenarios
         ParkingScenarios.SleepThenWait(),
         ParkingScenarios.LoopCallingACalleeThatWaits(),
         ParkingScenarios.RetriedAtOnce(),
+        MachineWaitCallTests.FaultedWakeInACallee(),
         ParkingScenarios.Waiting(
             "a trigger wait", () => ParkingScenarios.TriggerWait(), [new MachineDelivery(CoreWorld.Start.AddMinutes(1), "k")]),
         ParkingScenarios.Calling([new MachineDelivery(CoreWorld.Start.AddHours(1), "k")]),

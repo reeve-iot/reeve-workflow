@@ -52,7 +52,7 @@ public sealed class MachineCoreFlowTests
     }
 
     [Fact]
-    public void Start_refuses_a_retry_delay_longer_than_one_day_in_the_words_of_1x()
+    public void Start_refuses_a_retry_delay_longer_than_one_day_with_its_own_words()
     {
         var refusal = () => Chain(["a"], node => Configure(node, ("retryBackoffSeconds", 90000)));
 

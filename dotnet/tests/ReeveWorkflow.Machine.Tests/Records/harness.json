@@ -34,7 +34,7 @@
     ],
     "Steps": [
       "attempt 1: e|emit|Succeeded||-|-|{\"Out\":\"...[truncated, 38891 bytes]\"}",
-      "attempt 1: it|IterateOver|Succeeded||{\"blockTypeId\":\"IterateOver\",\"caughtBy\":\"errorPolicy\",\"message\":\"\\u0027MaxItems\\u0027 must be greater than 0.\",\"nodeId\":\"it\",\"policy\":\"EmitError\",\"type\":\"ArgumentException\"}|{\"Collection\":\"...[truncated, 38891 bytes]\",\"MaxItems\":0}|{\"_error\":{\"blockTypeId\":\"IterateOver\",\"code\":\"block-failed\",\"exceptionType\":\"ArgumentException\",\"message\":\"\\u0027MaxItems\\u0027 must be greater than 0.\",\"nodeId\":\"it\"}}"
+      "attempt 1: it|IterateOver|Succeeded||{\"blockTypeId\":\"IterateOver\",\"caughtBy\":\"errorPolicy\",\"message\":\"\\u0027MaxItems\\u0027 must be greater than 0.\",\"nodeId\":\"it\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"ArgumentException\"}|{\"Collection\":\"...[truncated, 38891 bytes]\",\"MaxItems\":0}|{\"_error\":{\"blockTypeId\":\"IterateOver\",\"code\":\"block-failed\",\"exceptionType\":\"ArgumentException\",\"message\":\"\\u0027MaxItems\\u0027 must be greater than 0.\",\"nodeId\":\"it\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
     ],
     "Log": [
       "attempt 1: it|Warning|Block 'Iterate Over' failed with error (EmitError policy): 'MaxItems' must be greater than 0.. Emitting error output."
@@ -78,7 +78,7 @@
     ],
     "Steps": [
       "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
-      "attempt 1: b|script|Failed|The operation didn't complete within the allowed timeout of '00:00:04'.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"type\":\"TimeoutRejectedException\"}|{\"In\":\"a(n)\"}|-"
+      "attempt 1: b|script|Failed|The operation didn't complete within the allowed timeout of '00:00:04'.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:04\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"In\":\"a(n)\"}|-"
     ],
     "Log": [
       "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): The operation didn't complete within the allowed timeout of '00:00:04'."

@@ -475,7 +475,7 @@ public sealed class MachineAwaitedTests
             var machineStillHeld = !onTheMachine.Released;
 
             machine.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
-                machineStillHeld.Should().BeTrue();
+            machineStillHeld.Should().BeTrue();
         }
         finally
         {

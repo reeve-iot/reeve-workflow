@@ -12,7 +12,7 @@ public sealed class MachineWaitDifferenceTests
     private static readonly MachineNodePath W = MachineNodePath.Of("w");
 
     [Fact]
-    public async Task Cancel_while_waiting_leaves_no_step_for_the_waiting_node_where_1x_keeps_its_park_step()
+    public async Task Cancel_while_waiting_leaves_no_step_for_the_waiting_node_at_all()
     {
         var world = WaitWorlds.Chain(["a", "w", "b"], id => id == "w", (plan, _) => plan.Trigger("w", ["k"]));
         using var cancel = new CancellationTokenSource();
@@ -47,7 +47,7 @@ public sealed class MachineWaitDifferenceTests
     }
 
     [Fact]
-    public async Task A_durable_sleep_never_runs_the_body_of_its_block_and_answers_the_1x_outputs()
+    public async Task A_durable_sleep_never_runs_the_body_of_its_block_and_answers_the_sleep_outputs()
     {
         var world = WaitPrograms.Sleep(5000);
 
@@ -60,7 +60,7 @@ public sealed class MachineWaitDifferenceTests
     }
 
     [Fact]
-    public async Task A_sleep_with_a_negative_or_missing_duration_fails_the_leaf_under_its_policy_as_the_1x_sleep_runner_does()
+    public async Task A_sleep_with_a_negative_or_missing_duration_fails_the_leaf_under_its_policy_as_a_sleep_does()
     {
         var negative = WaitPrograms.Sleep(-1);
 
