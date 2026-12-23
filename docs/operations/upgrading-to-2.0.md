@@ -588,13 +588,29 @@ The backup holds the database as it was before step 5, so your views and foreign
 - **Finished history.** Execution logs, their entries and their steps, of 1.x runs and of machine runs. The state
   rows of 1.x are dropped, so a finished 1.x run is left in `workflow_execution_logs` alone, under the log's id.
 - **Machine runs.** A run that is unfinished or parked on 1.10.0 continues on 2.0.0. The run image format, the program
-  format and the compiler version are the same, so a run links to the same program fingerprint. The exception is a run
-  parked on 1.10.0 in a recheck wait whose host data is not valid JSON: 2.0.0 refuses its run image as
-  `run_image_format_unknown` and the run ends.
+  format and the compiler version are the same, so a run links to the same program fingerprint. There are two
+  exceptions. A run whose program holds a map value ends, see
+  [below](#runs-that-hold-a-map-value). A run parked on 1.10.0 in a recheck wait whose host data is not valid JSON ends
+  too: 2.0.0 refuses its run image as `run_image_format_unknown`.
 
 ### Blocks you change during the upgrade
 
-The last point holds as long as your own blocks keep their shape. A block whose ports, configuration fields or flags
+A run also needs your own blocks to keep their shape. A block whose ports, configuration fields or flags
 you change in the same upgrade, such as `CanSuspend` on a block you rewrite, gives a new fingerprint, and a parked run
 that holds it ends with `run_image_program_mismatch`. So does a changed expression namespace, type vocabulary or
 helper type. Make such changes while the runs are still on 1.10.0, or after they have finished.
+
+### Runs that hold a map value
+
+The program fingerprint names the type of a fixed value in a program. 1.10.0 wrote the name of a map's entry type, and
+of a generic type, with the versions of the assemblies in it. 2.0.0 writes the names without assemblies, so that a
+later release of the library, of .NET or of your own types does not end a parked run. The price is paid once: a run
+parked on 1.10.0 ends with `run_image_program_mismatch` when its program holds a map value, or a value of a generic
+type of yours. 2.0.0 does not read the old form.
+
+A program holds such a value when a node of the workflow, or of a workflow it calls, fixes it: an input of a
+`Map<String,…>` type set in the node's configuration or by a literal mapping, or a map in the default outputs of an
+error policy. A map that a node receives from another node or computes with an expression does not count.
+
+Let these runs finish on 1.10.0 before you upgrade, or cancel them. No query finds them, because the run store does not
+hold the program. Take the unfinished runs, and look in their workflows and called workflows for such values.

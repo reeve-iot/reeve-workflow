@@ -60,6 +60,9 @@ backup goes back.
 
 ### Fixed
 
+- The program fingerprint named the type of a map value, and of a value of a generic type, with assembly versions, so
+  a new release of the library, of .NET or of the type's assembly ended every parked run whose program holds one. It
+  names types without assemblies.
 - `AddWorkflowEngine` and the `MachineLeafRunner` constructor refuse a `MaxPayloadValueBytes` below 1. Such a value
   passed startup and then failed every run.
 - A repeated member name in a wait's host data now fails the node with `suspend-config-invalid` instead of
@@ -89,6 +92,10 @@ short:
    before 2.0.0.
 4. Stop every replica, back up the database, apply the migration `WorkflowRemoveOneXRuns`, and start the replicas on
    2.0.0. A host on another provider ends its unfinished 1.x runs itself before its own migration drops the tables.
+
+One kind of machine run does not continue. A run parked on 1.10.0 whose program holds a fixed map value, in a node's
+configuration, a literal mapping or the default outputs of an error policy, or a value of a generic type of the host,
+ends with `run_image_program_mismatch`. Let such runs finish on 1.10.0 first.
 
 ## [1.10.0] - 2026-12-22
 
