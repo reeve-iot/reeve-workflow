@@ -2,6 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 
@@ -295,6 +296,9 @@ internal static class MachineFingerprint
             case IDictionary dictionary:
                 Dictionary(builder, dictionary);
                 break;
+            case IPortMap map:
+                PortMap(builder, map);
+                break;
             case IEnumerable sequence:
                 var items = sequence.Cast<object?>().ToList();
                 builder.Append('l').Count(items.Count);
@@ -307,7 +311,15 @@ internal static class MachineFingerprint
         }
     }
 
-    private static string Json(object value)
+    private static void PortMap(StringBuilder builder, IPortMap map)
+    {
+        var entries = map.Entries.ToList();
+        builder.Append('l').Count(entries.Count);
+        foreach (var (key, value) in entries)
+            builder.Append('x').Text(map.EntryType.FullName).Text($"{{\"Key\":{Json(key)},\"Value\":{Json(value)}}}");
+    }
+
+    private static string Json(object? value)
     {
         try
         {
@@ -316,7 +328,7 @@ internal static class MachineFingerprint
         catch (Exception exception) when (exception is NotSupportedException or JsonException or InvalidOperationException)
         {
             throw new MachineLoweringException(MachineLoweringRules.ValueNotFingerprintable, null,
-                $"A value of type '{value.GetType().FullName}' in a node's configuration has no JSON form, so the program cannot be fingerprinted. "
+                $"A value of type '{value?.GetType().FullName}' in a node's configuration has no JSON form, so the program cannot be fingerprinted. "
                 + "Register the type with the workflow type registry.");
         }
     }
