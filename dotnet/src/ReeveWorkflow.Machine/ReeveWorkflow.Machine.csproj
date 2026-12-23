@@ -12,6 +12,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Polly.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\ReeveWorkflow.Core\ReeveWorkflow.Core.csproj" />
   </ItemGroup>
 
