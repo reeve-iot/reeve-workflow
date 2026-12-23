@@ -53,8 +53,8 @@ dotnet test dotnet/ReeveWorkflow.slnx --filter "Category!=Docker" -m:1
 `-m:1` runs the .NET test projects one at a time. At default parallelism a loaded machine can kill the run with an
 internal CLR error, no test output and exit code 0, so read the pass counts and not only the exit code.
 
-The filter leaves out the tests that need a Docker daemon: among them the tests against a TimescaleDB container from
-Testcontainers. Run those with:
+The filter leaves out the tests that need a Docker daemon. In .NET these are the tests against a TimescaleDB container
+from Testcontainers, and no others. Run them with:
 
 ```bash
 dotnet test dotnet/tests/ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests -c Release --filter "Category=Docker"
