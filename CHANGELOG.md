@@ -71,6 +71,8 @@ backup goes back.
   such a wait on 1.10.0 is refused as `run_image_format_unknown` and ends.
 - The machine writes a node's error note and a sleep's outcome, and fingerprints a map in a node's configuration,
   without reflection, so a NativeAOT process can.
+- A wake that fired a fraction early was not set again when its instant passed while the step ran, so a run slept until
+  the next firing, one `RetryInterval` later.
 
 ### Added
 

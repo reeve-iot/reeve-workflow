@@ -130,6 +130,26 @@ public sealed class KernelCancelTests
     }
 
     [Fact]
+    public async Task A_pause_wake_that_fired_early_is_set_again_when_its_instant_passes_between_the_decision_and_the_arming()
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        kernel.BeginDebug(["b"], new MachineDebugOptions());
+        var held = (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Held>().Subject;
+        var calls = rig.Scheduler.WakeCalls;
+        var tick = TimeSpan.FromMilliseconds(1);
+        rig.World.Clock.SetUtcNow(held.Pause.WakeAt - tick);
+        rig.World.Clock.AutoAdvanceAmount = tick;
+        kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+
+        (await kernel.StepAsync(CancellationToken.None)).Should().BeOfType<MachineRunStep.Held>();
+
+        rig.Scheduler.WakeCalls.Should().Be(calls + 1);
+        rig.Scheduler.Due.Should().Be(held.Pause.WakeAt);
+    }
+
+    [Fact]
     public async Task Resuming_a_paused_run_lets_it_run_to_the_end_and_a_command_that_fits_no_state_is_refused()
     {
         using var rig = await KernelRig.GrantedAsync(Chain());

@@ -145,12 +145,12 @@ public sealed partial class MachineRunKernel
         _ => null,
     };
 
-    private async ValueTask ArmCurrentAsync(MachineRunTarget target, DateTimeOffset? decided, DateTimeOffset? pauseWake, CancellationToken stop)
+    private async ValueTask ArmCurrentAsync(MachineRunTarget target, DateTimeOffset? decided, DateTimeOffset? pauseWake, DateTimeOffset now, CancellationToken stop)
     {
         var at = Earliest(Earliest(decided, retryNotBefore), pauseWake);
         var wake = at is { } when && target is not MachineRunTarget.Finished ? new MachineWake(when, MachineRunTargets.IsDurable(target)) : null;
         var backstop = NeedsBackstop(target);
-        var early = TakeWakeFired() && wake is { } armed && armed.At > Now();
+        var early = TakeWakeFired() && wake is { } armed && armed.At > now;
         await schedule.ArmAsync(backstop, wake, stop, early).ConfigureAwait(false);
         await schedule.DisarmAsync(backstop, wake, stop).ConfigureAwait(false);
     }

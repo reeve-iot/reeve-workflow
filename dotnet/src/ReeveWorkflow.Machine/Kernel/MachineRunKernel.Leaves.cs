@@ -68,7 +68,7 @@ public sealed partial class MachineRunKernel
         catch (MachineStepException ex) when (ex.Code == MachineRules.WakeLookupFailed)
         {
             retryNotBefore = now + options.RetryInterval;
-            return await IdleAsync(null, stop).ConfigureAwait(false);
+            return await IdleAsync(null, now, stop).ConfigureAwait(false);
         }
         catch (MachineStepException ex)
         {
@@ -83,7 +83,7 @@ public sealed partial class MachineRunKernel
         var input = answered();
         if (CancelRequested)
             return Continue();
-        return await AfterWakeCommitAsync(await CommitInputAsync(input, stop).ConfigureAwait(false), stop).ConfigureAwait(false);
+        return await AfterWakeCommitAsync(await CommitInputAsync(input, stop).ConfigureAwait(false), now, stop).ConfigureAwait(false);
     }
 
     private async Task<MachineRunStep> DeliverAsync(MachineRunDelivery delivery, DateTimeOffset now, CancellationToken stop)
@@ -126,7 +126,7 @@ public sealed partial class MachineRunKernel
         var committed = await CommitInputAsync(input, stop).ConfigureAwait(false);
         if (committed.Kind == CommitKind.Committed)
             DequeueDelivery();
-        return await AfterWakeCommitAsync(committed, stop).ConfigureAwait(false);
+        return await AfterWakeCommitAsync(committed, now, stop).ConfigureAwait(false);
     }
 
     private async Task<MachineRunStep> DeliveryLookupFailedAsync(MachineStepException failure, DateTimeOffset now, CancellationToken stop)
@@ -138,6 +138,6 @@ public sealed partial class MachineRunKernel
             return Concluded(await EndByNameAsync(MachineRunEndings.Named(MachineRules.WakeLookupFailed,
                 $"The wake of a delivery failed to look up what it needs {failures} times in a row: {failure.Message}"), stop).ConfigureAwait(false));
         retryNotBefore = now + options.RetryInterval;
-        return await IdleAsync(null, stop).ConfigureAwait(false);
+        return await IdleAsync(null, now, stop).ConfigureAwait(false);
     }
 }
