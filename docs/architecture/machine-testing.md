@@ -1,7 +1,7 @@
 # Testing the machine
 
-`ReeveWorkflow.Machine.Testing` proves a program shape of the [machine core](machine.md). It is experimental
-(`RWMACHINE001`), for tests only, and takes no test framework: a failed check throws a `MachineHarnessException` that names
+`ReeveWorkflow.Machine.Testing` proves a program shape of the [machine core](machine.md). It is for tests only and takes no
+test framework: a failed check throws a `MachineHarnessException` that names
 the scenario, the cut and the step and shows the first difference. It persists nothing, owns nothing and wakes nothing
 by itself.
 

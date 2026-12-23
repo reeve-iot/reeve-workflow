@@ -42,8 +42,8 @@ The .NET packages:
 | `ReeveWorkflow.Editor` | The write side: create, version, draft, publish, roll back. The executor does not reference it. |
 | `ReeveWorkflow.History` | Scheduled sweeping of run history and superseded versions. |
 | `ReeveWorkflow.Blocks` | The opt-in standard blocks: branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP, sub-workflow, waits. |
-| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`): a compiled workflow as a flat program, a run as a plain-JSON image, pure `Decide` and `Apply` functions over them, the projection of their events to the history tables, and a host-neutral driver kernel that runs a run over the store. It is what executes a workflow; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
-| `ReeveWorkflow.Machine.Testing` | Experimental (`RWMACHINE001`), for tests only, no test framework: an in-memory reference driver on a fake clock, the cut-anywhere harness and records of what the machine showed in a run; see [machine-testing.md](machine-testing.md). |
+| `ReeveWorkflow.Machine` | A compiled workflow as a flat program, a run as a plain-JSON image, pure `Decide` and `Apply` functions over them, the projection of their events to the history tables, and a host-neutral driver kernel that runs a run over the store. It is what executes a workflow; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
+| `ReeveWorkflow.Machine.Testing` | For tests only, no test framework: an in-memory reference driver on a fake clock, the cut-anywhere harness and records of what the machine showed in a run; see [machine-testing.md](machine-testing.md). |
 
 Dependencies point one way, from the packages that do the work toward the ones that only describe it. `Abstractions`
 depends on logging abstractions only, `DependencyInjection` on the dependency-injection abstractions only, `Core` on
@@ -131,7 +131,7 @@ The published surfaces are `workflow-api-surface.json` and `workflow-editor-api-
 sources, and the typed client is generated from them.
 
 The execute endpoint of `MapWorkflowApi` hands every start, after the library's own body and catalog checks, to the
-host's `IWorkflowExecuteStarter` (experimental, `RWMACHINE001`); the call refuses to map without one. The library
+host's `IWorkflowExecuteStarter`; the call refuses to map without one. The library
 answers a known set of exceptions from the starter; any other reaches the host's exception handling.
 
 The editor's write side saves a draft, publishes it as the current version, and rolls back to an earlier version.

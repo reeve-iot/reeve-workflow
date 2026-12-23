@@ -32,8 +32,8 @@ All packages carry one version number and are MIT licensed.
 | `ReeveWorkflow.DependencyInjection` | You are writing an add-on that hangs its own `AddX()` on the builder. |
 | `ReeveWorkflow.History` | You want run history swept on a schedule instead of growing forever. |
 | `ReeveWorkflow.Blocks` | You want branches, loops, Try/Catch, conversions, arithmetic, JSON and an HTTP request without writing them. Opt-in; every block is replaceable by id. |
-| `ReeveWorkflow.Machine` | You want to inspect a compiled workflow as a machine program, read and write the plain-JSON image of a run's state (`reeve.run-image/1`), step a run with the pure `Decide`/`Apply` core and the leaf runner, or drive a run with the host-neutral driver kernel. This is what runs a workflow. Experimental (`RWMACHINE001`); see [the machine core](docs/architecture/machine.md) and [the driver kernel](docs/architecture/machine-drivers.md#the-driver-kernel). |
-| `ReeveWorkflow.Machine.Testing` | You test a program shape of the machine core: an in-memory reference driver on a fake clock, the cut-anywhere harness (resume from every persisted boundary in a fresh process), a record of what the machine showed in a run, and a recording block. Experimental (`RWMACHINE001`), takes no test framework, for tests only; see [testing the machine](docs/architecture/machine-testing.md). |
+| `ReeveWorkflow.Machine` | You want to inspect a compiled workflow as a machine program, read and write the plain-JSON image of a run's state (`reeve.run-image/1`), step a run with the pure `Decide`/`Apply` core and the leaf runner, or drive a run with the host-neutral driver kernel. This is what runs a workflow; see [the machine core](docs/architecture/machine.md) and [the driver kernel](docs/architecture/machine-drivers.md#the-driver-kernel). |
+| `ReeveWorkflow.Machine.Testing` | You test a program shape of the machine core: an in-memory reference driver on a fake clock, the cut-anywhere harness (resume from every persisted boundary in a fresh process), a record of what the machine showed in a run, and a recording block. It takes no test framework and is for tests only; see [testing the machine](docs/architecture/machine-testing.md). |
 
 ## Requirements
 
@@ -119,7 +119,7 @@ app.MapWorkflowExpressionApi("api/expressions").RequireAuthorization();
 
 `AddWorkflows` registers the `DbContext` and answers every seam the library can answer itself. Authorization is
 restrictive by default: it grants nothing until you tell it to. `AddWorkflowEngine` registers the settings a host's
-driver runs by; the library starts and drives no run itself. `IWorkflowExecuteStarter` (experimental, `RWMACHINE001`)
+driver runs by; the library starts and drives no run itself. `IWorkflowExecuteStarter`
 receives the starts of the execute endpoint. `EnsureWorkflowsDatabaseAsync` applies the
 schema and verifies it. The library takes no lock around it, so with several replicas run it under a lock of your own.
 

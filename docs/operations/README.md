@@ -53,7 +53,7 @@ A prerelease (`X.Y.Z-rc.N`) is published under the dist-tag `next` and a release
 | --- | --- |
 | `ReeveWorkflow.Abstractions` | You write a block. It is the whole dependency closure for one. |
 | `ReeveWorkflow.Core` | You want the compiler and the expression language alone. No dependency injection, no database. |
-| `ReeveWorkflow.Machine` | You run workflows: the machine core, the leaf runner and the driver kernel. Experimental (`RWMACHINE001`). |
+| `ReeveWorkflow.Machine` | You run workflows: the machine core, the leaf runner and the driver kernel. |
 | `ReeveWorkflow.EntityFrameworkCore` | You want the tables, the run store, `AddWorkflows` and `AddWorkflowEngine`. Provider-agnostic apart from the run store, which needs PostgreSQL; ships no migrations. |
 | `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | Your database is PostgreSQL with TimescaleDB. Carries the library's migrations and `AddPostgreSqlSchema()`. |
 | `ReeveWorkflow.AspNetCore` | You serve the Executor's HTTP surface (read and run workflows, blocks, expressions). |
@@ -82,8 +82,6 @@ using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Editor;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
-
-#pragma warning disable RWMACHINE001
 
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("Workflows")!;

@@ -27,7 +27,7 @@ A pull request that adds a domain concept to `packages/core` will be declined. T
 |---|---|
 | `packages/*` | The four npm packages. Tests sit beside the code as `*.test.ts(x)`. |
 | `dotnet/src`, `dotnet/tests` | The eleven NuGet packages and their test projects. |
-| `dotnet/benchmarks` | The executor benchmarks. |
+| `dotnet/benchmarks` | The expression benchmarks. |
 | `examples/*` | Private example projects that use the packages from outside: `adopter`, `aot-consumer`, `dispatch`, `playground` (whose `host` folder is the .NET host of the end-to-end suite). |
 | `contracts/` | Data files the C# and TypeScript tests read, so the two halves agree on validation, port types and expressions. |
 | `tools/` | The stored-document grammar checks, the release scripts and an ESLint rule for the end-to-end suite. |
@@ -187,8 +187,8 @@ finding that is wrong, or one the code keeps on purpose, is marked as a false po
 
 ## Benchmarks
 
-`dotnet/benchmarks/ReeveWorkflow.Benchmarks` measures the executor's own overhead (the graph walk, node input
-binding, expressions and the waker). CI builds it but never runs it. From that directory:
+`dotnet/benchmarks/ReeveWorkflow.Benchmarks` measures what an expression costs: parsing, typing and
+compiling it, and evaluating the typed closure. CI builds it but never runs it. From that directory:
 
 ```bash
 dotnet run -c Release -- --filter '*'

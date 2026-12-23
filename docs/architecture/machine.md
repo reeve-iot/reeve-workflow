@@ -3,10 +3,8 @@
 `ReeveWorkflow.Machine` runs a compiled workflow as data. It lowers the workflow to a flat list of instructions and
 describes a run by a plain-JSON image that holds everything the run is. A step function takes the program, the image
 and the time and answers what to do next; applying an input to the image gives the next image and the events. It is
-what executes a workflow, and every public type of it is marked `[Experimental("RWMACHINE001")]`.
-A project that uses it suppresses `RWMACHINE001` in the files that do. What a host has to provide to run it is in
-[machine-drivers.md](machine-drivers.md), and how to prove a program shape in
-[machine-testing.md](machine-testing.md).
+what executes a workflow. What a host has to provide to run it is in [machine-drivers.md](machine-drivers.md), and how to
+prove a program shape in [machine-testing.md](machine-testing.md).
 
 ## The model
 
@@ -72,7 +70,7 @@ driver reading them. `MachineHistoryProjection.Project` takes the events of one 
 previous commit returned (`MachineHistoryCursor.Initial` for the first) and a `MachineHistoryOptions`, and answers a
 `WorkflowHistoryBatch` and the next cursor. It does no I/O. `WorkflowHistoryWriter.StageAsync` in
 `ReeveWorkflow.EntityFrameworkCore` adds the batch to the caller's `WorkflowDbContext`. The batch type lives in
-`ReeveWorkflow.Core`, so the persistence package does not reference the experimental one. The writer saves and commits
+`ReeveWorkflow.Core`, so the persistence package does not reference the machine. The writer saves and commits
 nothing: the caller opens the transaction, stages the history beside the run's image, saves and commits, so a run's
 history and its state land together or not at all. A context with no open transaction is refused with
 `history_writer_transaction_required` before anything is touched, and a batch whose rows belong to another run than the batch names with `history_writer_batch_inconsistent` before anything is staged.
