@@ -28,13 +28,15 @@ public class MachineMapFingerprintTests
     [Fact]
     public void A_derived_value_in_a_map_of_its_base_type_is_written_by_the_base_type()
     {
-        Written<Reading>(new Measured("hall", 21.5)).Should().EndWith("""38:{"Key":"hall","Value":{"Room":"hall"}}""");
+        Written<Reading>(new Measured("hall", 21.5)).Should().Be(
+            """l1#x119:System.Collections.Generic.KeyValuePair`2[System.String,ReeveWorkflow.Machine.Tests.MachineMapFingerprintTests+Reading]38:{"Key":"hall","Value":{"Room":"hall"}}""");
     }
 
     [Fact]
     public void A_value_in_a_map_of_a_polymorphic_type_keeps_its_type_discriminator()
     {
         Written<Sensor>(new Door("front", true))
-            .Should().EndWith("""66:{"Key":"hall","Value":{"$type":"door","Open":true,"Name":"front"}}""");
+            .Should().Be(
+                """l1#x118:System.Collections.Generic.KeyValuePair`2[System.String,ReeveWorkflow.Machine.Tests.MachineMapFingerprintTests+Sensor]66:{"Key":"hall","Value":{"$type":"door","Open":true,"Name":"front"}}""");
     }
 }

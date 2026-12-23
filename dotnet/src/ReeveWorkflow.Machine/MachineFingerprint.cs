@@ -306,7 +306,7 @@ internal static class MachineFingerprint
                     Value(builder, item);
                 break;
             default:
-                builder.Append('x').Text(value.GetType().FullName).Text(Json(value));
+                builder.Append('x').Text(value.GetType().ToString()).Text(Json(value));
                 break;
         }
     }
@@ -316,7 +316,7 @@ internal static class MachineFingerprint
         var entries = map.Entries.ToList();
         builder.Append('l').Count(entries.Count);
         foreach (var (key, value) in entries)
-            builder.Append('x').Text(map.EntryType.FullName).Text($"{{\"Key\":{Json(key)},\"Value\":{Json(value, map.ValueType)}}}");
+            builder.Append('x').Text(map.EntryType.ToString()).Text($"{{\"Key\":{Json(key)},\"Value\":{Json(value, map.ValueType)}}}");
     }
 
     private static string Json(object? value) => Json(value, typeof(object));
