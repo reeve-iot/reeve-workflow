@@ -26,7 +26,7 @@ public sealed class AuthorizationIntentTests
 
     private static IReadOnlyList<Endpoint> Build(string mapping, Action<RouteGroupBuilder>? state)
     {
-        var app = WebApplication.CreateBuilder().Build();
+        var app = UnusedExecuteStarter.BuildApp();
         var group = Map(app, mapping);
         state?.Invoke(group);
 

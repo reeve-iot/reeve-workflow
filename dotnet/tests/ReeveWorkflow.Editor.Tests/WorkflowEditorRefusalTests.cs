@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -42,6 +44,7 @@ public sealed class WorkflowEditorRefusalTests : IAsyncLifetime
         })
         .AddWorkflowEditor();
 
+        builder.Services.AddSingleton<IWorkflowExecuteStarter, UnusedExecuteStarter>();
         app = builder.Build();
         using (var scope = app.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().Database.EnsureCreatedAsync();

@@ -10,7 +10,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Catalog;
+using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.AspNetCore.Tests;
@@ -37,7 +39,6 @@ public sealed class WorkflowExecuteStarterEndpointTests
         start.CallerUserId.Should().Be(Caller);
         start.InputParameters.Should().ContainSingle().Which.Key.Should().Be("Count");
         start.RecordLogEntries.Should().BeFalse();
-        starter.Observations.Should().ContainSingle().Which.Should().BeNull();
     }
 
     [Fact]
@@ -128,40 +129,147 @@ public sealed class WorkflowExecuteStarterEndpointTests
         await call.Invoking(c => c).Should().ThrowAsync<OperationCanceledException>();
     }
 
-    [Fact]
-    public async Task With_a_starter_and_an_engine_both_registered_only_the_starter_runs_the_start()
+    [Theory]
+    [InlineData("node-failed")]
+    [InlineData("handled-error-rethrown")]
+    [InlineData("timed-out")]
+    public async Task A_run_that_ended_in_failure_answers_200_with_no_outputs(string outcome)
     {
-        var starter = new RecordingStarter();
-        var engine = new RecordingEngine();
-        await using var host = await Host.StartAsync(services =>
+        var starter = new RecordingStarter { Failure = outcome switch
         {
-            services.AddSingleton<IWorkflowExecuteStarter>(starter);
-            services.AddSingleton<IWorkflowEngine>(engine);
-        });
+            "node-failed" => new WorkflowNodeExecutionException("it broke", "a", "noop"),
+            "handled-error-rethrown" => new SubCanvasRethrowException("again"),
+            _ => new WorkflowRunTimedOutException(Known, 20),
+        } };
+        await using var host = await Host.StartAsync(services => services.AddSingleton<IWorkflowExecuteStarter>(starter));
 
         using var response = await host.PostAsync(Known, null);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        starter.Starts.Should().ContainSingle();
-        engine.Calls.Should().Be(0);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.EnumerateObject().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("superseded")]
+    [InlineData("cancelled")]
+    public async Task A_run_stopped_by_someone_else_answers_499(string outcome)
+    {
+        var starter = new RecordingStarter { Failure = outcome == "superseded"
+            ? new WorkflowSupersededException(Known, "Restart")
+            : new WorkflowRunCancelledException(Known, null) };
+        await using var host = await Host.StartAsync(services => services.AddSingleton<IWorkflowExecuteStarter>(starter));
+
+        using var response = await host.PostAsync(Known, null);
+
+        response.StatusCode.Should().Be((HttpStatusCode)499);
+    }
+
+    [Theory]
+    [InlineData("scripting", HttpStatusCode.Forbidden)]
+    [InlineData("missing", HttpStatusCode.NotFound)]
+    [InlineData("invalid", HttpStatusCode.BadRequest)]
+    public async Task A_refusal_of_the_start_is_answered_with_its_status(string outcome, HttpStatusCode status)
+    {
+        var starter = new RecordingStarter { Failure = outcome switch
+        {
+            "scripting" => new WorkflowScriptingPermissionException(),
+            "missing" => new WorkflowNotFoundException(Known),
+            _ => new WorkflowValidationException("Workflow has no published version."),
+        } };
+        await using var host = await Host.StartAsync(services => services.AddSingleton<IWorkflowExecuteStarter>(starter));
+
+        using var response = await host.PostAsync(Known, null);
+
+        response.StatusCode.Should().Be(status);
     }
 
     [Fact]
-    public async Task Without_a_starter_the_endpoint_runs_the_start_on_the_engine_with_the_requests_observation()
+    public async Task A_version_that_does_not_compile_is_a_400_carrying_its_diagnostics()
     {
-        var engine = new RecordingEngine();
-        await using var host = await Host.StartAsync(services => services.AddSingleton<IWorkflowEngine>(engine));
+        var starter = new RecordingStarter
+        {
+            Failure = new WorkflowDoesNotCompileException([new CompilationDiagnostic("rule-x", "wrong", "gone")]),
+        };
+        await using var host = await Host.StartAsync(services => services.AddSingleton<IWorkflowExecuteStarter>(starter));
 
-        using var response = await host.PostAsync(Known, """{"inputParameters":{"Count":3},"debugMode":false}""");
+        using var response = await host.PostAsync(Known, null);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        body.RootElement.GetProperty("engine").GetBoolean().Should().BeTrue();
-        engine.WorkflowId.Should().Be(Known);
-        engine.Fire.Should().BeNull();
-        engine.InputParameters.Should().ContainSingle().Which.Key.Should().Be("Count");
-        engine.Observation.Should().NotBeNull();
-        engine.Observation!.RecordLogEntries.Should().BeFalse();
+        var diagnostic = body.RootElement.GetProperty(WorkflowDoesNotCompileException.ProblemExtension)[0];
+        diagnostic.GetProperty("ruleId").GetString().Should().Be("rule-x");
+        diagnostic.GetProperty("nodeId").GetString().Should().Be("gone");
+    }
+
+    [Fact]
+    public async Task Findings_of_a_start_are_a_400_carrying_them_as_diagnostics()
+    {
+        var starter = new RecordingStarter
+        {
+            Failure = new WorkflowStartFindingsException(
+                Known, Known, WorkflowFailureReasons.StartArgumentsInvalid, [new WorkflowValidationFinding("host_code", "not so")]),
+        };
+        await using var host = await Host.StartAsync(services => services.AddSingleton<IWorkflowExecuteStarter>(starter));
+
+        using var response = await host.PostAsync(Known, null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty(WorkflowStartFindingsException.ProblemExtension)[0]
+            .GetProperty("ruleId").GetString().Should().Be("host_code");
+    }
+
+    [Theory]
+    [InlineData("unanswered")]
+    [InlineData("admission-faulted")]
+    public async Task A_start_that_could_not_be_judged_is_a_503_with_retry_after_and_serves_no_fault(string outcome)
+    {
+        var starter = new RecordingStarter { Failure = outcome == "unanswered"
+            ? new WorkflowCompilationUnansweredException(Known, Known, new InvalidOperationException("check down"))
+            : new WorkflowStartRefusedException(
+                Known, WorkflowStartRefusalCodes.AdmissionFaulted, "could not be answered", new InvalidOperationException("db down")) };
+        await using var host = await Host.StartAsync(services => services.AddSingleton<IWorkflowExecuteStarter>(starter));
+
+        using var response = await host.PostAsync(Known, null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        response.Headers.RetryAfter!.Delta.Should().Be(TimeSpan.FromSeconds(5));
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("down");
+    }
+
+    [Theory]
+    [InlineData("{\"debugMode\":\"yes\"}", "The request body could not be read: reading stopped at $.debugMode (line 1, byte 19).")]
+    [InlineData("{\"inputParameters\":", "The request body could not be read: reading stopped at $.inputParameters (line 1, byte 20).")]
+    [InlineData("{\"inputParameters\":{\"Count\":1,\"Count\":2}}", "The request body could not be read: reading stopped at $.inputParameters.Count (line 1, byte 40).")]
+    [InlineData("{\"debugMode\":true,\"debugMode\":false}", "The request body could not be read: reading stopped at $.debugMode (line 1, byte 31).")]
+    [InlineData("{\"inputParameters\":{\"Doc\":{\"a\":{\"k\":1,\"k\":2}}}}", "The request body could not be read: reading stopped at $.inputParameters.Doc (line 1, byte 46).")]
+    public async Task A_body_that_cannot_be_bound_is_a_400_in_the_compile_problem_shape_and_starts_nothing(string body, string detail)
+    {
+        var starter = new RecordingStarter();
+        await using var host = await Host.StartAsync(services => services.AddSingleton<IWorkflowExecuteStarter>(starter));
+
+        using var response = await host.PostAsync(Known, body);
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, because: text);
+        using var problem = JsonDocument.Parse(text);
+        problem.RootElement.GetProperty("status").GetInt32().Should().Be(400);
+        problem.RootElement.GetProperty("diagnostics").GetArrayLength().Should().Be(0);
+        problem.RootElement.GetProperty("detail").GetString().Should().Be(detail);
+        text.Should().NotContain("ReeveWorkflow.").And.NotContain(".NET");
+        starter.Starts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Mapping_without_a_registered_starter_is_refused_and_says_what_to_register()
+    {
+        var app = WebApplication.CreateBuilder().Build();
+
+        var mapping = () => app.MapWorkflowApi("api/workflows");
+
+        mapping.Should().Throw<InvalidOperationException>()
+            .Which.Message.Should().Contain("IWorkflowExecuteStarter").And.Contain("AddScoped");
     }
 
     private sealed class HostRefusal : Exception;
@@ -183,8 +291,6 @@ public sealed class WorkflowExecuteStarterEndpointTests
     {
         public List<WorkflowExecuteStart> Starts { get; } = [];
 
-        public List<WorkflowRunObservation?> Observations { get; } = [];
-
         public IReadOnlyDictionary<string, object?> Outputs { get; init; } = new Dictionary<string, object?>();
 
         public Exception? Failure { get; init; }
@@ -192,7 +298,6 @@ public sealed class WorkflowExecuteStarterEndpointTests
         public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(WorkflowExecuteStart start, CancellationToken cancellationToken)
         {
             Starts.Add(start);
-            Observations.Add(WorkflowRunObservationScope.Consume());
             return Failure is null ? Task.FromResult(Outputs) : Task.FromException<IReadOnlyDictionary<string, object?>>(Failure);
         }
     }
@@ -218,42 +323,6 @@ public sealed class WorkflowExecuteStarterEndpointTests
 
             return new Dictionary<string, object?>();
         }
-    }
-
-    private sealed class RecordingEngine : IWorkflowEngine
-    {
-        public int Calls { get; private set; }
-
-        public Guid WorkflowId { get; private set; }
-
-        public WorkflowFire? Fire { get; private set; }
-
-        public IReadOnlyDictionary<string, object?>? InputParameters { get; private set; }
-
-        public WorkflowRunObservation? Observation { get; private set; }
-
-        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-            Guid workflowId,
-            WorkflowFire? fire,
-            IReadOnlyDictionary<string, object?>? inputParameters,
-            Guid? parentExecutionId = null,
-            int? iterationIndex = null,
-            string? callStackJson = null,
-            CancellationToken cancellationToken = default)
-        {
-            Calls++;
-            WorkflowId = workflowId;
-            Fire = fire;
-            InputParameters = inputParameters;
-            Observation = WorkflowRunObservationScope.Consume();
-            return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["engine"] = true });
-        }
-
-        public Task ResumeAsync(Guid executionId, Guid workflowId, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<bool> IsBlockIdempotentAsync(Guid workflowId, string blockPath, Guid? versionId = null, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
     }
 
     private sealed class KnownWorkflowCatalog : IWorkflowCatalog

@@ -200,9 +200,9 @@ public sealed class PublishGateTests
     }
 
     [Fact]
-    public async Task A_create_that_does_not_compile_has_a_draft_and_no_current_version_and_does_not_run()
+    public async Task A_create_that_does_not_compile_has_a_draft_and_no_current_version()
     {
-        using var db = new SqliteEditorDatabase(configureEngine: _ => { });
+        using var db = new SqliteEditorDatabase();
 
         var created = await CreateAsync(db, Unknown);
 
@@ -214,10 +214,6 @@ public sealed class PublishGateTests
         row.DraftVersionId.Should().Be(created.VersionId);
         row.DraftVersion!.IsPublished.Should().BeFalse();
         row.Revision.Should().Be(0, "the insert does not bump and nothing was promoted");
-
-        var run = () => db.InScopeAsync(sp => sp.GetRequiredService<IWorkflowEngine>()
-            .ExecuteAsync(created.Workflow.Id, null, null));
-        (await run.Should().ThrowAsync<Exception>()).WithMessage("*no published version*");
     }
 
     [Fact]

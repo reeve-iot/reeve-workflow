@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -50,6 +52,7 @@ public sealed class ImportDropsEndpointTests : IAsyncLifetime
         .AddWorkflowEditor();
         configureServices?.Invoke(builder.Services);
 
+        builder.Services.AddSingleton<IWorkflowExecuteStarter, UnusedExecuteStarter>();
         var host = builder.Build();
         using (var scope = host.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().Database.EnsureCreatedAsync();
