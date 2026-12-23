@@ -69,13 +69,15 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
         await MachineRunAdmissions.AdmitAsync(
             store, started,
             new MachineRunColumns(root.OwnerId, null, WorkflowStartKind.Manual, services.GetRequiredService<WorkflowEngineOptions>().TraceMode, start.RecordLogEntries),
-            cancellationToken);
+            hostStop);
         var workflows = new MachineWorkflowKernel(root.WorkflowId, new MachineWorkflowKernelServices(store, clock));
         var actions = await workflows.ReconcileAsync(hostStop);
         if (actions.Run.Any(row => row.ExecutionId == executionId))
             return;
 
-        await workflows.CancelAsync(executionId, hostStop);
+        if (await workflows.CancelAsync(executionId, hostStop) is MachineWorkflowCancel.ForwardToRun)
+            return;
+
         throw new WorkflowConcurrencyException(
             root.WorkflowId, workflow.Mode.ToString(), WorkflowAdmissionOutcomes.Errored,
             $"Workflow '{root.WorkflowId}' has no free place, and this host runs a run only when it is granted at once.");

@@ -39,6 +39,31 @@ public sealed class MachineStarterTests(PostgresServer server)
     }
 
     [Fact]
+    public async Task A_run_whose_block_fails_once_succeeds_on_the_workflows_second_attempt()
+    {
+        var postgres = await server.CreateDatabaseAsync("starter_retry");
+        var clock = new BackoffClock(TimeSpan.FromHours(1));
+        var calls = 0;
+        await using var host = await StartAsync(postgres, new TestBlock("flaky", () =>
+            ++calls == 1 ? Task.FromException(new InvalidOperationException("Once.")) : Task.CompletedTask), clock);
+        var workflowId = await TestDatabase.SeedAsync(postgres, "Flaky", Definition("flaky"));
+        await ChangeAsync(postgres, workflowId, workflow => workflow.Update(
+            workflow.Name, null, DateTimeOffset.UtcNow,
+            retryPolicyJson: """{"maxAttempts":2,"backoffStrategy":"fixed","initialDelayMs":3600000}"""));
+        var run = host.ExecuteAsync(workflowId);
+        await await Task.WhenAny(clock.BackingOff, run);
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await run;
+
+        using var container = TestDatabase.Container(postgres);
+        using var scope = container.CreateScope();
+        var row = await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionLogs
+            .AsNoTracking().SingleAsync(log => log.WorkflowId == workflowId);
+        (row.Status, row.AttemptNumber).Should().Be((WorkflowExecutionStatus.Succeeded, 2));
+    }
+
+    [Fact]
     public async Task A_call_of_a_workflow_with_a_run_policy_of_its_own_is_refused_by_name()
     {
         var postgres = await server.CreateDatabaseAsync("starter_callee_policy");
@@ -67,7 +92,7 @@ public sealed class MachineStarterTests(PostgresServer server)
         var workflowId = await TestDatabase.SeedAsync(postgres, "Held", Definition("hold"));
         using var caller = new CancellationTokenSource();
         var run = ExecuteDirectlyAsync(host, workflowId, caller.Token);
-        await entered.Task;
+        await await Task.WhenAny(entered.Task, run);
 
         await caller.CancelAsync();
         await run;
@@ -88,9 +113,9 @@ public sealed class MachineStarterTests(PostgresServer server)
         }));
         var workflowId = await TestDatabase.SeedAsync(postgres, "One place", Definition("hold"));
         await ChangeAsync(postgres, workflowId, workflow => workflow.ConfigureConcurrency(
-            WorkflowMode.Parallel, 1, 5, WorkflowOverflowBehavior.Error, DateTimeOffset.UtcNow));
+            WorkflowMode.Queued, 1, 5, WorkflowOverflowBehavior.Error, DateTimeOffset.UtcNow));
         var first = host.ExecuteAsync(workflowId);
-        await entered.Task;
+        await await Task.WhenAny(entered.Task, first);
 
         var refused = await host.ExecuteAsync(workflowId);
         release.SetResult();
@@ -164,6 +189,21 @@ public sealed class MachineStarterTests(PostgresServer server)
                   {"id":"call","blockTypeId":"SubWorkflow","position":{"x":240,"y":0},"configuration":{"WorkflowId":"{{{callee}}}"}}],
          "edges":[{"id":"e","sourceNodeId":"start","targetNodeId":"call","mappings":{}}]}
         """;
+
+    private sealed class BackoffClock(TimeSpan atLeast) : FakeTimeProvider(DateTimeOffset.UtcNow)
+    {
+        private readonly TaskCompletionSource backingOff = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task BackingOff => backingOff.Task;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            if (dueTime > atLeast / 2)
+                backingOff.TrySetResult();
+            return timer;
+        }
+    }
 
     private sealed class TestBlock(string id, Func<Task> run, bool privileged = false) : IWorkflowBlockFactory
     {

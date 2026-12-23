@@ -151,7 +151,7 @@ public sealed class VersionRetentionOnPostgresTests(PostgresServer server)
     [Theory]
     [InlineData("age")]
     [InlineData("count")]
-    public async Task A_version_a_parked_parents_manifest_pins_stays_with_the_default_options(string route)
+    public async Task A_callee_version_an_unfinished_run_pins_stays_with_the_default_options(string route)
     {
         await using var desk = await DeskAsync("retention_pinned_" + route);
         var child = await ShipAsync(desk, versions: 2, withDraft: false);
