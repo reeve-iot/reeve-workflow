@@ -139,6 +139,20 @@ public sealed class MachineLeafRunnerTests
         refused.Should().Throw<ArgumentException>().WithParameterName("options");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void A_runner_whose_options_record_no_payload_bytes_is_refused(int bytes)
+    {
+        var world = Chain(["a"]);
+
+        var refused = () => new MachineLeafRunner(
+            world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, new WorkflowGraphExecutorOptions { TimeProvider = world.Options.TimeProvider, MaxPayloadValueBytes = bytes },
+            TimeSpan.FromSeconds(5), null);
+
+        refused.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("options").WithMessage("*MaxPayloadValueBytes*");
+    }
+
     [Fact]
     public async Task A_block_the_host_does_not_register_fails_the_run_whatever_the_node_policy()
     {

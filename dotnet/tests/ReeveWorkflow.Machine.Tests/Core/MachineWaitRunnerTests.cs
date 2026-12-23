@@ -58,7 +58,7 @@ public sealed class MachineWaitRunnerTests
         var fromWorld = await RunAsync(unset, image);
         var fromPlan = await RunAsync(explicitly, Started(explicitly));
 
-        fromRunner.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(7), null);
+        fromRunner.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(7));
         fromWorld.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(5));
         fromPlan.Should().BeOfType<LeafWaits>().Which.Spec.Should().BeOfType<RunImageWaitRecheck>().Which.Interval.Should().Be(TimeSpan.FromSeconds(10));
     }

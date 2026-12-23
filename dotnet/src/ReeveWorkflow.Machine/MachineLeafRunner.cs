@@ -38,6 +38,10 @@ public sealed partial class MachineLeafRunner
         if (options.TimeProvider is null)
             throw new ArgumentException(
                 "The runner stamps wake instants with the options' TimeProvider, and the driver applies them with its own clock. Set WorkflowGraphExecutorOptions.TimeProvider to the driver's clock.", nameof(options));
+        if (options.MaxPayloadValueBytes < 1)
+            throw new ArgumentOutOfRangeException(
+                nameof(options), options.MaxPayloadValueBytes,
+                "MaxPayloadValueBytes must be positive: set WorkflowGraphExecutorOptions.MaxPayloadValueBytes to 1 or more.");
         this.options = options;
         this.recheckInterval = recheckInterval;
         host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers, compilation);
