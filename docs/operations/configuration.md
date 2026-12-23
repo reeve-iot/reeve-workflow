@@ -28,6 +28,7 @@ message naming the setting.
 | `AddWorkflows` | A `CompilationSweep` value is out of the bounds listed [below](#workflowcompilationsweepoptions). |
 | `AddWorkflows` | A port-type record the vocabulary refuses, or a run journal registered as a singleton. |
 | `AddWorkflowEngine` | `MaxRecordedSteps` is zero or negative. |
+| `AddWorkflowEngine` | `MaxPayloadValueBytes` is zero or negative. |
 | `AddWorkflowEngine` | `MaxNodeOutputBytes` is zero or negative. |
 | `AddWorkflowEngine` | `DefaultContainerTimeoutSeconds` is not between 1 and 86 400. |
 | `MapWorkflowApi` | No `IWorkflowExecuteStarter` is registered. |
@@ -87,12 +88,11 @@ one, or the system clock.
 | Property | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `TraceMode` | `WorkflowTraceMode` | `None` | How much of a run's steps to record: `None`, `Errors` or `Full`. The library does not apply it: the host's driver reads it and writes it on each run it admits (`MachineRunColumns.TraceMode`). |
-| `MaxPayloadValueBytes` | `int` | 8 KB | Cap on one serialised value in a persisted step payload, past which it is replaced by a note. Zero truncates every value. |
+| `MaxPayloadValueBytes` | `int` | 8 KB | Cap on one serialised value in a persisted step payload, past which it is replaced by a note. Must be positive. |
 | `MaxRecordedSteps` | `int` | 10 000 | Most steps, and most node log entries, one segment of a run records; see [the history](../architecture/machine.md#the-history). A step or log entry carrying an error is still recorded up to twice the number. Must be positive. |
 | `MaxNodeOutputBytes` | `long` | 16 MiB | Hard cap on one node's outputs, measured as their approximate JSON size (strings, collections, maps and JSON values are counted; a host type of no known shape counts as one scalar). A node past it fails with `block-output-too-large` and its value is never kept, so a graph cannot grow a value without bound. Must be positive. |
 | `RetryOnlyIdempotentBlocks` | `bool` | true | Whether a node that says nothing about retries inherits its block's `IsIdempotent` answer instead of being retried. A node's own `retryEnabled` wins either way. `IsIdempotent` is false unless a factory says otherwise, so silence means "do not retry"; a non-idempotent block retried after a timeout runs its effect twice. |
 | `DefaultContainerTimeoutSeconds` | `int?` | null | Deadline for a container whose node names none. Null means the run's own deadline only. A number on the node wins; leaf blocks keep their own 30-second default. A nested container gets the ceiling too, so an outer one must cover its inner ones. 1 to 86 400. |
-| `LoggerCategory` | `string` | `ReeveWorkflow.Engine` | The log category for a host's driver to log runs under. The library does not log under it. |
 
 ## WorkflowEditorOptions
 

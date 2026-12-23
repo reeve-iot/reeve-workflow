@@ -57,6 +57,12 @@ public static class WorkflowEngineServiceCollectionExtensions
                 "MaxRecordedSteps must be positive: at zero a run records none of its steps, not even the one that failed.");
         }
 
+        if (options.MaxPayloadValueBytes <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.MaxPayloadValueBytes,
+                "MaxPayloadValueBytes must be positive: the history of a run is not written without it, so every run fails.");
+        }
+
         if (options.MaxNodeOutputBytes <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(options), options.MaxNodeOutputBytes,
@@ -103,16 +109,13 @@ public sealed class WorkflowEngineOptions
     public WorkflowTraceMode TraceMode { get; set; }
 
     /// <summary>The cap on one serialised value in a persisted payload, past which it is replaced by a note
-    /// saying so. Zero truncates every value, so this is a real number rather than "unset".</summary>
+    /// saying so. Must be positive.</summary>
     public int MaxPayloadValueBytes { get; set; } = 8 * 1024;
 
     /// <summary>The most steps, and node log entries, a run records, 10 000 by default. A run executing more nodes keeps
     /// its first ones and records no later one, except those carrying an error, up to twice this; the run itself goes on.
     /// Bounds the memory a long loop holds. Must be positive.</summary>
     public int MaxRecordedSteps { get; set; } = 10_000;
-
-    /// <summary>The log category a host's driver logs a run under.</summary>
-    public string LoggerCategory { get; set; } = "ReeveWorkflow.Engine";
 
     /// <summary>Whether a node that says nothing about retries inherits its block's answer to
     /// <see cref="IWorkflowBlockFactory.IsIdempotent"/> instead of being retried three times. On by default; a node's own <c>retryEnabled</c> wins either way.</summary>

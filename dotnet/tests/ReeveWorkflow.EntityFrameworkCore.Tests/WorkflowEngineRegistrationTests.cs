@@ -32,6 +32,16 @@ public sealed class WorkflowEngineRegistrationTests
         build.Should().Throw<ArgumentOutOfRangeException>().WithMessage("MaxRecordedSteps must be positive*");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void A_payload_cap_that_no_history_can_be_written_under_is_refused(int bytes)
+    {
+        var build = () => Build(engine: options => options.MaxPayloadValueBytes = bytes);
+
+        build.Should().Throw<ArgumentOutOfRangeException>().WithMessage("MaxPayloadValueBytes must be positive*");
+    }
+
     [Fact]
     public void No_block_sleeps_durably_until_a_host_names_one()
     {
