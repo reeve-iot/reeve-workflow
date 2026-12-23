@@ -19,12 +19,6 @@ public sealed class MachineAttemptBackoffTests
 
     private static readonly WorkflowRetryPolicy LongBackoff = new() { MaxAttempts = 2, InitialDelayMs = 600_000 };
 
-    private static string Json(WorkflowRetryPolicy retry) =>
-        System.Text.Json.JsonSerializer.Serialize(retry, CoreJson.Info<WorkflowRetryPolicy>(WorkflowGraphHelpers.JsonOptions));
-
-    private static MachineOneXAttempt Segment((IReadOnlyList<WorkflowExecutionLogEntry> Log, IReadOnlyList<WorkflowExecutionStep> Steps) segment) =>
-        new(1, [.. segment.Steps], [.. segment.Log], null, null);
-
     private static WaitWorld Failing()
     {
         var world = WaitWorlds.Chain(["a", "b"], _ => false);
@@ -63,42 +57,25 @@ public sealed class MachineAttemptBackoffTests
     }
 
     [Fact]
-    public async Task A_cancel_during_the_backoff_of_a_run_that_never_parked_ends_it_as_its_failed_attempt_ended_as_the_real_engine_does()
+    public async Task A_cancel_during_the_backoff_of_a_run_that_never_parked_ends_it_as_its_failed_attempt_ended()
     {
         var machineWorld = Failing();
         var failed = await FailedFirstAttemptAsync(machineWorld);
         var cancelled = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, failed.Image, new Cancel(), T.AddSeconds(30));
         var events = failed.Events.Concat(cancelled.Events).ToList();
-        var oneXWorld = Failing();
-        var engine = MachineOneXEngine.Create(oneXWorld.World.Root, oneXWorld.World.World.NewBlocks(), oneXWorld.World.World.Tracking, runRetryJson: Json(LongBackoff));
-        using var caller = new CancellationTokenSource();
-        engine.Journal.AfterSavingDetails = saved =>
-        {
-            if (saved == 1)
-                caller.Cancel();
-        };
-
-        var started = engine.StartAsync(Parameters, caller.Token);
-        await engine.PumpAsync(started);
-        await started;
-
-        var run = engine.Journal.Opened.Single();
-        run.Status.Should().Be(WorkflowExecutionStatus.Failed, engine.Describe());
-        engine.Failure.Should().NotBeNull().And.NotBeAssignableTo<OperationCanceledException>();
-        var segments = engine.Journal.DetailsOf(run.Id);
-        segments.Should().ContainSingle("1.x opens no entry for an attempt that never began");
         cancelled.Image.Ending.Should().Be(new RunImageEnding(RunImageEndingKind.Failed, cancelled.Image.Ending!.Failure));
         cancelled.Image.Ending.Failure!.Message.Should().Be("boom");
-        cancelled.Image.Clock.Attempt.Should().Be(run.AttemptNumber);
+        cancelled.Image.Clock.Attempt.Should().Be(1);
         MachineCore.Decide(machineWorld.Program, machineWorld.Policy, cancelled.Image, T.AddSeconds(30)).Should().BeOfType<Finished>()
             .Which.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         events.OfType<RunStarted>().Should().ContainSingle("the attempt the cancel came before never began");
         cancelled.Events.Should().BeEmpty("the failed attempt has already ended");
-        MachineHistory.Steps(events, 1).Should().Equal(MachineHistory.Steps(Segment(segments[0])));
+        MachineHistory.Steps(events, 1).Should().Equal(
+            """a|script|Failed|boom|{"blockTypeId":"script","caughtBy":null,"message":"boom","nodeId":"a","policy":"FailWorkflow","type":"InvalidOperationException"}|{"In":"n"}|-""");
     }
 
     [Fact]
-    public async Task A_cancel_during_the_backoff_after_a_faulted_wake_ends_the_resumed_segment_cancelled_as_the_real_engine_does()
+    public async Task A_cancel_during_the_backoff_after_a_faulted_wake_ends_the_resumed_attempt_cancelled()
     {
         var machineWorld = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow);
         var image = MachineCore.Start(machineWorld.Linked, machineWorld.Policy, machineWorld.World.Begin(timeoutSeconds: 600, retry: LongBackoff), T).Image;
@@ -111,41 +88,16 @@ public sealed class MachineAttemptBackoffTests
         var faulted = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, image,
             new WakeFailed(new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true), woke, null), woke);
         var cancelled = MachineCore.Apply(machineWorld.Program, machineWorld.Policy, faulted.Image, new Cancel(), woke.AddSeconds(30));
-        var oneXWorld = WaitPrograms.Faulting(NodeErrorPolicy.FailWorkflow);
-        var engine = MachineOneXEngine.Create(oneXWorld.World.Root, oneXWorld.World.World.NewBlocks(), oneXWorld.World.World.Tracking, runTimeoutSeconds: 600, runRetryJson: Json(LongBackoff));
-        var started = engine.StartAsync(Parameters);
-        await engine.PumpAsync(started);
-        await started;
-        var run = engine.Journal.Opened.Single();
-        oneXWorld.Clock.Advance(TimeSpan.FromMinutes(1));
-        using var caller = new CancellationTokenSource();
-        engine.Journal.AfterSavingDetails = saved =>
-        {
-            if (saved == 2)
-                caller.Cancel();
-        };
-
-        var waking = engine.WakeAsync(new ReeveWorkflow.Core.Hosting.WorkflowSuspensionWake
-        {
-            ExecutionLogId = run.Id, Reason = ReeveWorkflow.Core.Hosting.WorkflowSuspensionWakeReasons.Trigger,
-            Data = new Dictionary<string, object?> { ["data"] = "fault" },
-        }, caller.Token);
-        await engine.PumpAsync(waking);
-        await waking;
-
-        var ended = engine.Journal.Opened.Single();
-        var segments = engine.Journal.DetailsOf(ended.Id);
         var finished = cancelled.Events.OfType<RunFinished>().Should().ContainSingle().Subject;
-        ended.Status.Should().Be(WorkflowExecutionStatus.Cancelled, engine.Describe());
         cancelled.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Cancelled);
-        finished.Status.Should().Be(ended.Status);
-        finished.Message.Should().Be(ended.ErrorMessage);
-        cancelled.Image.Clock.Attempt.Should().Be(segments.Count - 1, "1.x saves one entry for each attempt of the resumed segment after the one of the park");
-        finished.Attempt.Should().Be(cancelled.Image.Clock.Attempt);
-        MachineHistory.Steps(cancelled.Events, 2).Should().Equal(MachineHistory.Steps(Segment(segments[^1])));
-        MachineHistory.Log(cancelled.Events, 2).Should().Equal(MachineHistory.Log(Segment(segments[^1])));
+        finished.Status.Should().Be(WorkflowExecutionStatus.Cancelled);
+        finished.Message.Should().Be("Workflow execution was cancelled.");
+        cancelled.Image.Clock.Attempt.Should().Be(2);
+        finished.Attempt.Should().Be(2);
+        MachineHistory.Steps(cancelled.Events, 2).Should().BeEmpty();
+        MachineHistory.Log(cancelled.Events, 2).Should().BeEmpty();
         cancelled.Events.OfType<RunStarted>().Should().ContainSingle().Which.Should().Match<RunStarted>(
-            begun => begun.Attempt == 2 && begun.Deadline == null, "1.x arms no run timeout for an attempt cancelled before it begins");
+            begun => begun.Attempt == 2 && begun.Deadline == null, "no run timeout is armed for an attempt cancelled before it begins");
         cancelled.Events.OfType<NodeFinished>().Should().BeEmpty("the fault is not replayed before the attempt begins");
     }
 
@@ -175,39 +127,19 @@ public sealed class MachineAttemptBackoffTests
         world.State.CallsOf("c").Should().Be(0);
     }
 
-    private const string FailureAfterCallerCancel = ContainerPrograms.FailureAfterCallerCancel;
-
-    private const string FailedAfterTheCancelStep =
-        """b|script|Failed|thrown after the cancel|{"blockTypeId":"script","caughtBy":null,"message":"thrown after the cancel","nodeId":"b","policy":"FailWorkflow","type":"InvalidOperationException"}|{"In":"a(n)"}|-""";
-
-    private const string FailedAfterTheCancelLog = "b|Error|Block 'Script' failed with error (FailWorkflow policy): thrown after the cancel";
-
     [Fact]
-    public async Task A_caller_cancel_while_a_leaf_runs_and_the_block_then_throws_a_failure_its_policy_leaves_to_the_run_ends_the_run_cancelled_as_1x_does_and_records_no_failed_step_where_1x_records_one()
+    public async Task A_caller_cancel_while_a_leaf_runs_and_the_block_then_throws_a_failure_its_policy_leaves_to_the_run_records_no_step_for_that_node()
     {
-        using var oneXCaller = new CancellationTokenSource();
-        var seen = ThrowingAfterTheCancel(oneXCaller);
-        var oneX = await MachineOneXRunner.RunAsync(seen.World.WithStart(seen.Begin(retry: LongBackoff)));
         using var caller = new CancellationTokenSource();
         var world = ThrowingAfterTheCancel(caller);
 
         var driven = await new MachineReferenceDriver(world.World.WithStart(world.Begin(retry: LongBackoff))).RunAsync();
 
-        static bool OfB(string line) => line.StartsWith("b|", StringComparison.Ordinal);
         var finished = driven.Events.OfType<RunFinished>().Should().ContainSingle().Subject;
-        oneX.Attempts.Should().HaveCount(driven.Image.Clock.Attempt);
-        finished.Status.Should().Be(oneX.Last.Ending!.JournalStatus);
-        finished.Message.Should().Be(oneX.Last.Ending.JournalMessage);
-        var machineSteps = MachineHistory.Steps(driven.Events, 1);
-        var machineLog = MachineHistory.Log(driven.Events, 1);
-        var oneXSteps = MachineHistory.Steps(oneX.Attempts[0]);
-        var oneXLog = MachineHistory.Log(oneX.Attempts[0]);
-        machineSteps.Where(OfB).Should().BeEmpty($"{FailureAfterCallerCancel}: the machine records no step for 'b'");
-        machineLog.Where(OfB).Should().BeEmpty($"{FailureAfterCallerCancel}: the machine logs nothing for 'b'");
-        oneXSteps.Where(OfB).Should().Equal([FailedAfterTheCancelStep], $"{FailureAfterCallerCancel}: the 1.x step for 'b'");
-        oneXLog.Where(OfB).Should().Equal([FailedAfterTheCancelLog], $"{FailureAfterCallerCancel}: the 1.x log for 'b'");
-        machineSteps.Where(line => !OfB(line)).Should().Equal(oneXSteps.Where(line => !OfB(line)));
-        machineLog.Where(line => !OfB(line)).Should().Equal(oneXLog.Where(line => !OfB(line)));
+        finished.Status.Should().Be(WorkflowExecutionStatus.Cancelled);
+        finished.Message.Should().Be("Workflow execution was cancelled.");
+        MachineHistory.Steps(driven.Events, 1).Should().Equal("""a|script|Succeeded||-|{"In":"n"}|{"Extra":"x","Out":"a(n)"}""");
+        MachineHistory.Log(driven.Events, 1).Should().BeEmpty();
     }
 
     [Fact]

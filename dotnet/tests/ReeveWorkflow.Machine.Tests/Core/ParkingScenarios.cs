@@ -1,9 +1,9 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Execution;
 using Microsoft.Extensions.Time.Testing;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
@@ -13,19 +13,13 @@ using static ReeveWorkflow.Machine.Tests.Core.ContainerPrograms;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
-public sealed class MachineHarnessEngineScheduleTests
+internal static class ParkingScenarios
 {
     private static readonly DateTimeOffset T = CoreWorld.Start;
 
-    private const string HelperCondition = "expr:${helper.k} == \"hv\"";
+    private static readonly Guid FiringTrigger = Guid.Parse("77777777-7777-7777-7777-777777777777");
 
-    private sealed class AnswersALateTimeout : MachineHarnessEnginePathTests.DelegatingCore
-    {
-        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            base.Decide(program, policy, image, now) is Wait { Kind: MachineWaitKind.Leaf, WakeAt: { } at } wait
-                ? wait with { WakeAt = at + TimeSpan.FromSeconds(30) }
-                : base.Decide(program, policy, image, now);
-    }
+    private const string HelperCondition = "expr:${helper.k} == \"hv\"";
 
     private sealed class HelperTrueFrom(FakeTimeProvider clock, TimeSpan after) : IHelperResolver
     {
@@ -72,6 +66,30 @@ public sealed class MachineHarnessEngineScheduleTests
         public IReadOnlyCollection<string> Keys { get; init; } = [];
     }
 
+    private sealed class IdentityCheck : IExpressionNamespaceStaticCheck
+    {
+        public string Namespace => "trigger";
+
+        public NamespacePathCheckAnswer CheckWithKeyType(IReadOnlyList<string> segments) => segments switch
+        {
+            ["id"] => new(NamespacePathCheck.Yes, "String?"),
+            ["firedAt"] => new(NamespacePathCheck.Yes, "DateTime?"),
+            _ => NamespacePathCheckAnswer.No,
+        };
+    }
+
+    private sealed class IdentityResolver(ExpressionNamespaceScope scope) : IExpressionNamespaceResolver
+    {
+        public string Namespace => "trigger";
+
+        public ResolveResult Resolve(string[] segments) => segments[0] switch
+        {
+            "id" => ResolveResult.Resolved(scope.TriggerId?.ToString()),
+            "firedAt" => ResolveResult.Resolved(scope.TriggerEnvelope?.FiredAtUtc),
+            _ => ResolveResult.Failed(),
+        };
+    }
+
     private static MachineWorld WithRecheckInterval(MachineWorld source, TimeSpan interval) =>
         new MachineWorld(
             source.Compiled, () => source.NewBlocks(), source.Clock, source.Start, time => source.OptionsFor(time, "options"), () => source.NewHelpers(),
@@ -80,7 +98,7 @@ public sealed class MachineHarnessEngineScheduleTests
             RecheckInterval = interval,
         }.WithDeliveries(source.Deliveries);
 
-    private static MachineScenario Scenario(string name, Func<WaitWorld> create, IReadOnlyList<MachineDelivery> deliveries, TimeSpan? recheckInterval = null) =>
+    private static MachineScenario Parked(string name, Func<WaitWorld> create, IReadOnlyList<MachineDelivery> deliveries, TimeSpan? recheckInterval = null) =>
         new(name, () =>
         {
             var world = create();
@@ -98,22 +116,114 @@ public sealed class MachineHarnessEngineScheduleTests
         return world;
     }
 
-    internal static MachineScenario TimeoutAnsweredLate()
+    private static async Task WaitOnAsync(TimeProvider time, TimeSpan span)
     {
-        return Scenario("a timeout answered late", TimedTrigger, []);
+        var done = new TaskCompletionSource();
+        using var timer = time.CreateTimer(_ => done.TrySetResult(), null, span, Timeout.InfiniteTimeSpan);
+        await done.Task.ConfigureAwait(false);
     }
 
-    [Fact]
-    public async Task A_core_that_answers_a_timeout_late_is_caught_because_1x_gives_the_instants()
+    internal static MachineScenario Waiting(
+        string name, Func<WaitWorld> create, IReadOnlyList<MachineDelivery> deliveries, Func<MachineRunStart, MachineRunStart>? change = null) =>
+        new(name, () =>
+        {
+            var world = create();
+            var begun = world.World.Begin() with { UserId = world.World.Root.OwnerId };
+            return world.World.World.WithStart(change?.Invoke(begun) ?? begun).WithDeliveries(deliveries);
+        });
+
+    internal static WaitWorld TriggerWait(TimeSpan? timeout = null) => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], timeout));
+
+    internal static MachineScenario Calling(IReadOnlyList<MachineDelivery> deliveries) => new("a wait inside a callee", () =>
     {
-        var scenario = TimeoutAnsweredLate();
+        var world = MachineWaitCallTests.CallWorld(null);
+        return world.World.WithStart(world.Begin() with { UserId = world.Root.OwnerId }).WithDeliveries(deliveries);
+    });
 
-        var control = await MachineHarness.DifferentialAsync(scenario);
-        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, () => new AnswersALateTimeout(), null))
-            .Should().ThrowAsync<MachineHarnessException>();
+    internal static MachineScenario RetriedAtOnce() => new("a failure retried at once", () =>
+    {
+        var core = CoreWorld.Chain(["a", "b"]);
+        core.State.Throw("b", _ => new InvalidOperationException("every attempt"));
+        return core.World.WithStart(core.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 }) with { UserId = core.Root.OwnerId });
+    });
 
-        control.OneXParks.Should().BePositive();
-        caught.Which.Kind.Should().Be(MachineHarnessFailure.DifferentialMismatch);
+    internal static MachineScenario LoopCallingACalleeThatWaits() => new("a loop calling a callee that waits", () =>
+    {
+        var clock = new FakeTimeProvider(T);
+        var state = new RecordingLedger();
+        var plan = new WaitPlan().Trigger("w", ["k"]);
+        var blocks = LeafWorld.BlocksWith(new RecordingBlock(state, true, false, ScriptBlock.Id, "Script"), new WaitBlock(state, plan, clock));
+        var callee = MachineCompiledWorkflow.Compile(
+            Graph(
+                [StartNode(), Node("w", WaitBlock.DefaultTypeId), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+                [Edge("e0", "start", "w", ("Name", "In")), Edge("o", "w", "out", ("Out", "Result"))]),
+            new CatalogueBlockShapeSource(blocks), CallPrograms.Sig, null, null, CallPrograms.A, CallPrograms.VersionOf(CallPrograms.A));
+        var loop = Box("f", "ForLoop", Config(("To", 2)), Body(Canvas([CallPrograms.Call("k", CallPrograms.A)], Edge("e0", "bin", "k"))), null, null);
+        var world = CoreWorld.Custom(
+            Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
+            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, plan, clock)], clock: clock, callees: [callee]);
+        return world.World.WithStart(world.Begin() with { UserId = world.Root.OwnerId })
+            .WithDeliveries([new MachineDelivery(T.AddHours(1), "k"), new MachineDelivery(T.AddHours(2), "k")]);
+    });
+
+    internal static CoreWorld ReadingTheFire()
+    {
+        IReadOnlyList<ReeveWorkflow.Core.Expressions.WorkflowExpressionNamespace> namespaces =
+            [new("trigger", 1, new IdentityCheck(), (scope, _) => Task.FromResult<IExpressionNamespaceResolver>(new IdentityResolver(scope)))];
+        return CoreWorld.Custom(
+            Graph(
+                [StartNode(), Node("i", "Expression", new Dictionary<string, object?> { ["Expression"] = "expr:${trigger.id}" }),
+                 Node("f", "Expression", new Dictionary<string, object?> { ["Expression"] = "expr:${trigger.firedAt}" }),
+                 Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+                [Edge("e0", "start", "i"), Edge("e1", "i", "f"), Edge("o1", "i", "out", ("Result", "Id")), Edge("o2", "f", "out", ("Result", "At"))]),
+            Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Id", PortValueType.OfDeclaration("String?"), false), ("At", PortValueType.OfDeclaration("DateTime?"), false)]),
+            compilation: new CompilationOptions { NamespaceRegistrations = namespaces }, namespaces: namespaces);
+    }
+
+    internal static MachineScenario ReshapedEnvelope(string shape)
+    {
+        return new MachineScenario(shape, () =>
+        {
+            var core = ReadingTheFire();
+            var begun = core.Begin() with { UserId = core.Root.OwnerId };
+            var start = shape == "an empty envelope"
+                ? begun with { Envelope = new ReeveWorkflow.Core.Execution.TriggerEnvelope(T, new Dictionary<string, object?>()) }
+                : begun with { TriggerId = FiringTrigger };
+            return core.World.WithStart(start).WithDeliveries([new MachineDelivery(T.AddMinutes(1), "k")]);
+        });
+    }
+
+    internal static MachineScenario DroppedDeliveries()
+    {
+        return Waiting(
+            "dropped deliveries", () => TriggerWait(TimeSpan.FromSeconds(60)), [new MachineDelivery(T, "k"), new MachineDelivery(T.AddHours(2), "k")]);
+    }
+
+    internal static MachineScenario OutputUnderTheCap()
+    {
+        return Waiting("an output under the cap", () =>
+        {
+            var world = TriggerWait();
+            world.State.Behaviours["b"] = _ => Task.FromResult<IReadOnlyDictionary<string, object?>>(
+                new Dictionary<string, object?> { ["Out"] = new string('x', 7000), ["Extra"] = "x" });
+            return world;
+        }, [new MachineDelivery(T.AddMinutes(1), "k")]);
+    }
+
+    internal static MachineScenario WaitsBeforeItParks() => Waiting("a block that waits before it parks", () =>
+    {
+        var world = TriggerWait();
+        world.State.Behaviours["a"] = async call =>
+        {
+            await WaitOnAsync(world.World.World.Time, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            return RecordingBlock.Default(call);
+        };
+        return world;
+    }, [new MachineDelivery(T.AddMinutes(1), "k")]);
+
+    internal static MachineScenario TimeoutAnsweredLate()
+    {
+        return Parked("a timeout answered late", TimedTrigger, []);
     }
 
     private static CoreWorld NestedWaits()
@@ -142,17 +252,6 @@ public sealed class MachineHarnessEngineScheduleTests
         });
     }
 
-    [Fact]
-    public async Task A_callee_that_parks_again_at_the_instant_of_a_delivery_is_woken_by_further_passes_until_nothing_moves()
-    {
-        var scenario = TwoWaitsInACallee();
-
-        var report = await MachineHarness.DifferentialAsync(scenario);
-
-        report.OneXCalls.Should().BePositive();
-        report.OneXParks.Should().BeGreaterThan(2, "the root's row, the first wait and the second wait were each resolved");
-    }
-
     private static WaitWorld HelperRecheck(TimeSpan helperTrueAfter, TimeSpan timeout, IReadOnlyCollection<string>? keys, TimeSpan interval)
     {
         var clock = new FakeTimeProvider(T);
@@ -170,37 +269,17 @@ public sealed class MachineHarnessEngineScheduleTests
 
     internal static MachineScenario HelperTrueBetweenChecks()
     {
-        return Scenario(
+        return Parked(
             "a helper that turns true at 25 s", () => HelperRecheck(TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(60), null, TimeSpan.FromSeconds(10)), [], TimeSpan.FromSeconds(10));
-    }
-
-    [Fact]
-    public async Task A_template_wait_whose_helper_turns_true_between_two_checks_is_woken_at_the_next_multiple_of_the_interval()
-    {
-        var scenario = HelperTrueBetweenChecks();
-
-        var report = await MachineHarness.DifferentialAsync(scenario);
-
-        report.OneXParks.Should().BePositive();
     }
 
     internal static MachineScenario KeyedRecheck()
     {
         var keys = ExpressionDependencyWalker.Instance.DependenciesFromSource(HelperCondition).ToList();
         keys.Should().ContainSingle();
-        return Scenario(
+        return Parked(
             "a keyed recheck", () => HelperRecheck(TimeSpan.FromSeconds(30), TimeSpan.FromHours(1), keys, TimeSpan.FromMinutes(5)),
             [new MachineDelivery(T.AddMinutes(1), keys[0])], TimeSpan.FromMinutes(5));
-    }
-
-    [Fact]
-    public async Task A_keyed_recheck_delivery_wakes_the_template_wait_with_the_helper_change_reason_on_both_sides()
-    {
-        var scenario = KeyedRecheck();
-
-        var report = await MachineHarness.DifferentialAsync(scenario);
-
-        report.OneXParks.Should().BePositive();
     }
 
     internal static MachineScenario KeyedRecheckThatShowsItsReason()
@@ -223,19 +302,9 @@ public sealed class MachineHarnessEngineScheduleTests
         });
     }
 
-    [Fact]
-    public async Task The_wake_reason_of_a_keyed_recheck_delivery_reaches_the_woken_outputs_the_same_way_on_both_sides()
-    {
-        var scenario = KeyedRecheckThatShowsItsReason();
-
-        var report = await MachineHarness.DifferentialAsync(scenario);
-
-        report.OneXParks.Should().BePositive();
-    }
-
     internal static MachineScenario SleepThenWait()
     {
-        return Scenario("a durable sleep then a wait", () =>
+        return Parked("a durable sleep then a wait", () =>
         {
             var clock = new FakeTimeProvider(T);
             var state = new RecordingLedger();
@@ -253,15 +322,5 @@ public sealed class MachineHarnessEngineScheduleTests
                 graph, Support.MachineFixtures.ChainSignature, state, [new WaitBlock(state, plan, clock)], durableSleeps: ["WaitForDuration"], clock: clock);
             return new WaitWorld(core, plan, clock);
         }, [new MachineDelivery(T.AddMinutes(1), "k")]);
-    }
-
-    [Fact]
-    public async Task A_durable_sleep_before_a_trigger_wait_agrees()
-    {
-        var scenario = SleepThenWait();
-
-        var report = await MachineHarness.DifferentialAsync(scenario);
-
-        report.OneXParks.Should().BePositive();
     }
 }

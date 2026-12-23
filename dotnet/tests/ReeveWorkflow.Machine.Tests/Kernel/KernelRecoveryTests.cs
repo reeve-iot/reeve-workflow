@@ -12,7 +12,7 @@ public sealed class KernelRecoveryTests
 
     public static TheoryData<string> Calls() => [.. CallPrograms.Names];
 
-    public static TheoryData<string> Waits() => WaitDifferentialTests.AllNames();
+    public static TheoryData<string> Waits() => WaitProgramTests.AllNames();
 
     [Theory]
     [MemberData(nameof(M4))]
@@ -27,7 +27,7 @@ public sealed class KernelRecoveryTests
     [Theory]
     [MemberData(nameof(Waits))]
     public async Task A_kernel_dropped_after_any_commit_of_a_wait_program_is_replaced_by_one_that_finishes_the_run(string name) =>
-        await AssertEveryCutAsync(WaitDifferentialTests.ScenarioOf(name));
+        await AssertEveryCutAsync(WaitProgramTests.ScenarioOf(name));
 
     private static async Task AssertEveryCutAsync(MachineScenario scenario)
     {

@@ -9,14 +9,12 @@ namespace ReeveWorkflow.Machine.Tests.Core;
 public sealed class MachineCoreFlowTests
 {
     [Fact]
-    public async Task A_run_walks_its_leaves_and_answers_what_the_1x_walk_answers()
+    public async Task A_run_walks_its_leaves_and_answers_the_last_output()
     {
-        var oneX = await MachineOneXRunner.RunAsync(Chain(["a", "b", "c"]).World);
         var world = Chain(["a", "b", "c"]);
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
-        CoreComparison.ShouldAgree(oneX, machine);
         CoreComparison.Result(machine.Outcome).Should().Be("c(b(a(n)))");
         world.State.CallLog().Should().Equal("a", "b", "c");
     }
@@ -83,25 +81,23 @@ public sealed class MachineCoreFlowTests
     }
 
     [Fact]
-    public async Task A_run_with_a_skipped_node_steps_over_it_and_logs_it_as_1x_does()
+    public async Task A_run_with_a_skipped_node_steps_over_it_and_logs_it()
     {
-        void Tune(WorkflowNodeDefinition node)
+        var world = Chain(["a", "b", "c"], node =>
         {
             if (node.Id == "a")
                 node.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.Skip);
-        }
-
-        var seen = Chain(["a", "b", "c"], Tune);
-        seen.State.Throw("a", _ => new InvalidOperationException("boom"));
-        var oneX = await MachineOneXRunner.RunAsync(seen.World);
-        var world = Chain(["a", "b", "c"], Tune);
+        });
         world.State.Throw("a", _ => new InvalidOperationException("boom"));
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
-        CoreComparison.ShouldAgree(oneX, machine);
+        machine.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs.Should().NotContainKey("Result");
         world.State.CallLog().Should().Equal("a");
-        CoreComparison.Result(machine.Outcome).Should().BeNull();
+        MachineHistory.Log(machine.Events, 1).Should().Equal(
+            "a|Warning|Block 'Script' failed with error (Skip policy): boom. Skipping node and downstream nodes.",
+            "b|Warning|Node skipped due to upstream error policy.",
+            "c|Warning|Node skipped due to upstream error policy.");
     }
 
     [Fact]

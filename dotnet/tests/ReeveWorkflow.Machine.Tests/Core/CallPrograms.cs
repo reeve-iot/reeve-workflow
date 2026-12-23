@@ -103,34 +103,6 @@ internal static class CallPrograms
 
     public const string DeadlineInsideABackoff = "call: a container of the caller times out while a call inside it waits out its backoff, inside a container with a later deadline";
 
-    public const string ExecutionId = "call-execution-id";
-
-    public const string ExecutionIdReason = "A callee leaf sees the run's execution id, not the id of a child run, so a block that counts by (execution id, node id) keeps one count across the calls of a callee, and across the root and a call of the root, where 1.x counts from one in every child run.";
-
-    public static IReadOnlyList<MachineIntendedDifference> IntendedOf(string name) => CallDifferences.Of(name);
-
-    public static readonly TimeSpan FirstBackoffOfOneSecond = TimeSpan.FromMilliseconds(897);
-
-    public static IReadOnlyList<TimeSpan> ClockMovesOf(string name) => name switch
-    {
-        "call: the call node times out and is retried" => [Seconds(4), Seconds(4) + FirstBackoffOfOneSecond],
-        "call: the call node times out without a retry" => [Seconds(4)],
-        "call: the default timeout of the call node is 30 seconds" => [Seconds(30)],
-        "call: the call node times out while the run is inside a Try of the callee" => [Seconds(4)],
-        "call: a ForLoop inside a callee when the call region times out inside the loop" => [Seconds(4), Seconds(4) + FirstBackoffOfOneSecond],
-        "call: a container of the caller times out while the run is inside the callee" => [Seconds(4), Seconds(4) + FirstBackoffOfOneSecond],
-        DeadlineInsideABackoff => [Seconds(4), Seconds(6)],
-        _ => [],
-    };
-
-    private static TimeSpan Seconds(int seconds) => TimeSpan.FromSeconds(seconds);
-
-    public const string TimerReason = "The program waits on a node or call timeout, which the machine runs on the fake clock and the real 1.x engine would wait out in real time.";
-
-    public static readonly IReadOnlyDictionary<string, string> NotComparableReasons = new Dictionary<string, string>(StringComparer.Ordinal);
-
-    public static IEnumerable<string> Comparable => Table.Keys.Where(name => !NotComparableReasons.ContainsKey(name));
-
     private static readonly Dictionary<string, MachineCoreDrivenTests.Scenario> Table = Build();
 
     private static Dictionary<string, MachineCoreDrivenTests.Scenario> Build()

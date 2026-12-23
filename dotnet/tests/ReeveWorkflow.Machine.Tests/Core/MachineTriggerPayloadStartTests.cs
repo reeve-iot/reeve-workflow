@@ -67,14 +67,12 @@ public sealed class MachineTriggerPayloadStartTests
     }
 
     [Fact]
-    public async Task A_machine_started_with_a_payload_key_the_trigger_namespace_types_reads_it_as_1x_does()
+    public async Task A_machine_started_with_a_payload_key_the_trigger_namespace_types_reads_it()
     {
         var scenario = TriggerPayloadRead();
 
-        var report = await MachineHarness.DifferentialAsync(scenario);
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
 
-        report.Attempts.Should().Be(1);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs["Value"].GetString().Should().Be("door");
     }
 

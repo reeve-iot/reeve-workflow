@@ -18,75 +18,9 @@ internal static class ContainerPrograms
 
     public const string CancelledEscaping = "container: a caller cancel and then a body failure that a retry-enabled container does not retry and that escapes it";
 
-    public const string FailureAfterCallerCancel = "failure-after-caller-cancel-records-no-step";
-
-    public const string FailureAfterCallerCancelReason = "When the caller cancels while a leaf runs and the block then throws an error that is not a cancellation and that no policy on the way takes, so it would end or restart the run, both end the run cancelled with the same attempt count; 1.x first records a Failed step and an error log for the leaf and the containers the failure escapes, the machine records none of them.";
-
-    public static IReadOnlyList<MachineIntendedDifference> CancelledEscapingDifferences() =>
-    [
-        new(FailureAfterCallerCancel, MachineDifferenceFacet.Steps, FailureAfterCallerCancelReason, [],
-            ["""attempt 1: c|count|Failed|thrown after the cancel|{"blockTypeId":"count","caughtBy":null,"message":"thrown after the cancel","nodeId":"c","policy":"FailWorkflow","type":"InvalidOperationException"}|-|-"""], "c"),
-        new(FailureAfterCallerCancel, MachineDifferenceFacet.Steps, FailureAfterCallerCancelReason, [],
-            ["""attempt 1: f|ForLoop|Failed|thrown after the cancel|{"blockTypeId":"ForLoop","caughtBy":null,"message":"thrown after the cancel","nodeId":"f","policy":"FailWorkflow","type":"WorkflowNodeExecutionException"}|{"To":2}|-"""], "f"),
-        new(FailureAfterCallerCancel, MachineDifferenceFacet.Log, FailureAfterCallerCancelReason, [],
-            ["attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): thrown after the cancel"], "c"),
-        new(FailureAfterCallerCancel, MachineDifferenceFacet.Log, FailureAfterCallerCancelReason, [],
-            ["attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): thrown after the cancel"], "f"),
-    ];
-
-    public static IReadOnlyList<MachineIntendedDifference> CancelDifferences() =>
-    [
-        new(M4Programs.CancelName, MachineDifferenceFacet.Outcome, M4Programs.CancelReason,
-            ["failed:block-failed|f|the block's own client timed out in 1 attempt(s)"], ["""completed:{"Count":3,"Squares":[3,4,5]} in 1 attempt(s)"""]),
-        new(M4Programs.CancelName, MachineDifferenceFacet.Message, M4Programs.CancelReason, ["attempt 1: the block's own client timed out"], ["attempt 1: <none>"]),
-        new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
-            [
-                """attempt 1: c|count|Succeeded||-|-|{"Continue":true,"N":1,"Out":"c#1"}""",
-                """attempt 1: c|count|Failed|the block's own client timed out|{"blockTypeId":"count","caughtBy":null,"message":"the block\u0027s own client timed out","nodeId":"c","policy":"FailWorkflow","type":"TaskCanceledException"}|-|-""",
-            ],
-            [
-                """attempt 1: c|count|Succeeded||-|-|{"Continue":true,"N":1,"Out":"c#1"}""",
-                """attempt 1: c|count|Succeeded||-|-|{"Continue":false,"N":3,"Out":"c#3"}""",
-                """attempt 1: c|count|Succeeded||-|-|{"Continue":false,"N":4,"Out":"c#4"}""",
-                """attempt 1: c|count|Succeeded||-|-|{"Continue":false,"N":5,"Out":"c#5"}""",
-            ], "c"),
-        new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
-            ["""attempt 1: f|ForLoop|Failed|the block's own client timed out|{"blockTypeId":"ForLoop","caughtBy":null,"message":"the block\u0027s own client timed out","nodeId":"f","policy":"FailWorkflow","type":"WorkflowNodeExecutionException"}|{"To":3}|-"""],
-            ["""attempt 1: f|ForLoop|Succeeded||-|{"To":3}|{"Iterations":3,"Squares":[3,4,5]}"""], "f"),
-        new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
-            ["attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): the block's own client timed out"],
-            [], "c"),
-        new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
-            ["attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): the block's own client timed out"],
-            ["attempt 1: f|Warning|Retrying block 'For Loop' (attempt 1/1) due to: the block's own client timed out"], "f"),
-    ];
-
     public const string CancelsItselfWithoutRetry = "container: a body block that cancels itself under a container without retry";
 
-    public static IReadOnlyList<MachineIntendedDifference> CancelWithoutRetryDifferences() =>
-    [
-        new(M4Programs.CancelName, MachineDifferenceFacet.Outcome, M4Programs.CancelReason,
-            ["failed:block-failed|f|the block's own client timed out in 1 attempt(s)"], ["cancelled in 1 attempt(s)"]),
-        new(M4Programs.CancelName, MachineDifferenceFacet.Message, M4Programs.CancelReason,
-            ["attempt 1: the block's own client timed out"], ["attempt 1: Workflow execution was cancelled."]),
-        new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
-            [
-                """attempt 1: c|count|Succeeded||-|-|{"Continue":true,"N":1,"Out":"c#1"}""",
-                """attempt 1: c|count|Failed|the block's own client timed out|{"blockTypeId":"count","caughtBy":null,"message":"the block\u0027s own client timed out","nodeId":"c","policy":"FailWorkflow","type":"TaskCanceledException"}|-|-""",
-            ],
-            ["""attempt 1: c|count|Succeeded||-|-|{"Continue":true,"N":1,"Out":"c#1"}"""], "c"),
-        new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
-            ["""attempt 1: f|ForLoop|Failed|the block's own client timed out|{"blockTypeId":"ForLoop","caughtBy":null,"message":"the block\u0027s own client timed out","nodeId":"f","policy":"FailWorkflow","type":"WorkflowNodeExecutionException"}|{"To":3}|-"""],
-            [], "f"),
-        new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
-            ["attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): the block's own client timed out"], [], "c"),
-        new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
-            ["attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): the block's own client timed out"], [], "f"),
-    ];
-
     public const string RegionDeadlineInRetryDelay = "container: the container timeout during a body leaf's retry delay";
-
-    public static IReadOnlySet<string> NotComparable => NotComparableReasons.Keys.ToHashSet(StringComparer.Ordinal);
 
     private static readonly PortValueType IntList = PortValueType.OfDeclaration("Collection<Int?>");
 
@@ -199,11 +133,7 @@ internal static class ContainerPrograms
     internal static WorkflowDefinition Leafy(string node, string block = CountBlock.Id) =>
         Canvas([Lib(node, block)], Edge("e0", "bin", node), Edge("o", node, "bout", ("Out", "v")));
 
-    public static readonly IReadOnlyDictionary<string, string> NotComparableReasons = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        [CancelledBackoff] = "The run deadline cancels a Polly retry delay of 1.x, a Task.Delay with a token whose cancellation completes on the thread pool, so the 1.x result is undefined under the harness.",
-        [RegionDeadlineInRetryDelay] = "The container timeout cancels a Polly retry delay of the 1.x body leaf, which completes on the thread pool, so the 1.x result is undefined under the harness.",
-    };
+    public static readonly IReadOnlySet<string> NotRecorded = new HashSet<string>(StringComparer.Ordinal) { CancelledBackoff, RegionDeadlineInRetryDelay };
 
     public static MachineCoreDrivenTests.Scenario Big(int count = 10_000) => Run(() =>
     {

@@ -45,8 +45,8 @@ public sealed class WaitPlan
     }
 }
 
-/// <summary>A block for scenarios that wait. It implements the leaf wait contract, answers what its <see cref="WaitPlan"/> says for its node, and throws the 1.x suspend exception from
-/// <c>ExecuteAsync</c> for the same wait, so the machine and the 1.x executor run it from one description. It follows the harness's thread contract: it never awaits.</summary>
+/// <summary>A block for scenarios that wait. It implements the leaf wait contract, answers what its <see cref="WaitPlan"/> says for its node, and throws the suspension exception from
+/// <c>ExecuteAsync</c> for the same wait, so a call outside the leaf wait contract sees the same wait. It follows the harness's thread contract: it never awaits.</summary>
 [Experimental("RWMACHINE001")]
 public sealed class WaitBlock(
     RecordingLedger ledger, WaitPlan plan, TimeProvider clock, string blockTypeId = WaitBlock.DefaultTypeId, bool idempotent = true)

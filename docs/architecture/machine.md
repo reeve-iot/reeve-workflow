@@ -521,7 +521,7 @@ check as the waker does. Nothing but the caller's token bounds that call.
 
 ## Intended differences from the 1.x executor
 
-The differential harness names each of these; the entry says what each side shows.
+A host that moves a workflow from the 1.x executor to the machine sees these.
 
 | Name | The machine differs from 1.x in that |
 |---|---|

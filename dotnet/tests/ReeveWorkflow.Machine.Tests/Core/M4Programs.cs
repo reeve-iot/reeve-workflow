@@ -15,37 +15,7 @@ internal static class M4Programs
 
     public const string CancelledBackoff = "the deadline during a retry backoff";
 
-    public static IEnumerable<string> Comparable => Table.Keys.Where(name => name != CancelledBackoff && !ContainerPrograms.NotComparable.Contains(name) && !TryPrograms.NotComparable.Contains(name));
-
-
-    internal const string CancelName = "block-cancellation-follows-the-error-policy";
-
-    internal const string CancelReason = "A block's own cancellation (an OperationCanceledException or TaskCanceledException raised in a leaf's run while the caller has not cancelled: the block body, the helper read, a host lookup) is a retryable failure under the node's error policy in the machine; the 1.x walk lets it escape the policy and ends the run cancelled, and retries only a TaskCanceledException the block throws. Inside a container the 1.x walk lets the body leaf's TaskCanceledException escape the leaf's policy too, so a container with retryEnabled restarts its whole body at iteration one and repeats the effects of the iterations before it, and a container without retry lets it end the run cancelled; the machine applies the leaf's own policy to it.";
-
-    public static IReadOnlyList<MachineIntendedDifference> IntendedDifferences(string name) => name switch
-    {
-        "a block that cancels itself" =>
-        [
-            new(CancelName, MachineDifferenceFacet.Outcome, CancelReason,
-                ["""completed:{"Result":"c()"} in 1 attempt(s)"""], ["cancelled in 1 attempt(s)"]),
-            new(CancelName, MachineDifferenceFacet.Steps, CancelReason,
-                ["""attempt 1: b|script|Succeeded||{"blockTypeId":"script","caughtBy":"errorPolicy","message":"the block\u0027s own client timed out","nodeId":"b","policy":"ContinueWithDefault","type":"TaskCanceledException"}|{"In":"a(n)"}|-"""],
-                [], "b"),
-            new(CancelName, MachineDifferenceFacet.Steps, CancelReason,
-                ["""attempt 1: c|script|Succeeded||-|-|{"Extra":"x","Out":"c()"}"""], [], "c"),
-            new(CancelName, MachineDifferenceFacet.Log, CancelReason,
-                [
-                    "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the block's own client timed out",
-                    "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the block's own client timed out. Using default output.",
-                ],
-                ["attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the block's own client timed out"], "b"),
-            new(CancelName, MachineDifferenceFacet.Message, CancelReason, ["attempt 1: <none>"], ["attempt 1: Workflow execution was cancelled."]),
-        ],
-        ContainerPrograms.CancelsItself => ContainerPrograms.CancelDifferences(),
-        ContainerPrograms.CancelsItselfWithoutRetry => ContainerPrograms.CancelWithoutRetryDifferences(),
-        ContainerPrograms.CancelledEscaping => ContainerPrograms.CancelledEscapingDifferences(),
-        _ => TryPrograms.Intended(name),
-    };
+    public static IEnumerable<string> Recorded => Table.Keys.Where(name => name != CancelledBackoff && !ContainerPrograms.NotRecorded.Contains(name));
 
     public static MachineScenario Of(string name)
     {

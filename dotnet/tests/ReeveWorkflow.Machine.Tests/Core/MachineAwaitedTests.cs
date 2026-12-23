@@ -187,22 +187,20 @@ public sealed class MachineAwaitedTests
             ["a"], begin: core => core.Begin(timeoutSeconds: 10, retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 20_000 }));
     }
 
-    private static async Task PassesBothChecksAsync(MachineScenario scenario)
+    private static async Task PassesCutAnywhereAsync(MachineScenario scenario)
     {
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var differential = await MachineHarness.DifferentialAsync(scenario);
 
         cut.Cuts.Should().BeGreaterThan(3);
         cut.CrashCuts.Should().BeGreaterThan(0);
-        differential.Steps.Should().BeGreaterThan(0);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_block_that_awaits_a_task_run_and_then_yields_passes_cut_anywhere_and_the_differential()
+    public async Task A_block_that_awaits_a_task_run_and_then_yields_passes_cut_anywhere()
     {
         var scenario = TaskRunAndYield();
 
-        await PassesBothChecksAsync(scenario);
+        await PassesCutAnywhereAsync(scenario);
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
@@ -210,25 +208,25 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_block_that_does_io_against_a_local_server_passes_cut_anywhere_and_the_differential()
+    public async Task A_block_that_does_io_against_a_local_server_passes_cut_anywhere()
     {
         await using var echo = new EchoServer();
         var scenario = LoopbackEcho(echo);
 
-        await PassesBothChecksAsync(scenario);
+        await PassesCutAnywhereAsync(scenario);
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
 
         run.Events.OfType<NodeFinished>().Select(finished => finished.Outputs!["Out"].GetString()).Should().Equal("a:hello a", "b:hello b", "c:hello c");
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_wait_between_two_leaves_that_do_io_moves_the_clock_only_between_the_steps_on_both_sides_and_both_checks_pass()
+    public async Task A_wait_between_two_leaves_that_do_io_moves_the_clock_only_between_the_steps()
     {
         await using var echo = new EchoServer();
         var observed = new List<(string Node, DateTimeOffset Before, DateTimeOffset After)>();
         var scenario = IoRunBackoffIo(echo, observed);
 
-        await PassesBothChecksAsync(scenario);
+        await PassesCutAnywhereAsync(scenario);
         observed.Clear();
         var world = scenario.Create();
         var run = await new MachineReferenceDriver(world).RunAsync();
@@ -241,12 +239,12 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_block_that_fails_after_io_under_a_retry_policy_with_backoff_passes_both_checks_and_waits_out_the_backoff_on_the_clock()
+    public async Task A_block_that_fails_after_io_under_a_retry_policy_with_backoff_waits_out_the_backoff_on_the_clock()
     {
         await using var echo = new EchoServer();
         var scenario = IoThenARetriedFailure(echo);
 
-        await PassesBothChecksAsync(scenario);
+        await PassesCutAnywhereAsync(scenario);
         var world = scenario.Create();
         var run = await new MachineReferenceDriver(world).RunAsync();
 
@@ -256,24 +254,21 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_node_timeout_that_is_armed_never_fires_while_a_leaf_does_io_and_the_clock_stays_where_it_was_on_both_sides()
+    public async Task A_node_timeout_that_is_armed_never_fires_while_a_leaf_does_io_and_the_clock_stays_where_it_was()
     {
         await using var echo = new EchoServer();
         var scenario = ArmedTimeout(echo);
 
-        await PassesBothChecksAsync(scenario);
+        await PassesCutAnywhereAsync(scenario);
         var onTheMachine = scenario.Create();
         var run = await new MachineReferenceDriver(onTheMachine).RunAsync();
-        var onOneX = scenario.Create();
-        await MachineOneXRunner.RunAsync(onOneX);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         onTheMachine.Clock.GetUtcNow().Should().Be(Start);
-        onOneX.Clock.GetUtcNow().Should().Be(Start);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_leaf_that_waits_on_the_clock_of_the_world_is_refused_by_name_on_both_sides_and_never_hangs()
+    public async Task A_leaf_that_waits_on_the_clock_of_the_world_is_refused_by_name_and_never_hangs()
     {
         var scenario = Awaited("delay on the world clock", (core, world) =>
             core.State.Behaviours["b"] = async call =>
@@ -283,11 +278,9 @@ public sealed class MachineAwaitedTests
             });
 
         var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-        var onOneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
 
         onTheMachine.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
         onTheMachine.Which.Message.Should().Contain("The leaf 'b'");
-        onOneX.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -302,10 +295,8 @@ public sealed class MachineAwaitedTests
             });
 
         var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-        var onOneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
 
         onTheMachine.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
-        onOneX.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
     }
 
     private static async Task RefusedEveryTimeAsync(MachineScenario scenario, string code)
@@ -313,14 +304,12 @@ public sealed class MachineAwaitedTests
         for (var run = 0; run < 20; run++)
         {
             var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-            var onOneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
             onTheMachine.Which.Code.Should().Be(code);
-            onOneX.Which.Code.Should().Be(code);
         }
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_timer_of_the_world_that_a_leaf_creates_and_disposes_before_it_completes_is_still_refused_every_time_on_both_sides()
+    public async Task A_timer_of_the_world_that_a_leaf_creates_and_disposes_before_it_completes_is_still_refused_every_time()
     {
         await using var echo = new EchoServer();
         var scenario = Awaited("timer created and disposed", (core, world) =>
@@ -335,7 +324,7 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_guard_on_the_clock_of_the_world_around_io_that_completes_is_refused_every_time_on_both_sides()
+    public async Task A_guard_on_the_clock_of_the_world_around_io_that_completes_is_refused_every_time()
     {
         await using var echo = new EchoServer();
         var scenario = Awaited("guard on the world clock", (core, world) =>
@@ -349,42 +338,15 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task The_same_guard_on_a_pinned_time_provider_from_the_services_of_the_world_passes_cut_anywhere_and_the_differential()
+    public async Task The_same_guard_on_a_pinned_time_provider_from_the_services_of_the_world_passes_cut_anywhere()
     {
         await using var echo = new EchoServer();
         var scenario = GuardOnAServiceClock(echo);
 
         await MachineHarness.CutAnywhereAsync(scenario);
-        await MachineHarness.DifferentialAsync(scenario);
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
 
         run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "a").Outputs!["Out"].GetString().Should().Be("budgeted");
-    }
-
-    [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_timer_operation_in_flight_never_shows_the_walk_as_parked_or_the_run_as_settled()
-    {
-        await using var echo = new EchoServer();
-        var scenario = Awaited("backoff after io", (core, _) =>
-            core.State.Behaviours["b"] = async call =>
-            {
-                var echoed = await echo.RoundTripAsync("try");
-                return call.Number < 3 ? throw new HttpRequestException(echoed) : Answer(call, echoed);
-            }, tune: node => Configured(node, "b", ("retryCount", 2), ("retryBackoffSeconds", 2)));
-        var world = scenario.Create();
-        var seen = new List<(AwaitedWalkView View, AwaitedState Look)>();
-        using var scope = world.Tracking.OpenRun();
-        world.Tracking.BetweenBeginAndRecord = () =>
-        {
-            lock (seen)
-                seen.Add((world.Tracking.ViewOfWalk(), world.Tracking.Look(scope)));
-        };
-
-        var run = await MachineOneXRunner.RunAsync(world);
-
-        run.Outputs.Should().NotBeNull();
-        seen.Should().NotBeEmpty();
-        seen.Should().OnlyContain(entry => entry.View is WalkRunning && entry.Look is AwaitedUnsettled);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -414,7 +376,7 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task An_advance_that_would_fire_a_live_timer_of_someone_else_is_refused_by_name_the_same_way_on_both_sides()
+    public async Task An_advance_that_would_fire_a_live_timer_of_someone_else_is_refused_by_name_every_time()
     {
         var scenario = new MachineScenario("a loop on the world clock", () =>
         {
@@ -432,10 +394,8 @@ public sealed class MachineAwaitedTests
     public async Task A_leaf_that_creates_a_timer_at_the_moment_it_completes_is_refused_because_the_driver_reads_completion_before_the_flag()
     {
         var machine = await FluentActions.Awaiting(() => new MachineReferenceDriver(CreatesAtTheMomentItCompletes()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-        var oneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(CreatesAtTheMomentItCompletes())).Should().ThrowAsync<MachineDriverException>();
 
         machine.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
-        oneX.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
     }
 
     private static MachineWorld CreatesAtTheMomentItCompletes()
@@ -487,27 +447,6 @@ public sealed class MachineAwaitedTests
         }
     }
 
-    [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_1x_walk_that_completes_while_a_timer_a_block_started_is_still_being_created_is_not_accepted_and_is_refused_once_the_creation_ends()
-    {
-        var creation = new HeldCreation();
-        var world = CompletesMidCreation(creation);
-        var looks = new CompletedLooks(world.Tracking, creation);
-
-        try
-        {
-            var refused = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(world)).Should().ThrowAsync<MachineDriverException>();
-
-            refused.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
-            looks.Count.Should().BeGreaterThanOrEqualTo(2);
-            looks.Spun.Should().BeFalse();
-        }
-        finally
-        {
-            creation.Release();
-        }
-    }
-
     private static MachineWorld CompletesMidCreation(HeldCreation creation)
     {
         var world = Awaited("completes mid-creation", (core, world) =>
@@ -526,27 +465,21 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_leaf_that_waits_on_the_clock_is_refused_while_another_thread_is_still_creating_a_timer_on_both_sides()
+    public async Task A_leaf_that_waits_on_the_clock_is_refused_while_another_thread_is_still_creating_a_timer()
     {
         var onTheMachine = new HeldCreation();
-        var onOneX = new HeldCreation();
 
         try
         {
             var machine = await FluentActions.Awaiting(() => new MachineReferenceDriver(WaitsBesideAStuckCreation(onTheMachine)).RunAsync()).Should().ThrowAsync<MachineDriverException>();
             var machineStillHeld = !onTheMachine.Released;
-            var oneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(WaitsBesideAStuckCreation(onOneX))).Should().ThrowAsync<MachineDriverException>();
-            var oneXStillHeld = !onOneX.Released;
 
             machine.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
-            oneX.Which.Code.Should().Be(MachineDriverRules.AwaitedLeafWaitsOnTheClock);
-            machineStillHeld.Should().BeTrue();
-            oneXStillHeld.Should().BeTrue();
+                machineStillHeld.Should().BeTrue();
         }
         finally
         {
             onTheMachine.Release();
-            onOneX.Release();
         }
     }
 
@@ -587,16 +520,13 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_timer_created_after_a_leaf_settled_and_before_its_window_closed_is_refused_as_outside_a_leaf_on_both_sides()
+    public async Task A_timer_created_after_a_leaf_settled_and_before_its_window_closed_is_refused_as_outside_a_leaf()
     {
         var onTheMachine = CreatesAtTheClose();
-        var onOneX = CreatesAtTheClose();
 
         var machine = await FluentActions.Awaiting(() => new MachineReferenceDriver(onTheMachine).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-        var oneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(onOneX)).Should().ThrowAsync<MachineDriverException>();
 
         machine.Which.Code.Should().Be(MachineDriverRules.AwaitedTimerOutsideALeaf);
-        oneX.Which.Code.Should().Be(MachineDriverRules.AwaitedTimerOutsideALeaf);
     }
 
     private static MachineWorld CreatesAtTheClose()
@@ -609,21 +539,6 @@ public sealed class MachineAwaitedTests
                 world.Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
         };
         return world;
-    }
-
-    [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_timer_created_between_two_attempts_of_the_1x_walk_is_refused_before_the_backoff_moves_the_clock()
-    {
-        var core = Chain(["a"]);
-        core.State.Throw("a", call => call < 2 ? new InvalidOperationException("boom") : null);
-        var world = core.World.WithStart(core.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 3000 })).WithLeafMode(MachineLeafMode.Awaited);
-        world.Tracking.BeforeMovingTheClock = () => world.Time.CreateTimer(_ => { }, null, TimeSpan.FromHours(1), Timeout.InfiniteTimeSpan);
-
-        var refused = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(world)).Should().ThrowAsync<MachineDriverException>();
-
-        refused.Which.Code.Should().Be(MachineDriverRules.AwaitedTimerOutsideALeaf);
-        world.Ledger!.CallsOf("a").Should().Be(1);
-        world.Clock.GetUtcNow().Should().Be(Start);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -665,7 +580,7 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_block_that_cancels_the_world_in_the_attempt_after_a_1x_retry_delay_is_not_refused_on_either_side()
+    public async Task A_block_that_cancels_the_world_in_the_attempt_after_a_retry_delay_is_not_refused()
     {
         var scenario = new MachineScenario("a cancel after a retry delay", () =>
         {
@@ -683,13 +598,9 @@ public sealed class MachineAwaitedTests
 
         var onTheMachine = scenario.Create();
         var run = await new MachineReferenceDriver(onTheMachine).RunAsync();
-        var onOneX = scenario.Create();
-        var walk = await MachineOneXRunner.RunAsync(onOneX);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Cancelled>();
         onTheMachine.Ledger!.CallsOf("a").Should().Be(2);
-        walk.Last.Failure.Should().BeAssignableTo<OperationCanceledException>();
-        onOneX.Ledger!.CallsOf("a").Should().Be(2);
     }
 
     [Fact]
@@ -759,7 +670,7 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_timer_the_world_clock_refuses_to_create_in_a_leaf_is_neither_refused_nor_in_the_way_of_a_later_wait_on_both_sides()
+    public async Task A_timer_the_world_clock_refuses_to_create_in_a_leaf_is_neither_refused_nor_in_the_way_of_a_later_wait()
     {
         var scenario = Awaited("a refused timer", (core, world) =>
         {
@@ -773,18 +684,14 @@ public sealed class MachineAwaitedTests
 
         var onTheMachine = scenario.Create();
         var run = await new MachineReferenceDriver(onTheMachine).RunAsync();
-        var onOneX = scenario.Create();
-        var walk = await MachineOneXRunner.RunAsync(onOneX);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         run.Events.OfType<NodeFinished>().First().Outputs!["Out"].GetString().Should().Be("a:ArgumentOutOfRangeException");
         onTheMachine.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(2));
-        walk.Outputs.Should().NotBeNull();
-        onOneX.Clock.GetUtcNow().Should().BeAfter(Start);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_run_attempt_backoff_that_would_fire_a_live_timer_of_someone_else_is_refused_by_name_on_both_sides()
+    public async Task A_run_attempt_backoff_that_would_fire_a_live_timer_of_someone_else_is_refused_by_name()
     {
         var scenario = new MachineScenario("an attempt wait past a foreign timer", () =>
         {
@@ -812,21 +719,6 @@ public sealed class MachineAwaitedTests
 
         refused.Which.Code.Should().Be(MachineDriverRules.AwaitedAdvanceFiresATimer);
         refused.Which.Message.Should().StartWith("The resumed run");
-    }
-
-    [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_delay_of_the_1x_walk_cancelled_from_another_thread_before_the_clock_reaches_it_is_refused_by_name()
-    {
-        using var cancel = new CancellationTokenSource();
-        var core = Chain(["a"], node => Configured(node, "a", ("retryCount", 1), ("retryBackoffSeconds", 2)), cancellation: cancel.Token);
-        core.State.Throw("a", call => call < 2 ? new HttpRequestException("net") : null);
-        var world = core.World.WithLeafMode(MachineLeafMode.Awaited);
-        world.Tracking.BetweenParkAndAdvance = cancel.Cancel;
-
-        var refused = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(world)).Should().ThrowAsync<MachineDriverException>();
-
-        refused.Which.Code.Should().Be(MachineDriverRules.AwaitedWaitCancelled);
-        world.Ledger!.CallsOf("a").Should().Be(1);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -906,10 +798,8 @@ public sealed class MachineAwaitedTests
             time => first ??= new WorkflowGraphExecutorOptions { TimeProvider = time }, leafMode: MachineLeafMode.Awaited);
 
         var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(world).RunAsync()).Should().ThrowAsync<ArgumentException>();
-        var onOneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(world)).Should().ThrowAsync<ArgumentException>();
 
         onTheMachine.Which.Message.Should().Contain("caches its first result");
-        onOneX.Which.Message.Should().Contain("caches its first result");
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -930,7 +820,7 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_timer_of_the_world_created_outside_a_block_while_the_walk_runs_is_refused_every_time_on_both_sides()
+    public async Task A_timer_of_the_world_created_outside_a_block_while_the_run_goes_is_refused_every_time()
     {
         var scenario = new MachineScenario("a stray wait", () =>
         {
@@ -947,22 +837,7 @@ public sealed class MachineAwaitedTests
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_timer_of_the_world_that_exists_before_the_walk_starts_is_not_waited_for_by_the_1x_walk()
-    {
-        await using var echo = new EchoServer();
-        var scenario = Awaited("a timer from before", (core, _) =>
-            core.State.Behaviours["a"] = async call => Answer(call, await echo.RoundTripAsync("early")), ["a"]);
-        var world = scenario.Create();
-        var before = Task.Delay(TimeSpan.FromHours(1), world.Time);
-
-        await MachineOneXRunner.RunAsync(world);
-
-        before.IsCompleted.Should().BeFalse();
-        world.Clock.GetUtcNow().Should().Be(Start);
-    }
-
-    [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_program_with_a_block_that_can_suspend_is_refused_by_name_on_both_sides_before_anything_runs()
+    public async Task A_program_with_a_block_that_can_suspend_is_refused_by_name_before_anything_runs()
     {
         var scenario = new MachineScenario("a suspending block", () =>
         {
@@ -993,16 +868,14 @@ public sealed class MachineAwaitedTests
 
         var world = scenario.Create();
         var run = await new MachineReferenceDriver(world).RunAsync();
-        var report = await MachineHarness.DifferentialAsync(scenario);
 
         run.Outcome.Should().BeOfType<MachineOutcome.Failed>();
         run.Events.OfType<RunFinished>().Select(finished => finished.Attempt).Should().Equal(1, 2);
         world.Clock.GetUtcNow().Should().Be(Start + TimeSpan.FromSeconds(20));
-        report.Attempts.Should().Be(2);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_leaf_that_moves_the_clock_is_refused_by_name_on_both_sides()
+    public async Task A_leaf_that_moves_the_clock_is_refused_by_name()
     {
         var scenario = Awaited("a leaf that advances the clock", (core, _) =>
             core.State.Behaviours["b"] = async call =>
@@ -1013,24 +886,20 @@ public sealed class MachineAwaitedTests
             });
 
         var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-        var onOneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
 
         onTheMachine.Which.Code.Should().Be(MachineDriverRules.AwaitedClockMoved);
-        onOneX.Which.Code.Should().Be(MachineDriverRules.AwaitedClockMoved);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_backoff_that_reaches_the_deadline_of_the_run_is_refused_by_name_on_both_sides_because_a_timeout_is_never_fired()
+    public async Task A_backoff_that_reaches_the_deadline_of_the_run_is_refused_by_name_because_a_timeout_is_never_fired()
     {
         var scenario = Awaited("backoff past the deadline", (core, _) =>
             core.State.Throw("a", _ => new HttpRequestException("net")),
             ["a"], node => Configured(node, "a", ("retryCount", 1), ("retryBackoffSeconds", 20)), core => core.Begin(timeoutSeconds: 10));
 
         var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-        var onOneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
 
         onTheMachine.Which.Code.Should().Be(MachineDriverRules.AwaitedTimeoutNeeded);
-        onOneX.Which.Code.Should().Be(MachineDriverRules.AwaitedTimeoutNeeded);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]

@@ -89,35 +89,6 @@ public sealed class MachineWaitGapTests
     }
 
     [Fact]
-    public async Task On_the_real_engine_a_cancellation_while_a_wake_builds_its_outputs_leaves_the_row_taken_and_the_run_stranded()
-    {
-        var world = WaitWorlds.Trigger(null, "w");
-        var engine = MachineOneXEngine.Create(world.World.Root, world.World.World.NewBlocks(), world.World.World.Tracking);
-        var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
-        await engine.PumpAsync(started);
-        await started;
-        var run = engine.Journal.Opened.Single();
-        world.Clock.Advance(TimeSpan.FromMinutes(1));
-
-        var waking = engine.WakeAsync(new ReeveWorkflow.Core.Hosting.WorkflowSuspensionWake
-        {
-            ExecutionLogId = run.Id, Reason = ReeveWorkflow.Core.Hosting.WorkflowSuspensionWakeReasons.Trigger,
-            Data = new Dictionary<string, object?> { ["data"] = "cancel" },
-        });
-        await engine.PumpAsync(waking);
-        var taken = await waking;
-        var pass = engine.PassAsync();
-        await engine.PumpAsync(pass);
-        await pass;
-
-        taken.Should().Be(0, "the waker reports the wake as not taken");
-        engine.Suspensions.Rows.Should().ContainSingle().Which.Should().Match<MachineOneXSuspensions.Row>(
-            row => row.Status != ReeveWorkflow.Core.Model.WorkflowSuspensionStatus.Suspended && row.TakeCount == 1, "the row stays taken");
-        engine.Journal.Opened.Single().Status.Should().Be(ReeveWorkflow.Core.Model.WorkflowExecutionStatus.Running, engine.Describe());
-        engine.Journal.DetailsOf(run.Id).SelectMany(segment => segment.Steps).Should().ContainSingle("only the park was recorded; the node never finished");
-    }
-
-    [Fact]
     public async Task A_block_whose_resumed_outputs_give_up_or_fault_fails_the_node_and_a_cancelled_caller_is_obeyed()
     {
         var world = WaitWorlds.Trigger(null, "w");
@@ -159,24 +130,17 @@ public sealed class MachineWaitGapTests
     }
 
     [Fact]
-    public async Task A_sleep_whose_outputs_the_cap_refuses_fails_the_node_at_the_park_where_1x_fails_it_after_the_sleep()
+    public async Task A_sleep_whose_outputs_the_cap_refuses_fails_the_node_at_the_park()
     {
         var machineWorld = WaitPrograms.Sleep(5000, maxOutputBytes: 30);
-        var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin())).RunAsync();
-        var oneXWorld = WaitPrograms.Sleep(5000, maxOutputBytes: 30);
-        var oneX = await MachineOneXRunner.RunAsync(oneXWorld.World.World);
 
-        var machineStep = driven.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "s");
-        var machineLines = MachineHistory.Steps(driven.Events, 1).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).ToList();
-        var oneXLines = MachineHistory.Steps(oneX.Attempts[0]).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).ToList();
+        var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin())).RunAsync();
 
         driven.Outcome.Should().BeOfType<MachineOutcome.Failed>();
-        oneX.Outputs.Should().BeNull();
-        machineLines.Should().Equal(oneXLines, "the step lines of the sleep node are the same on both sides");
-        machineLines.Should().ContainSingle().Which.Should().StartWith("s|WaitForDuration|Failed|block-output-too-large: the outputs");
+        MachineHistory.Steps(driven.Events, 1).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).Should().Equal(
+            """s|WaitForDuration|Failed|block-output-too-large: the outputs of node 's' are larger than the 30-byte limit on one node's outputs.|{"blockTypeId":"WaitForDuration","caughtBy":null,"message":"block-output-too-large: the outputs of node \u0027s\u0027 are larger than the 30-byte limit on one node\u0027s outputs.","nodeId":"s","policy":"FailWorkflow","type":"WorkflowNodeOutputTooLargeException"}|{"DurationMs":5000}|-""");
         driven.Events.OfType<NodeWaiting>().Should().BeEmpty("the machine fails the node before it waits");
-        machineStep.At.Should().Be(T);
-        (oneXWorld.Clock.GetUtcNow() - T).Should().BeGreaterThan(TimeSpan.FromSeconds(4.9), "1.x sleeps its 5 s and fails the node when the outputs come out");
+        driven.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "s").At.Should().Be(T);
         machineWorld.Clock.GetUtcNow().Should().Be(T, "the machine's clock never moved");
     }
 }

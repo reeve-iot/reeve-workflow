@@ -63,9 +63,8 @@ public sealed class MachineCoreReviewTests
         }, helpers: helpers, clock: clock);
 
     [Fact]
-    public async Task Two_skips_that_fan_into_one_node_leave_the_node_in_the_skipped_set_once_as_1x_does()
+    public async Task Two_skips_that_fan_into_one_node_leave_the_node_in_the_skipped_set_once()
     {
-        var oneX = await MachineOneXRunner.RunAsync(MachineCoreDrivenTests.FanIn().World);
         var world = MachineCoreDrivenTests.FanIn();
         var image = MachineCore.Start(world.Linked, world.Policy, world.Begin(), Start).Image;
         var error = new MachineLeafError("block-failed", null, "boom", "InvalidOperationException", null, false, false, true);
@@ -79,8 +78,10 @@ public sealed class MachineCoreReviewTests
         var machine = await new MachineReferenceDriver(MachineCoreDrivenTests.FanIn().World).RunAsync(world.Begin());
 
         image.Skipped.Should().Equal(RunImageNodePath.Of(MachineNodePath.Of("c")));
-        MachineHistory.Steps(machine.Events, 1).Should().Equal(MachineHistory.Steps(oneX.Attempts[0]));
-        MachineHistory.Log(machine.Events, 1).Should().Equal(MachineHistory.Log(oneX.Attempts[0]));
+        MachineHistory.Log(machine.Events, 1).Should().Equal(
+            "a|Warning|Block 'Script' failed with error (Skip policy): a. Skipping node and downstream nodes.",
+            "b|Warning|Block 'Script' failed with error (Skip policy): b. Skipping node and downstream nodes.",
+            "c|Warning|Node skipped due to upstream error policy.");
     }
 
     [Fact]
@@ -103,7 +104,7 @@ public sealed class MachineCoreReviewTests
     }
 
     [Fact]
-    public async Task A_timeout_that_is_exhausted_keeps_the_inputs_the_leaf_ran_with_as_1x_does()
+    public async Task A_timeout_that_is_exhausted_keeps_the_inputs_the_leaf_ran_with()
     {
         void Tune(WorkflowNodeDefinition node)
         {
@@ -114,15 +115,11 @@ public sealed class MachineCoreReviewTests
             }
         }
 
-        var seen = Chain(["a", "b"], Tune);
-        seen.State.Hang("b");
-        var oneX = await MachineOneXRunner.RunAsync(seen.World);
         var world = Chain(["a", "b"], Tune);
         world.State.Hang("b");
 
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
 
-        MachineHistory.Steps(machine.Events, 1).Should().Equal(MachineHistory.Steps(oneX.Attempts[0]));
         machine.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "b").Inputs!["In"].GetString().Should().Be("a(n)");
     }
 
@@ -272,18 +269,16 @@ public sealed class MachineCoreReviewTests
     }
 
     [Fact]
-    public async Task A_block_that_is_not_registered_is_logged_before_the_run_fails_as_1x_logs_it()
+    public async Task A_block_that_is_not_registered_is_logged_before_the_run_fails()
     {
         var world = Chain(["a"]);
-        var oneX = await MachineOneXRunner.RunAsync(world.World, blocks: LeafWorld.BlocksWith());
         var bare = new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5));
         var (_, image, invoke) = Ready(world);
 
         var failed = await bare.RunAsync(world.Program, image, invoke, world.NewServices(), CancellationToken.None);
         var step = MachineCore.Apply(world.Program, world.Policy, image, failed, Start);
 
-        oneX.Last.Failure.Should().BeOfType<InvalidBlockTypeException>();
-        MachineHistory.Log(step.Events, 1).Should().Equal(MachineHistory.Log(oneX.Attempts[0])).And.Equal("a|Error|Block type 'script' not found.");
+        MachineHistory.Log(step.Events, 1).Should().Equal("a|Error|Block type 'script' not found.");
         step.Events.Last().Should().BeOfType<RunFinished>();
         step.Events.OfType<NodeFinished>().Should().BeEmpty();
     }

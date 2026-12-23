@@ -8,41 +8,41 @@ internal static class RecordedScenarios
     public static readonly IReadOnlyDictionary<string, Func<EchoServer, IEnumerable<MachineScenario>>> Families =
         new Dictionary<string, Func<EchoServer, IEnumerable<MachineScenario>>>(StringComparer.Ordinal)
         {
-            ["calls"] = _ => CallPrograms.Comparable.Select(CallPrograms.Of),
-            ["programs"] = _ => M4Programs.Comparable.Select(M4Programs.Of),
+            ["calls"] = _ => CallPrograms.Names.Select(CallPrograms.Of),
+            ["programs"] = _ => M4Programs.Recorded.Select(M4Programs.Of),
             ["waits"] = _ => Waits(),
-            ["engine"] = _ => Engine(),
+            ["parking"] = _ => Parking(),
             ["harness"] = _ => Harness(),
             ["awaited"] = Awaited,
         };
 
     private static IEnumerable<MachineScenario> Waits() =>
     [
-        .. WaitDifferentialTests.AllNames().Select(row => WaitDifferentialTests.ScenarioOf(row.Data)),
+        .. WaitProgramTests.AllNames().Select(row => WaitProgramTests.ScenarioOf(row.Data)),
         .. WaitSleepTests.Programs().Select(row => WaitSleepTests.ScenarioOf(row.Data.Item1, row.Data.Item2, row.Data.Item3)),
     ];
 
-    private static IEnumerable<MachineScenario> Engine() =>
+    private static IEnumerable<MachineScenario> Parking() =>
     [
-        MachineHarnessEngineClockTests.WaitsBeforeItParks(),
-        MachineHarnessEngineNamespaceTests.RecheckOnAWorldNamespace([]),
-        MachineHarnessEngineNamespaceTests.RecheckOnAHelper([]),
-        MachineHarnessEngineNamespaceTests.RecheckOnAService([]),
-        MachineHarnessEngineScheduleTests.TimeoutAnsweredLate(),
-        MachineHarnessEngineScheduleTests.TwoWaitsInACallee(),
-        MachineHarnessEngineScheduleTests.HelperTrueBetweenChecks(),
-        MachineHarnessEngineScheduleTests.KeyedRecheck(),
-        MachineHarnessEngineScheduleTests.KeyedRecheckThatShowsItsReason(),
-        MachineHarnessEngineScheduleTests.SleepThenWait(),
-        MachineHarnessEnginePathTests.LoopCallingACalleeThatWaits(),
-        MachineHarnessEnginePathTests.RetriedAtOnce(),
-        MachineHarnessEnginePathTests.Waiting(
-            "a trigger wait", () => MachineHarnessEnginePathTests.TriggerWait(), [new MachineDelivery(CoreWorld.Start.AddMinutes(1), "k")]),
-        MachineHarnessEnginePathTests.Calling([new MachineDelivery(CoreWorld.Start.AddHours(1), "k")]),
-        MachineHarnessEnginePathTests.ReshapedEnvelope("an empty envelope"),
-        MachineHarnessEnginePathTests.ReshapedEnvelope("a trigger id with no envelope"),
-        MachineHarnessEnginePathTests.DroppedDeliveries(),
-        MachineHarnessEnginePathTests.OutputUnderTheCap(),
+        ParkingScenarios.WaitsBeforeItParks(),
+        MachineRecheckNamespaceTests.RecheckOnAWorldNamespace([]),
+        MachineRecheckNamespaceTests.RecheckOnAHelper([]),
+        MachineRecheckNamespaceTests.RecheckOnAService([]),
+        ParkingScenarios.TimeoutAnsweredLate(),
+        ParkingScenarios.TwoWaitsInACallee(),
+        ParkingScenarios.HelperTrueBetweenChecks(),
+        ParkingScenarios.KeyedRecheck(),
+        ParkingScenarios.KeyedRecheckThatShowsItsReason(),
+        ParkingScenarios.SleepThenWait(),
+        ParkingScenarios.LoopCallingACalleeThatWaits(),
+        ParkingScenarios.RetriedAtOnce(),
+        ParkingScenarios.Waiting(
+            "a trigger wait", () => ParkingScenarios.TriggerWait(), [new MachineDelivery(CoreWorld.Start.AddMinutes(1), "k")]),
+        ParkingScenarios.Calling([new MachineDelivery(CoreWorld.Start.AddHours(1), "k")]),
+        ParkingScenarios.ReshapedEnvelope("an empty envelope"),
+        ParkingScenarios.ReshapedEnvelope("a trigger id with no envelope"),
+        ParkingScenarios.DroppedDeliveries(),
+        ParkingScenarios.OutputUnderTheCap(),
     ];
 
     private static IEnumerable<MachineScenario> Harness() =>
@@ -66,9 +66,9 @@ internal static class RecordedScenarios
         GuardOnAServiceClock(echo),
         AttemptWaitPastTheOldDeadline(),
         MachineContainerTests.AwaitedLoop(),
-        InAwaitedMode(MachineHarnessEnginePathTests.Waiting(
-            "a trigger wait", () => MachineHarnessEnginePathTests.TriggerWait(), [new MachineDelivery(CoreWorld.Start.AddMinutes(1), "k")])),
-        InAwaitedMode(MachineHarnessEnginePathTests.Calling([new MachineDelivery(CoreWorld.Start.AddHours(1), "k")])),
+        InAwaitedMode(ParkingScenarios.Waiting(
+            "a trigger wait", () => ParkingScenarios.TriggerWait(), [new MachineDelivery(CoreWorld.Start.AddMinutes(1), "k")])),
+        InAwaitedMode(ParkingScenarios.Calling([new MachineDelivery(CoreWorld.Start.AddHours(1), "k")])),
     ];
 
     private static MachineScenario InAwaitedMode(MachineScenario scenario) =>

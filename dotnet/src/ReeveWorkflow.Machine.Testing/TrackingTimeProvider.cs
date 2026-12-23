@@ -13,8 +13,6 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     private AwaitedWindow? run;
     private int inFlight;
     private TimeProvider? runnerView;
-    private TimeProvider? executorView;
-    private TimeProvider? engineView;
 
     public MachinePump? Pump
     {
@@ -42,34 +40,13 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
 
     public Action<AwaitedRead>? BetweenReads { get; set; }
 
-    public Action? BetweenParkAndAdvance { get; set; }
-
     public Action? BetweenSettleAndClose { get; set; }
 
     public Action? BeforeMovingTheClock { get; set; }
 
     public TimeProvider RunnerView => runnerView ??= new ViewOf(this, TimerOrigin.Runner);
 
-    public TimeProvider ExecutorView => executorView ??= new ViewOf(this, TimerOrigin.Executor);
-
-    public TimeProvider EngineView => engineView ??= new ViewOf(this, TimerOrigin.OneXEngine);
-
     public FakeTimeProvider Fake => inner;
-
-    public TimerPicture Picture()
-    {
-        lock (gate)
-        {
-            timers.RemoveAll(timer => timer.Disposed);
-            var live = timers.Where(timer => timer.DueAt is not null && !timer.Periodic).ToList();
-            var earliest = live.MinBy(timer => timer.DueAt);
-            return new TimerPicture(
-                earliest?.DueAt, earliest?.Kind,
-                live.Any(timer => timer.Origin == TimerOrigin.OneXEngine && timer.Kind == TimerKind.Wait),
-                live.Any(timer => timer.Origin == TimerOrigin.Other && timer.Kind == TimerKind.Wait),
-                live.Count(timer => timer.Origin == TimerOrigin.Other));
-        }
-    }
 
     public Task Changed
     {
@@ -136,29 +113,6 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
             return timers.Where(timer => timer.Origin == TimerOrigin.Other && timer.Live && timer.DueAt <= at).Select(timer => new TrackedTimerInfo(timer.Kind, timer.DueAt)).FirstOrDefault();
     }
 
-    public AwaitedWalkView ViewOfWalk()
-    {
-        lock (gate)
-        {
-            if (inFlight > 0)
-                return WalkRunning.Instance;
-            var live = timers.Where(timer => timer.Origin == TimerOrigin.Executor && timer.Live).ToList();
-            var wait = live.Where(timer => timer.Kind == TimerKind.Wait).MinBy(timer => timer.DueAt);
-            if (wait is null)
-                return WalkRunning.Instance;
-            var at = wait.DueAt!.Value;
-            return live.Where(timer => timer.Kind == TimerKind.Deadline && timer.DueAt <= at).Select(timer => timer.DueAt).Min() is { } deadline
-                ? new WalkNeedsTimeout(at, deadline)
-                : new WalkParked(at, wait, wait.Fires);
-        }
-    }
-
-    public bool FiredSince(WalkParked parked)
-    {
-        lock (gate)
-            return parked.Timer.Fires > parked.FiresSeen;
-    }
-
     private ITimer CreateTracked(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period, TimerOrigin origin)
     {
         Begin();
@@ -198,12 +152,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         Notify();
     }
 
-    private static bool Owned(TrackedTimer timer) => (timer.Origin, timer.Kind) switch
-    {
-        (TimerOrigin.Other, _) => false,
-        (TimerOrigin.Runner, TimerKind.Wait) => false,
-        _ => true,
-    };
+    private static bool Owned(TrackedTimer timer) => timer is { Origin: TimerOrigin.Runner, Kind: TimerKind.Deadline };
 
     private void Violate(TrackedTimer timer, TimeSpan dueTime)
     {
@@ -285,7 +234,6 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
     internal sealed class TrackedTimer(TrackingTimeProvider owner, TimeSpan initialDueTime, TimeSpan initialPeriod, TimerKind kind, TimerOrigin origin) : ITimer
     {
         private bool disposed;
-        private int fires;
 
         public ITimer Inner { get; set; } = null!;
 
@@ -300,15 +248,6 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
             }
         }
 
-        public int Fires
-        {
-            get
-            {
-                lock (owner.gate)
-                    return fires;
-            }
-        }
-
         private TimeSpan Period { get; set; } = initialPeriod;
 
         public bool Disposed
@@ -317,15 +256,6 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
             {
                 lock (owner.gate)
                     return disposed;
-            }
-        }
-
-        public bool Periodic
-        {
-            get
-            {
-                lock (owner.gate)
-                    return Period != Timeout.InfiniteTimeSpan && Period != TimeSpan.Zero;
             }
         }
 
@@ -362,10 +292,7 @@ internal sealed class TrackingTimeProvider(FakeTimeProvider inner) : TimeProvide
         {
             var due = Period == Timeout.InfiniteTimeSpan || Period == TimeSpan.Zero ? null : owner.DueFrom(Period);
             lock (owner.gate)
-            {
                 dueAt = due;
-                fires++;
-            }
 
             owner.Notify();
         }

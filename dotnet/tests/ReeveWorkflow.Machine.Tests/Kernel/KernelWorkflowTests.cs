@@ -14,7 +14,7 @@ public sealed class KernelWorkflowTests
 
     public static TheoryData<string> Calls() => [.. CallPrograms.Names];
 
-    public static TheoryData<string> Waits() => WaitDifferentialTests.AllNames();
+    public static TheoryData<string> Waits() => WaitProgramTests.AllNames();
 
     private static string Describe(MachineWorkflowAudit audit) => audit switch
     {
@@ -50,7 +50,7 @@ public sealed class KernelWorkflowTests
     [Theory]
     [MemberData(nameof(Waits))]
     public async Task The_opening_the_workflow_kernel_rebuilds_from_the_image_is_the_history_of_the_start_of_a_wait_program(string name) =>
-        await AssertOpeningAsync(WaitDifferentialTests.ScenarioOf(name));
+        await AssertOpeningAsync(WaitProgramTests.ScenarioOf(name));
 
     private static async Task AssertOpeningAsync(MachineScenario scenario)
     {

@@ -13,7 +13,7 @@ using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
-public sealed class MachineHarnessEngineNamespaceTests
+public sealed class MachineRecheckNamespaceTests
 {
     private static readonly DateTimeOffset T = CoreWorld.Start;
 
@@ -98,17 +98,18 @@ public sealed class MachineHarnessEngineNamespaceTests
         });
     }
 
-    [Fact]
-    public async Task A_namespace_of_the_world_is_read_by_the_1x_waker_of_the_engine_path()
+    private static async Task RechecksUntilFifteenSecondsAsync(Func<List<DateTimeOffset>, MachineScenario> scenario)
     {
         var seen = new List<DateTimeOffset>();
-        var scenario = RecheckOnAWorldNamespace(seen);
 
-        var report = await MachineHarness.DifferentialAsync(scenario);
+        var run = await new MachineReferenceDriver(scenario(seen).Create()).RunAsync();
 
-        report.OneXParks.Should().Be(1);
-        seen.Should().HaveCount(2).And.AllSatisfy(at => at.Should().Be(T + TimeSpan.FromSeconds(15)));
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        seen.Should().Equal(T + TimeSpan.FromSeconds(15));
     }
+
+    [Fact]
+    public Task A_recheck_reads_a_namespace_of_the_world() => RechecksUntilFifteenSecondsAsync(RecheckOnAWorldNamespace);
 
     internal static MachineScenario RecheckOnAHelper(List<DateTimeOffset> seen)
     {
@@ -132,16 +133,7 @@ public sealed class MachineHarnessEngineNamespaceTests
     }
 
     [Fact]
-    public async Task A_graph_that_reads_a_helper_compiles_through_the_public_api_and_agrees_on_the_engine_path()
-    {
-        var seen = new List<DateTimeOffset>();
-        var scenario = RecheckOnAHelper(seen);
-
-        var report = await MachineHarness.DifferentialAsync(scenario);
-
-        report.OneXParks.Should().Be(1);
-        seen.Should().HaveCount(2).And.AllSatisfy(at => at.Should().Be(T + TimeSpan.FromSeconds(15)));
-    }
+    public Task A_graph_that_reads_a_helper_compiles_through_the_public_api_and_rechecks_it() => RechecksUntilFifteenSecondsAsync(RecheckOnAHelper);
 
     [Fact]
     public async Task The_synchronous_compile_of_a_graph_that_reads_a_helper_still_refuses_it()
@@ -173,16 +165,7 @@ public sealed class MachineHarnessEngineNamespaceTests
     }
 
     [Fact]
-    public async Task The_scope_the_1x_waker_opens_holds_the_services_of_the_world()
-    {
-        var seen = new List<DateTimeOffset>();
-        var scenario = RecheckOnAService(seen);
-
-        var report = await MachineHarness.DifferentialAsync(scenario);
-
-        report.OneXParks.Should().Be(1);
-        seen.Should().HaveCount(2).And.AllSatisfy(at => at.Should().Be(T + TimeSpan.FromSeconds(15)));
-    }
+    public Task A_recheck_reads_the_services_of_the_world() => RechecksUntilFifteenSecondsAsync(RecheckOnAService);
 
     private sealed class AnswersWith(string typeName) : IHelperResolver
     {

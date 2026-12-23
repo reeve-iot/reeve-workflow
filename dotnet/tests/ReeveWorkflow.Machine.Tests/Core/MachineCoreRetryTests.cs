@@ -17,38 +17,34 @@ public sealed class MachineCoreRetryTests
         Configure(node, config);
     };
 
-    private static async Task<(MachineOneXRun OneX, MachineDriveResult Machine, CoreWorld World, CoreWorld Seen)> BothAsync(
+    private static async Task<(MachineDriveResult Machine, CoreWorld World)> DriveAsync(
         Action<RecordingLedger> script, Action<WorkflowNodeDefinition> tune, bool idempotent = true)
     {
-        var seen = Chain(["a", "b", "c"], tune, idempotent: idempotent);
-        script(seen.State);
-        var oneX = await MachineOneXRunner.RunAsync(seen.World);
         var world = Chain(["a", "b", "c"], tune, idempotent: idempotent);
         script(world.State);
         var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
-        return (oneX, machine, world, seen);
+        return (machine, world);
     }
 
     [Fact]
-    public async Task A_retryable_failure_is_retried_until_it_succeeds_as_1x_does()
+    public async Task A_retryable_failure_is_retried_until_it_succeeds()
     {
-        var (oneX, machine, world, seen) = await BothAsync(
+        var (machine, world) = await DriveAsync(
             state => state.Throw("b", call => call < 3 ? new HttpRequestException("net") : null),
             Node("b", NodeErrorPolicy.FailWorkflow, ("retryCount", 3), ("retryBackoffSeconds", 0)));
 
-        CoreComparison.ShouldAgree(oneX, machine);
-        world.State.CallsOf("b").Should().Be(3).And.Be(seen.State.CallsOf("b"));
+        CoreComparison.Result(machine.Outcome).Should().Be("c(b(a(n)))");
+        world.State.CallsOf("b").Should().Be(3);
         MachineHistory.Log(machine.Events, 1).Should().Contain("b|Warning|Retrying block 'Script' (attempt 1/3) due to: net");
     }
 
     [Fact]
-    public async Task A_retry_warning_over_the_entry_limit_is_cut_to_4000_characters_as_1x_cuts_it()
+    public async Task A_retry_warning_over_the_entry_limit_is_cut_to_4000_characters()
     {
-        var (oneX, machine, _, _) = await BothAsync(
+        var (machine, _) = await DriveAsync(
             state => state.Throw("b", call => call < 2 ? new HttpRequestException(new string('x', 5000)) : null),
             Node("b", NodeErrorPolicy.FailWorkflow, ("retryCount", 2), ("retryBackoffSeconds", 0)));
 
-        CoreComparison.ShouldAgree(oneX, machine);
         machine.Events.OfType<NodeLogged>().Where(entry => entry.Message.StartsWith("Retrying block", StringComparison.Ordinal))
             .Should().ContainSingle().Which.Message.Should().HaveLength(4000);
     }
@@ -56,23 +52,24 @@ public sealed class MachineCoreRetryTests
     [Fact]
     public async Task Exhausted_retries_fall_to_the_error_policy_with_the_last_error()
     {
-        var (oneX, machine, world, seen) = await BothAsync(
-            state => state.Throw("b", _ => new HttpRequestException("net")),
+        var (machine, world) = await DriveAsync(
+            state => state.Throw("b", call => new HttpRequestException($"net {call}")),
             Node("b", NodeErrorPolicy.EmitError, ("retryCount", 2), ("retryBackoffSeconds", 0)));
 
-        CoreComparison.ShouldAgree(oneX, machine);
-        world.State.CallsOf("b").Should().Be(3).And.Be(seen.State.CallsOf("b"));
+        machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        world.State.CallsOf("b").Should().Be(3);
+        machine.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "b").Outputs!["_error"].GetProperty("message").GetString().Should().Be("net 3");
     }
 
     [Fact]
-    public async Task A_failure_the_1x_policy_does_not_retry_is_not_retried()
+    public async Task A_failure_the_policy_does_not_retry_is_not_retried()
     {
-        var (oneX, machine, world, seen) = await BothAsync(
+        var (machine, world) = await DriveAsync(
             state => state.Throw("b", _ => new InvalidOperationException("boom")),
             Node("b", NodeErrorPolicy.FailWorkflow, ("retryCount", 3), ("retryBackoffSeconds", 0)));
 
-        CoreComparison.ShouldAgree(oneX, machine);
-        world.State.CallsOf("b").Should().Be(1).And.Be(seen.State.CallsOf("b"));
+        machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Be("boom");
+        world.State.CallsOf("b").Should().Be(1);
     }
 
     [Theory]
@@ -85,43 +82,44 @@ public sealed class MachineCoreRetryTests
         (string, object)[] config = retryEnabled is { } enabled
             ? [("retryCount", 2), ("retryBackoffSeconds", 0), ("retryEnabled", enabled)]
             : [("retryCount", 2), ("retryBackoffSeconds", 0)];
-        var (oneX, machine, world, seen) = await BothAsync(
+        var (_, world) = await DriveAsync(
             state => state.Throw("b", _ => new HttpRequestException("net")), Node("b", NodeErrorPolicy.Skip, config), idempotent);
 
-        CoreComparison.ShouldAgree(oneX, machine);
-        world.State.CallsOf("b").Should().Be(calls).And.Be(seen.State.CallsOf("b"));
+        world.State.CallsOf("b").Should().Be(calls);
     }
 
     [Fact]
-    public async Task A_node_that_sets_a_count_without_a_retrying_block_is_told_once_as_in_1x()
+    public async Task A_node_that_sets_a_count_without_a_retrying_block_is_told_once()
     {
-        var (oneX, machine, _, _) = await BothAsync(
+        var (machine, _) = await DriveAsync(
             state => state.Throw("b", _ => new HttpRequestException("net")),
             Node("b", NodeErrorPolicy.Skip, ("retryCount", 2)), idempotent: false);
 
-        MachineHistory.Log(machine.Events, 1).Should().Equal(MachineHistory.Log(oneX.Attempts[0])).And.Contain(entry => entry.Contains("Retry count 2 is not used"));
+        MachineHistory.Log(machine.Events, 1).Should().ContainSingle(entry => entry.Contains("Retry count 2 is not used"));
     }
 
     [Fact]
-    public async Task A_node_timeout_is_a_failure_with_the_text_of_the_1x_timeout()
+    public async Task A_node_timeout_is_a_failure_with_the_timeout_text()
     {
-        var (oneX, machine, world, _) = await BothAsync(
+        var (machine, world) = await DriveAsync(
             state => state.Hang("b"), Node("b", NodeErrorPolicy.FailWorkflow, ("timeoutSeconds", 5), ("retryEnabled", false)));
 
-        CoreComparison.ShouldAgree(oneX, machine);
+        var failure = machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure;
+        failure.Message.Should().Be("The operation didn't complete within the allowed timeout of '00:00:05'.");
+        failure.ExceptionType.Should().Be("TimeoutRejectedException");
         world.State.CallsOf("b").Should().Be(1);
-        oneX.Last.Failure!.InnerException!.GetType().Name.Should().Be(machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure.ExceptionType);
     }
 
     [Fact]
     public async Task A_timeout_burns_a_retry_and_each_attempt_has_the_whole_timeout()
     {
-        var (oneX, machine, world, seen) = await BothAsync(
+        var (machine, world) = await DriveAsync(
             state => state.Hang("b"),
             Node("b", NodeErrorPolicy.Skip, ("timeoutSeconds", 5), ("retryCount", 2), ("retryBackoffSeconds", 0)));
 
-        CoreComparison.ShouldAgree(oneX, machine);
-        world.State.CallsOf("b").Should().Be(3).And.Be(seen.State.CallsOf("b"));
+        machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        world.State.CallsOf("b").Should().Be(3);
+        world.World.Clock.GetUtcNow().Should().Be(CoreWorld.Start.AddSeconds(15));
     }
 
     [Fact]

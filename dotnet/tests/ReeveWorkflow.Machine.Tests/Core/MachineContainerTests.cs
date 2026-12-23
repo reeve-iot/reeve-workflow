@@ -245,15 +245,13 @@ public sealed class MachineContainerTests
     }
 
     [Fact]
-    public async Task A_container_runs_in_awaited_mode_with_frames_open_at_every_cut_and_agrees_with_1x()
+    public async Task A_container_runs_in_awaited_mode_with_frames_open_at_every_cut()
     {
         var scenario = AwaitedLoop();
 
         var cuts = await MachineHarness.CutAnywhereAsync(scenario);
-        var diff = await MachineHarness.DifferentialAsync(scenario);
 
         cuts.Cuts.Should().BeGreaterThan(5);
-        diff.Attempts.Should().Be(1);
     }
 
     public static TheoryData<string, string> Outcomes() => new()

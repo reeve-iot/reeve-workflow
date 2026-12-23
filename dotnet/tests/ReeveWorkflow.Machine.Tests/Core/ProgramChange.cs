@@ -10,50 +10,6 @@ using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
-internal sealed class UsersSeenBlocks(IWorkflowBlocks inner, string blockTypeId) : IWorkflowBlocks
-{
-    private readonly List<Guid> users = [];
-
-    public IReadOnlyList<Guid> Users
-    {
-        get
-        {
-            lock (users)
-                return [.. users];
-        }
-    }
-
-    public IWorkflowBlockFactory? Find(string id) =>
-        inner.Find(id) is { } factory && string.Equals(id, blockTypeId, StringComparison.OrdinalIgnoreCase) ? new Watched(factory, this) : inner.Find(id);
-
-    public bool ContainsPrivilegedBlock(string? definitionJson) => inner.ContainsPrivilegedBlock(definitionJson);
-
-    public IReadOnlyCollection<IWorkflowBlockFactory> GetAll() => inner.GetAll();
-
-    public string Generation => inner.Generation;
-
-    private sealed class Watched(IWorkflowBlockFactory factory, UsersSeenBlocks owner) : IWorkflowBlockFactory, IWorkflowBlockPlugin
-    {
-        public string BlockTypeId => factory.BlockTypeId;
-        public string DisplayName => factory.DisplayName;
-        public string Description => factory.Description;
-        public string Category => factory.Category;
-        public bool IsIdempotent => factory.IsIdempotent;
-        public IReadOnlyCollection<BlockPortDefinition> Inputs => factory.Inputs;
-        public IReadOnlyCollection<BlockPortDefinition> Outputs => factory.Outputs;
-
-        public IWorkflowBlockPlugin Create() => this;
-
-        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
-        {
-            lock (owner.users)
-                owner.users.Add(context.UserId);
-            return factory.Create().ExecuteAsync(inputs, context, cancellationToken);
-        }
-    }
-}
-
 internal sealed class ShapeChangedWait(WaitBlock inner) : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
 {
     public string BlockTypeId => inner.BlockTypeId;
@@ -80,29 +36,6 @@ internal sealed class ShapeChangedWait(WaitBlock inner) : IWorkflowBlockFactory,
 
     public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context) =>
         inner.ResumedOutputs(outcome, context);
-}
-
-internal sealed class ShapeShiftingBlocks(IWorkflowBlocks inner) : IWorkflowBlocks
-{
-    private bool shifted;
-
-    public int ShiftedFinds { get; private set; }
-
-    public void Shift() => shifted = true;
-
-    public IWorkflowBlockFactory? Find(string blockTypeId)
-    {
-        if (inner.Find(blockTypeId) is not WaitBlock wait || !shifted)
-            return inner.Find(blockTypeId);
-        ShiftedFinds++;
-        return new ShapeChangedWait(wait);
-    }
-
-    public bool ContainsPrivilegedBlock(string? definitionJson) => inner.ContainsPrivilegedBlock(definitionJson);
-
-    public IReadOnlyCollection<IWorkflowBlockFactory> GetAll() => inner.GetAll();
-
-    public string Generation => shifted ? inner.Generation + "+shifted" : inner.Generation;
 }
 
 internal static class ProgramChange
