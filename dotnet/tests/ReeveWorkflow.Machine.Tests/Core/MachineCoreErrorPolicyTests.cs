@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using AwesomeAssertions;
 using ReeveWorkflow.Core.Model;
@@ -72,4 +73,37 @@ public sealed class MachineCoreErrorPolicyTests
         CoreComparison.Result(machine.Outcome).Should().Be("c(fallback)");
         machine.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "b").Outputs!["Out"].GetString().Should().Be("fallback");
     }
+
+    [Fact]
+    public async Task A_failed_nodes_stack_trace_names_the_method_that_threw()
+    {
+        var world = Chain(["a"]);
+        world.State.Behaviours["a"] = _ => ThrowFromTheBlocksMethod();
+
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
+
+        machine.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "a").Error!.StackTrace
+            .Should().Contain(nameof(ThrowFromTheBlocksMethod));
+    }
+
+    [Fact]
+    public async Task A_stack_trace_longer_than_the_history_holds_is_cut()
+    {
+        var world = Chain(["a"]);
+        world.State.Behaviours["a"] = _ =>
+        {
+            Descend(400);
+            return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
+        };
+
+        var machine = await new MachineReferenceDriver(world.World).RunAsync(world.Begin());
+
+        var trace = machine.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "a").Error!.StackTrace!;
+        trace.Should().HaveLength(8000).And.Contain(nameof(Descend));
+    }
+
+    private static Task<IReadOnlyDictionary<string, object?>> ThrowFromTheBlocksMethod() => throw new InvalidOperationException("boom");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Descend(int depth) => depth == 0 ? throw new InvalidOperationException("deep") : Descend(depth - 1) + 1;
 }

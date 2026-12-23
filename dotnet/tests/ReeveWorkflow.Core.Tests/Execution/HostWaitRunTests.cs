@@ -74,9 +74,38 @@ public sealed class HostWaitRunTests
         var result = await DeliverAsync(graph, blocks, new Dictionary<string, object?> { ["triggerData"] = JsonElement.Parse(data) });
 
         result.Failure().NodeId.Should().Be("wait");
+        result.Failure().Code.Should().Be(WorkflowErrorCodes.BlockOutputTypeMismatch);
         result.Failure().Message.Should().Contain("a repeated member name");
         ran.Should().Be(0);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_trigger_wait_answers_no_data_when_it_times_out_and_no_evaluation_either_way(bool delivered)
+    {
+        var blocks = new UncheckedWorkflowBlocks(
+        [
+            new WaitingBlock(
+                "wait", WaitingBlock.Trigger(),
+                outputs:
+                [
+                    new("TriggerData", "TriggerData", PortValueType.OfDeclaration("Json?"), false),
+                    new("LastEvaluation", "LastEvaluation", PortValueType.OfDeclaration("Boolean?"), false),
+                ]),
+        ]);
+        var graph = Graph([StartNode(), Node("wait", "wait")], [Edge("e0", "start", "wait")]);
+
+        var result = delivered
+            ? await DeliverAsync(graph, blocks, new Dictionary<string, object?> { ["lastEvaluation"] = true })
+            : await RunAsync(graph, blocks, Signature());
+
+        var outputs = result.Step("wait").Outputs!;
+        outputs.GetValueOrDefault("LastEvaluation", Null).ValueKind.Should().Be(JsonValueKind.Null);
+        outputs.GetValueOrDefault("TriggerData", Null).ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    private static readonly JsonElement Null = JsonElement.Parse("null");
 
     [Fact]
     public async Task A_predicate_wait_of_a_block_that_builds_no_resumed_outputs_never_parks_and_fails_the_node()

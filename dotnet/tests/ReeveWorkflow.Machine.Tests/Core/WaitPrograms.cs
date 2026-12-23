@@ -138,7 +138,7 @@ internal static class WaitPrograms
                     CoreWorld.Configure(node, (WaitBlock.ConditionPort.Name, condition));
             });
 
-    public static WaitWorld Sleep(int milliseconds, int iterations = 0, long maxOutputBytes = ReeveWorkflow.Core.Execution.WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes)
+    public static WaitWorld Sleep(long milliseconds, int iterations = 0, long maxOutputBytes = ReeveWorkflow.Core.Execution.WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes)
     {
         var clock = new FakeTimeProvider(CoreWorld.Start);
         var state = new RecordingLedger();

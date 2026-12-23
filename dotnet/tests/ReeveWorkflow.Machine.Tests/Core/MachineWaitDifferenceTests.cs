@@ -60,6 +60,18 @@ public sealed class MachineWaitDifferenceTests
     }
 
     [Fact]
+    public async Task A_durable_sleep_longer_than_an_Int32_of_milliseconds_wakes_that_long_after_it_started()
+    {
+        var world = WaitPrograms.Sleep(3_000_000_000);
+
+        var run = await new MachineReferenceDriver(world.World.World).RunAsync();
+
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        run.Events.OfType<NodeWoke>().Single().At.Should().Be(T.AddMilliseconds(3_000_000_000));
+        run.Events.OfType<NodeFinished>().Single(step => step.Node.NodeId == "s").Outputs!["DurationMs"].GetInt64().Should().Be(3_000_000_000);
+    }
+
+    [Fact]
     public async Task A_sleep_with_a_negative_or_missing_duration_fails_the_leaf_under_its_policy_as_a_sleep_does()
     {
         var negative = WaitPrograms.Sleep(-1);

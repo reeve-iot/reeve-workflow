@@ -5,6 +5,7 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
+using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
@@ -69,6 +70,58 @@ public sealed class MachineWaitGapTests
 
         due.Should().BeOfType<WaitRechecked>();
         delivered.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Delivered_data_does_not_overwrite_how_the_wake_says_the_wait_ended()
+    {
+        var world = CoreWorld.Custom(
+            Graph([StartNode(), Node("w", EchoWait.Id), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)], [Edge("e0", "start", "w"), Edge("e1", "w", "out", ("Outcome", "Result"))]),
+            Support.MachineFixtures.ChainSignature, extraBlocks: [new EchoWait()]);
+        var run = MachineReferenceDriver.Begin(world.World.WithStart(world.Begin()), new MachineDriverOptions(), MachineCoreAdapter.Factory, null, 0);
+        run.Start(world.Begin());
+        await run.ContinueAsync(2, CancellationToken.None);
+
+        var answer = await world.Runner.DeliverAsync(
+            world.Program, run.Image,
+            new MachineWakeDelivery("k", new Dictionary<string, object?> { ["outcome"] = "timed_out", ["_resumeReason"] = "poll" }),
+            world.Process.Services, CancellationToken.None);
+
+        var outputs = answer.Should().BeOfType<Woken>().Subject.Outputs;
+        (outputs["Outcome"].GetString(), outputs["_resumeReason"].GetString()).Should().Be(("satisfied", "trigger"));
+    }
+
+    private sealed class EchoWait : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits
+    {
+        public const string Id = "echo-wait";
+
+        public string BlockTypeId => Id;
+
+        public string DisplayName => Id;
+
+        public string Description => "";
+
+        public string Category => "test";
+
+        public bool CanSuspend => true;
+
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
+
+        public IReadOnlyCollection<BlockPortDefinition> Outputs =>
+        [
+            new("Outcome", "Outcome", PortValueType.String, false),
+            new("_resumeReason", "Reason", PortValueType.String, false),
+        ];
+
+        public IWorkflowBlockPlugin Create() => this;
+
+        public Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+            Task.FromResult(WorkflowLeafAnswer.Wait(new WorkflowWaitTrigger(["k"], null, null, null)));
+
+        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+            throw new WorkflowBlockNotExecutableException(Id);
     }
 
     [Theory]

@@ -199,6 +199,49 @@ public class WorkflowHostSeamSlotTests
         with.GetRequiredService<IWorkflowBlockSandbox>().Should().BeOfType<HostSandbox>();
     }
 
+    [Theory]
+    [InlineData(typeof(IWorkflowStartAdmission), ServiceLifetime.Singleton)]
+    [InlineData(typeof(IWorkflowAuditSink), ServiceLifetime.Singleton)]
+    [InlineData(typeof(IWorkflowAuditSink), ServiceLifetime.Scoped)]
+    [InlineData(typeof(IWorkflowStartArgumentValidator), ServiceLifetime.Singleton)]
+    public void What_a_host_names_in_a_slot_is_what_the_container_answers_with_its_lifetime(Type seam, ServiceLifetime lifetime)
+    {
+        using var provider = Build(configure: options =>
+        {
+            if (seam == typeof(IWorkflowStartAdmission))
+                options.Seams.StartAdmission.Use<HostAdmission>(lifetime);
+            else if (seam == typeof(IWorkflowAuditSink))
+                options.Seams.AuditSink.Use<HostAudit>(lifetime);
+            else
+                options.Seams.StartArgumentValidator.Use<HostValidator>(lifetime);
+        });
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        var answered = first.ServiceProvider.GetRequiredService(seam);
+
+        answered.GetType().DeclaringType.Should().Be(typeof(WorkflowHostSeamSlotTests));
+        ReferenceEquals(answered, second.ServiceProvider.GetRequiredService(seam)).Should().Be(lifetime == ServiceLifetime.Singleton);
+    }
+
+    private sealed class HostAdmission : IWorkflowStartAdmission
+    {
+        public ValueTask<WorkflowStartDecision> DecideAsync(WorkflowStartRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(WorkflowStartDecision.Admit);
+    }
+
+    private sealed class HostAudit : IWorkflowAuditSink
+    {
+        public Task WriteAsync(WorkflowAuditEvent auditEvent, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class HostValidator : IWorkflowStartArgumentValidator
+    {
+        public ValueTask<IReadOnlyList<WorkflowValidationFinding>> ValidateAsync(
+            WorkflowStartArgumentsRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<WorkflowValidationFinding>>([]);
+    }
+
     [Fact]
     public void An_unfilled_slot_reads_as_the_library_answer_and_a_filled_one_reads_as_the_host()
     {

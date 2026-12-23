@@ -65,6 +65,15 @@ public sealed class MachineHistoryProjectionTests
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 
     [Fact]
+    public void A_step_output_under_a_secret_name_is_masked_and_the_others_are_kept()
+    {
+        var batch = Project([Started(), Finished(outputs: Map("""{"password":"hunter2","city":"Gdynia"}"""))]).Batch;
+
+        var written = batch.Steps.Single().OutputsJson;
+        written.Should().Contain("Gdynia").And.NotContain("hunter2");
+    }
+
+    [Fact]
     public async Task A_plain_run_opens_its_row_with_what_the_caller_and_the_events_say_and_ends_it_as_the_run_ended()
     {
         var world = Chain(["a", "b"]);
