@@ -178,8 +178,7 @@ public sealed partial class MachineLeafRunner
                 kind = KindOf(waiting.Spec);
                 break;
             case RunImageWaitUntil until when due == MachineDue.UntilReached:
-                outcome = WorkflowDurableSleep.OutcomeJson(
-                    JsonSerializer.Serialize(new WorkflowSleepConfig(until.DurationMs, until.Time), CoreJson.Info<WorkflowSleepConfig>()), waiting.Since, until.Time);
+                outcome = WorkflowDurableSleep.OutcomeJson(until.DurationMs);
                 cause = MachineWakeCause.Until;
                 kind = WorkflowSuspensionKind.Sleep;
                 break;

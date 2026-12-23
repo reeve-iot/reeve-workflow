@@ -1,38 +1,19 @@
 using ReeveWorkflow.Machine;
 using System.Text.Json;
 using AwesomeAssertions;
-using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Model;
 using Xunit;
 
 namespace ReeveWorkflow.Machine.Tests.Helpers;
 
 public sealed class WorkflowDurableSleepOutcomeTests
 {
-    private static readonly JsonSerializerOptions Json = WorkflowGraphHelpers.JsonOptions;
-
-    private static readonly DateTimeOffset Parked = new(2026, 9, 17, 8, 0, 0, TimeSpan.Zero);
-
-    private static string SleepConfig(long durationMs) =>
-        JsonSerializer.Serialize(new WorkflowSleepConfig(durationMs, Parked.AddMilliseconds(durationMs)), Json);
-
     [Fact]
     public void AResumedSleepReportsExactlyWhatASleepInThisProcessReports()
     {
-        var outputs = WorkflowDurableSleep.ResumedOutputs(
-            WorkflowDurableSleep.OutcomeJson(SleepConfig(600_000), Parked, Parked.AddMinutes(10)));
+        var outputs = WorkflowDurableSleep.ResumedOutputs(WorkflowDurableSleep.OutcomeJson(600_000));
 
         outputs.Should().BeEquivalentTo(new Dictionary<string, object?> { ["Completed"] = true, ["DurationMs"] = 600_000 });
         outputs["DurationMs"].Should().BeOfType<long>("an Int is a long, as the in-memory sleep answers it");
-    }
-
-    [Fact]
-    public void ASleepWhoseConfigCannotBeReadStillReportsTheLengthItWasParkedFor()
-    {
-        var outputs = WorkflowDurableSleep.ResumedOutputs(
-            WorkflowDurableSleep.OutcomeJson("{ not json", Parked, Parked.AddSeconds(90)));
-
-        outputs["DurationMs"].Should().Be(90_000);
     }
 
     [Theory]
@@ -49,12 +30,6 @@ public sealed class WorkflowDurableSleepOutcomeTests
     }
 
     [Fact]
-    public void TheOutcomeOfASleepSaysWhyItWoke()
-    {
-        using var outcome = JsonDocument.Parse(
-            WorkflowDurableSleep.OutcomeJson(SleepConfig(5_000), Parked, Parked.AddSeconds(5)));
-
-        outcome.RootElement.GetProperty("_resumeReason").GetString().Should().Be("sleep");
-        outcome.RootElement.GetProperty("durationMs").GetInt64().Should().Be(5_000);
-    }
+    public void TheOutcomeOfASleepSaysWhyItWokeAndHowLongItSlept() =>
+        WorkflowDurableSleep.OutcomeJson(5_000).Should().Be("""{"outcome":"satisfied","_resumeReason":"sleep","durationMs":5000}""");
 }

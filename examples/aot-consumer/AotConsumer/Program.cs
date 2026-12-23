@@ -57,6 +57,11 @@ builder.Services.AddSingleton<IWorkflowRunScopeFactory>(sp => new FixtureRunScop
 builder.Services.AddSingleton(new CompilationOptions { TypeRegistry = registry });
 builder.Services.AddSingleton(sp => new WorkflowCompilationService(
     sp.GetRequiredService<IWorkflowBlocks>(), sp.GetRequiredService<IWorkflowRunScopeFactory>(), sp.GetRequiredService<CompilationOptions>()));
+builder.Services.AddSingleton(new FixtureClock());
+builder.Services.AddSingleton<IWorkflowBlockFactory, FailingBlockFactory>();
+builder.Services.AddSingleton<IWorkflowBlockFactory>(sp => new SleeperBlockFactory(sp.GetRequiredService<FixtureClock>()));
+builder.Services.AddSingleton<IWorkflowBlockFactory, DoorBlockFactory>();
+builder.Services.AddScoped<FixtureDriver>();
 builder.Services.AddScoped<IWorkflowExecuteStarter, FixtureExecuteStarter>();
 builder.Services.AddSingleton<IWorkflowCatalog>(new FixtureCatalog(store));
 builder.Services.AddSingleton(new ExpressionPreviewService());
@@ -79,6 +84,7 @@ await CheckBlockCatalogueAsync(checks, http, cancellationToken);
 await CheckExpressionPreviewAsync(checks, http, cancellationToken);
 await CheckRunAsync(checks, http, store, workflowId, cancellationToken);
 await CheckRefusalsAsync(checks, http, workflowId, cancellationToken);
+await Flows.CheckAsync(checks, app.Services, store, ownerId, cancellationToken);
 
 await app.StopAsync(cancellationToken);
 return checks.Report();
@@ -268,7 +274,7 @@ internal sealed class Checks(string runtime)
         return failures.Count == 0 ? 0 : 1;
     }
 
-    private static bool Contains(JsonElement expected, JsonElement actual) =>
+    internal static bool Contains(JsonElement expected, JsonElement actual) =>
         expected.ValueKind == JsonValueKind.Object && actual.ValueKind == JsonValueKind.Object
             ? expected.EnumerateObject().All(member => actual.TryGetProperty(member.Name, out var value) && Contains(member.Value, value))
             : JsonElement.DeepEquals(expected, actual);

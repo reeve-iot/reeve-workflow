@@ -2,8 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace ReeveWorkflow.Machine;
 
-[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
-[JsonSerializable(typeof(WorkflowSleepConfig))]
 [JsonSerializable(typeof(WorkflowNodeErrorNote))]
 internal sealed partial class MachineNoteJsonContext : JsonSerializerContext;
 

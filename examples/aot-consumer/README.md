@@ -9,7 +9,9 @@ endpoints. It then checks, against itself over HTTP and against the database:
 
 - the port-type vocabulary, and that a value-type record built with the constructor is refused only in the native binary;
 - the block catalogue, an expression preview, and a run whose outputs come back over HTTP and are stored in the journal;
-- the refusals of a repeated JSON member and of an unknown workflow.
+- the refusals of a repeated JSON member and of an unknown workflow;
+- runs through the machine with a failing node under every error policy, a retry, a wait until a time, a trigger wait,
+  a map in a node's configuration, a container and a call of another workflow.
 
 ## Running it
 

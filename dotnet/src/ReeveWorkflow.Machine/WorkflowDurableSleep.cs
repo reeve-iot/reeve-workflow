@@ -3,17 +3,14 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine;
-internal sealed record WorkflowSleepConfig(long DurationMs, DateTimeOffset WakeAtUtc);
 
 internal static class WorkflowDurableSleep
 {
     public const string ResumeReason = WorkflowResumeDecisions.SleepReason;
     public const string DurationKey = "durationMs";
-    public static string OutcomeJson(string configJson, DateTimeOffset suspendedAtUtc, DateTimeOffset timeoutAtUtc)
-    {
-        var durationMs = ReadDurationMs(configJson)
-            ?? (long)Math.Max(0, (timeoutAtUtc - suspendedAtUtc).TotalMilliseconds);
 
+    public static string OutcomeJson(long durationMs)
+    {
         return JsonSerializer.Serialize(new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             [WorkflowResumeDecisions.OutcomeKey] = WorkflowWaitOutcomes.Satisfied,
@@ -21,6 +18,7 @@ internal static class WorkflowDurableSleep
             [DurationKey] = durationMs
         }, CoreJson.Info<Dictionary<string, object?>>());
     }
+
     public static IReadOnlyDictionary<string, object?> ResumedOutputs(string outcomeJson)
     {
         var durationMs = 0L;
@@ -41,17 +39,5 @@ internal static class WorkflowDurableSleep
             ["Completed"] = true,
             ["DurationMs"] = Math.Max(0L, durationMs)
         };
-    }
-
-    private static long? ReadDurationMs(string configJson)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize(configJson, MachineNoteJsonContext.Default.WorkflowSleepConfig)?.DurationMs;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 }

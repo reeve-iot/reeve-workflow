@@ -492,7 +492,7 @@ internal sealed partial class MachineTransition
         var stack = WorkflowNodeFailureRules.CutStackTrace(error.StackTrace);
         var errorJson = JsonSerializer.Serialize(
             WorkflowNodeFailureRules.ErrorNote(error.ExceptionType, message, subject.BlockTypeId, subject.Path.NodeId, config.Policy, Image.Handlers.Count > HandlerBase(), now),
-            CoreJson.Info<WorkflowNodeErrorNote>());
+            MachineNoteJsonContext.Default.WorkflowNodeErrorNote);
         var display = subject.DisplayName;
         switch (config.Policy)
         {
