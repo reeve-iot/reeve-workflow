@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.AspNetCore\ReeveWorkflow.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.Blocks\ReeveWorkflow.Blocks.csproj" />
+    <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.Editor\ReeveWorkflow.Editor.csproj" />
+    <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.EntityFrameworkCore.PostgreSql\ReeveWorkflow.EntityFrameworkCore.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\..\dotnet\src\ReeveWorkflow.Machine\ReeveWorkflow.Machine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\..\dotnet\tests\ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests\MachineExecuteStarter.cs" Link="MachineExecuteStarter.cs" />
+    <Compile Include="..\..\..\dotnet\tests\ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests\EphemeralSecretCodec.cs" Link="EphemeralSecretCodec.cs" />
+  </ItemGroup>
+
+</Project>

@@ -26,7 +26,6 @@
   "devDependencies": {
     "@playwright/test": "1.66.1",
     "@testcontainers/postgresql": "12.2.3",
-    "@testcontainers/redis": "12.2.3",
     "testcontainers": "12.2.3",
     "vite": "8.4.4"
   }

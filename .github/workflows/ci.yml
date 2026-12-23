@@ -86,6 +86,7 @@ jobs:
               - 'contracts/**'
               - 'dotnet/**'
               - 'examples/dispatch-host/**'
+              - 'examples/playground/host/**'
             dotnet:
               - *workflows
               - *dotnet-files
@@ -204,8 +205,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: >
-          dotnet publish examples/dispatch-host/Dispatch.Host/Dispatch.Host.csproj
-          -c Release -r linux-x64 --self-contained true -o artifacts/dispatch-host
+          dotnet publish examples/playground/host/Playground.Host.csproj
+          -c Release -r linux-x64 --self-contained true -o artifacts/playground-host
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run e2e:install --workspace @reeve-iot/workflow-playground
       - run: npm run build --workspace @reeve-iot/workflow-playground

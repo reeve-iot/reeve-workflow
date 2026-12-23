@@ -32,6 +32,7 @@
     <Project Path="benchmarks/ReeveWorkflow.Benchmarks/ReeveWorkflow.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/examples/">
+    <Project Path="../examples/playground/host/Playground.Host.csproj" />
     <Project Path="../examples/dispatch-host/Dispatch.Host/Dispatch.Host.csproj" />
   </Folder>
 </Solution>
