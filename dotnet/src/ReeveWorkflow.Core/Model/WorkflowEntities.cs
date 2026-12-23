@@ -578,7 +578,7 @@ public enum WorkflowSuspensionKind
     /// when that run reaches an ending.</summary>
     SubWorkflow = 3,
 
-    /// <summary>A host's wait on a node's <c>Expression&lt;Boolean&gt;</c> input (<see cref="Execution.WorkflowPredicateWaitConfig"/>):
-    /// evaluated only when the host wakes the row with the input's scope variables.</summary>
+    /// <summary>A host's wait on a node's <c>Expression&lt;Boolean&gt;</c> input, evaluated only when the host wakes the
+    /// wait with the input's scope variables.</summary>
     Predicate = 4
 }
