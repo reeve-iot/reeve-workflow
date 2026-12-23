@@ -67,7 +67,7 @@ public sealed partial class MachineLeafRunner
         {
             return RunImageWaitRules.Canonical(hostJson);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
             return hostJson;
         }

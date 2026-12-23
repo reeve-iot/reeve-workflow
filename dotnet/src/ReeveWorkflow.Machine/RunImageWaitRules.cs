@@ -102,6 +102,10 @@ internal static class RunImageWaitRules
         {
             return "a wait's host data is not JSON";
         }
+        catch (ArgumentException)
+        {
+            return "a wait's host data repeats a member name";
+        }
     }
 
     internal static string? ObjectJson(string? json, string what)
@@ -115,6 +119,10 @@ internal static class RunImageWaitRules
         catch (JsonException)
         {
             return $"{what} are not JSON";
+        }
+        catch (ArgumentException)
+        {
+            return $"{what} repeat a member name";
         }
     }
 

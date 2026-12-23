@@ -66,6 +66,7 @@ public sealed class WaitConditionScopeTests
 
         result.Events.OfType<NodeWaiting>().Should().BeEmpty();
         result.Failure().NodeId.Should().Be("wait");
+        result.Failure().Code.Should().Be(WorkflowErrorCodes.SuspendConfigInvalid);
     }
 
     [Fact]
