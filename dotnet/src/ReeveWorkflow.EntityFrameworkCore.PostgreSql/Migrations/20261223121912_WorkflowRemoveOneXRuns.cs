@@ -9,8 +9,8 @@ namespace ReeveWorkflow.EntityFrameworkCore.PostgreSql.Migrations;
 public partial class WorkflowRemoveOneXRuns : Migration
 {
     private const string EndUnfinishedRuns = """
-        LOCK TABLE automation.workflow_execution_logs, automation.workflow_executions_state, automation.workflow_suspensions
-            IN ACCESS EXCLUSIVE MODE;
+        LOCK TABLE automation.workflows, automation.workflow_execution_logs, automation.workflow_executions_state,
+            automation.workflow_suspensions IN ACCESS EXCLUSIVE MODE;
 
         WITH
         ended AS (
@@ -24,11 +24,13 @@ public partial class WorkflowRemoveOneXRuns : Migration
               AND NOT EXISTS (SELECT 1 FROM automation.machine_runs AS run WHERE run.execution_id = log.id)
             RETURNING log.id, log.attempt_number
         ),
-        found AS (SELECT state_row.variables_json ->> 'JournalExecutionId' AS log_id, state_row.status AS state,
+        found AS (SELECT ended.id::text AS log_id, state_row.status AS state,
                    nullif(state_row.current_block_path, '') AS node,
                    CASE WHEN state_row.status IN ('Pending', 'Running', 'Sleeping', 'Waiting', 'Suspended') THEN 0 ELSE 2 END AS preference,
                    state_row.last_transition_utc AS seen_at
-            FROM automation.workflow_executions_state AS state_row
+            FROM ended
+            JOIN automation.workflow_executions_state AS state_row
+              ON state_row.variables_json ->> 'JournalExecutionId' = ended.id::text
             WHERE state_row.variables_json ->> 'CheckpointFormat' = 'reeve-workflow/checkpoint@1'
               AND state_row.variables_json ->> 'ExecutionStateId' = state_row.execution_id::text
             UNION ALL SELECT park.execution_log_id::text, state_row.status, nullif(state_row.current_block_path, ''),

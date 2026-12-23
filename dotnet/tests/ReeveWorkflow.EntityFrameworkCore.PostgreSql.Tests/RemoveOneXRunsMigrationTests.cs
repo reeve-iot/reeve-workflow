@@ -271,6 +271,11 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
         await StateAsync(world, Running, "later", checkpointOf: twice);
         world.Unfinished.Add((twice, " It was Running at node 'later'."));
 
+        var outlived = await LogAsync(world, 0);
+        await StateAsync(world, Running, "live", checkpointOf: outlived, minutesAgo: 30);
+        await StateAsync(world, "Failed", "newer", checkpointOf: outlived);
+        world.Unfinished.Add((outlived, " It was Running at node 'live'."));
+
         var ahead = await LogAsync(world, 0);
         await ExecuteAsync(connectionString, $"""
             INSERT INTO automation.workflow_execution_log_entries ("Id", "ExecutionLogId", "NodeId", "BlockTypeId", "Level", "Message", "Timestamp", "AttemptNumber")
