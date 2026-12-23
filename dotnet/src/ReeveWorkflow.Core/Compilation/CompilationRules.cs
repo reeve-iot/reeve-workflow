@@ -163,15 +163,14 @@ public static class CompilationRules
     /// <summary>A node's own resilience config — <c>timeoutSeconds</c>, <c>retryCount</c>,
     /// <c>retryBackoffSeconds</c>, <c>retryEnabled</c> — carries a value of the wrong kind: a number key
     /// holding something <see cref="System.Text.Json.JsonElement.GetInt32()"/>/<c>GetDouble()</c> cannot
-    /// read, or <c>retryEnabled</c> holding anything but a JSON boolean. <c>NodeResilience.ReadResilience</c>
-    /// throws on exactly this today, mid-run, possibly after earlier nodes already did their work — except
-    /// on a <c>WorkflowInput</c> or <c>WorkflowOutput</c> node, which the executor skips before
-    /// <c>ReadResilience</c> ever runs, so this refusal skips them too.</summary>
+    /// read, or <c>retryEnabled</c> holding anything but a JSON boolean. A run could not read such a node's settings.
+    /// A <c>WorkflowInput</c> or <c>WorkflowOutput</c> node runs no block and its settings are never read, so this
+    /// refusal skips it.</summary>
     public const string ResilienceConfigInvalid = "resilience-config-invalid";
 
     /// <summary>A node's configuration holds an <c>errorPolicy</c> key, whatever its value. The run reads a node's
-    /// policy from the node alone (<c>WorkflowGraphExecutor</c>'s error switch) and hands this key to the block as an
-    /// input, so the policy it names never applies.</summary>
+    /// policy from the node alone and hands this key to the block as an input, so the policy it names never
+    /// applies.</summary>
     public const string ErrorPolicyInConfiguration = "error-policy-in-configuration";
 
     /// <summary>A node's error policy sets <c>routeToErrorPort</c> to true. Nothing in the run reads it: under

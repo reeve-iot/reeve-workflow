@@ -46,14 +46,12 @@ public interface IWorkflowBlockFactory
 
     /// <summary>True for a block that may park the run rather than returning: what it is waiting for is
     /// answered from outside the process, and the run is put back where it was when it is.
-    /// ADVISORY, like <see cref="IsIdempotent"/>: it is what the Editor refuses a placement by, and a block
-    /// that leaves it false is still refused by the run when it parks somewhere nothing can re-enter. Left
-    /// false, an author is told by a run that failed instead of while they are still looking at the graph.</summary>
+    /// ADVISORY, like <see cref="IsIdempotent"/>: it is what the Editor refuses a placement by, while what lets a
+    /// block ask the run to wait is <see cref="IWorkflowLeafWaits"/>.</summary>
     /// <remarks>What the editor refuses a placement on: a block that may park cannot sit inside a container that
-    /// does not declare <see cref="OnlyDrivesItsSubCanvases"/>, because nothing could put the run back inside it.
-    /// The machine refuses the same placement when the version is lowered; this is that
-    /// refusal moved to the save, where an author can still do something about it. A durable sleep is not one of
-    /// these: where it cannot park it is served in the process, which is slower and not wrong.</remarks>
+    /// does not declare <see cref="OnlyDrivesItsSubCanvases"/>. The standard containers all declare it, and the
+    /// machine refuses any other container when the version is lowered; this refusal is at the save, where an author
+    /// can still move the block.</remarks>
     bool CanSuspend => false;
 
     /// <summary>True for a block whose execution is more dangerous than its inputs suggest — arbitrary code, say — so that a workflow containing one runs only for someone the host trusts with it.</summary>

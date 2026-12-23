@@ -14,10 +14,10 @@ public sealed class BoundedStringColumnTests
         ["workflow_execution_logs.error_message"] =
             (2000, "cut to 2000 before it is written"),
         ["workflow_execution_logs.failure_reason"] =
-            (64, "one of two constants the compilation gate writes"),
+            (64, "a code the library or a driver ends a run under, never a message"),
         ["workflow_execution_log_entries.Message"] =
-            (4000, "cut to 4000 where it is written: admission cuts a host's own line, and AddLogEntry cuts every "
-                + "line the library composes from one"),
+            (4000, "cut to 4000 where it is written: the machine cuts every line it logs, and "
+                + "WorkflowStartRefusalEntries every line of a refused start"),
         ["execution_node_log.NodeId"] =
             (WorkflowGraphHelpers.NodeLogTextLimit, "the node log is the table the Timescale add-on converts to a "
                 + "compressed hypertable, which refuses the ALTER COLUMN TYPE a widening is — so the width cannot "

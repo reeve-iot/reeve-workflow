@@ -72,8 +72,8 @@ public sealed record CanvasSignature
     /// forwards by <c>Passthrough</c>, already typed by <see cref="EffectivePorts"/>'s own ladder — with a
     /// name collision won by the declared port, never the forwarded one. Outputs are the branch's declared
     /// outputs plus any raw key a parent output port projects out of it via
-    /// <see cref="SubCanvasOutputPortDefinition.Sources"/>: <c>InlineSubCanvasExecutor</c>'s convergence
-    /// projection, typed here ahead of the run rather than left to resolve at it.</summary>
+    /// <see cref="SubCanvasOutputPortDefinition.Sources"/>: the container's output projection, typed here
+    /// ahead of the run rather than left to resolve at it.</summary>
     public static CanvasSignature ForSubCanvas(
         WorkflowNodeDefinition node, BlockShape shape, string subCanvasName, IReadOnlyList<PortShape> forwarded) =>
         ForSubCanvas(node, shape, subCanvasName, new PortSide(forwarded, []));

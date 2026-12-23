@@ -14,8 +14,8 @@ public sealed record WorkflowCompilationSweepRun(CompilationSweepReport Report, 
 /// <summary>One compilation sweep and its retention, run the way the timer runs them: one at a time in this process,
 /// under <see cref="IWorkflowLeaderGate"/> with <see cref="LeaderLockKey"/>, and only once the database is ready.
 /// <c>AddWorkflows</c> registers it whether or not <see cref="WorkflowCompilationSweepOptions.Enabled"/> is set, so a
-/// host can call <see cref="RunOnceAsync"/> from its own endpoint or job. It hands the runner the registered gate, from
-/// either side of that call, or, when none is registered, the one <c>WorkflowLeaderGates.DerivedFrom</c> gives; it
+/// host can call <see cref="RunOnceAsync"/> from its own endpoint or job. The runner takes the registered gate, from
+/// either side of that call, or <see cref="SingleReplicaLeaderGate"/> when none is registered; <c>AddWorkflows</c>
 /// registers no gate itself.</summary>
 /// <remarks>The whole run goes through the gate, because the retention deletes by the report its own replica built
 /// and two retentions at once over one PostgreSQL database have deadlocked (<c>40P01</c>). A gate that grants every

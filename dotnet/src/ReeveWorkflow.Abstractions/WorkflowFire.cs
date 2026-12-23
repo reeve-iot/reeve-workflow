@@ -3,7 +3,7 @@ using System.Collections.ObjectModel;
 namespace ReeveWorkflow.Abstractions;
 
 /// <summary>One fire: the single occurrence that made a workflow run, as a start receives it. The library carries a fire, it does not interpret one — what decided the moment was worth a run stays the host's concern.</summary>
-/// <remarks><c>TriggerId</c>, <c>FiredAtUtc</c> and <c>Payload</c> are serialised under exactly those names into stored runs, so adding a field here is safe while renaming or removing one makes stored runs unreadable.</remarks>
+/// <remarks>No call of the library takes a fire: a host's starter hands its parts to the machine as the trigger id and envelope of the run it starts.</remarks>
 public sealed record WorkflowFire
 {
     /// <summary>A fire that said nothing — a cron or sun trigger, or a plugin that opted out. Shared
@@ -24,7 +24,8 @@ public sealed record WorkflowFire
     public DateTimeOffset? FiredAtUtc { get; init; }
 
     /// <summary>What the trigger said about the fire — the values exposed as <c>${trigger.*}</c>. Scalars, and
-    /// objects or arrays of them; the bound is enforced where the payload is admitted, not here.</summary>
+    /// objects or arrays of them. A run keeps the keys the host's <c>trigger</c> expression namespace types, each read
+    /// as that type, and drops the rest.</summary>
     public IReadOnlyDictionary<string, object?> Payload { get; init; } = EmptyPayload;
 
     /// <summary>Names one logical fire that reached several replicas, for a host that collapses it into a single run. Null means

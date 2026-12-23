@@ -8,14 +8,11 @@ namespace ReeveWorkflow.Core.Execution;
 /// wall-clock field means, and which blocks sleep as a wait.</summary>
 public sealed class WorkflowGraphExecutorOptions
 {
-    /// <summary>The longest deadline or retry delay this engine can apply, in seconds: one day. Polly
-    /// validates both <c>TimeoutStrategyOptions.Timeout</c> and <c>RetryStrategyOptions.Delay</c> against an
-    /// upper bound of <c>1.00:00:00</c>, inclusive (their lower bounds differ and <c>Math.Max(1, t)</c> and
-    /// <c>Math.Max(0.0, b)</c> keep the run clear of both), so a larger number is not a longer wait —
-    /// building the node's pipeline throws instead, on every execution of it. It bounds one stated wait and
-    /// not the wait a run performs: the backoff is exponential with no <c>MaxDelay</c>, so a second attempt
-    /// waits twice what the node says and Polly takes that. Public because a host that validates its own
-    /// configuration needs the number, and because the editor's boxes mirror it.</summary>
+    /// <summary>The longest deadline or retry delay a node may state, in seconds: one day, the longest timeout Polly,
+    /// which times a block out, accepts. A node that states more is refused when its version is compiled. It bounds
+    /// one stated wait and not the waits a run performs: the delay doubles with each retry, so a second attempt waits
+    /// twice what the node says. Public because a host that validates its own configuration needs the number, and
+    /// because the editor's boxes mirror it.</summary>
     public const int MaxResilienceSeconds = 86_400;
 
     /// <summary>Caps what a traced step writes, so a block returning a megabyte does not make the log unreadable.</summary>
