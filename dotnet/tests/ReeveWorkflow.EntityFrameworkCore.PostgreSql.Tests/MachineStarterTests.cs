@@ -141,6 +141,21 @@ public sealed class MachineStarterTests(PostgresServer server)
         (await StatusesAsync(postgres, parent)).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_callee_with_import_warnings_refuses_the_whole_start()
+    {
+        var postgres = await server.CreateDatabaseAsync("starter_callee_warnings");
+        await using var host = await EditorHost.StartAsync(postgres);
+        var child = await TestDatabase.SeedAsync(postgres, "Imported", Definition("WorkflowOutput"));
+        await ChangeAsync(postgres, child, workflow => workflow.SetImportWarnings("""["missing"]"""));
+        var parent = await TestDatabase.SeedAsync(postgres, "Parent", Calling(child));
+
+        var start = () => ExecuteDirectlyAsync(host, parent, default);
+
+        (await start.Should().ThrowAsync<WorkflowValidationException>()).Which.Message.Should().Contain(child.ToString());
+        (await StatusesAsync(postgres, parent)).Should().BeEmpty();
+    }
+
     private static Task<EditorHost> StartAsync(string postgres, TestBlock block, TimeProvider? clock = null) =>
         EditorHost.StartAsync(postgres, clock, services => services.AddSingleton<IWorkflowBlockFactory>(block));
 

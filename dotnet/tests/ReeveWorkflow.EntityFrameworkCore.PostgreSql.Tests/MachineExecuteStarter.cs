@@ -45,8 +45,11 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
             await RefuseDoesNotCompileAsync(db, compiled.Verdict, start, executionId, clock.GetUtcNow(), cancellationToken);
 
         var hostStop = services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+        var root = Root(workflow, compiled, pins);
+        var run = RunStart(root, workflow, start, executionId);
+        await MachineStartAdmission.AdmitArgumentsAsync(runner, root, run, request, services, cancellationToken);
         await ValidateNodesAsync(db, pins, cancellationToken);
-        await AdmitAsync(runner, Root(workflow, compiled, pins), workflow, request, start, executionId, clock, cancellationToken, hostStop);
+        await AdmitAsync(runner, root, run, workflow, start, clock, cancellationToken, hostStop);
         return await DriveAsync(runner, executionId, clock, cancellationToken, hostStop);
     }
 
@@ -55,16 +58,17 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
         services.GetService<IHelperResolver>() ?? NullHelperResolver.Instance, services.GetWorkflowExecutorOptions(),
         RecheckInterval, services.GetService<IWorkflowBlockSandbox>(), services.GetRequiredService<CompilationOptions>());
 
+    private MachineRunStart RunStart(MachineLinkRoot root, Workflow workflow, WorkflowExecuteStart start, Guid executionId) => new(
+        executionId, root.OwnerId, start.InputParameters ?? new Dictionary<string, object?>(), null, null, [],
+        workflow.ExecutionTimeoutSeconds,
+        WorkflowRunAttempt.ParseRetryPolicy(workflow.RetryPolicyJson, WorkflowGraphHelpers.JsonOptions, logger));
+
     private async Task AdmitAsync(
-        MachineLeafRunner runner, MachineLinkRoot root, Workflow workflow, WorkflowStartRequest request, WorkflowExecuteStart start,
-        Guid executionId, TimeProvider clock, CancellationToken cancellationToken, CancellationToken hostStop)
+        MachineLeafRunner runner, MachineLinkRoot root, MachineRunStart run, Workflow workflow, WorkflowExecuteStart start,
+        TimeProvider clock, CancellationToken cancellationToken, CancellationToken hostStop)
     {
+        var executionId = run.ExecutionId;
         var executor = services.GetWorkflowExecutorOptions();
-        var run = new MachineRunStart(
-            executionId, root.OwnerId, start.InputParameters ?? new Dictionary<string, object?>(), null, null, [],
-            workflow.ExecutionTimeoutSeconds,
-            WorkflowRunAttempt.ParseRetryPolicy(workflow.RetryPolicyJson, WorkflowGraphHelpers.JsonOptions, logger));
-        await MachineStartAdmission.AdmitArgumentsAsync(runner, root, run, request, services, cancellationToken);
         var linked = await MachineLinker.LinkStartAsync(
             root, new OpenGate(),
             new MachineLinkStartChecks(services.GetRequiredService<IWorkflowBlocks>(), executor, clock.GetUtcNow()), cancellationToken);
@@ -153,6 +157,8 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
                     || !await services.GetRequiredService<IWorkflowAuthorization>()
                         .MayReferenceWorkflowAsync(workflow.CreatedByUserId, child, token))
                     return null;
+                if (child.HasImportWarnings)
+                    throw new WorkflowValidationException($"Called workflow '{childId}' has import references this host could not resolve.");
 
                 return (current.Id, current.DefinitionJson);
             },
@@ -178,8 +184,10 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
         {
             var version = await db.WorkflowVersions.AsNoTracking().SingleAsync(found => found.Id == versionId, cancellationToken);
             var compiled = await services.GetRequiredService<WorkflowCompilationService>().EnsureProgramAsync(version, pins, cancellationToken);
+            var program = compiled.Program
+                ?? throw new WorkflowValidationException($"Workflow '{workflowId}' does not compile, so this run cannot start.");
             var findings = await validator.ValidateAsync(
-                WorkflowNodeValidationRequest.For(version, compiled.Program!, WorkflowValidationPhase.Admission), cancellationToken);
+                WorkflowNodeValidationRequest.For(version, program, WorkflowValidationPhase.Admission), cancellationToken);
             if (findings.Count > 0)
                 throw new WorkflowStartFindingsException(workflowId, versionId, WorkflowFailureReasons.NodeValidationRefused, findings);
         }
