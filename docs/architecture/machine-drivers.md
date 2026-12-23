@@ -76,7 +76,8 @@ To start a run, the host does these in this order:
    version or has import warnings (`Workflow.HasImportWarnings`). Build the pin manifest with
    `WorkflowVersionManifestBuilder.BuildAsync`. Its callback answers a callee's current version, or null when the callee
    does not exist, has none, or `IWorkflowAuthorization.MayReferenceWorkflowAsync` denies it to the owner of the root
-   workflow. Refuse the start the same way when a callee has import warnings. A callee left out of the manifest is refused by the compile in step 4.
+   workflow. A callee left out of the manifest is refused by the compile in step 4. Refuse the start the same way as the
+   root's when a callee has import warnings.
 2. Ask its `IWorkflowStartAdmission`.
 3. Ask the scripting gate, `WorkflowScriptingGate.PermitsAsync` with `WorkflowScriptingGate.AtAdmission` and the workflow's
    id as the subject, and refuse a denied start with `WorkflowScriptingPermissionException`.

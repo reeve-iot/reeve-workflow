@@ -61,7 +61,8 @@ run at once, with no Catch, no Finally and no step for the TryCatch node.
 A failure that passes a loop, a branch, a container or a called workflow keeps the code and category of its cause, so
 the run's outcome, a Catch around the container and the `_error` of the container name it. A Rethrow passes on the code
 and category of the error its Catch is handling, and a TryCatch whose Catch or Finally fails too passes on those of the
-last failure that has a code. A container's and a run's own timeout have their own code.
+last failure that has a code. A container's own timeout has the code `block-failed`, and a run's own timeout ends the
+run `TimedOut` without a failure and without a code.
 
 The timeouts around a Try act as follows. The TryCatch node's own timeout, firing while Try runs, also inside a TryCatch
 nested in it, is the Try error: any nested handler is dropped, and Catch and Finally run with the timeout cleared for the

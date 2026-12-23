@@ -135,14 +135,14 @@ that yours does each of them:
 - **Arguments.** Call `MachineStartAdmission.AdmitArgumentsAsync`, which asks your `IWorkflowStartArgumentValidator`.
 - **Node validator.** Ask your `IWorkflowNodeValidator` for each version the run reaches.
 
-`SubWorkflowBlockFactory.AuthorizeAsync` stays, but the machine never calls it. Move a rule you put in an override into
+`SubWorkflowBlock.AuthorizeAsync` stays, but the machine never calls it. Move a rule you put in an override into
 `IWorkflowAuthorization.MayReferenceWorkflowAsync`.
 
 | Removed or changed | Replaced by | What to do |
 | --- | --- | --- |
 | `WorkflowEngine.ForgetWorkflow` | none | Delete the call. The Editor refuses to delete a workflow with unfinished runs; a host that deletes workflows itself cancels their runs first. |
 | `IWorkflowEngine`, `WorkflowEngine`, `WorkflowEngineSeams`, `WorkflowEngineSettings`, `WorkflowReplayOutcome` | `MachineCore.Start`, `MachineRunAdmissions.AdmitAsync`, `MachineRunKernel`, `MachineWorkflowKernel` | Start and drive runs with your driver. |
-| `WorkflowRunAdmission` is now a static class: its constructor and `WorkflowRunAdmission.AdmitAsync` are gone; `WorkflowStarts` and `StaticSubWorkflowClosure` stay | The start steps above | Remove the construction. |
+| `WorkflowRunAdmission` is now a static class that holds `MaxWorkflowCallDepth`: its constructor and `WorkflowRunAdmission.AdmitAsync` are gone | The start steps above | Remove the construction. |
 | `WorkflowAdmissionRequest`, `WorkflowAdmissionResult`, `WorkflowAdmissionDecision`, `WorkflowAdmissionDecisionKind`, `WorkflowAdmissionOptions` | `MachineRunDecision` | Read the decision from the workflow kernel's actions. |
 | `WorkflowRunPin`, `WorkflowRunPinScope`, `WorkflowVersionPinScope` | The pin manifest and `RunImage.PinnedVersions` | Pass the manifest to the compile. |
 | `WorkflowCallDepthScope` | The linker, which refuses calls deeper than `WorkflowRunAdmission.MaxWorkflowCallDepth` | Delete. |
@@ -299,10 +299,12 @@ the message text must be updated.
 
 A failure that passes a loop, a branch, a container or a called workflow now keeps the `Code` and `Category` of its
 cause. In 1.10.0 the machine named such a failure `block-failed`. The run's `MachineFailure`, the error a `TryCatch`
-catches and the `_error` of the container now name the cause. A container's and a run's own timeout keep their codes.
+catches and the `_error` of the container now name the cause. A container's own timeout has the code `block-failed`,
+and a run's own timeout ends the run `TimedOut` without a failure and without a code.
 
 Find the workflows and the host code that compare with `block-failed` (`WorkflowErrorCodes.BlockFailed`) for a failure
 inside a container or a called workflow, and compare with the code of the cause. You can now react to each cause.
+Keep the comparison with `block-failed` where it catches the timeout of a container.
 
 ### Several replicas and the leader gate
 
@@ -586,7 +588,9 @@ The backup holds the database as it was before step 5, so your views and foreign
 - **Finished history.** Execution logs, their entries and their steps, of 1.x runs and of machine runs. The state
   rows of 1.x are dropped, so a finished 1.x run is left in `workflow_execution_logs` alone, under the log's id.
 - **Machine runs.** A run that is unfinished or parked on 1.10.0 continues on 2.0.0. The run image format, the program
-  format and the compiler version are the same, so a run links to the same program fingerprint.
+  format and the compiler version are the same, so a run links to the same program fingerprint. The exception is a run
+  parked on 1.10.0 in a recheck wait whose host data is not valid JSON: 2.0.0 refuses its run image as
+  `run_image_format_unknown` and the run ends.
 
 ### Blocks you change during the upgrade
 

@@ -47,7 +47,8 @@ backup goes back.
 - No type is marked `[Experimental]`; the diagnostic `RWMACHINE001` no longer exists.
 - A failure that passes a loop, a branch, a container or a called workflow keeps the code and category of its cause.
   `MachineFailure`, the error a `TryCatch` catches and the container's `_error` name the cause instead of
-  `block-failed`. Change workflows and host code that compare with `block-failed` there.
+  `block-failed`. Change workflows and host code that compare with `block-failed` there. A container's own timeout
+  still has `block-failed`.
 - Helpers only the machine used are no longer public (`WorkflowDurableSleep`, `WorkflowSleepConfig`,
   `WorkflowExecutionHelpers.ResolveSleepDurationMs`).
 - `WorkflowResumeDecisions` no longer has `ResolveResumeAuditKind` and `ResolveResumeManifest`, and
@@ -61,8 +62,10 @@ backup goes back.
 
 - `AddWorkflowEngine` and the `MachineLeafRunner` constructor refuse a `MaxPayloadValueBytes` below 1. Such a value
   passed startup and then failed every run.
-- A wait whose host data is not JSON or repeats a member name, also a recheck wait, is refused as
-  `suspend-config-invalid` instead of faulting the leaf runner.
+- A repeated member name in a wait's host data now fails the node with `suspend-config-invalid` instead of
+  `block-failed`.
+- A recheck wait whose host data is not JSON is refused as `suspend-config-invalid` instead of parked. A run parked in
+  such a wait on 1.10.0 is refused as `run_image_format_unknown` and ends.
 - The machine writes a node's error note and a sleep's outcome, and fingerprints a map in a node's configuration,
   without reflection, so a NativeAOT process can.
 

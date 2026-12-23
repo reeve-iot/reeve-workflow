@@ -342,8 +342,8 @@ public sealed class WorkflowExecutionLog
     /// <summary>The user the run belongs to, or null for older rows.</summary>
     public Guid? OwnerUserId { get; private set; }
 
-    /// <summary>The ids of the workflows whose starts led to this run, oldest first, as a JSON array of strings; null for a
-    /// older row.</summary>
+    /// <summary>The ids of the workflows whose starts led to this run, oldest first, as a JSON array of strings; null for
+    /// older rows.</summary>
     public string? StartChainJson { get; private set; }
 
     /// <summary>The door the start came in by; null for older rows.</summary>
