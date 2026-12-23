@@ -58,6 +58,7 @@ npm install @reeve-iot/workflow-adapters    # core's data sources, wired to clie
 dotnet add package ReeveWorkflow.Core
 dotnet add package ReeveWorkflow.EntityFrameworkCore
 dotnet add package ReeveWorkflow.EntityFrameworkCore.PostgreSql
+dotnet add package ReeveWorkflow.Machine
 dotnet add package ReeveWorkflow.AspNetCore
 dotnet add package ReeveWorkflow.Editor
 dotnet add package ReeveWorkflow.Blocks      # optional: the standard blocks

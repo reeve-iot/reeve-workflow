@@ -2,7 +2,7 @@
 
 How to move a host from one version of reeve-workflow to another. What each release changes, and any steps it
 needs, are in [../../CHANGELOG.md](../../CHANGELOG.md) under that version's **Upgrading** heading. This page is
-the general procedure.
+the general procedure. The upgrade to 2.0.0 has a page of its own: [Upgrading to 2.0](upgrading-to-2.0.md).
 
 ## Version policy
 
@@ -22,8 +22,8 @@ the general procedure.
 4. Migrate, then deploy: apply the library's migrations before a replica on the new version serves (see
    [Applying migrations](#applying-migrations)). A version's notes say when a migration may also run after the
    deploy.
-5. Roll the replicas, following the [rolling-upgrade rules](#rolling-upgrades) and any note that says the
-   versions must not overlap.
+5. Roll the replicas, following the [rolling-upgrade rules](#rolling-upgrades). When a version's notes say the
+   versions must not overlap, do not roll: stop every replica, migrate, then start the replicas on the new version.
 6. Run the [compilation sweep](#after-the-upgrade) to list the workflow versions that do not compile under the new version.
 
 ## Schema ownership

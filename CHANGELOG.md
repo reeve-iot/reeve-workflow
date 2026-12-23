@@ -2,10 +2,80 @@
 
 All notable changes to Reeve Workflow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and fourteen NuGet packages carry one
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Four npm packages and eleven NuGet packages carry one
 version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
+
+## [2.0.0] - Unreleased
+
+The 1.x executor is gone, and the machine core with its driver kernel is the one way to run a workflow. A host that
+runs its workflows on the 1.x engine moves to a driver of its own on 1.10.0, where both exist, and then upgrades. A
+database migration cancels the runs the 1.x executor left unfinished and drops their tables, and only a restore of a
+backup goes back.
+
+### Removed
+
+- **The 1.x executor.** `IWorkflowEngine`, `WorkflowEngine` and the graph walk, the run coordinator, the waker, the
+  sleep runner, the resumer and the recovery sweep, with their stores, host seams and settings. `AddWorkflowEngine` now
+  registers the settings a host's driver runs by and starts no service.
+- **The packages `ReeveWorkflow.Debug`, `ReeveWorkflow.Redis` and `ReeveWorkflow.Npgsql`.** `CreateDebugSessionRequest`
+  moves to `ReeveWorkflow.Abstractions`, in the namespace of that name.
+- **The cluster seams**: the run lock, the run slot gate, fire de-duplication and the cluster signal, with the settings
+  of a replica. The run store decides every workflow's concurrency budget in PostgreSQL.
+- **The 1.x hooks**: the node observer, the execution gate, the debug hook, the sub-canvas executor and the activity
+  source, the audit kinds and the metrics only the 1.x executor wrote.
+- **The checkpoint policy**: the .NET types, the API, export and client members, the editor control and the column. The
+  library stored and checked the policy and ran nothing by it.
+- **The 1.x tables** (run state, suspensions, restart generations and debug data), the column
+  `result_outputs_json`, their entities and their `DbSet` properties.
+- **The comparison with the 1.x executor** in `ReeveWorkflow.Machine.Testing`: `MachineHarness.DifferentialAsync` and
+  the types only it used.
+
+### Changed
+
+- `MapWorkflowApi` refuses to map when no `IWorkflowExecuteStarter` is registered. The `execute` endpoint has no other
+  way to start a run.
+- The container blocks and `SubWorkflow` describe their ports and configuration only. Their `ExecuteAsync` throws
+  `WorkflowBlockNotExecutableException`.
+- The `MachineLeafRunner` constructor requires the block sandbox argument. Pass null to run blocks unsandboxed.
+- Without a registered `IWorkflowLeaderGate` the retention and compilation sweeps use `SingleReplicaLeaderGate`, so
+  every replica runs every pass.
+- History retention, version retention and the Editor's delete check read machine runs only.
+- No type is marked `[Experimental]`; the diagnostic `RWMACHINE001` no longer exists.
+- Helpers only the machine used are no longer public (`WorkflowResumeDecisions`, `WorkflowDurableSleep`,
+  `WorkflowSleepConfig`, `WorkflowExecutionHelpers.ResolveSleepDurationMs`).
+- `ReeveWorkflow.Core` no longer depends on `Polly.Core`; `ReeveWorkflow.Machine` does.
+- Refusal messages of the machine no longer advise the 1.x executor. Their codes are unchanged.
+- The warnings about unresolved secrets are logged under `ReeveWorkflow.Machine.BlockSecrets`.
+
+### Fixed
+
+- `AddWorkflowEngine` refuses a `MaxPayloadValueBytes` of zero or less. Such a value passed startup and then failed
+  every run.
+- A wait whose host data repeats a member name is refused as `suspend-config-invalid` instead of faulting the leaf
+  runner.
+
+### Added
+
+- The migration `WorkflowRemoveOneXRuns`. It sets every unfinished 1.x run to `Cancelled` with the failure reason
+  `cancelled-by-upgrade`, writes one log entry for it and drops the 1.x tables.
+- `WorkflowBlockNotExecutableException`.
+- `MachineHarness.RecordAsync` and `MachineRunRecord`: what the machine showed in one run of a scenario, as text a
+  test can compare.
+
+### Upgrading
+
+Follow [Upgrading to 2.0](docs/operations/upgrading-to-2.0.md). It lists every removed and changed public name. In
+short:
+
+1. On 1.10.0, move every start and every run to a driver of your own on the machine core.
+2. Move every package to 2.0.0, drop the three removed packages and fix what no longer compiles. Register an
+   `IWorkflowExecuteStarter` before `MapWorkflowApi`, and an `IWorkflowLeaderGate` if more than one replica runs.
+3. Guard your own migrations that name a dropped table. Accept and drop `checkpointPolicyJson` in export files written
+   before 2.0.0.
+4. Back up the database, stop every replica, apply the migration `WorkflowRemoveOneXRuns`, and start the replicas on
+   2.0.0. A host on another provider ends its unfinished 1.x runs itself before its own migration drops the tables.
 
 ## [1.10.0] - 2026-12-22
 
@@ -103,7 +173,7 @@ packages or the `RWMACHINE001` members, sees no difference beyond its stored ver
   release or the disarm after a commit never interrupts the run: every result carries it in `Failures`, and `Lost` and
   `Stopped` also carry `CancelPending`, except that an `OperationCanceledException` from a post-commit duty while the host is stopping skips the remaining duties and answers `Stopped`, also after a commit that finished the run (the next activation answers `Ended`). `MachineRunAdmissions.AdmitAsync` stores a start, and the run's execution timeout counts from that admission, queued time
   included, unlike 1.x (`queued-time-counts-toward-the-run-deadline` in
-  [machine.md](docs/architecture/machine.md#intended-differences-from-the-1x-executor)). A host supplies five seams (`IMachineLeafHost`,
+  [machine.md](https://github.com/reeve-iot/reeve-workflow/blob/v1.10.0/docs/architecture/machine.md#intended-differences-from-the-1x-executor)). A host supplies five seams (`IMachineLeafHost`,
   `IMachineWakeScheduler`, `IMachineRunEligibility`, `IMachineProgramSource`, `IMachineRunObserver`). A run the kernel
   cannot go on with is ended by name, and a start that ends while it starts is refused as `machine_run_ends_at_start`. See
   [the driver kernel](docs/architecture/machine-drivers.md#the-driver-kernel).
@@ -322,7 +392,7 @@ members sees no difference.
   `MachineIntendedDifference` can name a call, and `MachineDifferentialReport` counts the child runs and the parks it
   compared.
 - The differences of the machine from the 1.x executor are named and listed in
-  [the machine core](docs/architecture/machine.md#intended-differences-from-the-1x-executor).
+  [the machine core](https://github.com/reeve-iot/reeve-workflow/blob/v1.10.0/docs/architecture/machine.md#intended-differences-from-the-1x-executor).
 
 ### Changed
 
@@ -884,7 +954,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.0.0
 [1.10.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.10.0
 [1.9.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.9.0
 [1.8.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.8.0

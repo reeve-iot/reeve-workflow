@@ -10,6 +10,7 @@ references and a schema the library owns in the host's database.
 | [configuration.md](configuration.md) | Every options class, each setting with its default and effect, and the values refused at startup. |
 | [parking.md](parking.md) | Durable sleep and parked waits: what parks a run and what the host does to wake it. |
 | [upgrading.md](upgrading.md) | Versioning, schema migrations, rolling upgrades, the compilation sweep. |
+| [upgrading-to-2.0.md](upgrading-to-2.0.md) | What a host on 1.10.0 changes to run 2.0.0, and the steps of that upgrade. |
 | [native-aot.md](native-aot.md) | Which packages run in a NativeAOT or trimmed host, registering value-type port types, JSON metadata. |
 | [../faq.md](../faq.md) | Known problems (symptom, cause, fix) and common questions. |
 
