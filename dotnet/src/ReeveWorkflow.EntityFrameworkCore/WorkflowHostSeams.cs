@@ -223,7 +223,7 @@ public sealed class WorkflowHostSeams
     /// <remarks>This seam and the three below are left unclaimed when nobody fills them, rather than
     /// defaulting to <c>SingleReplicaRunSlotGate</c> and its siblings. A default would be registered with
     /// <c>TryAdd</c> at the point <c>AddWorkflows</c> runs, and a host that registers its own cluster seam
-    /// the same way afterwards — an ordinary shape, and the one this library's own debug package uses —
+    /// the same way afterwards — an ordinary shape —
     /// would then silently receive the single-replica answer in place of its cluster one. Naming an absence
     /// is worth something; naming it by occupying the service type is not.</remarks>
     public WorkflowSeam<IWorkflowRunSlotGate> RunSlotGate { get; }
@@ -238,11 +238,10 @@ public sealed class WorkflowHostSeams
     /// <summary>The one transport every cross-replica signal travels on — restart supersession and the
     /// debugger's two. Left alone, each of them stops at this process's edge.</summary>
     /// <remarks>Registering the transport in the container answers it too, on either side of
-    /// <c>AddWorkflows</c>: both the engine and the debug package read it when the container is asked.</remarks>
+    /// <c>AddWorkflows</c>: the engine reads it when the container is asked.</remarks>
     /// <remarks>Unlike the three seams above, a clustered host is not refused for leaving this one alone: its
     /// absence loses a takeover or a step rather than admitting a run that should not have started, and refusing
-    /// over it would refuse deployments that are merely degraded. <c>ReeveWorkflow.Redis</c> fills it through
-    /// <c>Seams.ClusterSignal.UseRedis()</c>.</remarks>
+    /// over it would refuse deployments that are merely degraded.</remarks>
     public WorkflowSeam<IWorkflowClusterSignal> ClusterSignal { get; }
 
     internal void Register(IServiceCollection services)
@@ -326,9 +325,8 @@ public sealed class WorkflowHostSeams
             $"Defaults.IsMultiReplica is true, so this deployment has peers, but {unanswered.Count} cluster "
             + $"seam(s) have no cross-replica answer: Seams.{string.Join(", Seams.", unanswered)}. "
             + "Each of them degrades to in-process behaviour rather than failing, so the deployment would "
-            + "run more than it was configured to and say nothing. Fill them — ReeveWorkflow.Redis supplies "
-            + "the run slot gate through Seams.RunSlotGate.UseRedis, which needs an IConnectionMultiplexer "
-            + "in the container to gate anything — or set Defaults.IsMultiReplica to false if this really is "
+            + "run more than it was configured to and say nothing. Name an implementation of each in its slot, "
+            + "or set Defaults.IsMultiReplica to false if this really is "
             + "one process. A seam registered in the container after the AddWorkflows call is not visible "
             + "from here, and neither is one registered under a key; name it in its slot instead.");
 

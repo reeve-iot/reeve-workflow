@@ -39,8 +39,8 @@ public interface IWorkflowClusterSignal
 /// The defaults are the names the library's first adopter already has on the wire, so that adopting this seam is
 /// not itself a rename. A host with its own names states them here once.
 ///
-/// They carry no namespace, and Redis pub/sub is instance-wide — a channel is not scoped by the database index.
-/// Two deployments sharing one Redis must give these distinct names or they will hear each other.</remarks>
+/// They carry no namespace. Two deployments sharing one transport
+/// must give these distinct names or they will hear each other.</remarks>
 public sealed class WorkflowClusterSignalChannels
 {
     /// <summary>Restart supersession: one replica cancels its runs of a workflow and tells the rest. Carries the

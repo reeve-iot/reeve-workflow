@@ -76,7 +76,7 @@ alone, so register the multiplexer on every replica that declares peers.
 
 - **Run-slot gate.** A sorted set per workflow, scored by Redis server time and admitted by one Lua script, so
   two racing replicas cannot both take the last slot. A live run renews its slot on the run heartbeat. A slot not
-  renewed or released within [`RunSlotTtl`](configuration.md#redisworkflowoptions) is treated as a crashed owner
+  renewed or released within `RunSlotTtl` is treated as a crashed owner
   and pruned on the next acquire; until then the budget under-admits by that slot. Keep `RunSlotTtl` far longer
   than any healthy block and the heartbeat interval.
 - **Fire de-duplication.** `SET NX` with an expiry of `FireDedupWindow` (10 seconds) on the fire key. Keys are

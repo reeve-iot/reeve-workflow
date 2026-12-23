@@ -12,8 +12,8 @@ fire de-duplication, the run lock, or Restart ordering. Each would degrade to in
 than configured without saying so. A seam registered in the container after `AddWorkflows`, or under a key,
 is not visible to the check.
 
-**Fix.** Fill each named seam in its slot (`Seams.RunLockProvider.Use<T>()`,
-`Seams.RunSlotGate.UseRedis()`, `Seams.FireDedup.UseRedis()`), or set `Defaults.IsMultiReplica = false` if this
+**Fix.** Fill each named seam in its slot (`Seams.RunLockProvider.Use<T>()`, `Seams.RunSlotGate.Use<T>()`,
+`Seams.FireDedup.Use<T>()`), or set `Defaults.IsMultiReplica = false` if this
 really is one process. See [operations/clustering.md](operations/clustering.md).
 
 ### `Recovery.Enabled is true but Defaults.ReplicaId is not set`
@@ -36,14 +36,6 @@ park, heartbeat and recovery claim once a run is under way.
 
 **Fix.** Enable the waker with `Sleep` among its `Kinds`, or unset the threshold. See
 [operations/parking.md](operations/parking.md).
-
-### `Seams.FireDedup.UseRedis() was called, but no IConnectionMultiplexer is registered in the container`
-
-**Cause.** The Redis seams need the host's Redis connection; the same holds for `ClusterSignal`.
-
-**Fix.** Register `services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(...))`.
-`RunSlotGate.UseRedis()` does not refuse a missing connection: it admits on the in-process permit alone, so
-register the multiplexer even if only the slot gate uses Redis.
 
 ### `The ... API was mapped without an authorisation intent`
 
@@ -183,9 +175,8 @@ another), where the compiler cannot read what that transaction wrote.
 
 Either `Defaults.IsMultiReplica` is false on a deployment that has peers (the run-slot gate, fire
 de-duplication and the Restart watch are consulted only when it is true), or a coordination backend was
-unreachable. Redis and lock-provider outages fail open: the run proceeds on the in-process permit, which can
-over-admit across replicas, and each such admission logs `degrade-open`. A slot whose owner did not release it
-(a crash, a Redis error on release) is held until `RunSlotTtl` prunes it. Treat the run budget as best-effort
+unreachable. Such an outage fails open: the run proceeds on the in-process permit, which can
+over-admit across replicas, and each such admission logs `degrade-open`. Treat the run budget as best-effort
 during an outage. See [operations/clustering.md](operations/clustering.md#failure-behaviour).
 
 ### Why was a run ended `not_admitted`?

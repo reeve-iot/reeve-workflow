@@ -30,10 +30,10 @@ export const GRANTS = new Map([
     process: [],
   }],
   ['support/harness', {
-    reason: 'Starts PostgreSQL, Redis and the published host, and stops them. It holds no client, so it creates no workflow.',
+    reason: 'Starts PostgreSQL and the published host, and stops them. It holds no client, so it creates no workflow.',
     modules: new Map([
       ['node:child_process', null], ['node:net', null], ['@testcontainers/postgresql', null],
-      ['@testcontainers/redis', null], ['../src/host', null],
+      ['../src/host', null],
     ]),
     process: ['kill'],
   }],

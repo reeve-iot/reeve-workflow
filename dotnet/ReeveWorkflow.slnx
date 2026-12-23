@@ -9,7 +9,6 @@
     <Project Path="src/ReeveWorkflow.Editor/ReeveWorkflow.Editor.csproj" />
     <Project Path="src/ReeveWorkflow.History/ReeveWorkflow.History.csproj" />
     <Project Path="src/ReeveWorkflow.Debug/ReeveWorkflow.Debug.csproj" />
-    <Project Path="src/ReeveWorkflow.Redis/ReeveWorkflow.Redis.csproj" />
     <Project Path="src/ReeveWorkflow.Blocks/ReeveWorkflow.Blocks.csproj" />
     <Project Path="src/ReeveWorkflow.Machine/ReeveWorkflow.Machine.csproj" />
     <Project Path="src/ReeveWorkflow.Machine.Testing/ReeveWorkflow.Machine.Testing.csproj" />
@@ -21,7 +20,6 @@
     <Project Path="tests/ReeveWorkflow.Debug.Tests/ReeveWorkflow.Debug.Tests.csproj" />
     <Project Path="tests/ReeveWorkflow.EntityFrameworkCore.Tests/ReeveWorkflow.EntityFrameworkCore.Tests.csproj" />
     <Project Path="tests/ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests/ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests.csproj" />
-    <Project Path="tests/ReeveWorkflow.Redis.Tests/ReeveWorkflow.Redis.Tests.csproj" />
     <Project Path="tests/ReeveWorkflow.Blocks.Tests/ReeveWorkflow.Blocks.Tests.csproj" />
     <Project Path="tests/ReeveWorkflow.Machine.Tests/ReeveWorkflow.Machine.Tests.csproj" />
     <Project Path="tests/ReeveWorkflow.Machine.Probe/ReeveWorkflow.Machine.Probe.csproj" />
