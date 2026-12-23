@@ -311,19 +311,23 @@ internal static class MachineFingerprint
         }
     }
 
-    private static void PortMap(StringBuilder builder, IPortMap map)
+    internal static void PortMap(StringBuilder builder, IPortMap map)
     {
         var entries = map.Entries.ToList();
         builder.Append('l').Count(entries.Count);
         foreach (var (key, value) in entries)
-            builder.Append('x').Text(map.EntryType.FullName).Text($"{{\"Key\":{Json(key)},\"Value\":{Json(value)}}}");
+            builder.Append('x').Text(map.EntryType.FullName).Text($"{{\"Key\":{Json(key)},\"Value\":{Json(value, map.ValueType)}}}");
     }
 
-    private static string Json(object? value)
+    private static string Json(object? value) => Json(value, typeof(object));
+
+    private static string Json(object? value, Type declared)
     {
         try
         {
-            return JsonSerializer.Serialize(value, CoreJson.Any);
+            return declared != typeof(object) && (CoreJson.Options.TryGetTypeInfo(declared, out var info) || HostJsonTypes.TryGet(declared, out info))
+                ? JsonSerializer.Serialize(value, info)
+                : JsonSerializer.Serialize(value, CoreJson.Any);
         }
         catch (Exception exception) when (exception is NotSupportedException or JsonException or InvalidOperationException)
         {

@@ -60,6 +60,8 @@ internal sealed class MapValue<T> : IReadOnlyDictionary<string, T>, IPortMap
 
     public Type EntryType => typeof(KeyValuePair<string, T>);
 
+    public Type ValueType => typeof(T);
+
     public T this[string key] => positions.TryGetValue(key, out var at) ? entries[at].Value : throw new KeyNotFoundException();
 
     public IEnumerable<string> Keys => entries.Select(e => e.Key);
