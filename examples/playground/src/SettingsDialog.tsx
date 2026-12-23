@@ -6,7 +6,6 @@ export interface WorkflowSettings {
   description: string | null
   executionTimeoutSeconds: number | null
   retryPolicyJson: string | null
-  checkpointPolicyJson: string | null
   concurrency: WorkflowConcurrency
 }
 
@@ -41,8 +40,6 @@ export function SettingsDialog({
       onExecutionTimeoutSecondsChange={(executionTimeoutSeconds) => { onChange({ ...settings, executionTimeoutSeconds }) }}
       retryPolicyJson={settings.retryPolicyJson}
       onRetryPolicyJsonChange={(retryPolicyJson) => { onChange({ ...settings, retryPolicyJson }) }}
-      checkpointPolicyJson={settings.checkpointPolicyJson}
-      onCheckpointPolicyJsonChange={(checkpointPolicyJson) => { onChange({ ...settings, checkpointPolicyJson }) }}
     />
   )
 }

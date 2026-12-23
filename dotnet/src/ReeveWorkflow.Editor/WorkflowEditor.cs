@@ -55,7 +55,6 @@ public sealed class WorkflowEditor(
         if (blocks is not null)
             WorkflowDefinitionAdmission.EnsureWaitsCanBeParked(request.DefinitionJson, blocks);
         EnsureWorkflowRowSettings(request.ExecutionTimeoutSeconds, request.RetryPolicyJson);
-        EnsureCheckpointPolicyIsAllowed(request.CheckpointPolicyJson);
         var hostMetadata = StoredHostMetadata(request.HostMetadata);
         var origin = request.Origin ?? WorkflowDefinitionOrigin.Edited;
         if (!Enum.IsDefined(origin))
@@ -74,7 +73,6 @@ public sealed class WorkflowEditor(
                 workflowId, request.Name, request.Description,
                 userId, now, hostMetadata,
                 request.ExecutionTimeoutSeconds, request.RetryPolicyJson);
-            workflow.SetCheckpointPolicyJson(request.CheckpointPolicyJson, now);
 
             if (request.ImportWarningsJson is { Length: > 0 })
                 workflow.SetImportWarnings(request.ImportWarningsJson);
@@ -107,7 +105,6 @@ public sealed class WorkflowEditor(
     {
         ArgumentNullException.ThrowIfNull(request);
         EnsureWorkflowRowSettings(request.ExecutionTimeoutSeconds, request.RetryPolicyJson);
-        EnsureCheckpointPolicyIsAllowed(request.CheckpointPolicyJson);
         var hostMetadata = StoredHostMetadata(request.HostMetadata);
 
         Workflow workflow;
@@ -129,7 +126,6 @@ public sealed class WorkflowEditor(
             var now = clock.GetUtcNow();
             workflow.Update(request.Name, request.Description, now, hostMetadata,
                 request.ExecutionTimeoutSeconds, request.RetryPolicyJson);
-            workflow.SetCheckpointPolicyJson(request.CheckpointPolicyJson, now);
 
             ApplyConcurrency(workflow, request.Mode, request.MaxConcurrentRuns,
                 request.MaxQueuedRuns, request.OverflowBehavior, now);
@@ -756,12 +752,6 @@ public sealed class WorkflowEditor(
         WorkflowHostMetadata.Refusal(requested) is { } refusal
             ? throw new InvalidWorkflowEditRequestException(refusal, WorkflowSaveRefusalCodes.HostMetadataInvalid)
             : WorkflowHostMetadata.Normalize(requested);
-
-    private void EnsureCheckpointPolicyIsAllowed(string? checkpointPolicyJson)
-    {
-        if (WorkflowCheckpointPolicy.Read(checkpointPolicyJson, WorkflowGraphHelpers.JsonOptions, out _) is { } unreadable)
-            throw new InvalidWorkflowEditRequestException(unreadable);
-    }
 
     private static void ApplyConcurrency(Workflow workflow, string? mode, int? maxConcurrentRuns,
         int? maxQueuedRuns, string? overflowBehavior, DateTimeOffset now)

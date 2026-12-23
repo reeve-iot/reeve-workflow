@@ -440,10 +440,6 @@
       "name": "CreateWorkflowRequest",
       "properties": [
         {
-          "name": "checkpointPolicyJson",
-          "type": "string?"
-        },
-        {
           "name": "definitionJson",
           "type": "string?"
         },
@@ -759,10 +755,6 @@
           "type": "string?"
         },
         {
-          "name": "checkpointPolicyJson",
-          "type": "string?"
-        },
-        {
           "name": "definitionJson",
           "type": "string?"
         },
@@ -840,10 +832,6 @@
     {
       "name": "WorkflowResponse",
       "properties": [
-        {
-          "name": "checkpointPolicyJson",
-          "type": "string?"
-        },
         {
           "name": "createdAtUtc",
           "type": "date-time"

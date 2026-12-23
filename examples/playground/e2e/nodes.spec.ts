@@ -113,7 +113,7 @@ test('opening and saving a dynamic port normalises absent isRequired @row:port-e
         },
       ], edges: [{ id: 'input-json', sourceNodeId: '__workflow_input__', targetNodeId: 'json', mappings: {} }] }),
       inputParametersJson: null, outputParametersJson: null, executionTimeoutSeconds: null,
-      retryPolicyJson: null, checkpointPolicyJson: null, mode: null, maxConcurrentRuns: null,
+      retryPolicyJson: null, mode: null, maxConcurrentRuns: null,
       maxQueuedRuns: null, overflowBehavior: null,
     }),
   })

@@ -24,7 +24,6 @@ export interface CompilationVersionResponse {
 }
 
 export interface CreateWorkflowRequest {
-  readonly checkpointPolicyJson: string | null
   readonly definitionJson: string | null
   readonly description: string | null
   readonly executionTimeoutSeconds: number | null
@@ -115,7 +114,6 @@ export interface PortTypeVocabularyResponse {
 export interface UpdateWorkflowRequest {
   readonly autoPublish: boolean
   readonly changeMessage: string | null
-  readonly checkpointPolicyJson: string | null
   readonly definitionJson: string | null
   readonly description: string | null
   readonly executionTimeoutSeconds: number | null

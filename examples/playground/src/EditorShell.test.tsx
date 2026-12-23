@@ -27,7 +27,6 @@ function stored(id: string, nodeId: string): WorkflowResponse {
     definitionJson: JSON.stringify({ nodes: [widget(nodeId)], edges: [] }),
     inputParametersJson: null,
     outputParametersJson: null,
-    checkpointPolicyJson: null,
     createdAtUtc: '2026-01-01T00:00:00Z',
     createdByUserId: 'u',
     currentVersionId: 'v1',

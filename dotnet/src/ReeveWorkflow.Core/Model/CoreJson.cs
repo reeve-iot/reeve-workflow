@@ -25,7 +25,6 @@ namespace ReeveWorkflow.Core.Model;
 [JsonSerializable(typeof(IReadOnlyDictionary<Guid, Guid>))]
 [JsonSerializable(typeof(WorkflowDefinition))]
 [JsonSerializable(typeof(WorkflowRetryPolicy))]
-[JsonSerializable(typeof(WorkflowCheckpointPolicy))]
 [JsonSerializable(typeof(WorkflowWaitTemplateConfig))]
 [JsonSerializable(typeof(WorkflowStoredTemplateConfig))]
 [JsonSerializable(typeof(WorkflowPredicateWaitConfig))]

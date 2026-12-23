@@ -24,8 +24,7 @@ public sealed record WorkflowResponse(
     string Mode = "Single",
     int MaxConcurrentRuns = 1,
     int MaxQueuedRuns = 10,
-    string OverflowBehavior = "Drop",
-    string? CheckpointPolicyJson = null)
+    string OverflowBehavior = "Drop")
 {
     /// <summary>Whose documents <see cref="DefinitionJson"/> and the two parameter lists are, one of
     /// <see cref="WorkflowDocumentsSource"/>'s values; null when whoever built the response did not say.</summary>
@@ -320,14 +319,7 @@ public sealed record WorkflowExportDto(
     string? Mode = null,
     int? MaxConcurrentRuns = null,
     int? MaxQueuedRuns = null,
-    string? OverflowBehavior = null)
-{
-    /// <summary>
-    /// On export, copy the workflow's policy here; on import, pass it to
-    /// <c>CreateWorkflowRequest.CheckpointPolicyJson</c>. Null preserves the engine's default.
-    /// </summary>
-    public string? CheckpointPolicyJson { get; init; }
-}
+    string? OverflowBehavior = null);
 public sealed record ExecuteWorkflowRequest(
     IReadOnlyDictionary<string, object?>? InputParameters = null,
     bool DebugMode = true);

@@ -21,6 +21,8 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
 
     private const string Definition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""";
 
+    private const string Changed = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":1,"y":1},"configuration":{}}],"edges":[]}""";
+
     private const string Ended = "The upgrade to 2.0 cancelled this run: the executor that ran it is gone, so it cannot continue.";
 
     private const string Running = "Running";
@@ -118,6 +120,56 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
         (await back.Should().ThrowAsync<NotSupportedException>())
             .WithMessage("WorkflowRemoveOneXRuns cannot be reverted*restore the database backup taken before the upgrade.");
         (await EverythingAsync(world.ConnectionString)).Should().Be(migrated);
+    }
+
+    [Fact]
+    public async Task A_workflow_that_held_a_checkpoint_policy_opens_publishes_compares_and_restores_after_the_upgrade()
+    {
+        var connectionString = await server.CreateDatabaseAsync("remove_checkpoint_policy");
+        await MigrateAsync(connectionString, Previous);
+        var workflow = await ShipAsync(connectionString, "with a policy");
+        await ExecuteAsync(connectionString, $$"""
+            UPDATE automation.workflows SET checkpoint_policy_json = '{"Mode":"EveryBlock"}' WHERE id = '{{workflow.WorkflowId}}'
+            """);
+        await MigrateAsync(connectionString, null);
+        await using var host = await EditorHost.StartAsync(connectionString);
+        var path = $"/api/workflows/{workflow.WorkflowId}";
+
+        var opened = await host.SendAsync(HttpMethod.Get, path);
+        var saved = await host.SendAsync(HttpMethod.Put, path, new { name = "with a policy", definitionJson = Changed, autoPublish = false });
+        var published = await host.SendAsync(HttpMethod.Post, $"{path}/publish", new { });
+        var compared = await host.SendAsync(HttpMethod.Get, $"{path}/versions/1/diff/2");
+        var restored = await host.SendAsync(HttpMethod.Post, $"{path}/versions/1/rollback");
+
+        opened.Status.Should().Be(HttpStatusCode.OK, opened.Body);
+        opened.Json.TryGetProperty("checkpointPolicyJson", out _).Should().BeFalse();
+        saved.Status.Should().Be(HttpStatusCode.OK, saved.Body);
+        published.Status.Should().Be(HttpStatusCode.OK, published.Body);
+        compared.Status.Should().Be(HttpStatusCode.OK, compared.Body);
+        restored.Status.Should().Be(HttpStatusCode.OK, restored.Body);
+    }
+
+    [Fact]
+    public async Task A_request_or_an_export_file_that_still_names_a_checkpoint_policy_is_refused()
+    {
+        var connectionString = await server.CreateDatabaseAsync("refuse_checkpoint_policy");
+        await using var host = await EditorHost.StartAsync(connectionString);
+        const string Policy = """{"Mode":"EveryBlock"}""";
+
+        var created = await host.SendAsync(
+            HttpMethod.Post, "/api/workflows", new { name = "w", definitionJson = Definition, checkpointPolicyJson = Policy });
+        var imported = await host.SendAsync(HttpMethod.Post, "/api/workflows/import/validate", new
+        {
+            schemaVersion = "1",
+            exportedAtUtc = DateTimeOffset.UnixEpoch,
+            name = "w",
+            definitionJson = Definition,
+            checkpointPolicyJson = Policy,
+        });
+
+        created.Status.Should().Be(HttpStatusCode.BadRequest, created.Body);
+        imported.Status.Should().Be(HttpStatusCode.BadRequest, imported.Body);
+        imported.Body.Should().Contain("checkpointPolicyJson");
     }
 
     private static string WorkflowFailureReason => Core.Model.WorkflowFailureReasons.CancelledByUpgrade;

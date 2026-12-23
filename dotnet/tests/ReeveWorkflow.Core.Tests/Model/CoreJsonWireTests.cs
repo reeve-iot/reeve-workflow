@@ -38,7 +38,6 @@ public sealed class CoreJsonWireTests
     {
         { typeof(WorkflowDefinition), Definition },
         { typeof(WorkflowRetryPolicy), """{"maxAttempts":3,"backoffStrategy":"exponential","initialDelayMs":250}""" },
-        { typeof(WorkflowCheckpointPolicy), """{"mode":"EveryBlock","heartbeatSeconds":30}""" },
         { typeof(WorkflowWaitTemplateConfig), """{"Input":"released","PollIntervalSecondsOverride":5}""" },
         { typeof(WorkflowStoredTemplateConfig), """{"Input":"released","PollIntervalSecondsOverride":null,"Expression":"${x} > 1"}""" },
         { typeof(WorkflowPredicateWaitConfig), """{"Input":"x","Keys":["a","b"],"Host":{"k":[1,"é<>",null]}}""" },

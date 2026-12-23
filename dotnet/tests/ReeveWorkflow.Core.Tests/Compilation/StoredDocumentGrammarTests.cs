@@ -17,7 +17,7 @@ public sealed partial class StoredDocumentGrammarTests
     private static readonly string[] WorkflowRowFields =
     [
         "InputParametersJson", "OutputParametersJson", "ExecutionTimeoutSeconds", "RetryPolicyJson", "Mode",
-        "MaxConcurrentRuns", "MaxQueuedRuns", "OverflowBehavior", "CheckpointPolicyJson",
+        "MaxConcurrentRuns", "MaxQueuedRuns", "OverflowBehavior",
     ];
 
     private static JsonElement[] Rows(string list) => [.. Contract.GetProperty(list).EnumerateArray()];

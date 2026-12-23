@@ -177,7 +177,6 @@ is written are refused at create, update and import.
 | `MaxConcurrentRuns` | Runs at once in `Parallel` and `Queued` mode. Default 1. | Below 1. |
 | `MaxQueuedRuns` | Runs that may wait for a place in `Queued` mode. Default 10. A waiting run is a row of the run store and survives a restart. | Below 0. |
 | `OverflowBehavior` | What a `Parallel` or `Queued` workflow does with a start that finds no place: `Drop` (the default) or `Log` (refused as `Dropped`) or `Error` (refused as `Errored`). The store answers the decision; logging, and answering 409 from `execute`, are the host's. | A name that is not one of the three. |
-| Checkpoint policy (`WorkflowCheckpointPolicy`): `Mode` (`EveryBlock`, `BeforeNonIdempotentOnly`, `Heartbeat`), `HeartbeatSeconds` | Stored and read back. The library runs nothing by it: the driver kernel commits before every leaf. | A policy that does not read. |
 
 ## Limits a host or an author meets
 

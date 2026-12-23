@@ -143,7 +143,7 @@ test(`opening and saving parameter fields keeps the reader's empty spelling ${PA
 const SETTINGS_ROWS = [
   'workflow-row.ExecutionTimeoutSeconds#number', 'workflow-row.RetryPolicyJson#string',
   'workflow-row.RetryPolicyJson#max-attempts-below-1', 'workflow-row.RetryPolicyJson#initial-delay-below-1',
-  'workflow-row.CheckpointPolicyJson#string', 'workflow-row.Mode#string',
+  'workflow-row.Mode#string',
   'workflow-row.MaxConcurrentRuns#number', 'workflow-row.MaxQueuedRuns#number',
   'workflow-row.OverflowBehavior#string',
 ]
@@ -173,8 +173,6 @@ test(`workflow execution and concurrency settings persist through Save ${SETTING
   await expect(page.getByText(/run reads a delay of 0 or less as no delay at all/i)).toBeVisible()
   await page.getByLabel('Retry initial delay ms', { exact: true }).fill('250')
   await page.getByLabel('Retry initial delay ms', { exact: true }).press('Enter')
-  await page.getByLabel('Checkpoint policy mode').click()
-  await page.getByRole('option', { name: 'Every block' }).click()
   await page.getByRole('button', { name: 'Done' }).click()
   await saveWorkflowRequest(page)
   const row = (await harness.api.getWorkflows()).find((item) => item.name === name)
@@ -182,13 +180,12 @@ test(`workflow execution and concurrency settings persist through Save ${SETTING
   const saved = await harness.api.getWorkflow({ id: row.id })
   expect(saved.executionTimeoutSeconds).toBe(90)
   expect(JSON.parse(saved.retryPolicyJson ?? 'null')).toMatchObject({ BackoffStrategy: 'exponential', MaxAttempts: 4, InitialDelayMs: 250 })
-  expect(JSON.parse(saved.checkpointPolicyJson ?? 'null')).toMatchObject({ Mode: 'EveryBlock' })
   expect([saved.mode, saved.maxConcurrentRuns, saved.maxQueuedRuns, saved.overflowBehavior]).toEqual(['Queued', 3, 7, 'Error'])
 })
 
 const ABSENT_ROWS = [
   'workflow-row.ExecutionTimeoutSeconds#absent', 'workflow-row.RetryPolicyJson#absent',
-  'workflow-row.CheckpointPolicyJson#absent', 'workflow-row.Mode#absent',
+  'workflow-row.Mode#absent',
   'workflow-row.MaxConcurrentRuns#absent', 'workflow-row.MaxQueuedRuns#absent',
   'workflow-row.OverflowBehavior#absent', 'workflow-row.InputParametersJson#absent',
   'workflow-row.OutputParametersJson#absent',
@@ -200,7 +197,6 @@ test(`new workflow settings keep the empty spelling ${ABSENT_ROWS.map((r) => `@r
   const { row: saved } = await savedVersion(harness, name)
   expect(saved.executionTimeoutSeconds).toBeNull()
   expect(saved.retryPolicyJson).toBeNull()
-  expect(saved.checkpointPolicyJson).toBeNull()
   expect(saved.inputParametersJson).toBeNull()
   expect(saved.outputParametersJson).toBeNull()
   expect([saved.mode, saved.maxConcurrentRuns, saved.maxQueuedRuns, saved.overflowBehavior]).toEqual(['Single', 1, 10, 'Drop'])

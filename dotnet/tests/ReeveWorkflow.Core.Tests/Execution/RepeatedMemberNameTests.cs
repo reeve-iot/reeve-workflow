@@ -203,16 +203,6 @@ public sealed class RepeatedMemberNameTests
             .Should().Be(WorkflowRowSettings.RetryPolicyMalformed);
     }
 
-    [Theory]
-    [InlineData("""{"mode":"EveryBlock","Mode":"Heartbeat","heartbeatSeconds":30}""")]
-    [InlineData("""{"Mode":"Heartbeat","HeartbeatSeconds":30,"HeartbeatSeconds":60}""")]
-    public void A_checkpoint_policy_that_repeats_a_name_is_not_read(string policy)
-    {
-        WorkflowCheckpointPolicy.Read(policy, WorkflowGraphHelpers.JsonOptions, out var mode).Should().NotBeNull();
-
-        mode.Should().BeNull();
-    }
-
     public sealed record Reading(int R);
 
     private static JsonSerializerOptions HostOptions(bool allowDuplicates, bool ignoreCase) => new()

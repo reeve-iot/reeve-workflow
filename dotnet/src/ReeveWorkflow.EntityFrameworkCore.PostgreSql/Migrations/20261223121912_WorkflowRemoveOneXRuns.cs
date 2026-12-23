@@ -90,11 +90,16 @@ public partial class WorkflowRemoveOneXRuns : Migration
             name: "result_outputs_json",
             schema: "automation",
             table: "workflow_execution_logs");
+
+        migrationBuilder.DropColumn(
+            name: "checkpoint_policy_json",
+            schema: "automation",
+            table: "workflows");
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder) =>
         throw new NotSupportedException(
-            "WorkflowRemoveOneXRuns cannot be reverted: it ended the unfinished runs of the 1.x executor and dropped their tables. "
+            "WorkflowRemoveOneXRuns cannot be reverted: it ended the unfinished runs of the 1.x executor and dropped their tables and the checkpoint policy. "
             + "To go back, restore the database backup taken before the upgrade.");
 }

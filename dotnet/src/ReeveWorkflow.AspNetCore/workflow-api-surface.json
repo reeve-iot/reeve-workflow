@@ -1128,10 +1128,6 @@
       "name": "WorkflowExportDto",
       "properties": [
         {
-          "name": "checkpointPolicyJson",
-          "type": "string?"
-        },
-        {
           "name": "definitionJson",
           "type": "string?"
         },
@@ -1221,10 +1217,6 @@
     {
       "name": "WorkflowResponse",
       "properties": [
-        {
-          "name": "checkpointPolicyJson",
-          "type": "string?"
-        },
         {
           "name": "createdAtUtc",
           "type": "date-time"

@@ -139,9 +139,6 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.Description).HasColumnName("description").HasColumnType("text");
             builder.Property(entity => entity.ExecutionTimeoutSeconds).HasColumnName("execution_timeout_seconds");
             builder.Property(entity => entity.RetryPolicyJson).HasColumnName("retry_policy_json").HasColumnType("text");
-            builder.Property(entity => entity.CheckpointPolicyJson)
-                .HasColumnName("checkpoint_policy_json")
-                .HasColumnType("text");
             builder.Property(entity => entity.Mode)
                 .HasColumnName("mode")
                 .HasConversion<int>()

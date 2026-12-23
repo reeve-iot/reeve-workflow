@@ -33,10 +33,6 @@ partial class WorkflowRemoveOneXRuns
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
-                b.Property<string>("CheckpointPolicyJson")
-                    .HasColumnType("text")
-                    .HasColumnName("checkpoint_policy_json");
-
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at_utc");

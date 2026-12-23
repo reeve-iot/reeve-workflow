@@ -129,13 +129,6 @@ public sealed class Workflow
 
     public string? RetryPolicyJson { get; private set; }
 
-    /// <summary>How often this workflow's runs write their row, as JSON — see <c>WorkflowCheckpointPolicy</c>.
-    /// Null is the engine's own <c>RunStateWriteMode</c>.</summary>
-    /// <remarks>Read at the start of a run and again at a resume, never mid-run: a run carries the mode it wrote
-    /// under in every checkpoint it wrote, so a policy edited while it is in flight cannot change how it is
-    /// re-entered. A policy that will not read, or that the host's settings do not allow, is the engine's mode.</remarks>
-    public string? CheckpointPolicyJson { get; private set; }
-
     public WorkflowMode Mode { get; private set; } = WorkflowMode.Single;
 
     public int MaxConcurrentRuns { get; private set; } = 1;
@@ -201,15 +194,6 @@ public sealed class Workflow
     {
         DraftVersion = version;
         DraftVersionId = version?.Id;
-        UpdatedAtUtc = updatedAtUtc;
-    }
-
-    /// <summary>Sets how often this workflow's runs write their row. Null is the engine's mode. The JSON is not
-    /// parsed here: what a policy is allowed to say depends on the host's own settings, which this object cannot
-    /// see, and the Editor's save path is where that is refused.</summary>
-    public void SetCheckpointPolicyJson(string? checkpointPolicyJson, DateTimeOffset updatedAtUtc)
-    {
-        CheckpointPolicyJson = NormalizeOptional(checkpointPolicyJson);
         UpdatedAtUtc = updatedAtUtc;
     }
 

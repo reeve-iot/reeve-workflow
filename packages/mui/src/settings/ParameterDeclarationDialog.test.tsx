@@ -31,7 +31,6 @@ function Harness({
   const [conc, setConc] = useState(concurrency)
   const [timeout, setTimeoutSeconds] = useState<number | null>(null)
   const [retry, setRetry] = useState<string | null>(initialRetry)
-  const [checkpoint, setCheckpoint] = useState<string | null>(null)
   return (
     <ParameterDeclarationDialog
       open onClose={vi.fn()}
@@ -45,8 +44,6 @@ function Harness({
       onExecutionTimeoutSecondsChange={execution ? setTimeoutSeconds : undefined}
       retryPolicyJson={retry}
       onRetryPolicyJsonChange={execution ? setRetry : undefined}
-      checkpointPolicyJson={checkpoint}
-      onCheckpointPolicyJsonChange={execution ? setCheckpoint : undefined}
       parameterTypes={parameterTypes} generalSlot={generalSlot}
     />
   )

@@ -231,51 +231,6 @@ public sealed class WorkflowEditorTests
     }
 
     [Theory]
-    [InlineData("Whenever")]
-    [InlineData("0")]
-    [InlineData("3")]
-    [InlineData("-1")]
-    public async Task A_checkpoint_policy_that_says_nothing_this_package_reads_is_refused(string mode)
-    {
-        using var db = new SqliteEditorDatabase();
-
-        var create = () => db.EditAsync(editor => editor.CreateAsync(Owner,
-            new CreateWorkflowRequest("Ship", null, Definition, CheckpointPolicyJson: $$"""{"Mode":"{{mode}}"}""")));
-
-        (await create.Should().ThrowAsync<InvalidWorkflowEditRequestException>())
-            .WithMessage($"*{mode}*", "the refusal names what was written, not only that something was");
-    }
-
-    [Fact]
-    public async Task A_checkpoint_policy_that_reads_is_stored_on_the_workflow()
-    {
-        using var db = new SqliteEditorDatabase();
-        const string policy = """{"Mode":"Heartbeat","HeartbeatSeconds":30}""";
-
-        var created = await db.EditAsync(editor => editor.CreateAsync(Owner,
-            new CreateWorkflowRequest("Ship", null, Definition, CheckpointPolicyJson: policy)));
-
-        var stored = await db.ReadAsync(context => context.Workflows.SingleAsync(w => w.Id == created.Workflow.Id));
-        stored.CheckpointPolicyJson.Should().Be(policy, "the column holds what the request stated");
-        created.Workflow.CheckpointPolicyJson.Should().Be(policy);
-    }
-
-    [Fact]
-    public async Task An_update_takes_a_checkpoint_policy_off_again()
-    {
-        using var db = new SqliteEditorDatabase();
-        var created = await db.EditAsync(editor => editor.CreateAsync(Owner,
-            new CreateWorkflowRequest("Ship", null, Definition, CheckpointPolicyJson: """{"Mode":"EveryBlock"}""")));
-
-        await db.EditAsync(editor => editor.UpdateAsync(Owner, created.Workflow.Id,
-            new UpdateWorkflowRequest("Ship", null, Definition)));
-
-        var stored = await db.ReadAsync(context => context.Workflows.SingleAsync(w => w.Id == created.Workflow.Id));
-        stored.CheckpointPolicyJson.Should().BeNull(
-            "an update states the whole workflow, as it does for the retry policy, so leaving it out takes it off");
-    }
-
-    [Theory]
     [InlineData("[]", "an array where a canvas is required (rule L7, at '')")]
     [InlineData("{\"nodes\":[{\"id\":\"a\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"a\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", "second node with id 'a' on this canvas (rule duplicate-node-id")]
     [InlineData("{\"nodes\":[{\"id\":\"a\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"b\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"Nodes\":[{\"id\":\"x\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"x\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", "a key 'Nodes' where 'nodes' is meant; keys match exactly (rule L5, at '/Nodes')")]
@@ -284,6 +239,7 @@ public sealed class WorkflowEditorTests
     [InlineData("""{"nodes":[{"id":"l","subCanvases":{"Body":{"nodes":[{"id":"x","position":{"x":0,"y":0},"configuration":{}},{"id":"x","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}},"position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""", "second node with id 'x' on this canvas (rule duplicate-node-id")]
     [InlineData("""{"nodes":[{"id":"a","config":{},"position":{"x":0,"y":0}}],"edges":[]}""", "unlisted key 'config' on node (rule stored-key-unknown, at '/nodes/0/config')")]
     [InlineData("""{"nodes":[],"connections":[],"edges":[]}""", "unlisted key 'connections' on canvas (rule stored-key-unknown, at '/connections')")]
+    [InlineData("""{"nodes":[],"edges":[],"checkpointPolicyJson":"{}"}""", "unlisted key 'checkpointPolicyJson' on canvas (rule stored-key-unknown, at '/checkpointPolicyJson')")]
     [InlineData("""{"nodes":[{"id":"a","position":{"x":0,"y":0},"configuration":{}}],"nodes":[{"id":"b","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""", "(rule L3, at '/nodes')")]
     [InlineData("""{"nodes":[{"id":"a","position":{"x":1e400,"y":0},"configuration":{}}],"edges":[]}""", "(rule L7, at '/nodes/0/position/x')")]
     [InlineData("""{"nodes":[{"id":"\ud800","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""", "(rule L4, at '/nodes/0/id')")]
