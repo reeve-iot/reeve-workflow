@@ -2301,7 +2301,7 @@
   {
     "Scenario": "try: Finally's result mapping fails after Try and Catch failed",
     "Attempts": 1,
-    "Outcome": "failed:block-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)",
+    "Outcome": "failed:json-projection-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)",
     "Messages": [
       "attempt 1: TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)"
     ],
@@ -2320,7 +2320,7 @@
   {
     "Scenario": "try: Finally's result mapping fails after Try completed",
     "Attempts": 1,
-    "Outcome": "failed:block-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)",
+    "Outcome": "failed:json-projection-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)",
     "Messages": [
       "attempt 1: TryCatch block completed with unhandled sub-canvas errors. (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)"
     ],

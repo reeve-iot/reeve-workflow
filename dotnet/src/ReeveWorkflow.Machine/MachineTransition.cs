@@ -468,6 +468,8 @@ internal sealed partial class MachineTransition
 
         if (error.EscapesPolicy)
         {
+            if (IsRethrow(error))
+                error = WithCurrentCause(error);
             if (error.ExceptionType == nameof(InvalidBlockTypeException))
                 Log(leaf, LogEntryLevel.Error, WorkflowWalkTexts.BlockNotFound(leaf.BlockTypeId));
             Escape(leaf.Node.NodeId, leaf.BlockTypeId, error);
@@ -540,7 +542,7 @@ internal sealed partial class MachineTransition
 
         if (Image.Frames.OfType<RunImageRegionFrame>().LastOrDefault() is { } outer)
         {
-            FailRegion(outer, MachineErrors.Wrapper(error.Message));
+            FailRegion(outer, MachineErrors.Wrapper(error));
             return;
         }
 

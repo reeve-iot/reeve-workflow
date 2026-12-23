@@ -28,8 +28,8 @@ internal static class MachineErrors
     public static MachineLeafError OwnDeadline() => new(
         WorkflowErrorCodes.BlockFailed, null, "A task was canceled.", nameof(OperationCanceledException), null, false, false, true);
 
-    public static MachineLeafError Wrapper(string message) => new(
-        WorkflowErrorCodes.BlockFailed, null, message, nameof(WorkflowNodeExecutionException), null, false, false, true);
+    public static MachineLeafError Wrapper(MachineLeafError inner) => new(
+        inner.Code, inner.Category, inner.Message, nameof(WorkflowNodeExecutionException), null, false, false, true);
 }
 
 internal sealed class MachineRuleFailure(Exception inner) : Exception(inner.Message, inner);

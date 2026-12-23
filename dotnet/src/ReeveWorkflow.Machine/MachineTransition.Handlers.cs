@@ -29,6 +29,11 @@ internal sealed partial class MachineTransition
 
     private static bool IsRethrow(MachineLeafError error) => error.EscapesPolicy && error.ExceptionType == nameof(SubCanvasRethrowException);
 
+    private MachineLeafError WithCurrentCause(MachineLeafError rethrow) =>
+        Image.Handlers.LastOrDefault(handler => handler.Phase == RunImageHandlerPhase.Catch)?.Caught is { } cause
+            ? rethrow with { Code = cause.Code, Category = cause.Category }
+            : rethrow;
+
     private static RunImageCaughtError CaughtOf(MachineLeafError error) =>
         new(error.Code, error.Category, error.Message, error.ExceptionType, null, null);
 
@@ -39,7 +44,7 @@ internal sealed partial class MachineTransition
     {
         if (IsRethrow(error) && Image.Handlers.Count > 0)
         {
-            Capture(Image.Handlers[^1], CaughtOf(error), new RunImageCatchRethrew(error.Message, nodeId, blockTypeId));
+            Capture(Image.Handlers[^1], CaughtOf(error), new RunImageCatchRethrew(error.Message, nodeId, blockTypeId, error.Code, error.Category));
             return;
         }
 
@@ -156,13 +161,16 @@ internal sealed partial class MachineTransition
             {
                 var origin = ReferenceEquals(rethrow.Exception, facts.CatchRethrow) ? catchRethrow! : finallyRethrow!;
                 ClearBodyScope(node);
-                Escape(origin.NodeId, origin.BlockTypeId, MachineErrors.Of(rethrow.Exception, false));
+                var rethrown = MachineErrors.Of(rethrow.Exception, false);
+                Escape(origin.NodeId, origin.BlockTypeId, rethrown with { Code = origin.Code ?? rethrown.Code, Category = origin.Category });
                 break;
             }
 
             case TryCatchVerdict.Unhandled unhandled:
             {
-                FailRegion(RegionFrameOf(node), MachineErrors.Of(TryCatchRules.Aggregate(unhandled.Parts), false));
+                var cause = facts.FinallyError ?? facts.CatchError ?? facts.Try!;
+                var aggregate = MachineErrors.Of(TryCatchRules.Aggregate(unhandled.Parts), false);
+                FailRegion(RegionFrameOf(node), aggregate with { Code = cause.Code, Category = cause.Category });
                 break;
             }
 

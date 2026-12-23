@@ -226,8 +226,10 @@ public sealed record RunImageCatchCompleted : RunImageCatchResult;
 /// <summary>Catch failed with <paramref name="Error"/>.</summary>
 public sealed record RunImageCatchFailed(RunImageCaughtError Error) : RunImageCatchResult;
 
-/// <summary>A Rethrow raised in Catch, or leaving a nested TryCatch there, with its message and the node that raised it.</summary>
-public sealed record RunImageCatchRethrew(string Message, string? NodeId, string? BlockTypeId) : RunImageCatchResult;
+/// <summary>A Rethrow raised in Catch, or leaving a nested TryCatch there, with its message, the node that raised it and the code and
+/// category of the failure it passes on.</summary>
+public sealed record RunImageCatchRethrew(string Message, string? NodeId, string? BlockTypeId, string? Code = null, string? Category = null)
+    : RunImageCatchResult;
 
 /// <summary>An active Try handler: the node it belongs to, the part of it that is running, the error its Try part ended with (null while Try runs and when it
 /// completed), and how Catch ended (null until Catch ends, and when Catch did not run). What leaves the handler after Finally is decided from these and Finally's own outcome.</summary>
