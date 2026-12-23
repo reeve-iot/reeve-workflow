@@ -66,9 +66,9 @@ The library takes no lock around a migration. EF Core locks its history table on
 transaction and rereads the history only on the first acquisition, so two replicas that each start several
 migrations behind interleave, and one fails on a duplicate history row or on DDL that already exists. With
 exactly one migration outstanding they serialise. Migrate under a boot lock of your own: one migrating job, or an
-advisory lock on a dedicated unpooled connection around the call. The example host does the second with
-`pg_try_advisory_lock` in a hosted service that runs before the others
-(`examples/dispatch-host/Dispatch.Host/Engine/WorkflowSchemaMigrationService.cs`).
+advisory lock on a dedicated unpooled connection around the call. For the second, poll `pg_try_advisory_lock` rather
+than block in `pg_advisory_lock`, which holds a transaction open that a concurrent index build waits for, and do it
+before anything else in the host uses the schema.
 
 The usual cause of "the workflow model has changes that no migration covers" on PostgreSQL is a missing
 `.AddPostgreSqlSchema()` after `AddWorkflows`. The compilation sweep asks the same question before it runs and

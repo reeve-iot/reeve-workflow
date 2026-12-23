@@ -15,8 +15,7 @@ references and a schema the library owns in the host's database.
 | [../faq.md](../faq.md) | Known problems (symptom, cause, fix) and common questions. |
 
 [../architecture/README.md](../architecture/README.md) gives an overview of how the engine runs a workflow
-(admission, checkpoints, recovery, parking, the waker). A complete example host, run as several replicas against
-real PostgreSQL and Redis, is in [../../examples/dispatch-host/README.md](../../examples/dispatch-host/README.md).
+(admission, checkpoints, recovery, parking, the waker).
 
 ## Requirements
 

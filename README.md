@@ -130,9 +130,6 @@ Recovery of runs whose replica died is off by default. Turn it on with `.AddWork
 true)`; it needs `Defaults.ReplicaId`. See
 [docs/operations/clustering.md](https://github.com/reeve-iot/reeve-workflow/blob/main/docs/operations/clustering.md#when-a-replica-dies).
 
-[`examples/dispatch-host`](https://github.com/reeve-iot/reeve-workflow/tree/main/examples/dispatch-host) is a
-complete host, tested as several replicas against real PostgreSQL and Redis.
-
 ## Documentation
 
 - [docs/architecture/README.md](https://github.com/reeve-iot/reeve-workflow/blob/main/docs/architecture/README.md): how the library is built and the rules it keeps.
@@ -140,7 +137,6 @@ complete host, tested as several replicas against real PostgreSQL and Redis.
 - [docs/reference/port-types.md](https://github.com/reeve-iot/reeve-workflow/blob/main/docs/reference/port-types.md): the port-type contract.
 - [docs/reference/validation-findings.md](https://github.com/reeve-iot/reeve-workflow/blob/main/docs/reference/validation-findings.md): validation codes and how to render and translate them.
 - [docs/faq.md](https://github.com/reeve-iot/reeve-workflow/blob/main/docs/faq.md): troubleshooting and common questions.
-- [examples/dispatch-host](https://github.com/reeve-iot/reeve-workflow/tree/main/examples/dispatch-host): a complete .NET host.
 - [CHANGELOG.md](https://github.com/reeve-iot/reeve-workflow/blob/main/CHANGELOG.md): what each release changes.
 
 ## Contributing

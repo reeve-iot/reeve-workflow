@@ -85,7 +85,6 @@ jobs:
               - '.config/**'
               - 'contracts/**'
               - 'dotnet/**'
-              - 'examples/dispatch-host/**'
               - 'examples/playground/host/**'
             dotnet:
               - *workflows

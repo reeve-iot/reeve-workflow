@@ -119,8 +119,8 @@ On one replica nothing beyond the database is needed. With several, the library 
 chooses: a place to count run slots and de-duplicate fires and signals (`ReeveWorkflow.Redis`), and a lock service
 for the `Single` and `Restart` modes and for electing the replica that runs singleton jobs
 (`ReeveWorkflow.Npgsql`, on PostgreSQL advisory locks). A host that declares peers without these seams is refused at
-startup rather than falling back to single-process behaviour. Setup, failure behaviour and the example host that
-runs as several replicas are in [operations/clustering.md](../operations/clustering.md).
+startup rather than falling back to single-process behaviour. Setup and failure behaviour are in
+[operations/clustering.md](../operations/clustering.md).
 
 ## HTTP and the editor write side
 
@@ -191,5 +191,4 @@ found, never the value, because messages reach logs and run failure text.
 - [reference/port-types.md](../reference/port-types.md) and
   [reference/validation-findings.md](../reference/validation-findings.md), including the stored-document rules.
 - [faq.md](../faq.md) for known problems and fixes.
-- [examples/dispatch-host](../../examples/dispatch-host/README.md): a complete .NET host, run as several replicas.
 - [CONTRIBUTING.md](../../CONTRIBUTING.md): building, testing and proposing a change.

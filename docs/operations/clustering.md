@@ -36,9 +36,6 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer
 - Recovery carries a run across a replica that died. It is off unless enabled; see
   [When a replica dies](#when-a-replica-dies).
 
-The example host in [../../examples/dispatch-host/README.md](../../examples/dispatch-host/README.md) is wired this
-way and tested as several replicas against real PostgreSQL and Redis.
-
 ## The cluster seams
 
 | Seam (`Seams.X`) | Question it answers | Backend package | Refused on a declared cluster when left alone |
