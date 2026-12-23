@@ -148,6 +148,37 @@ public sealed class VersionRetentionOnPostgresTests(PostgresServer server)
         (await RunsAsync(desk, id)).Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("age")]
+    [InlineData("count")]
+    public async Task A_version_a_parked_parents_manifest_pins_stays_with_the_default_options(string route)
+    {
+        await using var desk = await DeskAsync("retention_pinned_" + route);
+        var child = await ShipAsync(desk, versions: 2, withDraft: false);
+        var pinned = await VersionIdAsync(desk, child, 2);
+        var parent = await ShipAsync(desk, versions: 1, withDraft: false);
+        await using (var scope = desk.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IMachineRunStore>().AdmitAsync(
+                new MachineRunAdmission(Guid.NewGuid(), parent, [1], "{}", Owner, null, WorkflowStartKind.Manual,
+                    WorkflowTraceMode.Full, true, DateTimeOffset.UtcNow, [new MachineRunPin(child, pinned)]),
+                default);
+        }
+
+        var republishes = route == "age" ? 1 : 51;
+        for (var n = 0; n < republishes; n++)
+            await SaveAsync(desk, child, Text("n" + n), autoPublish: true);
+        var clock = route == "age" ? new Fixed(DateTimeOffset.UtcNow.AddDays(367)) : TimeProvider.System;
+        var logger = new ListLogger();
+
+        await new WorkflowVersionRetentionService(desk.Services.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new WorkflowRetentionOptions()), clock, new SingleReplicaLeaderGate(), logger)
+            .CleanupUnderLeaderAsync(default);
+
+        (await NumbersAsync(desk, child)).Should().Equal(Enumerable.Range(2, republishes + 1), "version 1 is unpinned and goes");
+        logger.Faults.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task An_old_superseded_version_pinned_by_an_unfinished_machine_run_survives_the_sweep_and_goes_once_the_run_has_finished()
     {

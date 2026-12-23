@@ -143,7 +143,7 @@ public sealed class EditorRunTests(PostgresServer server)
     }
 
     [Fact]
-    public async Task A_definition_row_that_does_not_compile_is_refused_at_execute_and_its_row_says_why()
+    public async Task A_definition_that_does_not_compile_is_refused_with_diagnostics_and_the_history_api_reads_the_refused_run()
     {
         var postgres = await server.CreateDatabaseAsync("editor_refused");
         await using var host = await EditorHost.StartAsync(postgres);

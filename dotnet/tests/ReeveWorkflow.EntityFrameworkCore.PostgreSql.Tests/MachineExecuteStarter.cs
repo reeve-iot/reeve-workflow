@@ -3,6 +3,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
@@ -20,7 +21,7 @@ namespace ReeveWorkflow.TestHosting;
 
 internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<MachineExecuteStarter> logger) : IWorkflowExecuteStarter
 {
-    private static readonly TimeSpan LeafTimeout = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan RecheckInterval = TimeSpan.FromMinutes(1);
 
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(WorkflowExecuteStart start, CancellationToken cancellationToken)
     {
@@ -33,27 +34,31 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
         var executionId = Guid.NewGuid();
         var runner = Runner();
 
-        await RefuseUnpermittedScriptsAsync(workflow, version, WorkflowScriptingGate.AtAdmission, executionId, cancellationToken);
+        if (!await PermitsScriptsAsync(db, pins, WorkflowScriptingGate.AtAdmission, null, cancellationToken))
+            throw new WorkflowScriptingPermissionException();
         var compiled = await services.GetRequiredService<WorkflowCompilationService>().EnsureProgramAsync(version, pins, cancellationToken);
         if (compiled.Program is null)
             await RefuseDoesNotCompileAsync(db, compiled.Verdict, start, executionId, clock.GetUtcNow(), cancellationToken);
 
-        await AdmitAsync(runner, Root(workflow, compiled, pins), version, start, executionId, clock, cancellationToken);
-        return await DriveAsync(runner, executionId, clock, cancellationToken);
+        var hostStop = services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+        await AdmitAsync(runner, Root(workflow, compiled, pins), workflow, version, start, executionId, clock, cancellationToken, hostStop);
+        return await DriveAsync(runner, executionId, clock, cancellationToken, hostStop);
     }
 
     private MachineLeafRunner Runner() => new(
         services.GetRequiredService<IWorkflowBlocks>(), services.GetRequiredService<ILoggerFactory>(),
         services.GetService<IHelperResolver>() ?? NullHelperResolver.Instance, services.GetWorkflowExecutorOptions(),
-        LeafTimeout, null, services.GetRequiredService<CompilationOptions>());
+        RecheckInterval, null, services.GetRequiredService<CompilationOptions>());
 
     private async Task AdmitAsync(
-        MachineLeafRunner runner, MachineLinkRoot root, WorkflowVersion version, WorkflowExecuteStart start, Guid executionId,
-        TimeProvider clock, CancellationToken cancellationToken)
+        MachineLeafRunner runner, MachineLinkRoot root, Workflow workflow, WorkflowVersion version, WorkflowExecuteStart start,
+        Guid executionId, TimeProvider clock, CancellationToken cancellationToken, CancellationToken hostStop)
     {
         var executor = services.GetWorkflowExecutorOptions();
         var run = new MachineRunStart(
-            executionId, root.OwnerId, start.InputParameters ?? new Dictionary<string, object?>(), null, null, [], null, null);
+            executionId, root.OwnerId, start.InputParameters ?? new Dictionary<string, object?>(), null, null, [],
+            workflow.ExecutionTimeoutSeconds,
+            WorkflowRunAttempt.ParseRetryPolicy(workflow.RetryPolicyJson, WorkflowGraphHelpers.JsonOptions, logger));
         var request = new WorkflowStartRequest(root.WorkflowId, version.Id, WorkflowStartKind.Manual);
         await MachineStartAdmission.AdmitArgumentsAsync(runner, root, run, request, services, cancellationToken);
         var linked = await MachineLinker.LinkStartAsync(
@@ -65,27 +70,36 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
             store, started,
             new MachineRunColumns(root.OwnerId, null, WorkflowStartKind.Manual, services.GetRequiredService<WorkflowEngineOptions>().TraceMode, start.RecordLogEntries),
             cancellationToken);
-        var actions = await new MachineWorkflowKernel(root.WorkflowId, new MachineWorkflowKernelServices(store, clock))
-            .ReconcileAsync(cancellationToken);
-        if (!actions.Run.Any(row => row.ExecutionId == executionId))
-            throw new InvalidOperationException($"This host runs a run only when it is granted at once, and run {executionId} was not.");
+        var workflows = new MachineWorkflowKernel(root.WorkflowId, new MachineWorkflowKernelServices(store, clock));
+        var actions = await workflows.ReconcileAsync(hostStop);
+        if (actions.Run.Any(row => row.ExecutionId == executionId))
+            return;
+
+        await workflows.CancelAsync(executionId, hostStop);
+        throw new WorkflowConcurrencyException(
+            root.WorkflowId, workflow.Mode.ToString(), WorkflowAdmissionOutcomes.Errored,
+            $"Workflow '{root.WorkflowId}' has no free place, and this host runs a run only when it is granted at once.");
     }
 
     private async Task<IReadOnlyDictionary<string, object?>> DriveAsync(
-        MachineLeafRunner runner, Guid executionId, TimeProvider clock, CancellationToken cancellationToken)
+        MachineLeafRunner runner, Guid executionId, TimeProvider clock, CancellationToken cancellationToken,
+        CancellationToken hostStop)
     {
         var scheduler = new Scheduler();
         var observer = new Observer();
         using var kernel = new MachineRunKernel(executionId, new MachineRunKernelServices(
             services.GetRequiredService<IMachineRunStore>(), runner, new Leaves(services, runner), scheduler, new Eligible(),
             new Programs(this), observer));
-        var activation = await kernel.ActivateAsync(cancellationToken);
+        var activation = await kernel.ActivateAsync(hostStop);
         if (activation is not (MachineRunActivation.Step or MachineRunActivation.Idle))
             throw new InvalidOperationException($"This host does not handle the activation {activation.GetType().Name}.");
 
+        using var abort = cancellationToken.Register(() => kernel.Cancel());
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, hostStop);
+
         while (true)
         {
-            var step = await kernel.StepAsync(cancellationToken);
+            var step = await kernel.StepAsync(hostStop);
             foreach (var failure in step.Failures)
                 logger.LogError(failure, "A duty after a commit of run {ExecutionId} failed.", executionId);
 
@@ -96,7 +110,7 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
                 case MachineRunStep.Ended:
                     return observer.Outputs;
                 case MachineRunStep.Idle when scheduler.Wake is { } wake:
-                    await WaitUntilAsync(wake.At, clock, cancellationToken);
+                    await WaitUntilAsync(wake.At, clock, waiting.Token);
                     kernel.Wake();
                     break;
                 default:
@@ -105,14 +119,18 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
         }
     }
 
-    private static Task WaitUntilAsync(DateTimeOffset at, TimeProvider clock, CancellationToken cancellationToken)
+    private static async Task WaitUntilAsync(DateTimeOffset at, TimeProvider clock, CancellationToken cancellationToken)
     {
         var left = at - clock.GetUtcNow();
-        return left > TimeSpan.Zero ? Task.Delay(left, clock, cancellationToken) : Task.CompletedTask;
+        if (left > TimeSpan.Zero)
+            await Task.Delay(left, clock, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private static MachineLinkRoot Root(Workflow workflow, CompiledWorkflowVersion compiled, IReadOnlyDictionary<Guid, Guid> pins, IMachineCalleeSource callees) =>
-        new(compiled.Program!, compiled.Verdict, workflow.Id, workflow.CreatedByUserId, new MachineCalleeRunPolicy(null, null), pins, callees);
+        new(compiled.Program!, compiled.Verdict, workflow.Id, workflow.CreatedByUserId, RunPolicy(workflow), pins, callees);
+
+    private static MachineCalleeRunPolicy RunPolicy(Workflow workflow) =>
+        new(workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson);
 
     private MachineLinkRoot Root(Workflow workflow, CompiledWorkflowVersion compiled, IReadOnlyDictionary<Guid, Guid> pins) =>
         Root(workflow, compiled, pins, new Callees(services, pins));
@@ -129,15 +147,22 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
             },
             cancellationToken);
 
-    private async Task RefuseUnpermittedScriptsAsync(
-        Workflow workflow, WorkflowVersion version, string reason, Guid executionId, CancellationToken cancellationToken)
+    private async Task<bool> PermitsScriptsAsync(
+        WorkflowDbContext db, IReadOnlyDictionary<Guid, Guid> pins, string reason, Guid? runId, CancellationToken cancellationToken)
     {
-        var permitted = await WorkflowScriptingGate.PermitsAsync(
-            services.GetRequiredService<IWorkflowBlocks>(), services.GetRequiredService<IWorkflowAuthorization>(),
-            services.GetRequiredService<IWorkflowAuditSink>(), NullLogger.Instance, workflow, version, reason, executionId,
-            cancellationToken);
-        if (!permitted)
-            throw new MachineLinkException(WorkflowAbandonmentReasons.ScriptingDenied, "The owner may not script.");
+        foreach (var (workflowId, versionId) in pins)
+        {
+            var workflow = await db.Workflows.AsNoTracking().SingleAsync(found => found.Id == workflowId, cancellationToken);
+            var version = await db.WorkflowVersions.AsNoTracking().SingleAsync(found => found.Id == versionId, cancellationToken);
+            var permitted = await WorkflowScriptingGate.PermitsAsync(
+                services.GetRequiredService<IWorkflowBlocks>(), services.GetRequiredService<IWorkflowAuthorization>(),
+                services.GetRequiredService<IWorkflowAuditSink>(), NullLogger.Instance, workflow, version, reason,
+                runId ?? workflowId, cancellationToken);
+            if (!permitted)
+                return false;
+        }
+
+        return true;
     }
 
     private static async Task RefuseDoesNotCompileAsync(
@@ -173,7 +198,7 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
 
             var compiled = await services.GetRequiredService<WorkflowCompilationService>().EnsureProgramAsync(version, pins, cancellationToken);
             return compiled.Program is { } program
-                ? new MachineCallee(program, compiled.Verdict, workflow.CreatedByUserId, new MachineCalleeRunPolicy(null, null))
+                ? new MachineCallee(program, compiled.Verdict, workflow.CreatedByUserId, RunPolicy(workflow))
                 : null;
         }
     }
@@ -188,7 +213,9 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
             var workflow = await db.Workflows.AsNoTracking().SingleAsync(found => found.Id == image.WorkflowId, cancellationToken);
             var version = await db.WorkflowVersions.AsNoTracking()
                 .SingleAsync(found => found.Id == pins[image.WorkflowId], cancellationToken);
-            await starter.RefuseUnpermittedScriptsAsync(workflow, version, WorkflowScriptingGate.AtResume, image.ExecutionId, cancellationToken);
+            if (!await starter.PermitsScriptsAsync(db, pins, WorkflowScriptingGate.AtResume, image.ExecutionId, cancellationToken))
+                throw new MachineLinkException(WorkflowAbandonmentReasons.ScriptingDenied, "The owner may not script.");
+
             var compiled = await services.GetRequiredService<WorkflowCompilationService>().EnsureProgramAsync(version, pins, cancellationToken);
             return starter.Root(workflow, compiled, pins);
         }

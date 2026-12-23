@@ -29,11 +29,18 @@ internal sealed class EditorHost : IAsyncDisposable
         client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
     }
 
-    public static WebApplication Build(string connectionString, params string[] args)
+    public IServiceProvider Services => app.Services;
+
+    public static WebApplication Build(string connectionString, params string[] args) =>
+        Build(connectionString, TimeProvider.System, _ => { }, args);
+
+    private static WebApplication Build(
+        string connectionString, TimeProvider clock, Action<IServiceCollection> configure, string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
         builder.WebHost.UseSetting("urls", "http://127.0.0.1:0");
-        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(clock);
+        configure(builder.Services);
         builder.Services.AddSingleton<IWorkflowBlockFactory, StampBlockFactory>();
         builder.Services.AddStandardWorkflowBlocks();
         builder.Services.AddSingleton<IWorkflowSecretCodec, EphemeralSecretCodec>();
@@ -55,10 +62,11 @@ internal sealed class EditorHost : IAsyncDisposable
         return app;
     }
 
-    public static async Task<EditorHost> StartAsync(string connectionString)
+    public static async Task<EditorHost> StartAsync(
+        string connectionString, TimeProvider? clock = null, Action<IServiceCollection>? configure = null)
     {
         await TestDatabase.MigrateAsync(connectionString);
-        var app = Build(connectionString);
+        var app = Build(connectionString, clock ?? TimeProvider.System, configure ?? (_ => { }), []);
         await app.StartAsync();
         return new EditorHost(app);
     }

@@ -14,20 +14,6 @@ public static class QueryPlans
             .AddDbContext<WorkflowDbContext>(db => db.UseNpgsql(connectionString).AddInterceptors(commands))
             .BuildServiceProvider();
 
-    public static async Task<string> ExplainAsync(string connectionString, RecordedCommand command)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var explain = new NpgsqlCommand("EXPLAIN " + command.Text, connection);
-        foreach (var parameter in command.Parameters)
-            explain.Parameters.Add(parameter.Clone());
-        await using var reader = await explain.ExecuteReaderAsync();
-        var lines = new List<string>();
-        while (await reader.ReadAsync())
-            lines.Add(reader.GetString(0));
-        return string.Join('\n', lines);
-    }
-
     public sealed record RecordedCommand(string Text, IReadOnlyList<NpgsqlParameter> Parameters);
 
     public sealed class RecordingCommands : DbCommandInterceptor
