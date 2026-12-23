@@ -8,16 +8,15 @@ The warnings it does get name the members that need a process able to generate c
 
 | Package | In a NativeAOT process |
 | --- | --- |
-| `ReeveWorkflow.Abstractions`, `ReeveWorkflow.Core`, `ReeveWorkflow.Blocks`, `ReeveWorkflow.Machine` | Yes. The engine, the compiler, the expression language, the standard blocks and the machine program. |
+| `ReeveWorkflow.Abstractions`, `ReeveWorkflow.Core`, `ReeveWorkflow.Blocks`, `ReeveWorkflow.Machine` | Yes. The compiler, the expression language, the standard blocks and the machine. |
 | `ReeveWorkflow.Machine.Testing` | No, and it has no need to: it is test support that compares run history by reflection. |
 | `ReeveWorkflow.AspNetCore` | Yes. The endpoints are compiled by the Request Delegate Generator and carry their own JSON metadata. |
 | `ReeveWorkflow.DependencyInjection` | Yes. |
 | `ReeveWorkflow.EntityFrameworkCore`, `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | No: they need dynamic code. See below. |
 | `ReeveWorkflow.Editor`, `ReeveWorkflow.History` | Only as far as the EF Core persistence they depend on, so no. |
 
-A NativeAOT host that keeps the engine composes it itself (`WorkflowCompilationService`, `WorkflowEngine` and the
-options in [configuration.md](configuration.md#options-of-a-hand-composed-engine)) and supplies its own stores for the
-host seams. [examples/aot-consumer](../../examples/aot-consumer/README.md) does that against PostgreSQL through Npgsql.
+A NativeAOT host composes what it needs itself (`WorkflowCompilationService`, the machine leaf runner and the
+`WorkflowGraphExecutorOptions` it takes) and supplies its own stores for the host seams. [examples/aot-consumer](../../examples/aot-consumer/README.md) does that against PostgreSQL through Npgsql.
 
 ## The EF Core persistence needs dynamic code
 
@@ -53,8 +52,8 @@ value-type record built with the constructor is refused as `port-type-registrati
 
 ## JSON
 
-The library reads and writes its own types through source-generated contexts. Its stored documents (definitions,
-checkpoints, wait configurations, run state) are written byte for byte as the reflection serializer wrote them.
+The library reads and writes its own types through source-generated contexts, so a JIT process and a NativeAOT
+process write the same stored documents.
 
 - **HTTP.** The endpoints take the host's `Microsoft.AspNetCore.Http.Json.JsonOptions` (naming policy, converters,
   encoder) and add the library's own metadata behind the host's resolver. A host whose resolver knows none of the
@@ -68,8 +67,8 @@ checkpoints, wait configurations, run state) are written byte for byte as the re
   `JsonTypeInfo`; a type with none is refused with a `NotSupportedException` that names it. Give every host port type
   a `JsonTypeInfo` generated with the default naming, so a stored value reads the same from both kinds of process.
 - **Maps.** Where the library knows a value's port type (a typed input, a conversion, an expression whose source
-  type is known), it reads any `IReadOnlyDictionary<string, T>` of the port's value type. Where it does not (the
-  variables encoder, a block reading an untyped value), it knows a value as a map when it is a map
+  type is known), it reads any `IReadOnlyDictionary<string, T>` of the port's value type. Where it does not (a block
+  reading an untyped value), it knows a value as a map when it is a map
   the library built (`ClosedPortType.CreateMap`), an `IReadOnlyDictionary<string, object?>`, an
   `IDictionary<string, object?>` or a non-generic `IDictionary` whose keys are strings. `Dictionary<,>`,
   `ReadOnlyDictionary<,>`, the immutable and the frozen dictionaries all qualify. A host type that implements

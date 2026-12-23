@@ -8,10 +8,10 @@ configures and sees is in [operations/](../operations/README.md); the types and 
 
 reeve-workflow is a workflow-graph engine in two halves that ship separately. Four npm packages model and edit a
 graph. Eleven NuGet packages (.NET 11) check and execute one. Either half works without the other: the editor
-runs against any server that speaks its HTTP surface, and the engine runs with no editor at all.
+runs against any server that speaks its HTTP surface, and the .NET half runs with no editor at all.
 
 It is a library, not an application. It has no server of its own, no design system and no domain. A host supplies
-the domain: port types, blocks, pickers, authorisation, persistence choices and cluster backends. Devices, rooms,
+the domain: port types, blocks, pickers, authorisation, persistence choices and the process that drives runs. Devices, rooms,
 users, tenants and the choice of database cluster are out of scope. It is the workflow engine of the Reeve
 home-automation platform, but nothing in it is specific to home automation.
 
@@ -34,15 +34,15 @@ The .NET packages:
 | Package | What it holds |
 |---|---|
 | `ReeveWorkflow.Abstractions` | The block SDK: block factories and contexts, port types and terms. A plugin that contributes blocks references this alone. |
-| `ReeveWorkflow.Core` | The engine: compiler, expression language, graph walk, admission, recovery, parking, the waker. |
+| `ReeveWorkflow.Core` | The compiler, the expression language, the host seams and the rules a run is held to. |
 | `ReeveWorkflow.DependencyInjection` | The builder an add-on hangs its own `AddX()` on. |
-| `ReeveWorkflow.EntityFrameworkCore` | The library's own `DbContext`, the stores, `AddWorkflows`, the hosted service that resumes runs, the writer that stages a machine run's history, and the machine run store with its budget. Provider-agnostic apart from the run store, which needs PostgreSQL. |
+| `ReeveWorkflow.EntityFrameworkCore` | The library's own `DbContext`, the stores, `AddWorkflows`, the writer that stages a machine run's history, and the machine run store with its budget. Provider-agnostic apart from the run store, which needs PostgreSQL. |
 | `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | The PostgreSQL schema and migrations, with a TimescaleDB hypertable for execution steps. |
 | `ReeveWorkflow.AspNetCore` | The executor's HTTP surface: reading and running workflows. |
 | `ReeveWorkflow.Editor` | The write side: create, version, draft, publish, roll back. The executor does not reference it. |
 | `ReeveWorkflow.History` | Scheduled sweeping of run history and superseded versions. |
 | `ReeveWorkflow.Blocks` | The opt-in standard blocks: branches, loops, Try/Catch, conversions, arithmetic, JSON, HTTP, sub-workflow, waits. |
-| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`), not wired into execution: a compiled workflow as a flat program, a run as a plain-JSON image, pure `Decide` and `Apply` functions over them, the projection of their events to the history tables, and a host-neutral driver kernel that runs a run over the store; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
+| `ReeveWorkflow.Machine` | Experimental (`RWMACHINE001`): a compiled workflow as a flat program, a run as a plain-JSON image, pure `Decide` and `Apply` functions over them, the projection of their events to the history tables, and a host-neutral driver kernel that runs a run over the store. It is what executes a workflow; see [machine.md](machine.md) and [what a driver must provide](machine-drivers.md). |
 | `ReeveWorkflow.Machine.Testing` | Experimental (`RWMACHINE001`), for tests only, no test framework: an in-memory reference driver on a fake clock, the cut-anywhere harness and records of what the machine showed in a run; see [machine-testing.md](machine-testing.md). |
 
 Dependencies point one way, from the packages that do the work toward the ones that only describe it. `Abstractions`
@@ -79,8 +79,8 @@ with `wait-bound-required`, so a save keeps the draft with the finding and a pub
 it. A bound has no upper limit. A bound fed by a wire or an expression is not checked at compile time; a run-time
 value of zero or less is the host block's to refuse.
 
-**Admit.** Admission checks the workflow's concurrency mode, the run budget, de-duplication and the host's
-admission policy, and writes the run's row. The four modes are:
+**Admit.** The host's driver admits a start: the run store writes the run's row and decides its place by the
+workflow's concurrency mode, under a lock in the database. The four modes are:
 
 | Mode | Behaviour |
 |---|---|
@@ -89,34 +89,28 @@ admission policy, and writes the run's row. The four modes are:
 | `Parallel` | Up to `MaxConcurrentRuns` runs at once. |
 | `Queued` | Up to `MaxConcurrentRuns` runs, then a queue of up to `MaxQueuedRuns`. |
 
-On one process the budget is exact with no broker or lock service. A trigger that finds `Parallel` or `Queued` full is
-handled as the workflow's `OverflowBehavior` says. The `Queued` queue lives in memory on each replica; see
-[operations/clustering.md](../operations/clustering.md#the-queued-queue-is-per-replica).
+A trigger that finds `Parallel` or `Queued` full is handled as the workflow's `OverflowBehavior` says. The exact rules
+are under [the run store](machine.md#the-run-store).
 
-**Walk.** The runner executes the compiled program, never the stored definition, canvas by canvas in topological
-order. A canvas is the root graph or a sub-graph held by a container block such as a loop or Try/Catch. The runner
-writes checkpoints as it goes, so a run that loses its process can continue from the last one.
+**Run.** The compiled program is lowered to the [machine](machine.md)'s flat list of instructions, never read from the
+stored definition as it runs. A driver loops the machine's pure `Decide` and `Apply` and runs one block at a time. The
+whole state of the run is a plain-JSON image, committed with the run's history before and after each block.
 
-**Recover.** With recovery enabled (it is off by default), a recovery sweep on another replica takes over the runs of
-a replica that died. Runs carry on in the background, and a sleep that was in progress ends when the dead replica said
-it would, not after a fresh duration.
+**Sleep and wait.** A run that waits on a trigger, a condition or a durable sleep parks: its image says what it waits
+for, its row is `Parked`, and no process has to hold it. The driver wakes it. See
+[operations/parking.md](../operations/parking.md).
 
-**Sleep and wait.** A run that waits on a trigger, a template, a predicate or a long sleep can park: it is written
-as a suspension row and releases its process. The waker, a background service on every replica, resumes it when
-the wait is answered or the time arrives, compiling the pinned version again first. A durable sleep parks only
-when the host sets a threshold, and only in `Single` and `Restart` workflows. Turning parking on and off is
-described in [operations/parking.md](../operations/parking.md).
+**Recover.** A run whose process died is activated again from its row and image. A block that was in flight runs again
+only if it is idempotent. The library has no sweep that does this; the host's driver brings the run back.
 
 **Read.** The HTTP surface and the history package read what the run wrote: the run row, its steps, its outputs and
 its findings.
 
 ## More than one replica
 
-On one replica nothing beyond the database is needed. With several, the host implements the cluster seams itself: a
-place to count run slots and de-duplicate fires and signals, and a lock service for the `Single` and `Restart` modes
-and for electing the replica that runs singleton jobs. A host that declares peers without these seams is refused at
-startup rather than falling back to single-process behaviour. Setup and failure behaviour are in
-[operations/clustering.md](../operations/clustering.md).
+Replicas share the database, where the run store decides every budget. The host keeps one activation of a run at a
+time, routes signals to it and brings back the runs of a replica that died, and names a leader gate for the singleton
+jobs. See [running several replicas](../operations/README.md#running-several-replicas).
 
 ## HTTP and the editor write side
 
@@ -136,10 +130,9 @@ rather than the first request. Workflows are private to their creator unless the
 The published surfaces are `workflow-api-surface.json` and `workflow-editor-api-surface.json` beside each package's
 sources, and the typed client is generated from them.
 
-The execute endpoint of `MapWorkflowApi` runs a start on `IWorkflowEngine` unless the host registers an
-`IWorkflowExecuteStarter` (experimental, `RWMACHINE001`), which then receives every start after the library's own body
-and catalog checks. The exceptions the starter throws are answered as the engine's are; any other reaches the host's
-exception handling.
+The execute endpoint of `MapWorkflowApi` hands every start, after the library's own body and catalog checks, to the
+host's `IWorkflowExecuteStarter` (experimental, `RWMACHINE001`); the call refuses to map without one. The library
+answers a known set of exceptions from the starter; any other reaches the host's exception handling.
 
 The editor's write side saves a draft, publishes it as the current version, and rolls back to an earlier version.
 Publish and rollback only succeed for a version that compiles. Every successful write returns the verdict, so an
@@ -147,17 +140,17 @@ editor can show findings as soon as a save completes.
 
 ## What a host supplies
 
-To the engine, through the `Seams` slots of the options:
+To the .NET half, through the `Seams` slots of the options:
 
 - blocks (`Seams.Blocks`, optionally `AddStandardWorkflowBlocks` for the standard set);
 - port types (`Seams.PortTypes`), expression namespaces and helpers;
 - policies: authorisation, audit, block sandbox, time zone, an admission policy;
 - stores, when the EF stores do not fit; and
-- for more than one replica, the cluster seams.
+- the driver that starts, runs and wakes runs, with its `IWorkflowExecuteStarter`.
 
-`AddWorkflows` answers every seam the library can answer itself: stores, read side, metrics, audit and the graph
-host. The cluster seams and the policy seams have no default on purpose, and an empty policy slot admits or finds
-nothing instead of allowing everything. Options and defaults are in
+`AddWorkflows` answers every seam the library can answer itself: stores, read side, blocks, metrics, audit and
+authorisation, which grants nothing until told to. The start admission, node validator, argument validator and block
+sandbox have no default: left empty they admit and find nothing. Options and defaults are in
 [operations/configuration.md](../operations/configuration.md).
 
 To the editor: a port-type registry, a block catalogue, persistence of definitions (or `adapters` over the client),
@@ -180,7 +173,7 @@ found, never the value, because messages reach logs and run failure text.
 ## Where to read next
 
 - [operations/](../operations/README.md): [configuration](../operations/configuration.md),
-  [clustering](../operations/clustering.md), [parking](../operations/parking.md) and
+  [parking](../operations/parking.md) and
   [upgrading](../operations/upgrading.md).
 - [machine.md](machine.md), [machine-drivers.md](machine-drivers.md) and [machine-testing.md](machine-testing.md): the
   machine core, what a driver provides for it, and how its program shapes are tested.

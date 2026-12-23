@@ -5,44 +5,18 @@ described in [operations/configuration.md](operations/configuration.md).
 
 ## Starting a host
 
-### `Defaults.IsMultiReplica is true, so this deployment has peers, but N cluster seam(s) have no cross-replica answer`
-
-**Cause.** The host said it has peers but left a cluster seam on its single-process default: the run-slot gate,
-fire de-duplication, the run lock, or Restart ordering. Each would degrade to in-process behaviour and run more
-than configured without saying so. A seam registered in the container after `AddWorkflows`, or under a key,
-is not visible to the check.
-
-**Fix.** Fill each named seam in its slot (`Seams.RunLockProvider.Use<T>()`, `Seams.RunSlotGate.Use<T>()`,
-`Seams.FireDedup.Use<T>()`), or set `Defaults.IsMultiReplica = false` if this
-really is one process. See [operations/clustering.md](operations/clustering.md).
-
-### `Recovery.Enabled is true but Defaults.ReplicaId is not set`
-
-**Cause.** A recovery claim would write no owner on the row, and the renewal that fences on the owner would
-match every peer's rows, so two replicas could run one recovered run.
-
-**Fix.** Set `Defaults.ReplicaId` to a name unique to this replica (at most 100 characters), or turn recovery off.
-
-### `Defaults.ReplicaId is N characters long, and the owned_by_replica_id column holds 100`
-
-**Cause.** The replica name is written on every run-state row the process owns; a longer one would fail every
-park, heartbeat and recovery claim once a run is under way.
-
-**Fix.** Shorten the name.
-
-### `DurableSleep.ParkWhenAtLeast is set, but the waker is disabled or its Kinds leave out Sleep`
-
-**Cause.** Nothing would wake a parked sleep.
-
-**Fix.** Enable the waker with `Sleep` among its `Kinds`, or unset the threshold. See
-[operations/parking.md](operations/parking.md).
-
 ### `The ... API was mapped without an authorisation intent`
 
 **Cause.** A `Map*Api` route group was mapped with neither `.RequireAuthorization(...)` nor `.AllowAnonymous()`.
 The check runs once the host has started.
 
 **Fix.** Add one of the two to the group the `Map*Api` call returns.
+
+### `The workflow API was mapped without an IWorkflowExecuteStarter`
+
+**Cause.** The `execute` endpoint of `MapWorkflowApi` starts runs through the host's starter, and none is registered.
+
+**Fix.** Register one before mapping, for example `services.AddScoped<IWorkflowExecuteStarter, YourStarter>()`.
 
 ### `WorkflowDatabaseNotReadyException: The workflow model has changes that no migration covers`
 
@@ -106,38 +80,22 @@ Stored documents have one reading, so anything a save would rewrite or resolve s
 - The port-type names `Any` and `Float` are reserved and refused as `port-type-alias`. The concatenated collection
   spelling (`CollectionInt`) is refused with a hint to write `Collection<T>` with the type of its elements.
 
-### Why did my sleeping workflow not park, or why did a parked sleep never wake?
+### Why did a parked run never wake?
 
-**Cause.** A sleep stays in the process when any of these holds:
+The library has no service that wakes parked runs: the host's driver does. Check that the driver arms the wake each
+park asks for, keeps durable wakes across a restart, and delivers events to the runs
+`IMachineRunStore.FindWaitersAsync` returns. See [operations/parking.md](operations/parking.md).
 
-- the workflow's mode is `Queued` or `Parallel`;
-- the run is a sub-workflow;
-- the run has its own deadline, a retry policy of more than one attempt, or a recorded debug log;
-- a node was skipped under a `Skip` policy;
-- the sleep sits inside a container that cannot be re-entered;
-- the run's outputs cannot be serialised (logged once) or do not fit the payload cap;
-- writing the row failed.
+### Why did a parked run end with `run_image_program_mismatch`?
 
-A parked sleep is woken only by the library waker. If parking was turned off before the parked sleeps drained, the
-waker is disabled, or its `Kinds` leave out `Sleep` (or `SubWorkflow` or `Predicate` for those waits), the rows stay
-parked for ever.
-
-**Fix.** Re-enable the waker with the missing kinds until no such rows remain. A startup check and a
-once-a-minute warning name the case. See [operations/parking.md](operations/parking.md#turning-parking-on-and-off).
-
-### Why does a node after a parked sleep read a string where it got a `Guid` before?
-
-Earlier outputs of a parked run are stored as JSON and read back: a `DateTimeOffset` or `Guid` becomes a string,
-an `int` a `long`, a record a dictionary, `2.0` the `long` `2`. A block that reads earlier outputs by type must
-accept both. See [operations/parking.md](operations/parking.md#what-differs-from-a-sleep-in-the-process).
+The program it was parked under is not the one linked again at its wake: a version, a block's shape, a helper's type or
+the library's compiler version changed. See [the driver kernel](architecture/machine-drivers.md#the-driver-kernel).
 
 ### Why does `POST execute` answer 200 with `{}` when the run failed?
 
-A node that failed under `FailWorkflow`, or a Try/Catch `Rethrow`, is recorded by the engine and answered with
-empty outputs; read the outcome from `/executions`. A run that parked on a sleep, or that the workflow's own timeout
-stopped, answers the same way. A run that something else stopped while the request was open answers 499: superseded
-by a `Restart` trigger, cancelled in the run-state store (a running block is stopped within one
-`RunHeartbeatInterval`), or its workflow torn down.
+A starter that throws `WorkflowNodeExecutionException`, `SubCanvasRethrowException` or `WorkflowRunTimedOutException`
+is answered with empty outputs; read the outcome from `/executions`. A superseded or cancelled run answers 499 while
+the request is open.
 
 ### Why does the HTTP request block refuse a header?
 
@@ -169,53 +127,26 @@ another), where the compiler cannot read what that transaction wrote.
 
 **Fix.** Publish after the host transaction commits, a callee before its caller.
 
-## Clusters, outages and recovery
+## Replicas and restarts
 
-### Why did a `Single` workflow run twice, or one event run once per replica?
+### Why did one event run once per replica?
 
-Either `Defaults.IsMultiReplica` is false on a deployment that has peers (the run-slot gate, fire
-de-duplication and the Restart watch are consulted only when it is true), or a coordination backend was
-unreachable. Such an outage fails open: the run proceeds on the in-process permit, which can
-over-admit across replicas, and each such admission logs `degrade-open`. Treat the run budget as best-effort
-during an outage. See [operations/clustering.md](operations/clustering.md#failure-behaviour).
-
-### Why was a run ended `not_admitted`?
-
-Recovery reclaimed it from a dead replica, and admission kept refusing the replay (a peer held the permit, the
-slot gate was full, the fire was a duplicate) until `Recovery.GiveUpOnRefusalAfter` (one hour from the run's
-start) had passed. Set the bound to null to keep such runs for ever instead.
+The library does not de-duplicate triggers and does not read `WorkflowFire.DedupKey`. The host consumes each event
+once, or derives the execution id from the event so that the second admission is refused as `run_store_run_exists`.
+The workflow's mode limits how many runs go on at once, not how many an event starts. See
+[running several replicas](operations/README.md#running-several-replicas).
 
 ### Why was a run ended `block_not_idempotent_during_recovery`?
 
-Its replica died inside a block that says it may not run twice, so recovery refused to re-run it. The reason
-names the block. Mark the block idempotent if it is, or accept that such runs end when their replica dies.
-
-### Why did a run disappear when the host restarted?
-
-A run lives in its process unless something persists where it is. A host with no run-state store, or with
-recovery off and no handover, cannot carry a run across a restart mid-run: the run is lost (or ended
-`Cancelled` on a graceful stop). Keep the library's run-state store, enable `Recovery`, and set
-`Defaults.ReplicaId`. Parked waits survive any restart because they live in the database.
-
-### `WorkflowRunOwnershipLostException`
-
-**Cause.** The run's row stopped being this replica's while it was running or sleeping the run. The reason says
-how: `ReclaimedByPeer` (a peer presumed this replica dead and took the run over), `Released` (the row names no
-replica: handed over on a stop, or written by a host that names none), `StatusMoved` (completed or failed
-by something else, or in a live status other than the write required), `Cancelled` (the row was cancelled; a run
-whose own row is cancelled ends cancelled and its caller sees `WorkflowRunCancelledException`, so a caller never sees
-this value), `RowMissing` (the row is
-gone), or `Unknown`. `ReclaimedByPeer` usually means this replica's
-heartbeat stalled past `Recovery.AbandonedAfter`.
-
-**Fix.** Nothing on the run; check why the heartbeat stalled (a blocked process, a slow database), and that
-`Recovery.AbandonedAfter` leaves room for clock drift.
+The run was taken up again while a block that may not run twice was recorded as started: its process stopped inside the
+block, or a second activation of the run met it in flight. The reason names the block. Mark the block idempotent if it
+is, keep one activation per run, or accept that such runs end when their process stops.
 
 ## Design questions
 
 ### Why is there no workflow runtime in JavaScript?
 
-The editor edits; execution is the server's. A second implementation of the graph walk would be a second set of
+The editor edits; execution is the server's. A second implementation of execution would be a second set of
 semantics to keep in step.
 
 ### Why do the npm packages ship no blocks?
@@ -247,6 +178,6 @@ which registers it with `WorkflowExpressionNamespace` (a runtime resolver paired
 
 ### Why can recovery not undo what a half-finished run did?
 
-The library knows only whether a block may be repeated, not how to take back what it did, so recovery either
-repeats a block, ends the run, or replays it. Compensation (a block that declares how to undo itself, a saga log
+The library knows only whether a block may be repeated, not how to take back what it did, so a resumed run either
+repeats the block or ends. Compensation (a block that declares how to undo itself, a saga log
 of what to compensate) is not implemented.

@@ -22,28 +22,27 @@ machine cannot see: deliveries, a stop, a cancel.
 | Linking again at resume | `LinkResumeAsync` from the pinned versions; the callee store keeps every pinned version loadable while a run pins it. | A resume link asks no gate. |
 | A changed program | End a run refused with `run_image_program_mismatch` by name. The kernel does so at `ActivateAsync`; the host reads `Ended`. | A fingerprint over the versions with their definitions and dependency hashes, the owners, the block shapes and the lowering. The dependency hash covers the compiler version, the type vocabulary, the expression namespaces, the ports resolved outside the graph and the checked types of the helpers the expressions read. |
 | Link gate, run-policy refusal | Gate every start; refuse `subworkflow-callee-run-policy` at save and at admission. | `ILinkGate`; `MachineCalleeRunPolicies.Find` for save and `Refuse` for admission, which need no linking, and `LinkStartAsync` refuses the same calls with the same message. |
-| Start-argument validator | Before `LinkStartAsync`, call `MachineStartAdmission.AdmitArgumentsAsync` with the leaf runner, the root, the start, the same `WorkflowStartRequest` given to `IWorkflowStartAdmission` and the services given to the runner's `RunAsync`; the validator is asked as in 1.x, after the argument check passes, about the host-typed arguments. A request that names another workflow, version or trigger is an `ArgumentException`. | The call reads the arguments and the payload as `Start` does, resolves the validator from the services, refuses with `start-arguments-invalid` or `start-admission-faulted`, and passes the caller's cancellation on; `Start` asks no validator. |
+| Start-argument validator | Before `LinkStartAsync`, call `MachineStartAdmission.AdmitArgumentsAsync` with the leaf runner, the root, the start, the same `WorkflowStartRequest` given to `IWorkflowStartAdmission` and the services given to the runner's `RunAsync`; the validator is asked after the argument check passes, about the host-typed arguments. A request that names another workflow, version or trigger is an `ArgumentException`. | The call reads the arguments and the payload as `Start` does, resolves the validator from the services, refuses with `start-arguments-invalid` or `start-admission-faulted`, and passes the caller's cancellation on; `Start` asks no validator. |
 | Mode budget | Call `DecideAsync` for an admitted start, `PromoteAsync` whenever a commit answers `PlaceReleased`, and cancel the runs a `RestartPending` decision names in `Superseding` through `Cancel`. A parked trigger or recheck releases its place and takes one back at the wake; a parked sleep keeps it. `MachineWorkflowKernel` makes these calls: the host calls `ReconcileAsync` for a new start, for a result that says `PromoteWorkflow` and from the periodic backstop, activates every row in `Run`, and forwards every id in `Cancel` to that run's kernel. | The store decides every place and the queue under a lock on the workflow's budget row ([the run store](machine.md#the-run-store)); `Wait` of kind `Leaf`, `NodeWaiting`, `NodeWoke`, `Cancel`. |
 | Waking | One wake per `Wait`; subscribe to its `Keys`; a `ResumeLeaf` goes to `ResumeAsync`, a delivery to `DeliverAsync`, and the `Advance` that ends a durable sleep, `Woken` or `RegionDeadlineReached`, is applied after `BeforeSleepEndsAsync`, while `RunDeadlineReached` is applied without it; find a delivery's runs with `FindWaitersAsync` and commit the wake to `Running`, which answers `PlaceTaken` when Single or Restart may not start it now (the run stays parked). The kernel does all of it except finding the runs and subscribing: the host calls `Deliver` with the `WaitSequence` of the waiter the index returned. After `PlaceTaken` the kernel retries at `RetryInterval` (one minute unless set), armed as a wake, and does not wait for a promotion. | `WakeAt`, `MachineDue`; a recheck interval filled from the runner's option; the wait index and its sequence in the store. |
 | Wake-build cancel rule | A host stop or cancel while a wake's outputs are built, or while the host is asked before a sleep ends, leaves the run parked, and the wake is delivered again; the run never ends `Cancelled` there. The kernel keeps the delivery queued, answers `Continue` for a cancel and `Stopped` (with the delivery in `Undelivered`) for a stop, and a later step applies `Cancel`. | The runner throws `OperationCanceledException` on the caller's token and nothing is applied. |
 | Held wakes | Buffer a delivery that arrives between `LeafStarted` and the applied `LeafWaits`, then replay it after the park lands, asked at the replay instant (at or after `Since`, at or before `now`). The core refuses one asked before the wait began (`machine_wake_asked_outside_the_wait`). The kernel queues a delivery whose `WaitSequence` is newer than the row it remembers, because the park is committed but not yet remembered, and fences it again at its turn; the host sends deliveries only after `ActivateAsync` has answered, because a signal before that is dropped. | `RunImageWaiting.Since`. |
 | `machine_wake_lookup_failed` | Retry the wake later, or end the run by name. The kernel retries a due wake, the end of a sleep included, at `RetryInterval` without a limit (only the run's own deadline or a cancel ends such a sleep meanwhile), and ends the run by name when the lookup for a delivery failed four times in a row. | The code; nothing is applied. |
-| Run history | Call `MachineHistoryProjection.Project` once per commit with that commit's events and the cursor the last commit returned, stage the batch with `WorkflowHistoryWriter.StageAsync` inside the transaction that persists the image, save and commit them together, and store the returned cursor (`ToJson`) with the run. When `Decide` answers `Finished` and the core emitted no final `RunFinished` (a cancel before the next attempt of a run that never parked), call `CloseAfterCancel`. A run the driver ends by name is closed with `CloseWithFailure`. A refusal of the projection or the writer is a defect of the driver; end the run by name. | The rows of the 1.x history tables from the events, one row per run, the cursor, and the refusals `machine_history_*` and `history_writer_*`; see [the history](machine.md#the-history). |
+| Run history | Call `MachineHistoryProjection.Project` once per commit with that commit's events and the cursor the last commit returned, stage the batch with `WorkflowHistoryWriter.StageAsync` inside the transaction that persists the image, save and commit them together, and store the returned cursor (`ToJson`) with the run. When `Decide` answers `Finished` and the core emitted no final `RunFinished` (a cancel before the next attempt of a run that never parked), call `CloseAfterCancel`. A run the driver ends by name is closed with `CloseWithFailure`. A refusal of the projection or the writer is a defect of the driver; end the run by name. | The rows of the history tables from the events, one row per run, the cursor, and the refusals `machine_history_*` and `history_writer_*`; see [the history](machine.md#the-history). |
 | Outcome across processes | The outputs as canonical JSON. | `Completed.Outputs`, `RunImageValues.ReadRunOutputs`. |
 | Script start chain | The host checks the cycle and the depth. | `StartChain` in the start, the image, `RunStarted` and the context. |
 | Placement and migration | Place by the next leaf's block type and move the image. | `InvokeLeaf.BlockTypeId`, `ResumeLeaf.BlockTypeId`. |
 | Debugger | Keep the `MachineDebugState` in memory (not persisted; a driver that loses it continues without the debugger) and the host alive while a run is held, at least for the orphan timeout. Every call on one run's state (`Gate`, `Observe`, `Command`, `SetBreakpoints`) reads the stored state and stores its result with no `await` between. A command or a wake changes nothing on the image: a command changes the state (`CancelRun` also cancels the run-level token linked into every leaf's token), then the command or wake sets the run's "pass needed" flag and starts the loop if no pass is running. At most one pass runs at a time: it clears the flag, then decides, gates and applies until the run parks, is held or ends; it never decides with a leaf in flight, checks the token after every `await` (on a cancelled token it applies `Cancel` before it decides and invokes no decided leaf; a leaf that returned is applied as the reference driver applies it, and the next pass applies `Cancel`), and before it ends checks the flag and runs again if set. Arm one wake at `Pause.WakeAt` whenever `Gate` answers `Paused`; announce a pause when `Announce` says so (`IsNew` of the gate); call `Observe` with the events of every step, the start's too. `MachineRunKernel` runs this protocol, see [the driver kernel](#the-driver-kernel). | `MachineDebugger`, `MachineDebugState`, `MachineDebugOptions`; pure, with no clock and no state of its own. |
 | Observer, metrics, activity | Derive them from the events. | Node-level events. |
 | Run retry | The first retry's delay comes from the shared function; decide whether a run retry over non-idempotent blocks is refused. | `WorkflowRunAttempt.BackoffDelayMs`, `IsIdempotent`. |
-| Execute endpoint | Register `IWorkflowExecuteStarter` to route the starts of the `MapWorkflowApi` execute endpoint through the driver; throw the engine's exceptions for the same outcomes. | Nothing: the seam is `IWorkflowExecuteStarter` in `ReeveWorkflow.AspNetCore`; the machine has no HTTP entry. |
+| Execute endpoint | Register `IWorkflowExecuteStarter` to route the starts of the `MapWorkflowApi` execute endpoint through the driver; throw the exceptions its doc comment lists for those outcomes. | Nothing: the seam is `IWorkflowExecuteStarter` in `ReeveWorkflow.AspNetCore`; the machine has no HTTP entry. |
 
 ## What the machine does not provide
 
 - A public way to canonicalize start parameters. `MachineRunStart.Parameters` is `object?`-valued, and
   `RunImageValues.CanonicalizeParameters` is internal. A driver that moves a start across processes serializes the typed
   parameters itself.
-- An entry that builds an image from a 1.x run.
-- A machine that is free of the executor: it still reuses 1.x helpers that live there.
+- An entry that builds an image from anything but a start.
 
 ## The driver kernel
 
@@ -71,13 +70,13 @@ verdict and, exactly when it is valid, the `WorkflowProgram`. A `MachineLinkRoot
 those two. The program's fingerprint covers the version's JSON text, so a host compiles the version as it reads it from the store,
 at start and at resume: a `jsonb` column answers another text than the one saved.
 
-To start a run, the host does these in this order, which is the order 1.x refuses in:
+To start a run, the host does these in this order:
 
 1. Ask its `IWorkflowStartAdmission`.
 2. Ask the scripting gate, `WorkflowScriptingGate.PermitsAsync` with `WorkflowScriptingGate.AtAdmission` and the workflow's
-   id as the subject, and refuse a denied start as 1.x does, with `WorkflowScriptingPermissionException`.
+   id as the subject, and refuse a denied start with `WorkflowScriptingPermissionException`.
 3. Compile with the pin manifest the run is admitted under. It refuses an invalid version and may record why with
-   `WorkflowStartRefusalEntries.For`, which makes the entry the engine writes for a diagnostic, for a validator's finding
+   `WorkflowStartRefusalEntries.For`, which makes the journal entry for a diagnostic, for a validator's finding
    and for a compile that could not be answered.
 4. Admit the arguments with `MachineStartAdmission.AdmitArgumentsAsync`.
 5. Ask its `IWorkflowNodeValidator` with `WorkflowNodeValidationRequest.For(version, program,
@@ -86,17 +85,15 @@ To start a run, the host does these in this order, which is the order 1.x refuse
    `ReconcileAsync`.
 
 A host that registers the engine with `AddWorkflowEngine` builds its `MachineLeafRunner` from
-`GetWorkflowExecutorOptions()` on its service provider, so the runner reads the settings the engine walks with; their
+`GetWorkflowExecutorOptions()` on its service provider, so the runner reads the composed settings; their
 `TimeProvider` is the registered one, or the system clock.
 
 To resume a run, `IMachineProgramSource.RootForResumeAsync` compiles the versions in `RunImage.PinnedVersions`, passing
 them as the pin manifest, and asks the scripting gate.
 
-**The scripting gate.** The gate judges the nodes of one version, for the owner of its workflow. 1.x asks it about the
-version a run starts, at admission, and about the run's pinned version at each re-entry; a called workflow is a run of its
-own there, so it is asked about when the call starts it and when it is re-entered. The machine holds the callees in the
-caller's program and nothing asks about them later, so the host asks about the root and about every callee, each with its
-own workflow and version: at start in step 2 (the callees from the pin manifest), and after it with
+**The scripting gate.** The gate judges the nodes of one version, for the owner of its workflow. The machine holds the
+callees in the caller's program and nothing in the library asks about them, so the host asks about the root and about
+every callee, each with its own workflow and version: at start in step 2 (the callees from the pin manifest), and after it with
 `WorkflowScriptingGate.AtResume` and the run's execution id as the subject, in these places:
 
 - in the program source, at every activation;
@@ -106,9 +103,8 @@ own workflow and version: at start in step 2 (the callees from the pin manifest)
   region or the blocks after it. The run's own deadline does not ask: it only ends the run as timed out, so nothing runs
   after it and asking could only delay the timeout or replace it with the refusal.
 
-A denied callee therefore refuses the whole start, where 1.x fails the calling node when it reaches the call. A denial
-after the start has the code `WorkflowAbandonmentReasons.ScriptingDenied` (`scripting_denied`), which 1.x writes for the
-same ending: the program source throws a `MachineLinkException` with it, the leaf host a `MachineStepException`, and the
+A denied callee therefore refuses the whole start. A denial after the start has the code
+`WorkflowAbandonmentReasons.ScriptingDenied` (`scripting_denied`): the program source throws a `MachineLinkException` with it, the leaf host a `MachineStepException`, and the
 kernel ends the run failed with that code.
 
 **What the source reports.** When a pinned version is gone, or does not compile against a complete catalogue, the source
@@ -268,7 +264,7 @@ error to its caller, and a trigger start writes an admission audit entry carryin
 also passes the versions the image pins (`RunImage.PinnedVersions`) as `MachineRunAdmission.PinnedVersions`, which the store
 keeps as pins while the run is unfinished. `WorkflowVersionRetentionService` asks
 `IMachineRunStore.FindPinnedAsync` which of its candidate versions an unfinished run pins and keeps them, besides the versions the
-1.x run states pin. A host's plugin-uninstall check calls it too, for the versions and workflows the plugin's blocks belong to; that
+unfinished rows of `automation.workflow_executions_state` pin. A host's plugin-uninstall check calls it too, for the versions and workflows the plugin's blocks belong to; that
 call is the host's (R7), and nothing in the library makes it. Both are questions to the database and never a reading of images. The sweep reads the pins once and its delete
 statement repeats the check, so the remaining race is an admission that commits after that statement, which needs a version that
 was superseded and older than the retention period at the moment its run was admitted. That is accepted: for a callee version the
