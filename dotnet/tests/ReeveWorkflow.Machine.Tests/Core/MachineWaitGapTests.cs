@@ -5,6 +5,7 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Testing;
+using static ReeveWorkflow.Core.Tests.Compilation.CompilerTestGraphs;
 
 namespace ReeveWorkflow.Machine.Tests.Core;
 
@@ -71,6 +72,58 @@ public sealed class MachineWaitGapTests
         delivered.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Delivered_data_does_not_overwrite_how_the_wake_says_the_wait_ended()
+    {
+        var world = CoreWorld.Custom(
+            Graph([StartNode(), Node("w", EchoWait.Id), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)], [Edge("e0", "start", "w"), Edge("e1", "w", "out", ("Outcome", "Result"))]),
+            Support.MachineFixtures.ChainSignature, extraBlocks: [new EchoWait()]);
+        var run = MachineReferenceDriver.Begin(world.World.WithStart(world.Begin()), new MachineDriverOptions(), MachineCoreAdapter.Factory, null, 0);
+        run.Start(world.Begin());
+        await run.ContinueAsync(2, CancellationToken.None);
+
+        var answer = await world.Runner.DeliverAsync(
+            world.Program, run.Image,
+            new MachineWakeDelivery("k", new Dictionary<string, object?> { ["outcome"] = "timed_out", ["_resumeReason"] = "poll" }),
+            world.Process.Services, CancellationToken.None);
+
+        var outputs = answer.Should().BeOfType<Woken>().Subject.Outputs;
+        (outputs["Outcome"].GetString(), outputs["_resumeReason"].GetString()).Should().Be(("satisfied", "trigger"));
+    }
+
+    private sealed class EchoWait : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits
+    {
+        public const string Id = "echo-wait";
+
+        public string BlockTypeId => Id;
+
+        public string DisplayName => Id;
+
+        public string Description => "";
+
+        public string Category => "test";
+
+        public bool CanSuspend => true;
+
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
+
+        public IReadOnlyCollection<BlockPortDefinition> Outputs =>
+        [
+            new("Outcome", "Outcome", PortValueType.String, false),
+            new("_resumeReason", "Reason", PortValueType.String, false),
+        ];
+
+        public IWorkflowBlockPlugin Create() => this;
+
+        public Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+            Task.FromResult(WorkflowLeafAnswer.Wait(new WorkflowWaitTrigger(["k"], null, null, null)));
+
+        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+            throw new WorkflowBlockNotExecutableException(Id);
+    }
+
     [Theory]
     [InlineData("rethrow")]
     [InlineData("suspended")]
@@ -84,37 +137,8 @@ public sealed class MachineWaitGapTests
         var answer = (await Deliver(data)).Should().BeOfType<WakeFailed>().Subject;
         var applied = MachineCore.Apply(world.Program, world.Policy, image, answer, world.Clock.GetUtcNow());
 
-        (answer.Error.ExceptionType, answer.Error.EscapesPolicy).Should().Be((nameof(WorkflowResumedFaultException), false), "1.x wraps what the block's resumed outputs throw as a fault of the node");
+        (answer.Error.ExceptionType, answer.Error.EscapesPolicy).Should().Be((nameof(WorkflowResumedFaultException), false), "the machine wraps what the block's resumed outputs throw as a fault of the node");
         applied.Image.Ending!.Kind.Should().Be(RunImageEndingKind.Failed);
-    }
-
-    [Fact]
-    public async Task On_the_real_engine_a_cancellation_while_a_wake_builds_its_outputs_leaves_the_row_taken_and_the_run_stranded()
-    {
-        var world = WaitWorlds.Trigger(null, "w");
-        var engine = MachineOneXEngine.Create(world.World.Root, world.World.World.NewBlocks(), world.World.World.Tracking);
-        var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
-        await engine.PumpAsync(started);
-        await started;
-        var run = engine.Journal.Opened.Single();
-        world.Clock.Advance(TimeSpan.FromMinutes(1));
-
-        var waking = engine.WakeAsync(new ReeveWorkflow.Core.Hosting.WorkflowSuspensionWake
-        {
-            ExecutionLogId = run.Id, Reason = ReeveWorkflow.Core.Hosting.WorkflowSuspensionWakeReasons.Trigger,
-            Data = new Dictionary<string, object?> { ["data"] = "cancel" },
-        });
-        await engine.PumpAsync(waking);
-        var taken = await waking;
-        var pass = engine.PassAsync();
-        await engine.PumpAsync(pass);
-        await pass;
-
-        taken.Should().Be(0, "the waker reports the wake as not taken");
-        engine.Suspensions.Rows.Should().ContainSingle().Which.Should().Match<MachineOneXSuspensions.Row>(
-            row => row.Status != ReeveWorkflow.Core.Model.WorkflowSuspensionStatus.Suspended && row.TakeCount == 1, "the row stays taken");
-        engine.Journal.Opened.Single().Status.Should().Be(ReeveWorkflow.Core.Model.WorkflowExecutionStatus.Running, engine.Describe());
-        engine.Journal.DetailsOf(run.Id).SelectMany(segment => segment.Steps).Should().ContainSingle("only the park was recorded; the node never finished");
     }
 
     [Fact]
@@ -159,24 +183,17 @@ public sealed class MachineWaitGapTests
     }
 
     [Fact]
-    public async Task A_sleep_whose_outputs_the_cap_refuses_fails_the_node_at_the_park_where_1x_fails_it_after_the_sleep()
+    public async Task A_sleep_whose_outputs_the_cap_refuses_fails_the_node_at_the_park()
     {
         var machineWorld = WaitPrograms.Sleep(5000, maxOutputBytes: 30);
-        var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin())).RunAsync();
-        var oneXWorld = WaitPrograms.Sleep(5000, maxOutputBytes: 30);
-        var oneX = await MachineOneXRunner.RunAsync(oneXWorld.World.World);
 
-        var machineStep = driven.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "s");
-        var machineLines = MachineHistory.Steps(driven.Events, 1).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).ToList();
-        var oneXLines = MachineHistory.Steps(oneX.Attempts[0]).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).ToList();
+        var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin())).RunAsync();
 
         driven.Outcome.Should().BeOfType<MachineOutcome.Failed>();
-        oneX.Outputs.Should().BeNull();
-        machineLines.Should().Equal(oneXLines, "the step lines of the sleep node are the same on both sides");
-        machineLines.Should().ContainSingle().Which.Should().StartWith("s|WaitForDuration|Failed|block-output-too-large: the outputs");
+        MachineHistory.Steps(driven.Events, 1).Where(line => line.StartsWith("s|", StringComparison.Ordinal)).Should().Equal(
+            """s|WaitForDuration|Failed|block-output-too-large: the outputs of node 's' are larger than the 30-byte limit on one node's outputs.|{"blockTypeId":"WaitForDuration","caughtBy":null,"message":"block-output-too-large: the outputs of node \u0027s\u0027 are larger than the 30-byte limit on one node\u0027s outputs.","nodeId":"s","policy":"FailWorkflow","timestampUtc":"2026-12-17T10:30:00\u002B00:00","type":"WorkflowNodeOutputTooLargeException"}|{"DurationMs":5000}|-""");
         driven.Events.OfType<NodeWaiting>().Should().BeEmpty("the machine fails the node before it waits");
-        machineStep.At.Should().Be(T);
-        (oneXWorld.Clock.GetUtcNow() - T).Should().BeGreaterThan(TimeSpan.FromSeconds(4.9), "1.x sleeps its 5 s and fails the node when the outputs come out");
+        driven.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "s").At.Should().Be(T);
         machineWorld.Clock.GetUtcNow().Should().Be(T, "the machine's clock never moved");
     }
 }

@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 using ReeveWorkflow.Abstractions;
@@ -8,11 +7,10 @@ using ReeveWorkflow.Core.Model;
 namespace ReeveWorkflow.Machine.Testing;
 
 /// <summary>A workflow compiled once, from which every process of a test lowers its own program.</summary>
-/// <param name="Program">The compiled canvases, which the 1.x executor walks and the machine lowers.</param>
+/// <param name="Program">The compiled canvases, which the machine lowers.</param>
 /// <param name="Verdict">The compilation verdict the program is pinned to.</param>
 /// <param name="WorkflowId">The workflow's id.</param>
 /// <param name="Signature">The parameters and outputs the workflow declares.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineCompiledWorkflow(WorkflowProgram Program, CompilationVerdict Verdict, Guid WorkflowId, CanvasSignature Signature)
 {
     private static readonly Guid FixedWorkflowId = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -145,7 +143,7 @@ public sealed record MachineCompiledWorkflow(WorkflowProgram Program, Compilatio
     }
 
     /// <summary>Compiles <paramref name="graph"/> against <paramref name="blocks"/>, checks its helper paths with <see cref="CompilationOptions.HelperResolver"/>, and pins it to a verdict.
-    /// <see cref="Compile"/> never checks helper paths, so a graph that reads a helper compiles only here. <see cref="Compilation"/> holds the options as given, and the verdict's fingerprint is computed over the options with the resolver's answers, as the 1.x compiler does.</summary>
+    /// <see cref="Compile"/> never checks helper paths, so a graph that reads a helper compiles only here. <see cref="Compilation"/> holds the options as given, and the verdict's fingerprint is computed over the options with the resolver's answers.</summary>
     /// <exception cref="InvalidOperationException">The graph does not compile.</exception>
     /// <exception cref="CompilationFaultException">The helper resolver failed while checking the paths of the graph.</exception>
     public static async Task<MachineCompiledWorkflow> CompileAsync(

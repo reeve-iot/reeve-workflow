@@ -2,11 +2,9 @@
 
 `ReeveWorkflow.Machine` runs a compiled workflow as data. It lowers the workflow to a flat list of instructions and
 describes a run by a plain-JSON image that holds everything the run is. A step function takes the program, the image
-and the time and answers what to do next; applying an input to the image gives the next image and the events. The
-package is not wired into the 1.x executor, and every public type of it is marked `[Experimental("RWMACHINE001")]`.
-A project that uses it suppresses `RWMACHINE001` in the files that do. What a host has to provide to run it is in
-[machine-drivers.md](machine-drivers.md), and how to prove a program shape in
-[machine-testing.md](machine-testing.md).
+and the time and answers what to do next; applying an input to the image gives the next image and the events. It is
+what executes a workflow. What a host has to provide to run it is in [machine-drivers.md](machine-drivers.md), and how to
+prove a program shape in [machine-testing.md](machine-testing.md).
 
 ## The model
 
@@ -14,7 +12,8 @@ A project that uses it suppresses `RWMACHINE001` in the files that do. What a ho
   the versions it was built from and a fingerprint over them.
 - A **run image** (`RunImage`) is the whole state of a run between two instructions: identity, program fingerprint,
   parameters, trigger envelope, clock, instruction pointer, frames, handlers, live values, skipped nodes, the pending
-  start or wait and the per-leaf retry state. It holds no resolved leaf inputs.
+  start or wait and the per-leaf retry state. It holds no resolved leaf inputs. The start chain is part of it, so it
+  survives a park and a recovery.
 - `MachineCore.Start`, `Decide` and `Apply` are pure functions. They do no I/O, read no clock and keep no state; the
   time is an argument. `Decide` answers an action and `Apply` takes an input and returns a `MachineStep`: the new
   image and the events it produced.
@@ -57,16 +56,27 @@ A `TryCatch` node is lowered to its three parts. The image holds the active hand
 Catch reads and how Catch ended, which is what Finally concludes from. A failure that leaves a node under `FailWorkflow`
 goes to the nearest enclosing handler or region. A handler is dropped when a region around it restarts. A Rethrow that
 reaches a Try is caught by that TryCatch's Catch, and its Finally runs. A run deadline or a cancel inside Try ends the
-run without Catch or Finally.
+run at once, with no Catch, no Finally and no step for the TryCatch node.
+
+A failure that passes a loop, a branch, a container or a called workflow keeps the code and category of its cause, so
+the run's outcome, a Catch around the container and the `_error` of the container name it. A Rethrow passes on the code
+and category of the error its Catch is handling, and a TryCatch whose Catch or Finally fails too passes on those of the
+last failure that has a code. A container's own timeout has the code `block-failed`, and a run's own timeout ends the
+run `TimedOut` without a failure and without a code.
+
+The timeouts around a Try act as follows. The TryCatch node's own timeout, firing while Try runs, also inside a TryCatch
+nested in it, is the Try error: any nested handler is dropped, and Catch and Finally run with the timeout cleared for the
+rest of the attempt. Firing first in Catch or Finally, it fails the node's region, which is retried under the node's
+policy. A container around a Try that runs past its own timeout fails with it and is retried.
 
 ## The history
 
-The events a transition emits are the vocabulary of the 1.x history tables, and the library turns them into rows without a
+The events a transition emits are the vocabulary of the history tables, and the library turns them into rows without a
 driver reading them. `MachineHistoryProjection.Project` takes the events of one commit, the `MachineHistoryCursor` the
 previous commit returned (`MachineHistoryCursor.Initial` for the first) and a `MachineHistoryOptions`, and answers a
 `WorkflowHistoryBatch` and the next cursor. It does no I/O. `WorkflowHistoryWriter.StageAsync` in
 `ReeveWorkflow.EntityFrameworkCore` adds the batch to the caller's `WorkflowDbContext`. The batch type lives in
-`ReeveWorkflow.Core`, so the persistence package does not reference the experimental one. The writer saves and commits
+`ReeveWorkflow.Core`, so the persistence package does not reference the machine. The writer saves and commits
 nothing: the caller opens the transaction, stages the history beside the run's image, saves and commits, so a run's
 history and its state land together or not at all. A context with no open transaction is refused with
 `history_writer_transaction_required` before anything is touched, and a batch whose rows belong to another run than the batch names with `history_writer_batch_inconsistent` before anything is staged.
@@ -74,9 +84,8 @@ history and its state land together or not at all. A context with no open transa
 - **One row per run.** `workflow_execution_logs.id` is the execution id. The first `RunStarted` opens it as running at
   the instant the run was admitted, with the owner, the start chain (a JSON array of workflow ids) and the start kind,
   which the options carry because the events do not; a later `RunStarted` moves its `attempt_number`. Its steps and entries carry an `AttemptNumber` column, named as the other columns of those two tables are. `RunFinished` with
-  `WillRetry` false ends it the way 1.x ends a run: status, completion time, the message as the error message and, for a
-  succeeded run, the outputs cut as 1.x cuts them. There is never a failure reason, which 1.x sets only for a start it
-  refused. `WillRetry` true leaves the row running and the cursor remembers the ending. A cancel before the next attempt
+  `WillRetry` false ends it: status, completion time, the message as the error message and, for a
+  succeeded run, the outputs, cut per value. It never sets a failure reason, which belongs to a refused start. `WillRetry` true leaves the row running and the cursor remembers the ending. A cancel before the next attempt
   of a run that never parked emits no event; the driver calls `MachineHistoryProjection.CloseAfterCancel`, which ends the
   row as the last attempt ended, with the instant that attempt ended as the completion time. A run that has parked is
   refused (`machine_history_run_parked`): the core ends such a run with events of its own. A run that is ended by name,
@@ -84,32 +93,29 @@ history and its state land together or not at all. A context with no open transa
   failed at `at` with the failure's message, the wait and the pending retry are forgotten, and no step or entry is
   written. A cursor whose row was ended already is refused (`machine_history_run_ended`).
 - **Steps.** One step per `NodeFinished` that the options admit, with the attempt number, and a sort order that counts
-  across every attempt of the run. A node is named by its own id, whether it sits
-  in the root run, in a container or in a callee, as 1.x names a node inside a container. The callee's steps and entries
+  across every attempt of the run; attempts are numbered across the run, not within a segment. A node is named by its
+  own id, whether it sits in the root run, in a container or in a callee. The callee's steps and entries
   sit under the root run's row, and both tell callees apart by their `CallStackJson` column: the calls the node sits in,
   null for a node of the root workflow. `NodeStarted`, `NodeLogged` and `NodeFinished` carry it, and the events of a call
   node itself carry the calls of its caller. `NodeWaiting` of a wait that
   parks writes no step: the node writes one when it wakes, with the instants it started and ended at. A durable sleep
   writes its step at its wake too. `NodeStarted` and `CallEntered`
-  write nothing.
-- **Recording rules** are those of the 1.x executor. With trace mode `None` only a step that carries an error is written,
+  write nothing. A callee replayed after a wake records its step. A cancel while a leaf waits leaves no step for it,
+  and a failure after the caller cancelled records no step and no error log for the leaf and the containers it escapes.
+- **Recording rules.** With trace mode `None` only a step that carries an error is written,
   and only `Full` writes a step's inputs and outputs. The inputs were masked and cut once when the event was built and are
   written as they are; the outputs are cut per value at `MaxPayloadValueBytes`. Log entries are written only when
-  `RecordLogEntries` is true, and none once the run has parked, because 1.x records no entry of a resumed segment. The entries
+  `RecordLogEntries` is true, and none once the run has parked. The entries
   of one transition share the instant of the transition, and the read API orders entries by that timestamp alone, so their
   order within a transition is not guaranteed on read.
   `MaxRecordedSteps` bounds the steps and the entries of one segment, and a step or entry carrying an error is admitted up
-  to twice the bound. A segment begins with every attempt and when a wait that parks the run ends, whether it ended in a wake or a failed
-  wake, as 1.x counts afresh at a start and at a resume. A durable sleep is not a park: a 1.x run that records log entries
-  sleeps in process, so the sleep neither begins a segment nor stops the entries. 1.x parks a sleep only in a root run
-  that does not record log entries, has no execution timeout and one attempt, is in mode Single or Restart, and sleeps at
-  least `ParkSleepWhenAtLeast`. There it counts afresh at the resume and the history does not, so the two differ only for
-  a run of more than `MaxRecordedSteps` steps. A callee's steps count in the root run's segment.
+  to twice the bound. A segment begins with every attempt and when a wait that parks the run ends, whether it ended in a
+  wake or a failed wake. A durable sleep is not a park for the history: it neither begins a segment nor stops the
+  entries. A callee's steps count in the root run's segment.
 - **The read API** (`IWorkflowCatalog`) answers each step and log entry with its attempt number, each step with its call
   stack as each entry has it, and the execution detail with `GrantedAtUtc`, the instant the run was first granted a place,
-  read from the run's row in `machine_runs`. It is null for a 1.x run and once that row is gone; a 1.x run's steps and
-  entries have attempt number 1, and its steps no call stack. A machine step written by a version before 1.10.0 has no
-  call stack either.
+  read from the run's row in `machine_runs`. It is null for a run with no such row. The steps and entries of such a run
+  have attempt number 1, and its steps no call stack.
 - **The cursor** holds the next sort order, the counts of the current segment, the current attempt, whether a node waits, whether
   the wait parks the run and whether the run has ever parked, the ending of an attempt that a retry follows, and whether the row is ended. It
   round-trips through `ToJson` and `FromJson` with source-generated serialization; `FromJson` refuses text that does not
@@ -156,8 +162,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   `jsonb`, which reorders keys), the history cursor, the owner, the automation, the start kind, the trace mode, whether log
   entries are recorded, and the instants it was admitted, granted, finished and last updated, and `root_version_id`, the
   version of the run's own workflow it was started with. `AdmitAsync` takes it from the pin of that workflow and it stays
-  when the pins are deleted; it is null when the pins name no version of the workflow and for a run admitted by a version
-  before 1.10.0. Indexes on `(admitted_at, execution_id)` and `(workflow_id, admitted_at, execution_id)` serve the list.
+  when the pins are deleted; it can be null. Indexes on `(admitted_at, execution_id)` and `(workflow_id, admitted_at, execution_id)` serve the list.
   Check constraints keep the
   state, parked kind and outcome to their names, a parked kind exactly while the state is `Parked`, and an outcome exactly
   once it is `Finished`. `machine_run_budgets` has one row per workflow and exists only to be locked; it is created on first use.
@@ -165,7 +170,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   (`execution_id`, `workflow_id`, `version_id`; primary key over the three, indexes on `version_id` and on `workflow_id`).
   Deleting a workflow deletes its own runs' rows and so their pins. A pin that names the workflow as a callee in another
   workflow's run stays, because the table has no foreign key to workflows or versions. The Editor refuses to delete a
-  workflow that has a run not yet `Finished` (`WorkflowHasActiveExecutionsException`, counting the 1.x runs too); finished
+  workflow that has a run not yet `Finished` (`WorkflowHasActiveExecutionsException`); finished
   runs do not block the delete and go with it. On PostgreSQL the delete locks the workflow's row (`FOR UPDATE`) before it
   reads or counts anything, so an admission in flight commits first and is counted, and a later one waits and is refused as
   `run_store_workflow_missing`.
@@ -212,7 +217,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   `Queued` and `RestartPending` rows in admission order, keeps only the newest in Restart (the others stand aside) and
   grants the first `capacity − holders`. A wake (`CommitAsync` from `Parked(Trigger)` or `Parked(Recheck)` to `Running`)
   in Single is `PlaceTaken` while any row holds a place or is `Queued` or `RestartPending`; in Restart while any row holds a
-  place or is `Admitted` or `RestartPending`, as 1.x holds a resume back while a newer start is pending; in Parallel and
+  place or is `Admitted` or `RestartPending`, so a resume is held back while a newer start is pending; in Parallel and
   Queued it takes a place without waiting and may exceed the capacity. A `PlaceTaken` writes nothing and the run stays parked.
 - **Lock order.** Each operation is one transaction at the default isolation. A transaction that changes the places of a
   workflow first ensures and locks the workflow's budget row, then locks the run rows, and counts places in a statement
@@ -275,6 +280,10 @@ returns a program that cannot start a run. Each distinct callee is lowered once.
 call instruction, and every callee ends in one return. At start the linker applies the start refusals of the core to the
 linked program, then asks the host's `ILinkGate` once per distinct callee, last. A resume asks no gate.
 
+A callee is read when the program is linked, so one deleted, unpublished or given import warnings afterwards does not
+stop a later call of that program. A callee block type that is not registered refuses the start. The host's argument validator is not bounded by
+the call's timeout and runs once per call execution, not once per retry.
+
 | Code | Refused |
 |---|---|
 | `machine-container-not-lowered` | A node with sub-canvases that is not an `IfElse`, `IfPresent`, `WhileLoop`, `ForLoop`, `IterateOver` or `TryCatch`. |
@@ -306,7 +315,7 @@ for each call is the same.
 ## The run image
 
 `RunImageSerializer` writes an image deterministically as JSON tagged `reeve.run-image/1` and reports its size in bytes;
-the machine sets no cap. A value in the image is the canonical form of the 1.x persisted-value codec, so a value in
+the machine sets no cap. A value in the image is in its canonical persisted form, so a value in
 memory equals the one a resumed run reads. The reader refuses an unknown or repeated member, a null list entry and a
 repeated entry.
 
@@ -343,7 +352,9 @@ repeated entry.
 The image is **settled at rest**: after `Start` and after every `Apply`, it rests on a leaf that can run, on a wait, or on
 the run's end, so a driver can persist it at any point. The core applies the four node error policies, node retry with
 a doubling backoff and no jitter that waits as data, the node timeout, the absolute run deadline and the run retry policy
-with the 1.x backoff. It refuses to replay a started leaf whose block is not idempotent
+with its backoff. The run's execution timeout counts from the admission, so the time a run spends `Queued` or
+`RestartPending` counts, and a run that gets its place after the deadline ends `TimedOut` before a leaf runs; an attempt
+that a run retry begins gets a new deadline. It refuses to replay a started leaf whose block is not idempotent
 (`block_not_idempotent_during_recovery`). Inputs, events and the outcome are plain data; outputs are canonical JSON
 that `RunImageValues.ReadRunOutputs` reads back as typed values.
 
@@ -354,7 +365,7 @@ I/O, no clock read (the time is an argument), no state of its own and no thread.
 the run image, serialises every call with its step loop, schedules the wake of a pause and applies `Cancel`. Only
 `MachineDebugger` builds a state (`Begin` is the way in) and its constructors are not public, so a state that is `Paused`
 with no pause cannot exist. The state is not persisted and has no serializer: a driver that loses it (a deactivation, a
-lost process) continues the run without the debugger, as a 1.x run recovered on another replica has no hook.
+lost process) continues the run without the debugger.
 
 - `Begin(breakpointNodeIds)` makes the first state; `SetBreakpoints(state, nodeIds)` replaces the breakpoints in any
   status. Breakpoints are node ids, compared ordinally; a null or empty id is an `ArgumentException`.
@@ -365,8 +376,8 @@ lost process) continues the run without the debugger, as a 1.x run recovered on 
 - `Observe(state, program, events)` follows the events of every step, the start's too. It keeps the outputs of each node
   that finished, the last of each, and drops what a node that starts makes stale (see the snapshot below). Nodes of a
   called workflow are not kept; the call node is. A `RunFinished`, whether or not the run is attempted again, ends the
-  debugging: the status is `Ended`, the gate answers `Proceed` to every action and every command is `WrongState`. 1.x binds
-  its debug session to the first attempt of a run, and the machine matches it.
+  debugging: the status is `Ended`, the gate answers `Proceed` to every action and every command is `WrongState`, so a
+  debug session covers the first attempt of a run.
 - `Command(state, command, now)` applies `Step`, `Resume` or `Kill` and answers `Applied` (a step or a resume), `CancelRun`
   (a kill), `WrongState` (names the status) or `Expired` (a `Step` or `Resume` that arrives at or after the orphan
   deadline); nothing changes unless it is `Applied` or `CancelRun`. A command never acts on the image: it changes the
@@ -377,11 +388,10 @@ A run is `Running`, `Paused` or `Ended`: it finished, or it was killed or abando
 
 **Where a run pauses.** The gate pauses an `InvokeLeaf` when the node is a breakpoint, or when the last `Step` asked to stop
 at the next node, and the visit is the first one: not a retry of the leaf (`RetryAttempt` above zero), not a recovery, and
-not a leaf of a called workflow. A node is held once per visit, before it binds its inputs and before its own retries, as
-the 1.x debug hook is asked once per visit. A container node is held once, at its evaluation leaf, which a restart of its
-region does not reach again; the nodes of its body are visited again when the region restarts (1.x walks the body again), so
+not a leaf of a called workflow. A node is held once per visit, before it binds its inputs and before its own retries. A container node is held once, at its evaluation leaf, which a restart of its
+region does not reach again; the nodes of its body are visited again when the region restarts, so
 a breakpoint in the body holds them again. A node in a loop body is held in each iteration. A call node is held; nothing
-inside the callee is, as 1.x runs a callee with no debug session. The boundary nodes are no leaves, and the nodes a run
+inside the callee is. The boundary nodes are no leaves, and the nodes a run
 skips are never invoked, so neither is held. A pause clears the stop-at-next-node flag.
 
 **Holding.** `Paused` carries a `MachineDebugPause`: the node path, the block type, `Since`, `OrphanDeadline` (`Since` plus
@@ -397,8 +407,8 @@ the node of the `InvokeLeaf`.
 
 **The snapshot** holds the node, the block type, `Since`, the run attempt and the last outputs of the finished nodes as
 canonical JSON by node path and port, with no inputs. Each node's outputs go through `PayloadSanitizer`: names the sanitizer
-treats as sensitive show `***`, and a value is cut at `MachineDebugger.SnapshotValueBudgetBytes` (16,384, the budget 1.x gives
-a debug payload). Cutting the whole snapshot (1.x cuts at 1 MiB) is a transport concern of the host. When a node starts, and
+treats as sensitive show `***`, and a value is cut at `MachineDebugger.SnapshotValueBudgetBytes` (16,384). Cutting the
+whole snapshot is a transport concern of the host. When a node starts, and
 at a pause before it, the outputs of that node and of every node after it in program order are dropped, because program order
 is execution order and what they hold is from an earlier iteration, an arm of an IfElse or a region attempt; every leaf,
 a container's evaluation leaf and a call included, emits `NodeStarted`.
@@ -406,7 +416,7 @@ a container's evaluation leaf and a call included, emits `NodeStarted`.
 **Commands.** `Step` and `Resume` are admitted only while `Paused` and before the orphan deadline (`Expired` after it: the run is
 abandoned at the next gate unless a deadline ends it first). `Step` lets the held leaf run and holds the run at the next
 node, whatever the breakpoints; `Resume` lets it run to the next breakpoint. The released leaf proceeds at the next gate on that
-same `InvokeLeaf`. `Kill` is the run's own cancel, as in 1.x, where the kill token is linked into the run's token. It is
+same `InvokeLeaf`. `Kill` is the run's own cancel. It is
 admitted while `Running` or `Paused`, also at and after the orphan deadline, and answers `CancelRun` with the state already
 `Ended`. The run ends `Cancelled`; a kill is not a failure. Every command in `Ended` is `WrongState`, so a `Kill` that races
 the last leaf of the run can find the run already `Completed`.
@@ -430,14 +440,14 @@ protocol. How a host meets what the kernel asks of it (timers, interleaving call
   continues the run without the debugger.
 
 **Refusals.** `MachineDebugOptions.OrphanTimeout` is 300 seconds unless set, and a value outside 30 to 3600 seconds is an
-`ArgumentOutOfRangeException` that says the range; 1.x clamps it. The API validates nothing else: a driver that gives
+`ArgumentOutOfRangeException` that says the range. The API validates nothing else: a driver that gives
 the gate an image that is not the one `action` was decided for gets no help from it.
 
 ## The leaf runner
 
-`MachineLeafRunner` runs one leaf. It binds the inputs from the image and the program through the binding the 1.x walk
-uses, builds the block's context, runs the block, enforces the node timeout on its `TimeProvider`, canonicalizes the
-outputs and maps a failure to its 1.x code.
+`MachineLeafRunner` runs one leaf. It binds the inputs from the image and the program through the compiled node's bindings, builds the block's context, runs the block, enforces the node timeout on its `TimeProvider`, canonicalizes the
+outputs and maps a failure to its code. A leaf of a callee sees the run's execution id, so a block that counts by
+execution id and node keeps one count across calls.
 
 - **Cancellation.** A cancellation raised anywhere in one leaf's run while the caller has not cancelled, in the block,
   a helper read, a namespace lookup or the sandbox, is a retryable failure under the node's error policy. The caller
@@ -446,24 +456,24 @@ outputs and maps a failure to its 1.x code.
   its idempotence, whether it is a durable sleep, whether it is a standard container or call, and whether it waits by
   contract (`MachineBlockFacts`). `Decide` and `Apply` read nothing else from the host.
 - **Admission at start.** The policy also carries the runner's `CompilationOptions`, and `MachineCore.Start` admits
-  the start through them as the 1.x start does, and within `Start` before it applies the resilience refusals (the
+  the start through them, and within `Start` before it applies the resilience refusals (the
   linker applies those at `LinkStartAsync`, before `Start` runs). The parameters are checked against the root's
   signature, so a missing, unknown or mismatched one is refused, and the machine stores the values the check admitted.
-  The shape of the trigger envelope follows 1.x: an empty payload with no trigger id gives no envelope, and a trigger
+  As for the trigger envelope, an empty payload with no trigger id gives no envelope, and a trigger
   id with no envelope gives one at the start instant with an empty payload. Each payload key is then read as the term
   the `trigger` namespace's static check gives it, and the terms are stored with the image. When the host registers a
   `trigger` namespace of one key segment, `id` and `firedAt` always get a term; without one every key is dropped. A
   key the namespace gives no term is dropped. A refusal is a `WorkflowStartFindingsException`
   (`start-arguments-invalid`) that holds the parameter findings first and the payload findings after them, with the
-  texts 1.x gives; a check that throws is a `WorkflowStartRefusedException` with the code `start-admission-faulted`.
+  texts of the argument check; a check that throws is a `WorkflowStartRefusedException` with the code `start-admission-faulted`.
   The machine writes no row for a refusal: the host that started the run records it. A runner built without
   compilation options can read neither parameters nor a payload, so a start of a workflow that declares parameters, or
   that carries arguments or a payload, is refused as `run_image_constant_not_canonical`; build the leaf runner with
   the `CompilationOptions` the host compiles with. A root start asks the host's
-  `IWorkflowStartArgumentValidator` as 1.x admission does, through `MachineStartAdmission.AdmitArgumentsAsync`. A driver
+  `IWorkflowStartArgumentValidator`, through `MachineStartAdmission.AdmitArgumentsAsync`. A driver
   calls it before `MachineLinker.LinkStartAsync`, with the leaf runner that runs the program's leaves, the root, the
   start, the same `WorkflowStartRequest` it gave `IWorkflowStartAdmission` and the services it gives the runner's
-  `RunAsync`, and so refuses arguments in 1.x order. The call reads the parameters against the root canvas's signature
+  `RunAsync`, and so refuses arguments before anything is linked. The call reads the parameters against the root canvas's signature
   and the payload through the runner's compilation options, exactly as `Start` does. When that finds no problem, a
   validator is registered in the services and at least one argument holds a host-typed value, it asks the validator
   once. The validator's findings are refused as `WorkflowStartFindingsException` (`start-arguments-invalid`); a
@@ -491,26 +501,30 @@ of wait spec in the image (`RunImageWaiting` holds the node, the spec, the start
 the step will record):
 
 - a **trigger** wait names keys and an optional timeout; with a check it is a predicate wait;
-- an **until** wait names a time and a duration, the 1.x sleep kind;
+- an **until** wait names a time and a duration;
 - a **recheck** wait names an interval, a check, keys and an optional timeout, where no interval means the interval the
   host gives the runner;
-- a **sleep** is a block the host lists as a durable sleep, lowered to a wait with the outputs 1.x computes when it parks.
+- a **sleep** is a block the host lists as a durable sleep, lowered to a wait with its outputs computed and checked when
+  it parks. Its block body is never run.
 
 A wait's timeout and a recheck's `NextCheck` are judged at the instant the wake call began (`AskedAt`), not at the
 instant the driver applies it. A recheck is asked again an interval after the last check began, at once when that has
-passed, as 1.x passes run at a fixed rate. `Since` is when the wait began; a wake asked before it is refused
+passed. `Since` is when the wait began; a wake asked before it is refused
 (`machine_wake_asked_outside_the_wait`).
 
 A wait is bounded by its node's timeout. A block that waits for a trigger, a condition or a property declares the input
 that holds the bound in `WaitBoundFrom`, and a node of it with no bound is refused at compile as `wait-bound-required`;
 a sleep is bounded by its duration. A bound fed by a wire or an expression is not checked at compile time: a run-time
 value of zero or less is the host block's to refuse. Nothing is promised beyond the bound: a long wait is best effort, and ends by name
-when the program changes.
+when the program changes. A trigger wait with no key, a timeout that is not positive, or host data that is not JSON or
+repeats a member name is refused as `suspend-config-invalid`.
 
 A wake takes one of four forms: `Woken`, `WaitTimedOut`, `WaitRechecked` (the check was false) or `WakeFailed`.
 `MachineLeafRunner.ResumeAsync` answers a time, a timeout or a recheck that is due, and `DeliverAsync` a delivery by
 key. Both build the wake's outputs through the block's `IWorkflowResumedOutputs` and evaluate a template or predicate
-check as the waker does. Nothing but the caller's token bounds that call.
+check. Nothing but the caller's token bounds that call. A delivery that arrives at the instant of the timeout is read as
+timed out, without its payload. A cancellation that is not the run's own, raised while the outputs are built, fails the
+node under its policy, and a resume value that does not read fails the run.
 
 - **Deadlines.** While a leaf waits no deadline is enforced. At the wake, the run deadline and every open region's
   deadline start again at the instant the core applies the answer.
@@ -518,43 +532,6 @@ check as the waker does. Nothing but the caller's token bounds that call.
   attempt of the resumed segment applies it again under the node's error policy, without running the block and without
   parking it again.
 - **Run retry.** A run retry after a wake restarts from that wake with a fresh attempt budget.
-
-## Intended differences from the 1.x executor
-
-The differential harness names each of these; the entry says what each side shows.
-
-| Name | The machine differs from 1.x in that |
-|---|---|
-| `call-link-time-callee-state` | A callee's state is read at link time, so safe mode, a deleted or unpublished callee and import warnings do not stop a later call. |
-| `call-host-argument-validator` | The host's argument validator is not bounded by the call's timeout and runs once per call execution, not once per retry. |
-| `call-debug-lines` | The callee's two forced Debug lines are not written. |
-| `call-execution-id` | A callee leaf sees the run's execution id, so a block that counts by execution id and node keeps one count across calls. |
-| `call-block-not-found-at-start` | A callee block type that is not registered refuses the start where 1.x fails the call when it runs. |
-| `container-around-a-try-fails-with-its-own-timeout` | A container around a Try fails with its own timeout and is retried. |
-| `nested-rethrow-reaches-the-outer-catch` | A Rethrow reaching a Try is caught by that TryCatch's Catch and its Finally runs; 1.x ends the run there. |
-| `contract-until-records-the-node-once` | A contract `Until` records the woken node once; 1.x records it a second time with `{"DurationMs":null}` and a log line. |
-| `timeout-ignores-the-delivery-that-arrives-with-it` | A delivery that arrives at the instant of the timeout is read as timed out without its payload. |
-| `cancelled-resume-read-fails-the-node` | A cancellation that is not the run's own, raised while a wake's outputs are built, fails the node under its policy. |
-| `callee-replay-records-the-callee-step` | A callee replayed after a wake records its step. |
-| `failure-after-caller-cancel-records-no-step` | A failure after the caller cancelled records no step and no error log for the leaf and the containers it escapes. |
-| `parked-run-refused-after-program-change` | A parked run whose program changed (a version or its definition, a callee's owner, a block's shape, the lowering, the compiler version, the type vocabulary, the expression namespaces, a port resolved outside the graph, or the checked type of a helper an expression reads) is refused with `run_image_program_mismatch` where 1.x resumes it. |
-| `cancel-while-waiting-leaves-no-step` | A cancel while a leaf waits leaves no step for it. |
-| `wait-deadlines-restart-at-the-wake` | A call gets its deadline again at the wake where 1.x leaves none after a park. |
-| `segment-attempts-numbered-run-wide` | Attempts are numbered across the run, not within a resumed segment. |
-| `unreadable-resume-value-fails-the-run` | A resume value that does not read fails the run. |
-| `sleep-outputs-checked-at-the-park` | A sleep's outputs are checked when it parks. |
-| `durable-sleep-body-is-never-run` | A durable sleep is lowered to a wait with its outputs computed when it parks, and its block body is never run; 1.x runs the sleep in its sleep runner when the host supplies a run-state store, and runs the block body otherwise. |
-| `script-chain-survives-a-park` | The start chain survives a park and a recovery; a host that keeps it in an async local loses it in a resumed segment on 1.x. |
-| `try-swallows-run-cancellation` | A run deadline or run cancel that fires while a Try runs ends the run at once, with no Catch, no Finally and no step for the TryCatch node; 1.x catches the cancellation at the Try call and runs Catch and Finally under the cancelled token, then hands an aggregate of the Try error and the cancellations to the TryCatch node's own policy: `FailWorkflow` fails the node, `ContinueWithDefault` and `EmitError` let it succeed (`EmitError` with an `_error` output), `Skip` skips it, and with an empty Catch and Finally the node succeeds. |
-| `block-cancellation-follows-the-error-policy` | A block's own cancellation, raised while the caller has not cancelled, is a retryable failure under the node's error policy; 1.x lets it escape the policy and ends the run cancelled, and retries only a `TaskCanceledException` the block throws. |
-| `node-timeout-during-try-runs-catch` | The timeout of a TryCatch node that fires while Try runs is the Try error, and Catch and Finally run with the timeout cleared for the rest of the attempt; 1.x runs them under the node's cancelled token, where no leaf can run. |
-| `node-timeout-during-catch-or-finally-is-retried` | The timeout of a TryCatch node that first fires in Catch or Finally fails the node's region with its timeout, which is retried under the node's policy; 1.x gives an aggregate of the cancellations, which retry does not handle. |
-| `own-timeout-inside-a-nested-try` | The timeout of a TryCatch node that fires inside a TryCatch nested in its Try is the node's own Try error, which drops the nested handler and runs the node's Catch and Finally; 1.x lets the nested Try call catch the cancellation first. |
-| `suspend-config-invalid` | A trigger wait with no key, or a timeout that is not positive, is refused. |
-| `queued-time-counts-toward-the-run-deadline` | The run's execution timeout counts from the admission, so the time a run spends `Queued` or `RestartPending` counts, and a run that gets its place after the deadline ends `TimedOut` before a leaf runs; 1.x starts the timeout of an attempt after the admission has given the run its place. An attempt that a run retry begins gets a new deadline on both. |
-
-The failure texts, limits and note of a node's error policy, the walk's texts and the TryCatch verdict are shared with
-`ReeveWorkflow.Core`, which the 1.x walk and blocks call too.
 
 ## The `MachineRules` codes
 
@@ -575,7 +552,6 @@ A step refusal is a `MachineStepException`; its code is one of these.
 | `machine_recovery_not_idempotent` | A leaf started before its run was resumed is not idempotent, so it cannot start again. |
 | `machine_resilience_not_applicable` | A node's timeout or retry delay is longer than a day or cannot be applied; refused when the run starts. |
 | `machine_block_not_registered` | A block type the program runs is not registered. |
-| `machine_block_suspends` | A block asked to suspend the run with the 1.x suspend exception and does not implement the leaf wait contract. |
 | `machine_container_factory_not_standard` | A container's factory is not the one of the standard blocks. |
 | `machine_call_factory_not_standard` | A call node's block is not the standard SubWorkflow block or derived from it. |
 | `machine_secret_input_not_maskable` | A container or call node runs a block that declares an input of secret values. |
@@ -586,7 +562,7 @@ A step refusal is a `MachineStepException`; its code is one of these.
 | `machine_region_not_due` | A region was restarted before its retry backoff was over, or when it is not in backoff. |
 | `machine_wait_already_timed_out` | The wait has already timed out, so a later wake is refused. |
 | `machine_wake_asked_outside_the_wait` | An answer to a wait says its call began before the wait began or after the instant the core applies it. |
-| `machine_wait_spec_invalid` | A wait the leaf asked for is not canonical: a blank or repeated key, a timeout or interval that is not positive. |
+| `machine_wait_spec_invalid` | A wait the leaf asked for is not canonical: a blank or repeated key, a timeout or interval that is not positive, or host data that is not JSON or repeats a member name. |
 | `machine_block_cannot_wait` | A leaf asked to wait and its block is neither a durable sleep nor a block with the leaf wait contract. |
 | `machine_wait_block_changed` | The block a run waits at lost the leaf wait contract or its place among the durable sleeps. |
 | `machine_wake_key_unknown` | A delivery names a key the wait does not wait for. |

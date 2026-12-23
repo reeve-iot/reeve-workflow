@@ -82,7 +82,7 @@ internal static class StoredDocumentSchema
         new("type", new PortTypeKind(), Nullable: true),
         new("isRequired", new BooleanKind()),
         new("displayName", new StringKind()),
-    ], StoredRole.Parameter), SameKey("name", "the compiler takes the first parameter of a name (EffectivePorts.cs:577, :709)"));
+    ], StoredRole.Parameter), SameKey("name", "the compiler takes the first parameter of a name (EffectivePorts)"));
 
     public static ArrayKind PortList { get; } = new(new ObjectKind("port entry",
     [
@@ -90,7 +90,7 @@ internal static class StoredDocumentSchema
         new("type", new PortTypeKind(), Nullable: true),
         new("isRequired", new BooleanKind()),
         new("displayName", new StringKind()),
-    ], StoredRole.PortEntry), new StoredOrder.Read("the block is handed the list's text as a configuration value (WorkflowGraphExecutor.cs:127)"));
+    ], StoredRole.PortEntry), new StoredOrder.Read("the block is handed the list's text as a configuration value"));
 
     static StoredDocumentSchema()
     {
@@ -128,7 +128,7 @@ internal static class StoredDocumentSchema
             new("displayName", new StringKind()),
             new("type", new PortTypeKind(), Nullable: true),
             new("sources", new MapKind(new StringKind(), new StoredOrder.Unread(
-                "looked up by sub-canvas name (InlineSubCanvasExecutor.cs:335, CanvasSignature.cs:110)")), OmitNull: true),
+                "looked up by sub-canvas name, by the compiler (CanvasSignature) and by the machine's output projection")), OmitNull: true),
         ], StoredRole.DeclaredOutput);
 
         var errorPolicy = new ObjectKind("error policy",
@@ -149,15 +149,15 @@ internal static class StoredDocumentSchema
             new("blockTypeId", new StringKind()),
             new("position", position, Required: true),
             new("configuration", new ConfigKind(new StoredOrder.Unread(
-                "each key looked up by name (MergeConfigIntoInputs, WorkflowGraphExecutor.cs:113-130; ReadResilience)")), Required: true),
+                "each key looked up by name, as a node input or a resilience setting (NodeConfig, NodeResilience)")), Required: true),
             new("subCanvases", new MapKind(canvas, new StoredOrder.Unread(
-                "each canvas looked up by its name (InlineSubCanvasExecutor.cs:241)"), StoredRole.SubCanvases), OmitNull: true),
+                "each canvas looked up by its name"), StoredRole.SubCanvases), OmitNull: true),
             new("passthrough", new ArrayKind(new StringKind(NonEmpty: true), new StoredOrder.Unread(
-                "each name copied once, if not an output already (WorkflowGraphExecutor.cs:584-593)")), OmitNull: true),
+                "each name copied once, if not an output already (NodePassthrough)")), OmitNull: true),
             new("outputPorts", new ArrayKind(declaredOutput, new StoredOrder.Dependent(
                 "assigned in order per sub-canvas, each reading the result the ports before it wrote "
-                + "(InlineSubCanvasExecutor.cs:330-342); the compiler keeps the first port of a source key (CanvasSignature.cs:108-111) and types a name from its first port "
-                + "whatever its branch (EffectivePorts.cs:208-215)", PortsInteract)), OmitNull: true),
+                + "(the machine's output projection); the compiler keeps the first port of a source key (CanvasSignature) and types a name from its first port "
+                + "whatever its branch (EffectivePorts)", PortsInteract)), OmitNull: true),
             new("typeArguments", new MapKind(new PortTypeKind(), new StoredOrder.Unread("bindings are looked up by parameter name"), StoredRole.TypeArguments), OmitNull: true),
             new("errorPolicy", errorPolicy, OmitNull: true),
         ], StoredRole.Node);
@@ -165,13 +165,13 @@ internal static class StoredDocumentSchema
         canvasFields.AddRange(
         [
             new("nodes", new ArrayKind(node, new StoredOrder.Walk(
-                "TopologicalSort seeds its queue in node order (WorkflowGraphHelpers.cs:99-103, :118); the first "
-                + "WorkflowInput holds the run's parameters (WorkflowGraphExecutor.cs:846-847); WorkflowOutput nodes are read "
-                + "in order, a later one winning (WorkflowExecutionHelpers.cs:20-25, InlineSubCanvasExecutor.cs:317-325), "
-                + "and the compiler types a sub-canvas's first (EffectivePorts.cs:437)")), Required: true),
+                "TopologicalSort seeds its queue in node order (WorkflowGraphHelpers); the first "
+                + "WorkflowInput holds the run's parameters; WorkflowOutput nodes are read "
+                + "in order, a later one winning, "
+                + "and the compiler types a sub-canvas's first (EffectivePorts)")), Required: true),
             new("edges", new ArrayKind(connection, new StoredOrder.Walk(
-                "TopologicalSort takes a node's successors in edge order (WorkflowGraphHelpers.cs:108-114, :126-131); "
-                + "an input two wires feed is refused on every canvas before a run (WorkflowCompiler.cs CheckStructure)")), Required: true),
+                "TopologicalSort takes a node's successors in edge order (WorkflowGraphHelpers); "
+                + "an input two wires feed is refused on every canvas before a run (WorkflowCompiler.CheckStructure)")), Required: true),
             new("outputMappings", new ArrayKind(outputMapping, SameKey("workflowOutput", "refused whole, so its entries are never read")),
                 Nullable: true, RefusedRule: StoredDocumentRules.OutputMappingsUnread,
                 RefusedDetail: "outputMappings is not stored; an output is a wire into the WorkflowOutput node"),

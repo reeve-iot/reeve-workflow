@@ -16,9 +16,8 @@ public interface IWorkflowBlockSandbox
 }
 
 /// <summary>How a block that the host did not write is run: through a narrowed service provider, the host's own facade, and
-/// the wraps' answers in place of the library's sub-canvas executor and expression evaluator, which the block never gets.</summary>
+/// the wrap's answer in place of the library's expression evaluator, which the block never gets.</summary>
 public sealed record WorkflowBlockSandbox(
     IWorkflowHostServices HostServices,
     IServiceProvider BlockServices,
-    Func<ISubCanvasExecutor, ISubCanvasExecutor> WrapSubCanvasExecutor,
     Func<IWorkflowBlockExpressions, IWorkflowBlockExpressions> WrapExpressions);

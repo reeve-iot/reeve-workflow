@@ -62,19 +62,6 @@ public class EfWorkflowRunJournalTests
     }
 
     [Fact]
-    public void Parent_result_uses_an_optional_jsonb_column_on_the_run_log()
-    {
-        using var database = new SqliteWorkflowDatabase();
-        using var scope = database.Services.CreateScope();
-        var property = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().Model
-            .FindEntityType(typeof(WorkflowExecutionLog))!.FindProperty("ResultOutputsJson")!;
-
-        property.IsNullable.Should().BeTrue();
-        property.GetColumnName().Should().Be("result_outputs_json");
-        property.GetColumnType().Should().Be("jsonb");
-    }
-
-    [Fact]
     public async Task Entries_are_written_only_when_the_caller_asked_to_record_them()
     {
         using var database = new SqliteWorkflowDatabase();

@@ -12,6 +12,7 @@ internal sealed partial class FixtureJsonContext : JsonSerializerContext;
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(Celsius))]
+[JsonSerializable(typeof(Dictionary<string, JsonElement>))]
 internal sealed partial class FixtureWebJsonContext : JsonSerializerContext;
 
 public sealed class ThermometerBlockFactory : IWorkflowBlockFactory

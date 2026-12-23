@@ -6,20 +6,17 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql'
-import { RedisContainer } from '@testcontainers/redis'
-import type { StartedRedisContainer } from '@testcontainers/redis'
 import { DEFAULT_OPERATOR_ID } from '../../src/host'
 import { healthy } from './api-client'
 import { STATE_FILE, readHarnessState } from './state'
 import type { HarnessState } from './state'
 
 const POSTGRES_IMAGE = 'timescale/timescaledb:latest-pg18'
-const REDIS_IMAGE = 'redis:7-alpine'
 
 const PAGE_ROOT = fileURLToPath(new URL('../../dist-page/', import.meta.url))
 
 const HOST_ENTRYPOINT = process.env['E2E_HOST_ENTRYPOINT']
-  ?? fileURLToPath(new URL('../../../../artifacts/dispatch-host/Dispatch.Host', import.meta.url))
+  ?? fileURLToPath(new URL('../../../../artifacts/playground-host/Playground.Host', import.meta.url))
 
 const OPERATOR_ID = process.env['E2E_OPERATOR_ID'] ?? DEFAULT_OPERATOR_ID
 
@@ -35,7 +32,6 @@ class HostExitedError extends Error {}
 
 interface Running {
   readonly postgres: StartedPostgreSqlContainer
-  readonly redis: StartedRedisContainer
   readonly host: ChildProcess
   readonly console: string[]
 }
@@ -46,8 +42,8 @@ export async function startHarness(): Promise<HarnessState> {
   if (!existsSync(HOST_ENTRYPOINT)) {
     throw new Error(
       `The published host is not at '${HOST_ENTRYPOINT}'. Publish it:`
-      + ' dotnet publish examples/dispatch-host/Dispatch.Host/Dispatch.Host.csproj'
-      + ' -c Release -r linux-x64 --self-contained true -o artifacts/dispatch-host',
+      + ' dotnet publish examples/playground/host/Playground.Host.csproj'
+      + ' -c Release -r linux-x64 --self-contained true -o artifacts/playground-host',
     )
   }
   if (!existsSync(PAGE_ROOT)) {
@@ -55,7 +51,6 @@ export async function startHarness(): Promise<HarnessState> {
   }
 
   const postgres = await new PostgreSqlContainer(POSTGRES_IMAGE).withTmpFs({ '/var/lib/postgresql': 'rw' }).start()
-  const redis = await new RedisContainer(REDIS_IMAGE).withTmpFs({ '/data': 'rw' }).start()
   try {
     for (let attempt = 1; ; attempt++) {
       const port = await freePort()
@@ -64,14 +59,12 @@ export async function startHarness(): Promise<HarnessState> {
         env: {
           ...process.env,
           ASPNETCORE_URLS: baseUrl,
-          DISPATCH_POSTGRES: `Host=${postgres.getHost()};Port=${String(postgres.getPort())};`
+          PLAYGROUND_POSTGRES: `Host=${postgres.getHost()};Port=${String(postgres.getPort())};`
             + `Database=${postgres.getDatabase()};Username=${postgres.getUsername()};Password=${postgres.getPassword()}`,
-          DISPATCH_REDIS: `${redis.getHost()}:${String(redis.getPort())}`,
-          DISPATCH_REPLICA_ID: 'e2e-editor',
           Logging__Console__FormatterName: 'simple',
           Logging__Console__FormatterOptions__TimestampFormat: 'yyyy-MM-ddTHH:mm:ss.fff ',
           Logging__Console__FormatterOptions__UseUtcTimestamp: 'true',
-          DISPATCH_TEST_STATIC_ROOT: PAGE_ROOT,
+          PLAYGROUND_STATIC_ROOT: PAGE_ROOT,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       })
@@ -79,7 +72,7 @@ export async function startHarness(): Promise<HarnessState> {
       host.stdout?.on('data', (chunk: Buffer) => { console.push(chunk.toString()) })
       host.stderr?.on('data', (chunk: Buffer) => { console.push(chunk.toString()) })
 
-      running = { postgres, redis, host, console }
+      running = { postgres, host, console }
       try {
         await waitUntilServing(baseUrl, host, console)
       } catch (error) {
@@ -108,7 +101,6 @@ export async function stopHarness(): Promise<void> {
   }
   await stopHost(started.host)
   keepHostConsole(started.console)
-  await started.redis.stop()
   await started.postgres.stop()
 }
 

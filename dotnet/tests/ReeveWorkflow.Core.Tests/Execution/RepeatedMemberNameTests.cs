@@ -179,7 +179,7 @@ public sealed class RepeatedMemberNameTests
     [Fact]
     public void A_default_output_text_that_repeats_an_output_name_does_not_read_and_says_which()
     {
-        var outputs = WorkflowGraphExecutor.ReadDefaultOutputs("""{"Result":1,"Result":2}""", out var unparsed);
+        var outputs = DefaultOutputsJson.Read("""{"Result":1,"Result":2}""", out var unparsed);
 
         outputs.Should().BeEmpty();
         unparsed.Should().Contain("'Result'").And.Contain("$");
@@ -201,16 +201,6 @@ public sealed class RepeatedMemberNameTests
     {
         WorkflowRowSettings.RetryPolicyFault("""{"maxAttempts":3,"note":{"k":1,"k":2}}""")!.Reason
             .Should().Be(WorkflowRowSettings.RetryPolicyMalformed);
-    }
-
-    [Theory]
-    [InlineData("""{"mode":"EveryBlock","Mode":"Heartbeat","heartbeatSeconds":30}""")]
-    [InlineData("""{"Mode":"Heartbeat","HeartbeatSeconds":30,"HeartbeatSeconds":60}""")]
-    public void A_checkpoint_policy_that_repeats_a_name_is_not_read(string policy)
-    {
-        WorkflowCheckpointPolicy.Read(policy, WorkflowGraphHelpers.JsonOptions, out var mode).Should().NotBeNull();
-
-        mode.Should().BeNull();
     }
 
     public sealed record Reading(int R);

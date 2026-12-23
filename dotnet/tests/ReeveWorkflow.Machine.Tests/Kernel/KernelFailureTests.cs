@@ -179,7 +179,7 @@ public sealed class KernelFailureTests
         var resumed = await rig.RunToEndAsync();
 
         resumed.End.Should().Be(KernelEnd.Ended);
-        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(WorkflowRunRecoverySweep.NotIdempotentReason);
+        rig.Store.ImageOf(rig.ExecutionId).Ending!.Failure!.Code.Should().Be(MachineRunReasons.NotIdempotent);
         rig.Leaves!.Runs.Should().Be(0, "the leaf is not run again");
         rig.Store.Row(rig.ExecutionId).Outcome.Should().Be(MachineRunOutcome.Failed);
     }

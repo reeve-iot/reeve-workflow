@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReeveWorkflow.Abstractions;
@@ -10,7 +9,6 @@ using ReeveWorkflow.Core.Model;
 namespace ReeveWorkflow.Machine;
 
 /// <summary>A delivery a driver hands to a waiting leaf: the trigger or dependency key it names, the data it carries and, for a predicate wait, the scope variables.</summary>
-[Experimental("RWMACHINE001")]
 public sealed record MachineWakeDelivery(
     string Key, IReadOnlyDictionary<string, object?>? Data = null, IReadOnlyDictionary<string, object?>? Variables = null);
 
@@ -19,10 +17,10 @@ public sealed partial class MachineLeafRunner
     private LeafWaits SleepAnswer(
         MachineProgram program, CompiledNode node, InvokeLeaf invoke, IReadOnlyDictionary<string, object?> bound, IReadOnlyDictionary<string, JsonElement>? observed)
     {
-        var durationMs = WorkflowExecutionHelpers.SleepDurationOrThrow(bound);
-        var time = WorkflowExecutionHelpers.SleepEnd(host.Clock.GetUtcNow(), durationMs);
+        var durationMs = MachineRunValues.SleepDurationOrThrow(bound);
+        var time = MachineRunValues.SleepEnd(host.Clock.GetUtcNow(), durationMs);
         IReadOnlyDictionary<string, object?> outputs = new Dictionary<string, object?> { ["Completed"] = true, ["DurationMs"] = durationMs };
-        var gated = ValueGate.Outputs(node, WorkflowNodeRun.WithPassthrough(node, bound, outputs));
+        var gated = ValueGate.Outputs(node, NodePassthrough.Merge(node, bound, outputs));
         WorkflowOutputSize.EnsureWithin(node.NodeId, gated, options.MaxNodeOutputBytes);
         var canonical = RunImageValues.Canonicalize(program, invoke.Node, gated);
         return new LeafWaits(new RunImageWaitSleep(time, durationMs, RunImageWaitRules.CanonicalObject(canonical.Json)), observed);
@@ -67,7 +65,7 @@ public sealed partial class MachineLeafRunner
         {
             return RunImageWaitRules.Canonical(hostJson);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
             return hostJson;
         }
@@ -180,8 +178,7 @@ public sealed partial class MachineLeafRunner
                 kind = KindOf(waiting.Spec);
                 break;
             case RunImageWaitUntil until when due == MachineDue.UntilReached:
-                outcome = WorkflowDurableSleep.OutcomeJson(
-                    JsonSerializer.Serialize(new WorkflowSleepConfig(until.DurationMs, until.Time), CoreJson.Info<WorkflowSleepConfig>()), waiting.Since, until.Time);
+                outcome = WorkflowDurableSleep.OutcomeJson(until.DurationMs);
                 cause = MachineWakeCause.Until;
                 kind = WorkflowSuspensionKind.Sleep;
                 break;
@@ -266,7 +263,7 @@ public sealed partial class MachineLeafRunner
             if (kind == WorkflowSuspensionKind.Sleep)
                 return WorkflowDurableSleep.ResumedOutputs(outcome);
             var outputs = new Dictionary<string, object?>();
-            WorkflowExecutionHelpers.FillResumeOutputs(outputs, outcome, kind);
+            MachineRunValues.FillResumeOutputs(outputs, outcome, kind);
             return outputs;
         }
 
@@ -284,8 +281,8 @@ public sealed partial class MachineLeafRunner
 
         var context = WorkflowBlockContexts.Create(
             scope.Image.ExecutionId, scope.Leaf.Canvas.Callee?.OwnerId ?? scope.Image.UserId, scope.Host.BlockLogger, scope.Services, scope.Sandbox,
-            subCanvasExecutor: null, node, scope.Expressions.For(node, helperValues, scope.Previous), secrets: null, startChain: [.. scope.Image.StartChain]);
-        return WorkflowGraphExecutor.MapResumedOutputs(mapping, outcome, context, node.Shape.BlockTypeId);
+            node, scope.Expressions.For(node, helperValues, scope.Previous), secrets: null, startChain: [.. scope.Image.StartChain]);
+        return ResumedOutputMapping.Map(mapping, outcome, context, node.Shape.BlockTypeId);
     }
 
     private sealed record CheckResult(bool Satisfied, Dictionary<string, object?>? Written);

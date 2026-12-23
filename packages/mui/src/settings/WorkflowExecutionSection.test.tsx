@@ -9,25 +9,21 @@ import type { WorkflowExecutionSectionProps } from './WorkflowExecutionSection.j
 interface Values {
   timeout: number | null
   retry: string | null
-  checkpoint: string | null
 }
 
 interface Spies {
   onTimeout?: (next: number | null) => void
   onRetry?: (next: string | null) => void
-  onCheckpoint?: (next: string | null) => void
 }
 
-function Harness({ initial = {}, onTimeout, onRetry, onCheckpoint }: Spies & { initial?: Partial<Values> }) {
-  const [values, setValues] = useState<Values>({ timeout: null, retry: null, checkpoint: null, ...initial })
+function Harness({ initial = {}, onTimeout, onRetry }: Spies & { initial?: Partial<Values> }) {
+  const [values, setValues] = useState<Values>({ timeout: null, retry: null, ...initial })
   return (
     <WorkflowExecutionSection
       executionTimeoutSeconds={values.timeout}
       onExecutionTimeoutSecondsChange={(next) => { onTimeout?.(next); setValues((s) => ({ ...s, timeout: next })) }}
       retryPolicyJson={values.retry}
       onRetryPolicyJsonChange={(next) => { onRetry?.(next); setValues((s) => ({ ...s, retry: next })) }}
-      checkpointPolicyJson={values.checkpoint}
-      onCheckpointPolicyJsonChange={(next) => { onCheckpoint?.(next); setValues((s) => ({ ...s, checkpoint: next })) }}
     />
   )
 }
@@ -38,13 +34,12 @@ const mount = (props: WorkflowExecutionSectionProps = {}) =>
 const show = (props: Parameters<typeof Harness>[0] = {}) => {
   const onTimeout = vi.fn()
   const onRetry = vi.fn()
-  const onCheckpoint = vi.fn()
   render(
     <ThemeProvider theme={createTheme()}>
-      <Harness {...props} onTimeout={onTimeout} onRetry={onRetry} onCheckpoint={onCheckpoint} />
+      <Harness {...props} onTimeout={onTimeout} onRetry={onRetry} />
     </ThemeProvider>,
   )
-  return { onTimeout, onRetry, onCheckpoint }
+  return { onTimeout, onRetry }
 }
 
 const put = (testId: string, text: string) => {
@@ -67,10 +62,9 @@ const last = (spy: ReturnType<typeof vi.fn>) => spy.mock.calls.at(-1)?.[0]
 const json = (written: unknown) => JSON.parse(written as string) as Record<string, unknown>
 
 describe('WorkflowExecutionSection', () => {
-  it('names retry and checkpoint comboboxes for their purpose', () => {
-    mount({ onRetryPolicyJsonChange: vi.fn(), onCheckpointPolicyJsonChange: vi.fn() })
+  it('names the retry combobox for its purpose', () => {
+    mount({ onRetryPolicyJsonChange: vi.fn() })
     expect(screen.getByRole('combobox', { name: 'Retry backoff strategy' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Checkpoint policy mode' })).toBeInTheDocument()
   })
 
   describe('what the host supplies', () => {
@@ -80,10 +74,9 @@ describe('WorkflowExecutionSection', () => {
     })
 
     it('renders only the control whose callback it was given', () => {
-      mount({ onCheckpointPolicyJsonChange: vi.fn() })
-      expect(screen.getByLabelText('Checkpoint policy mode')).toBeInTheDocument()
+      mount({ onRetryPolicyJsonChange: vi.fn() })
+      expect(screen.getByLabelText('Retry backoff strategy')).toBeInTheDocument()
       expect(screen.queryByTestId('execution-timeout-seconds')).not.toBeInTheDocument()
-      expect(screen.queryByLabelText('Retry backoff strategy')).not.toBeInTheDocument()
     })
   })
 
@@ -286,104 +279,5 @@ describe('WorkflowExecutionSection', () => {
       expect(onRetry).not.toHaveBeenCalled()
       expect(onTimeout).not.toHaveBeenCalled()
     })
-  })
-
-  describe('the workflow\'s checkpoint policy', () => {
-    it('offers exactly the modes WorkflowCheckpointPolicy.Read names', async () => {
-      const user = userEvent.setup()
-      show()
-      await user.click(screen.getByLabelText('Checkpoint policy mode'))
-      expect(options()).toEqual([
-        'None — the engine decides', 'Every block', 'Before non-idempotent blocks only', 'Heartbeat',
-      ])
-    })
-
-    it('writes the mode by the name the reader parses', async () => {
-      const user = userEvent.setup()
-      const { onCheckpoint } = show()
-      await choose(user, 'Checkpoint policy mode', 'Before non-idempotent blocks only')
-      expect(json(last(onCheckpoint))).toEqual({ Mode: 'BeforeNonIdempotentOnly' })
-    })
-
-    it('takes the policy off the column when the author chooses none', async () => {
-      const user = userEvent.setup()
-      const { onCheckpoint } = show({ initial: { checkpoint: '{"Mode":"EveryBlock"}' } })
-      await choose(user, 'Checkpoint policy mode', 'None — the engine decides')
-      expect(last(onCheckpoint)).toBeNull()
-    })
-
-    it('writes a heartbeat only once an interval makes it a policy the reader takes', async () => {
-      const user = userEvent.setup()
-      const { onCheckpoint } = show()
-      await choose(user, 'Checkpoint policy mode', 'Heartbeat')
-      expect(onCheckpoint).not.toHaveBeenCalled()
-      expect(screen.getByTestId('checkpoint-policy-heartbeat-seconds')).toBeInTheDocument()
-      put('checkpoint-policy-heartbeat-seconds', '30')
-      expect(json(last(onCheckpoint))).toEqual({ Mode: 'Heartbeat', HeartbeatSeconds: 30 })
-    })
-
-    it('never writes an interval of zero or less, which the reader refuses', () => {
-      const { onCheckpoint } = show({ initial: { checkpoint: '{"Mode":"Heartbeat","HeartbeatSeconds":30}' } })
-      put('checkpoint-policy-heartbeat-seconds', '0')
-      expect(onCheckpoint).not.toHaveBeenCalled()
-      expect(screen.getByText('Must be 1 or more — an interval of zero or less is not one the reader takes')).toBeInTheDocument()
-    })
-
-    it('carries no interval onto a mode that writes on none', async () => {
-      const user = userEvent.setup()
-      const { onCheckpoint } = show({ initial: { checkpoint: '{"Mode":"Heartbeat","HeartbeatSeconds":30}' } })
-      await choose(user, 'Checkpoint policy mode', 'Every block')
-      expect(json(last(onCheckpoint))).toEqual({ Mode: 'EveryBlock' })
-    })
-
-    it('keeps the interval on screen when the box is emptied, writing nothing', () => {
-      const { onCheckpoint } = show({ initial: { checkpoint: '{"Mode":"Heartbeat","HeartbeatSeconds":30}' } })
-      put('checkpoint-policy-heartbeat-seconds', '')
-      expect(onCheckpoint).not.toHaveBeenCalled()
-      expect(value('checkpoint-policy-heartbeat-seconds')).toBe('')
-    })
-
-    it.each([
-      ['nope'],
-      ['[1]'],
-      ['{"Mode":3}'],
-      ['{"Mode":"everyblock"}'],
-      ['{"Mode":"Unknown"}'],
-      ['{"Mode":"Heartbeat"}'],
-      ['{"Mode":"Heartbeat","HeartbeatSeconds":0}'],
-      ['{"Mode":"EveryBlock","HeartbeatSeconds":30}'],
-    ])('says so for %s, which WorkflowCheckpointPolicy.Read refuses', (stored) => {
-      show({ initial: { checkpoint: stored } })
-      expect(screen.getByLabelText('Checkpoint policy mode'))
-        .toHaveTextContent('Unreadable — the server refuses this policy at the next save')
-    })
-
-    it('reads a policy with a mode and nothing else as that mode', () => {
-      show({ initial: { checkpoint: '{"Mode":"EveryBlock"}' } })
-      expect(screen.getByLabelText('Checkpoint policy mode')).toHaveTextContent('Every block')
-      expect(screen.queryByTestId('checkpoint-policy-heartbeat-seconds')).not.toBeInTheDocument()
-    })
-
-    it('reads the two keys the deserialiser matches without regard to case', () => {
-      show({ initial: { checkpoint: '{"mode":"EveryBlock"}' } })
-      expect(screen.getByLabelText('Checkpoint policy mode')).toHaveTextContent('Every block')
-    })
-
-    it('reads a camel-case heartbeat policy and carries it through an edit of its interval', () => {
-      const { onCheckpoint } = show({ initial: { checkpoint: '{"mode":"Heartbeat","heartbeatSeconds":30}' } })
-      expect(screen.getByLabelText('Checkpoint policy mode')).toHaveTextContent('Heartbeat')
-      expect(value('checkpoint-policy-heartbeat-seconds')).toBe('30')
-      put('checkpoint-policy-heartbeat-seconds', '45')
-      expect(json(last(onCheckpoint))).toEqual({ Mode: 'Heartbeat', HeartbeatSeconds: 45 })
-    })
-
-    it.each([['{"Mode":"EveryBlock","mode":"Heartbeat"}'], ['{"Mode":"EveryBlock","Mode":"Heartbeat"}']])(
-      'says so for %s, a policy naming one key twice',
-      (stored) => {
-        show({ initial: { checkpoint: stored } })
-        expect(screen.getByLabelText('Checkpoint policy mode'))
-          .toHaveTextContent('Unreadable — the server refuses this policy at the next save')
-      },
-    )
   })
 })

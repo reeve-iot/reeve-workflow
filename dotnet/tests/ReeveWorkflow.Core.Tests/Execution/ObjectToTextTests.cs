@@ -1,12 +1,12 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Core.Tests.TestSupport;
+using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
 namespace ReeveWorkflow.Core.Tests.Execution;
@@ -41,12 +41,12 @@ public sealed class ObjectToTextTests
     [InlineData("$")]
     public async Task An_object_or_an_array_projected_into_a_String_input_fails_the_receiver_with_narrowing_and_never_reaches_it_as_text(string path)
     {
-        var (outputs, seen) = await RunAsync(Graph(Projection(path, mode: null), sinkPolicy: "EmitError"));
+        var (run, seen) = await RunAsync(Graph(Projection(path, mode: null), sinkPolicy: "EmitError"));
 
         seen.Should().NotContainKey("sink");
-        var error = (Dictionary<string, object?>)outputs["sink"]["_error"]!;
-        error["code"].Should().Be(WorkflowErrorCodes.JsonProjectionFailed);
-        error["category"].Should().Be("narrowing");
+        var error = run.Step("sink").Outputs!["_error"];
+        error.GetProperty("code").GetString().Should().Be(WorkflowErrorCodes.JsonProjectionFailed);
+        error.GetProperty("category").GetString().Should().Be("narrowing");
     }
 
     [Theory]
@@ -86,10 +86,10 @@ public sealed class ObjectToTextTests
             _ => JsonElement.Parse("[1]"),
         };
 
-        var (outputs, seen) = await RunAsync(Graph("""{"Text":{"type":"direct","sourceOutputName":"Text"}}""", srcPolicy: "EmitError"), written);
+        var (run, seen) = await RunAsync(Graph("""{"Text":{"type":"direct","sourceOutputName":"Text"}}""", srcPolicy: "EmitError"), written);
 
         seen["sink"].Should().NotContainKey("Text");
-        ((Dictionary<string, object?>)outputs["src"]["_error"]!)["code"].Should().Be("block-output-type-mismatch");
+        run.Step("src").Outputs!["_error"].GetProperty("code").GetString().Should().Be("block-output-type-mismatch");
     }
 
     private static string Projection(string path, string? mode) => JsonSerializer.Serialize(new Dictionary<string, object>
@@ -126,7 +126,7 @@ public sealed class ObjectToTextTests
     private static CompilationResult Compile(string json) =>
         WorkflowCompiler.Compile(Read(json), new CatalogueBlockShapeSource(Blocks([], null)), CanvasSignature.Empty);
 
-    private static async Task<(Dictionary<string, IReadOnlyDictionary<string, object?>> Outputs, Dictionary<string, IReadOnlyDictionary<string, object?>> Seen)>
+    private static async Task<(MachineDriveResult Run, Dictionary<string, IReadOnlyDictionary<string, object?>> Seen)>
         RunAsync(string json, object? text = null)
     {
         var seen = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
@@ -134,18 +134,7 @@ public sealed class ObjectToTextTests
         var blocks = Blocks(seen, text);
         var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty);
         result.Diagnostics.Should().BeEmpty(string.Join("; ", result.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
-        var executor = new WorkflowGraphExecutor(
-            blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
-            NullHelperResolver.Instance, new WorkflowGraphExecutorOptions());
-        var parameters = new Dictionary<string, object?>();
-        var outputs = await executor.ExecuteGraphAsync(
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = parameters },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new NoServices(), [], [], WorkflowTraceMode.Full,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
-            cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(result.Program!));
-        return (outputs, seen);
+        return (await MachineRuns.RunAsync(MachineRuns.Pinned(result.Program!), blocks), seen);
     }
 
     private sealed class TestFactory(
@@ -175,10 +164,5 @@ public sealed class ObjectToTextTests
                 written["Text"] = text;
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(written);
         }
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
     }
 }

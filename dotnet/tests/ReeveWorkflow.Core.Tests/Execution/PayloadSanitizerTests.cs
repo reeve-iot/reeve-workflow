@@ -1,3 +1,6 @@
+using System.Text.Json;
+using ReeveWorkflow.Core.Tests.TestSupport;
+using ReeveWorkflow.Abstractions;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -153,42 +156,51 @@ public sealed class PayloadSanitizerTests
     }
 
     [Fact]
-    public void Node_trace_input_and_output_json_masks_nested_values()
+    public async Task A_step_of_a_run_records_its_nested_input_values_masked()
     {
-        var executor = new WorkflowGraphExecutor(
-            new EmptyBlocks(), NullLoggerFactory.Instance, NullWorkflowMetrics.Instance,
-            NullWorkflowNodeObserver.Instance, NullHelperResolver.Instance);
-        var stepRows = new List<WorkflowExecutionStep>();
-        var sortOrder = 0;
-        var node = System.Text.Json.JsonSerializer.Deserialize<WorkflowNodeDefinition>(
-            "{\"id\":\"n\",\"blockTypeId\":\"echo\"}", WorkflowGraphHelpers.JsonOptions)!;
-        var inputs = new Dictionary<string, object?>
+        var blocks = new OneBlock();
+        var definition = new WorkflowDefinition
         {
-            ["data"] = new object?[] { new Dictionary<string, object?> { ["token"] = "input-secret", ["ok"] = "in" } }
-        };
-        var outputs = new Dictionary<string, object?>
-        {
-            ["data"] = JsonNode.Parse("[{\"password\":\"output-secret\",\"ok\":\"out\"}]")
+            Nodes =
+            [
+                new()
+                {
+                    Id = "n",
+                    BlockTypeId = OneBlock.Id,
+                    Config = new Dictionary<string, JsonElement>
+                    {
+                        ["data"] = JsonSerializer.SerializeToElement(new[] { new { token = "input-secret", ok = "in" } }),
+                    },
+                },
+            ],
+            Edges = [],
         };
 
-        executor.AddExecutionStep(stepRows, ref sortOrder, Guid.NewGuid(), node,
-            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 0, WorkflowExecutionStepStatus.Succeeded,
-            inputs, outputs, null, null, null, WorkflowTraceMode.Full);
+        var result = await MachineRuns.RunAsync(MachineRuns.Pinned(TestPrograms.Program(definition, blocks)), blocks);
 
-        var step = stepRows.Should().ContainSingle().Subject;
-        var traceInputs = JsonNode.Parse(step.InputsJson!)!;
-        traceInputs["data"]![0]!["token"]!.GetValue<string>().Should().Be("***");
-        traceInputs["data"]![0]!["ok"]!.GetValue<string>().Should().Be("in");
-        var traceOutputs = JsonNode.Parse(step.OutputsJson!)!;
-        traceOutputs["data"]![0]!["password"]!.GetValue<string>().Should().Be("***");
-        traceOutputs["data"]![0]!["ok"]!.GetValue<string>().Should().Be("out");
+        var data = result.Step("n").Inputs!["data"];
+        data[0].GetProperty("token").GetString().Should().Be("***");
+        data[0].GetProperty("ok").GetString().Should().Be("in");
     }
 
-    private sealed class EmptyBlocks : IWorkflowBlocks
+    private sealed class OneBlock : IWorkflowBlocks, IWorkflowBlockFactory, IWorkflowBlockPlugin
     {
-        public ReeveWorkflow.Abstractions.IWorkflowBlockFactory? Find(string blockTypeId) => null;
+        public const string Id = "echo";
+
+        public string BlockTypeId => Id;
+        public string DisplayName => Id;
+        public string Description => "";
+        public string Category => "test";
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => [new("data", "data", PortValueType.Json, false)];
+        public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+        public IWorkflowBlockPlugin Create() => this;
+
+        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
+
+        public IWorkflowBlockFactory? Find(string blockTypeId) => blockTypeId == Id ? this : null;
         public bool ContainsPrivilegedBlock(string? definitionJson) => false;
-        public IReadOnlyCollection<ReeveWorkflow.Abstractions.IWorkflowBlockFactory> GetAll() => [];
+        public IReadOnlyCollection<IWorkflowBlockFactory> GetAll() => [this];
     }
-
 }

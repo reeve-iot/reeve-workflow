@@ -8,50 +8,35 @@ namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineObservedInputsTests
 {
-    [Fact]
-    public async Task A_leaf_input_over_the_payload_cap_is_recorded_as_1x_records_it()
+    internal static MachineScenario LeafInputOverTheCap()
     {
-        var scenario = new MachineScenario("a leaf input of 9 KiB", () =>
+        return new MachineScenario("a leaf input of 9 KiB", () =>
         {
             var world = CoreWorld.Chain(["a", "b"]);
             world.State.Behaviours["a"] = _ => Task.FromResult<IReadOnlyDictionary<string, object?>>(
                 new Dictionary<string, object?> { ["Out"] = new string('x', 9000), ["Extra"] = "x" });
             return world.World.WithStart(world.Begin());
         });
-
-        var report = await MachineHarness.DifferentialAsync(scenario);
-
-        report.Steps.Should().BeGreaterThan(0);
     }
 
-    [Fact]
-    public async Task A_container_input_over_the_payload_cap_is_recorded_as_1x_records_it()
+    internal static MachineScenario ContainerInputOverTheCap()
     {
         var big = ContainerPrograms.Big(8000);
-        var scenario = new MachineScenario("an IterateOver collection over four caps", () =>
+        return new MachineScenario("an IterateOver collection over four caps", () =>
         {
             var world = big.World();
             return world.World.WithStart(big.Begin(world));
         });
-
-        var report = await MachineHarness.DifferentialAsync(scenario);
-
-        report.Steps.Should().BeGreaterThan(0);
     }
 
-    [Fact]
-    public async Task A_container_that_fails_with_an_input_over_the_payload_cap_is_recorded_as_1x_records_it()
+    internal static MachineScenario RefusedContainerInputOverTheCap()
     {
         var big = ContainerPrograms.BigRefused(8000);
-        var scenario = new MachineScenario("an IterateOver refused with a collection over four caps", () =>
+        return new MachineScenario("an IterateOver refused with a collection over four caps", () =>
         {
             var world = big.World();
             return world.World.WithStart(big.Begin(world));
         });
-
-        var report = await MachineHarness.DifferentialAsync(scenario);
-
-        report.Steps.Should().BeGreaterThan(0);
     }
 
     private static MachineScenario Waiting() => new("a wait with a delivery and a run retry", () =>
@@ -94,21 +79,19 @@ public sealed class MachineObservedInputsTests
         }
     }
 
-    public static TheoryData<string> TypedOutputPrograms() =>
-    [
-        "library: conversions, math, expression and coalesce chained",
-        "library: Filter, JsonToText, TextToJson, ParseJson and a projection wire",
-        "library: parameters, an optional parameter filled with null, now and an input wired to an output",
-        "library: several output nodes",
-    ];
+    public static TheoryData<string, string> TypedOutputPrograms() => new()
+    {
+        { "library: conversions, math, expression and coalesce chained", """{"Flag":"true","Label":"42","Text":"42","Total":89}""" },
+        { "library: Filter, JsonToText, TextToJson, ParseJson and a projection wire", """{"Last":4,"Second":2,"Text":"[3,5,4]"}""" },
+        { "library: parameters, an optional parameter filled with null, now and an input wired to an output", """{"After":true,"Echo":"Ada","NickEcho":null,"Nickname":null,"Who":"Ada"}""" },
+        { "library: several output nodes", """{"Echo":"n","One":"42","Two":7}""" },
+    };
 
     [Theory]
     [MemberData(nameof(TypedOutputPrograms))]
-    public async Task The_outputs_of_a_run_read_back_typed_as_the_1x_run_returns_them_with_an_undeclared_output_untyped(string name)
+    public async Task The_outputs_of_a_run_read_back_typed_with_an_undeclared_output_untyped(string name, string expected)
     {
-        var scenario = M4Programs.Of(name);
-        var oneX = await MachineOneXRunner.RunAsync(scenario.Create());
-        var world = scenario.Create();
+        var world = M4Programs.Of(name).Create();
         var driven = await new MachineReferenceDriver(world).RunAsync();
 
         var completed = driven.Outcome.Should().BeOfType<MachineOutcome.Completed>().Subject;
@@ -117,7 +100,7 @@ public sealed class MachineObservedInputsTests
         var undeclared = RunImageValues.ReadRunOutputs(
             program, new Dictionary<string, JsonElement>(completed.Outputs) { ["Extra"] = JsonSerializer.SerializeToElement(new { a = 1 }) });
 
-        MachineCanonical.Json(read).Should().Be(MachineCanonical.Json(oneX.Outputs));
+        MachineCanonical.Json(read).Should().Be(expected);
         undeclared["Extra"].Should().BeAssignableTo<IReadOnlyDictionary<string, object?>>().Which["a"].Should().Be(1L);
     }
 

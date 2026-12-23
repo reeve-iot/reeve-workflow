@@ -73,14 +73,13 @@ public static class WorkflowDefinitionAdmission
         }
     }
 
-    /// <summary>Refuses a definition that puts a block which may park the run inside a container nothing can put
-    /// it back inside — one that does not declare <see cref="IWorkflowBlockFactory.OnlyDrivesItsSubCanvases"/>.
-    /// The engine refuses the same placement when a run reaches it; this is that refusal at the save, where the
-    /// author can still move the block.</summary>
+    /// <summary>Refuses a definition that puts a block which may park the run
+    /// (<see cref="IWorkflowBlockFactory.CanSuspend"/>) inside a container that does not declare
+    /// <see cref="IWorkflowBlockFactory.OnlyDrivesItsSubCanvases"/>. The machine runs no such container, so this is
+    /// the refusal at the save, where the author can still move the block.</summary>
     /// <remarks>Refuses what the stored document reader refuses of the definition first, an absent or blank one
     /// included. Says nothing about a block id nothing is registered under: such a run fails on that node anyway,
-    /// so the door never guesses at one. A durable sleep is not refused — where it cannot park it is served in the
-    /// process, which is slower and not wrong.</remarks>
+    /// so the door never guesses at one.</remarks>
     public static void EnsureWaitsCanBeParked(string? definitionJson, IWorkflowBlocks blocks)
     {
         ArgumentNullException.ThrowIfNull(blocks);

@@ -57,19 +57,22 @@ public sealed class MachineTriggerPayloadStartTests
     private static MachineRunStart Fire(CoreWorld world, Guid? triggerId, params (string Key, object? Value)[] payload) =>
         world.BeginWith(Params, triggerId, new TriggerEnvelope(Start.AddMinutes(-5), payload.ToDictionary(field => field.Key, field => field.Value)));
 
-    [Fact]
-    public async Task A_machine_started_with_a_payload_key_the_trigger_namespace_types_reads_it_as_1x_does()
+    internal static MachineScenario TriggerPayloadRead()
     {
-        var scenario = new MachineScenario("trigger payload read through the compiled options", () =>
+        return new MachineScenario("trigger payload read through the compiled options", () =>
         {
             var world = Reading();
             return world.World.WithStart(Fire(world, TriggerId, ("k", "door")));
         });
+    }
 
-        var report = await MachineHarness.DifferentialAsync(scenario);
+    [Fact]
+    public async Task A_machine_started_with_a_payload_key_the_trigger_namespace_types_reads_it()
+    {
+        var scenario = TriggerPayloadRead();
+
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
 
-        report.Attempts.Should().Be(1);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>().Which.Outputs["Value"].GetString().Should().Be("door");
     }
 
@@ -260,7 +263,7 @@ public sealed class MachineTriggerPayloadStartTests
     }
 
     [Fact]
-    public void An_argument_the_workflow_does_not_declare_is_refused_as_1x_refuses_it()
+    public void An_argument_the_workflow_does_not_declare_is_refused_by_name()
     {
         var world = Reading();
 
@@ -271,7 +274,7 @@ public sealed class MachineTriggerPayloadStartTests
     }
 
     [Fact]
-    public void A_payload_value_that_does_not_read_as_its_term_refuses_the_start_with_the_text_1x_gives()
+    public void A_payload_value_that_does_not_read_as_its_term_refuses_the_start_with_the_text_of_the_binder()
     {
         var world = Reading();
         var start = Fire(world, TriggerId, ("k", 5L));

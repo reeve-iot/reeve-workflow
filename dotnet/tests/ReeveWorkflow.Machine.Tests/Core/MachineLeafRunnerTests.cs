@@ -62,13 +62,12 @@ public sealed class MachineLeafRunnerTests
     }
 
     [Theory]
-    [InlineData("http", "block-failed", true, false)]
-    [InlineData("cancelled", "block-failed", true, false)]
-    [InlineData("rejected", "block-failed", true, false)]
-    [InlineData("quiet", "block-failed", true, false)]
-    [InlineData("plain", "block-failed", false, false)]
-    [InlineData("suspend", MachineRules.BlockSuspends, false, true)]
-    public async Task A_failure_is_coded_and_classified_as_1x_retries_it(string kind, string code, bool retryable, bool escapes)
+    [InlineData("http", true)]
+    [InlineData("cancelled", true)]
+    [InlineData("rejected", true)]
+    [InlineData("quiet", true)]
+    [InlineData("plain", false)]
+    public async Task A_failure_is_coded_and_classified_as_the_retry_policy_reads_it(string kind, bool retryable)
     {
         var world = Chain(["a"]);
         world.State.Throw("a", _ => kind switch
@@ -77,7 +76,6 @@ public sealed class MachineLeafRunnerTests
             "cancelled" => new TaskCanceledException("own"),
             "rejected" => new Polly.Timeout.TimeoutRejectedException("own pipeline"),
             "quiet" => new OperationCanceledException("own"),
-            "suspend" => new WorkflowSuspendException(new SuspendResult(WorkflowSuspensionKind.Sleep, "{}", Start)),
             _ => new InvalidOperationException("boom"),
         });
         var (_, image, a) = await ReadyAsync(world);
@@ -85,11 +83,11 @@ public sealed class MachineLeafRunnerTests
         var answer = await RunAsync(world, image, a);
 
         var error = answer.Should().BeOfType<LeafFailed>().Subject.Error;
-        (error.Code, error.Retryable, error.EscapesPolicy).Should().Be((code, retryable, escapes));
+        (error.Code, error.Retryable, error.EscapesPolicy).Should().Be(("block-failed", retryable, false));
     }
 
     [Fact]
-    public async Task An_output_the_gate_refuses_fails_the_leaf_with_the_1x_code_and_no_retry()
+    public async Task An_output_the_gate_refuses_fails_the_leaf_with_its_code_and_no_retry()
     {
         var world = Chain(["a"]);
         world.State.Behaviours["a"] = _ => Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["Out"] = 5 });
@@ -136,9 +134,23 @@ public sealed class MachineLeafRunnerTests
         var world = Chain(["a"]);
 
         var refused = () => new MachineLeafRunner(
-            world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, new WorkflowGraphExecutorOptions(), TimeSpan.FromSeconds(5));
+            world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, new WorkflowGraphExecutorOptions(), TimeSpan.FromSeconds(5), null);
 
         refused.Should().Throw<ArgumentException>().WithParameterName("options");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void A_runner_whose_options_record_no_payload_bytes_is_refused(int bytes)
+    {
+        var world = Chain(["a"]);
+
+        var refused = () => new MachineLeafRunner(
+            world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, new WorkflowGraphExecutorOptions { TimeProvider = world.Options.TimeProvider, MaxPayloadValueBytes = bytes },
+            TimeSpan.FromSeconds(5), null);
+
+        refused.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("options").WithMessage("*MaxPayloadValueBytes*");
     }
 
     [Fact]
@@ -147,7 +159,7 @@ public sealed class MachineLeafRunnerTests
         var world = Chain(["a"]);
         var (_, image, a) = await ReadyAsync(world);
         var without = new MachineLeafRunner(
-            LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5));
+            LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5), null);
 
         var answer = await without.RunAsync(world.Program, image, a, world.NewServices(), CancellationToken.None);
 
@@ -167,7 +179,7 @@ public sealed class MachineLeafRunnerTests
         {
             [ScriptBlock.Id] = new("Script", false, false, false, false, false),
         }, null, WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes, new WorkflowGraphExecutorOptions().MaxPayloadValueBytes));
-        new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5))
+        new MachineLeafRunner(LeafWorld.BlocksWith(), NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5), null)
             .PolicyFor(world.Program).Blocks.Should().BeEmpty();
     }
 }

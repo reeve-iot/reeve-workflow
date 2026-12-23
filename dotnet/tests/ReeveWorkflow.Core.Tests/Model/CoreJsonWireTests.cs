@@ -38,27 +38,6 @@ public sealed class CoreJsonWireTests
     {
         { typeof(WorkflowDefinition), Definition },
         { typeof(WorkflowRetryPolicy), """{"maxAttempts":3,"backoffStrategy":"exponential","initialDelayMs":250}""" },
-        { typeof(WorkflowCheckpointPolicy), """{"mode":"EveryBlock","heartbeatSeconds":30}""" },
-        {
-            typeof(WorkflowSuspensionStatePayload),
-            """
-            {"VariablesJson":"{\"a\":1}","PreviousOutputsJson":"{}","TriggerEnvelopeJson":"{\"é\":\"<>\"}",
-             "ExecutionStateId":"0d6c1f3e-9a51-4b8e-8f43-2a1c5d7e9b10","PinnedVersionsJson":null,"InputNodeId":"in","CallDepth":2,
-             "JournalExecutionId":null,"CheckpointFormat":"v2","NodeInFlight":"branch"}
-            """
-        },
-        {
-            typeof(List<WorkflowContinuationFrame>),
-            """
-            [{"SubCanvas":"then","PreviousOutputsJson":"{}","NodeInFlight":"n1",
-              "CompletedBySubCanvas":{"then":[{"OutputsJson":"{\"x\":1}","Error":{"Message":"m","ExceptionType":"E","NodeId":"n","BlockTypeId":null,"Code":"c","Category":null}}]}}]
-            """
-        },
-        { typeof(WorkflowWaitTemplateConfig), """{"Input":"released","PollIntervalSecondsOverride":5}""" },
-        { typeof(WorkflowStoredTemplateConfig), """{"Input":"released","PollIntervalSecondsOverride":null,"Expression":"${x} > 1"}""" },
-        { typeof(WorkflowPredicateWaitConfig), """{"Input":"x","Keys":["a","b"],"Host":{"k":[1,"é<>",null]}}""" },
-        { typeof(WorkflowWaitForTriggerConfig), """{"TriggerIds":["t1","t2"]}""" },
-        { typeof(WorkflowSleepConfig), """{"DurationMs":1000,"WakeAtUtc":"2026-11-09T10:15:30.123+02:00"}""" },
         { typeof(Dictionary<string, object?>), """{"a":1,"b":[true,null,"x <é>"],"c":{"d":1.25}}""" },
         { typeof(IReadOnlyDictionary<Guid, Guid>), """{"0d6c1f3e-9a51-4b8e-8f43-2a1c5d7e9b10":"7f1d2c3b-4a5e-4f60-8172-93a4b5c6d7e8"}""" },
         { typeof(IReadOnlyList<CompilationDiagnostic>), "[]" },

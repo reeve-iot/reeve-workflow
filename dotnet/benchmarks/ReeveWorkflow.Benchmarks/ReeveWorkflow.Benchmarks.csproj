@@ -15,8 +15,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/ReeveWorkflow.Abstractions/ReeveWorkflow.Abstractions.csproj" />
     <ProjectReference Include="../../src/ReeveWorkflow.Core/ReeveWorkflow.Core.csproj" />
-    <ProjectReference Include="../../src/ReeveWorkflow.Blocks/ReeveWorkflow.Blocks.csproj" />
-    <ProjectReference Include="../../src/ReeveWorkflow.DependencyInjection/ReeveWorkflow.DependencyInjection.csproj" />
   </ItemGroup>
 
 </Project>

@@ -419,7 +419,7 @@ public class RunImageSerializerTests
 
     public static TheoryData<string> MalformedWaits() => new()
     {
-        "blank key", "repeated key", "interval", "timeout", "host", "next check missing", "next check on a trigger", "observed", "sleep outputs", "restart without a retry", "restarting at no time", "restarting with no failure",
+        "blank key", "repeated key", "interval", "timeout", "host", "recheck host", "next check missing", "next check on a trigger", "observed", "sleep outputs", "restart without a retry", "restarting at no time", "restarting with no failure",
     };
 
     [Theory]
@@ -436,6 +436,7 @@ public class RunImageSerializerTests
             "interval" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.Zero, new RunImageWaitCheck("c"), [], null), StartedAt) },
             "timeout" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, TimeSpan.FromSeconds(-1))) },
             "host" => image with { Pending = Of(new RunImageWaitUntil(StartedAt, 0, """{ "a": 1 }""")) },
+            "recheck host" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.FromSeconds(1), new RunImageWaitCheck("c"), [], null, """{ "a": 1 }"""), StartedAt) },
             "next check missing" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.FromSeconds(1), new RunImageWaitCheck("c"), [], null)) },
             "next check on a trigger" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), StartedAt) },
             "observed" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), null, "[1]") },

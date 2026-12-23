@@ -1,14 +1,10 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
+using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
 using Xunit;
 
@@ -24,44 +20,6 @@ public sealed class CatchInputsTests
         inputs.Select(p => (p.Name, p.Type.Name, p.IsRequired)).Should().Equal(
             ("Code", "String", false), ("Category", "String?", false), ("Message", "String", false),
             ("ExceptionType", "String", false), ("FailedNodeId", "String?", false), ("FailedBlockTypeId", "String?", false));
-    }
-
-    public static TheoryData<SubCanvasError, Dictionary<string, object?>> Errors => new()
-    {
-        {
-            new SubCanvasError("division by zero", "ExpressionEvaluationException", "calc", "Math", "expression-runtime-error", "division-by-zero"),
-            new()
-            {
-                ["Code"] = "expression-runtime-error", ["Category"] = "division-by-zero", ["Message"] = "division by zero",
-                ["ExceptionType"] = "ExpressionEvaluationException", ["FailedNodeId"] = "calc", ["FailedBlockTypeId"] = "Math",
-            }
-        },
-        {
-            new SubCanvasError("gone", "TimeoutException", null, null),
-            new()
-            {
-                ["Code"] = "block-failed", ["Category"] = null, ["Message"] = "gone",
-                ["ExceptionType"] = "TimeoutException", ["FailedNodeId"] = null, ["FailedBlockTypeId"] = null,
-            }
-        },
-    };
-
-    [Theory]
-    [MemberData(nameof(Errors))]
-    public async Task Catch_is_handed_each_field_of_the_error_Try_ended_with(SubCanvasError error, Dictionary<string, object?> expected)
-    {
-        var executor = Substitute.For<ISubCanvasExecutor>();
-        IReadOnlyDictionary<string, object?>? handed = null;
-        executor.TryExecuteAsync("Try", Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<CancellationToken>())
-            .Returns(new SubCanvasResult(new Dictionary<string, object?>(), error));
-        executor.TryExecuteAsync("Catch", Arg.Do<IReadOnlyDictionary<string, object?>>(d => handed = d), Arg.Any<CancellationToken>())
-            .Returns(new SubCanvasResult(new Dictionary<string, object?>(), null));
-        executor.TryExecuteAsync("Finally", Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<CancellationToken>())
-            .Returns(new SubCanvasResult(new Dictionary<string, object?>(), null));
-
-        await new TryCatchBlock().ExecuteAsync(new Dictionary<string, object?>(), Context(executor), CancellationToken.None);
-
-        handed.Should().Equal(expected);
     }
 
     [Fact]
@@ -159,27 +117,10 @@ public sealed class CatchInputsTests
         var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty);
         result.Diagnostics.Should().BeEmpty(string.Join("; ", result.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
 
-        var parameters = new Dictionary<string, object?>();
-        await new WorkflowGraphExecutor(blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
-                NullHelperResolver.Instance, new WorkflowGraphExecutorOptions())
-            .ExecuteGraphAsync(new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["start"] = parameters },
-                Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new NoServices(), [], [], WorkflowTraceMode.Full,
-                debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-                inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
-                cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-                mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(result.Program!));
+        (await MachineGraph.RunAsync(definition, blocks)).Completed();
     }
 
     private static readonly JsonElement NoMappings = JsonSerializer.SerializeToElement(new { });
-
-    private static WorkflowBlockContext Context(ISubCanvasExecutor executor) => new()
-    {
-        ExecutionId = Guid.NewGuid(),
-        UserId = Guid.NewGuid(),
-        Logger = Substitute.For<ILogger>(),
-        Services = Substitute.For<IServiceProvider>(),
-        SubCanvasExecutor = executor,
-    };
 
     private abstract class TestBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
     {
@@ -251,10 +192,5 @@ public sealed class CatchInputsTests
                 seen[name] = inputs.GetValueOrDefault(name);
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
         }
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
     }
 }

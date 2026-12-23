@@ -28,7 +28,6 @@ public sealed record CreateWorkflowRequest(
     int? MaxQueuedRuns = null,
     string? OverflowBehavior = null,
     string? ImportWarningsJson = null,
-    string? CheckpointPolicyJson = null,
     [property: JsonConverter(typeof(ExactNameEnumConverter<WorkflowDefinitionOrigin>))] WorkflowDefinitionOrigin? Origin = null);
 
 /// <summary>A change to a workflow. <paramref name="AutoPublish"/> false leaves the change as a draft
@@ -51,8 +50,7 @@ public sealed record UpdateWorkflowRequest(
     string? Mode = null,
     int? MaxConcurrentRuns = null,
     int? MaxQueuedRuns = null,
-    string? OverflowBehavior = null,
-    string? CheckpointPolicyJson = null)
+    string? OverflowBehavior = null)
 {
     /// <summary>The <see cref="ReeveWorkflow.Abstractions.WorkflowResponse.Revision"/> the caller's copy was read at.
     /// Every update moves the revision by one in its first write. Set, that write moves it only while it still is this

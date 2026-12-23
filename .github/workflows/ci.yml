@@ -75,7 +75,12 @@ jobs:
               - 'eslint.config.js'
               - 'examples/adopter/**'
               - 'examples/dispatch/**'
-              - 'examples/playground/**'
+              - 'examples/playground/e2e/**'
+              - 'examples/playground/src/**'
+              - 'examples/playground/index.html'
+              - 'examples/playground/package.json'
+              - 'examples/playground/tsconfig.json'
+              - 'examples/playground/vite.config.ts'
               - 'tools/**'
               - 'tsconfig.tests.json'
               - 'vitest.config.ts'
@@ -85,7 +90,7 @@ jobs:
               - '.config/**'
               - 'contracts/**'
               - 'dotnet/**'
-              - 'examples/dispatch-host/**'
+              - 'examples/playground/host/**'
             dotnet:
               - *workflows
               - *dotnet-files
@@ -186,7 +191,7 @@ jobs:
         with:
           dotnet-version: 11.0.x
       - run: >
-          dotnet test examples/dispatch-host/Dispatch.Host.Tests/Dispatch.Host.Tests.csproj
+          dotnet test dotnet/tests/ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests/ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests.csproj
           -c Release --filter "Category=Docker"
 
   e2e-editor:
@@ -204,8 +209,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: >
-          dotnet publish examples/dispatch-host/Dispatch.Host/Dispatch.Host.csproj
-          -c Release -r linux-x64 --self-contained true -o artifacts/dispatch-host
+          dotnet publish examples/playground/host/Playground.Host.csproj
+          -c Release -r linux-x64 --self-contained true -o artifacts/playground-host
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run e2e:install --workspace @reeve-iot/workflow-playground
       - run: npm run build --workspace @reeve-iot/workflow-playground

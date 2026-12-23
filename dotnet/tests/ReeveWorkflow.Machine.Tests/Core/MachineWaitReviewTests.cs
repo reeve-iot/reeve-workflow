@@ -393,7 +393,7 @@ public sealed class MachineWaitReviewTests
     }
 
     [Fact]
-    public async Task Cancelled_resume_read_fails_the_node_where_1x_leaves_the_row_taken_and_the_run_stranded()
+    public async Task Cancelled_resume_read_fails_the_node_and_does_not_strand_the_run()
     {
         var predicate = WaitWorlds.Chain(
             ["w"], _ => true, (plan, _) => plan.Trigger("w", ["k"], null, new WorkflowWaitCheck("Predicate")),

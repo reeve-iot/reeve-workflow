@@ -80,67 +80,46 @@ public sealed class MachineStartAdmissionTests
 
     private static Validator Unasked() => new((_, _) => throw new InvalidOperationException("asked"));
 
-    private static Task<MachineOneXEngineRuns> RunOneX(CoreWorld world, IWorkflowStartArgumentValidator validator) =>
-        MachineOneXEngine.RunAsync(world.Root, world.Blocks, ColorArguments,
-            new MachineOneXEngineOptions { Clock = world.World.Tracking, Ledger = world.State, Compilation = Compilation(), Validator = validator });
-
     [Fact]
-    public async Task The_validator_is_asked_once_with_the_request_given_and_the_arguments_1x_asks_it_at_a_root_start()
+    public async Task The_validator_is_asked_once_with_the_request_given_and_the_arguments_of_a_root_start()
     {
         var world = RootWorld();
         var validator = new Validator((_, _) => []);
-        var oneXValidator = new Validator((_, _) => []);
         var request = RequestFor(world);
 
         await Ask(world, world.BeginWith(ColorArguments), validator, request);
-        var oneX = await RunOneX(RootWorld(), oneXValidator);
 
-        oneX.Failure.Should().BeNull();
         var asked = validator.Asked.Should().ContainSingle().Subject;
         asked.Start.Should().BeSameAs(request);
         asked.Arguments.Should().ContainSingle().Which.Should().Be(new WorkflowStartArgument("P", "Color", new MachineCallArgumentTests.Color(1, 2, 3)));
-        oneXValidator.Asked.Should().ContainSingle().Which.Arguments.Should().BeEquivalentTo(asked.Arguments);
-        oneXValidator.Asked[0].Start.Should().Be(request);
     }
 
     [Fact]
-    public async Task A_start_with_a_trigger_and_a_valid_payload_asks_the_validator_what_1x_asks_with_the_trigger_id_in_the_request()
+    public async Task A_start_with_a_trigger_and_a_valid_payload_asks_the_validator_with_the_trigger_id_in_the_request()
     {
         var world = RootWorld(withTrigger: true);
-        var oneXWorld = RootWorld(withTrigger: true);
         var validator = new Validator((_, _) => []);
-        var oneXValidator = new Validator((_, _) => []);
-        var oneXEngine = MachineOneXEngine.Create(
-            oneXWorld.Root, oneXWorld.Blocks, oneXWorld.World.Tracking, compilation: Compilation(true),
-            wiring: new MachineOneXWiring { Validator = oneXValidator, Ledger = oneXWorld.State });
-        var fire = new WorkflowFire { TriggerId = TriggerId, FiredAtUtc = CoreWorld.Start, Payload = new Dictionary<string, object?> { ["k"] = "door" } };
 
         await Ask(world, Fired(world, "k"), validator);
-        await oneXEngine.PumpAsync(oneXEngine.StartAsync(ColorArguments, fire: fire));
 
         var asked = validator.Asked.Should().ContainSingle().Subject;
         asked.Start.TriggerId.Should().Be(TriggerId);
-        var oneXAsked = oneXValidator.Asked.Should().ContainSingle().Subject;
-        oneXAsked.Start.TriggerId.Should().Be(TriggerId);
-        oneXAsked.Arguments.Should().BeEquivalentTo(asked.Arguments);
+        asked.Arguments.Should().ContainSingle().Which.Should().Be(new WorkflowStartArgument("P", "Color", new MachineCallArgumentTests.Color(1, 2, 3)));
     }
 
     [Fact]
-    public async Task Findings_of_the_validator_refuse_the_start_as_1x_refuses_it()
+    public async Task Findings_of_the_validator_refuse_the_start()
     {
         var world = RootWorld();
 
         var refused = await Record.ExceptionAsync(() => Ask(world, world.BeginWith(ColorArguments), new Validator((_, _) => [Refusal()])));
-        var oneX = await RunOneX(RootWorld(), new Validator((_, _) => [Refusal()]));
 
         var findings = refused.Should().BeOfType<WorkflowStartFindingsException>().Subject;
         findings.Reason.Should().Be(WorkflowFailureReasons.StartArgumentsInvalid);
         findings.Findings.Should().Equal(Refusal());
         findings.WorkflowId.Should().Be(world.Root.WorkflowId);
         findings.WorkflowVersionId.Should().Be(world.Root.Verdict.WorkflowVersionId);
-        var oneXFindings = oneX.Failure.Should().BeOfType<WorkflowStartFindingsException>().Subject;
-        (oneXFindings.Reason, oneXFindings.Message).Should().Be((findings.Reason, findings.Message));
-        oneXFindings.Findings.Should().Equal(findings.Findings);
+        findings.Message.Should().Be("The start was refused (start-arguments-invalid): 1 problem(s), the first is host-says-no: that is not a light.");
     }
 
     [Fact]
@@ -201,7 +180,7 @@ public sealed class MachineStartAdmissionTests
     }
 
     [Fact]
-    public async Task A_missing_parameter_is_refused_with_the_finding_of_the_1x_check_and_the_validator_is_not_asked()
+    public async Task A_missing_parameter_is_refused_with_the_finding_of_the_parameter_check_and_the_validator_is_not_asked()
     {
         var signature = Signature(
             inputs: [("P", PortValueType.OfDeclaration("Color"), false), ("Q", PortValueType.String, true)], outputs: [("Result", PortValueType.String, false)]);

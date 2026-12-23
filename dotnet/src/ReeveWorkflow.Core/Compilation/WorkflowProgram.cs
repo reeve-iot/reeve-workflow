@@ -231,14 +231,14 @@ public sealed record CompiledEdge(string SourceNodeId, IReadOnlyList<WorkflowMap
 }
 
 /// <summary>One declared sub-canvas output port, exactly as much of it as
-/// <c>InlineSubCanvasExecutor</c>'s convergence projection reads at run time: which branch's raw output key
+/// a container's output projection reads at run time: which branch's raw output key
 /// (<see cref="Sources"/>, by sub-canvas name) becomes this parent port (<see cref="Name"/>).</summary>
 public sealed record CompiledOutputPort(string Name, IReadOnlyDictionary<string, string> Sources);
 
 /// <summary>A node's own resilience configuration, read exactly as the author left it — never resolved
 /// against a host's executor options or a block's idempotence, which only the second step can answer with
 /// its own settings in hand. Each member is null exactly when the node never configured that key; a
-/// configured value equal to what <c>WorkflowGraphExecutor</c> would otherwise default to is still a
+/// configured value equal to what the machine would otherwise default to is still a
 /// configured value, not an absent one, and the two read differently here on purpose.</summary>
 public sealed record ConfiguredResilience(
     int? TimeoutSeconds, bool? RetryEnabled, int? RetryCount, double? RetryBackoffSeconds);

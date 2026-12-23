@@ -78,7 +78,7 @@ internal sealed class MachineLeafScope
             : await host.Sandbox.SandboxAsync(factory, services, cancellationToken).ConfigureAwait(false);
         var expressions = await WorkflowWalkExpressions.ResolveAsync(
             host.Options, host.Clock, services, image.ExecutionId, triggerId, envelope,
-            WorkflowExecutionHelpers.ParameterScope(parameters, canvas.ParameterSignature), cancellationToken).ConfigureAwait(false);
+            MachineRunValues.ParameterScope(parameters, canvas.ParameterSignature), cancellationToken).ConfigureAwait(false);
 
         return new MachineLeafScope(
             program, image, instruction, factory, host, services, sandbox, expressions, PreviousOutputs(program, image, canvas, parameters));

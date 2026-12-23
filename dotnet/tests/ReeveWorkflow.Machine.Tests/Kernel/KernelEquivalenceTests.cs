@@ -11,7 +11,7 @@ public sealed class KernelEquivalenceTests
 
     public static TheoryData<string> Calls() => [.. CallPrograms.Names];
 
-    public static TheoryData<string> Waits() => WaitDifferentialTests.AllNames();
+    public static TheoryData<string> Waits() => WaitProgramTests.AllNames();
 
     [Theory]
     [MemberData(nameof(M4))]
@@ -26,7 +26,7 @@ public sealed class KernelEquivalenceTests
     [Theory]
     [MemberData(nameof(Waits))]
     public async Task A_kernel_run_of_a_wait_program_ends_as_the_reference_driver_does(string name) =>
-        await AssertSameAsync(WaitDifferentialTests.ScenarioOf(name));
+        await AssertSameAsync(WaitProgramTests.ScenarioOf(name));
 
     private static async Task AssertSameAsync(MachineScenario scenario)
     {

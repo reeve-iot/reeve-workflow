@@ -59,6 +59,7 @@ public sealed class CompilationEndpointTests : IAsyncLifetime
             .AddWorkflowEngine()
             .AddWorkflowEditor();
 
+        builder.Services.AddSingleton<IWorkflowExecuteStarter, UnusedExecuteStarter>();
         app = builder.Build();
         app.Use((context, next) =>
         {
@@ -306,22 +307,6 @@ public sealed class CompilationEndpointTests : IAsyncLifetime
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         body.RootElement.GetProperty("diagnostics").GetArrayLength().Should().Be(0);
         body.RootElement.GetProperty("detail").GetString().Should().NotBeNullOrEmpty();
-    }
-
-    [Fact]
-    public async Task A_start_with_no_current_version_is_a_400_whose_diagnostics_are_empty()
-    {
-        using var created = await client.PostAsJsonAsync("/api/workflows", new { name = "wf", definitionJson = Unknown });
-        using var workflow = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
-        var id = workflow.RootElement.GetProperty("id").GetGuid();
-
-        using var response = await client.PostAsync($"/api/workflows/{id}/execute", null);
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        body.RootElement.GetProperty("diagnostics").GetArrayLength().Should().Be(0);
-        body.RootElement.GetProperty("detail").GetString().Should().Contain("no published version");
-        ShouldBeBadRequestProblem(body);
     }
 
     [Fact]

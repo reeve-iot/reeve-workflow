@@ -162,31 +162,28 @@ public sealed class VersionRetentionTests
     }
 
     [Theory]
-    [InlineData("Pending", true)]
-    [InlineData("Running", true)]
-    [InlineData("Sleeping", true)]
-    [InlineData("Waiting", true)]
-    [InlineData("Suspended", true)]
-    [InlineData("Completed", false)]
-    [InlineData("Failed", false)]
-    [InlineData("Cancelled", false)]
-    public async Task A_version_a_live_runs_manifest_pins_stays_however_old_and_a_finished_runs_does_not(string status, bool kept)
+    [InlineData("Admitted", null)]
+    [InlineData("Queued", null)]
+    [InlineData("RestartPending", null)]
+    [InlineData("Running", null)]
+    [InlineData("Parked", "Sleep")]
+    public async Task A_version_an_unfinished_run_pins_stays_however_old(string state, string? parkedKind)
     {
         using var db = Desk(new RetentionPeers());
-        var (child, pinned) = await PinnedChildAsync(db, status);
+        var (child, pinned) = await PinnedChildAsync(db, state, parkedKind);
         await SaveAsync(db, child, Text("n"), autoPublish: true);
 
         await Defaults(db, new FakeTimeProvider(SqliteEditorDatabase.Clock.GetUtcNow().AddDays(366))).CleanupUnderLeaderAsync(default);
 
-        (await NumbersAsync(db, child)).Should().Equal(kept ? [2, 3] : new[] { 3 });
-        (await db.ReadAsync(c => c.WorkflowVersions.AnyAsync(v => v.Id == pinned))).Should().Be(kept);
+        (await NumbersAsync(db, child)).Should().Equal(2, 3);
+        (await db.ReadAsync(c => c.WorkflowVersions.AnyAsync(v => v.Id == pinned))).Should().BeTrue();
     }
 
     [Fact]
-    public async Task A_version_a_live_runs_manifest_pins_stays_however_many_versions_follow_it()
+    public async Task A_version_an_unfinished_run_pins_stays_however_many_versions_follow_it()
     {
         using var db = Desk(new RetentionPeers());
-        var (child, _) = await PinnedChildAsync(db, "Sleeping");
+        var (child, _) = await PinnedChildAsync(db, "Parked", "Sleep");
         for (var n = 0; n < 51; n++)
             await SaveAsync(db, child, Text("n" + n), autoPublish: true);
 
@@ -202,7 +199,7 @@ public sealed class VersionRetentionTests
         using var db = Desk(peers);
         var id = await ShipAsync(db);
         var second = await VersionIdAsync(db, id, 2);
-        peers.Before(Step.Pointers, () => PinAsync(db, id, second, "Sleeping"));
+        peers.Before(Step.Pointers, () => PinAsync(db, id, second, "Running"));
 
         await Retention(db).CleanupUnderLeaderAsync(default);
 
@@ -211,50 +208,18 @@ public sealed class VersionRetentionTests
     }
 
     [Fact]
-    public async Task A_pin_that_commits_after_the_pins_were_read_does_not_keep_its_version()
+    public async Task A_pin_that_commits_after_the_pins_were_read_keeps_its_version()
     {
         var peers = new RetentionPeers();
         using var db = Desk(peers);
         var id = await ShipAsync(db);
         var second = await VersionIdAsync(db, id, 2);
-        peers.Before(Step.Begin, () => PinAsync(db, id, second, "Sleeping"));
+        peers.Before(Step.Begin, () => PinAsync(db, id, second, "Running"));
 
         await Retention(db).CleanupUnderLeaderAsync(default);
 
         peers.Fired.Should().Equal(Step.Begin);
-        (await NumbersAsync(db, id)).Should().Equal(3, 4);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_live_run_with_no_manifest_or_a_json_null_one_pins_nothing_and_the_sweep_goes_on(bool jsonNull)
-    {
-        using var db = Desk(new RetentionPeers());
-        var id = await ShipAsync(db);
-        await PinAsync(db, id, null, "Sleeping", manifest: jsonNull ? "null" : null, noManifest: !jsonNull);
-        var logger = new ListLogger<WorkflowVersionRetentionService>();
-
-        await Retention(db, logger).CleanupUnderLeaderAsync(default);
-
-        (await NumbersAsync(db, id)).Should().Equal(3, 4);
-        logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
-    }
-
-    [Fact]
-    public async Task A_manifest_that_does_not_read_as_one_refuses_the_sweep_before_any_delete()
-    {
-        using var db = Desk(new RetentionPeers());
-        var first = await ShipAsync(db);
-        var second = await ShipAsync(db);
-        await PinAsync(db, first, null, "Sleeping", manifest: """{"not a workflow id":"not a version id"}""");
-        var logger = new ListLogger<WorkflowVersionRetentionService>();
-
-        await Retention(db, logger).CleanupUnderLeaderAsync(default);
-
-        (await NumbersAsync(db, first)).Should().Equal(1, 2, 3, 4);
-        (await NumbersAsync(db, second)).Should().Equal(1, 2, 3, 4);
-        logger.Entries.Should().ContainSingle(e => e.Level >= LogLevel.Warning).Which.Level.Should().Be(LogLevel.Error);
+        (await NumbersAsync(db, id)).Should().Equal(2, 3, 4);
     }
 
     [Fact]
@@ -435,26 +400,28 @@ public sealed class VersionRetentionTests
         new(db.Services.GetRequiredService<IServiceScopeFactory>(), Options.Create(new WorkflowRetentionOptions()), clock,
             new SingleReplicaLeaderGate(), new ListLogger<WorkflowVersionRetentionService>());
 
-    private static async Task<(Guid Child, Guid Pinned)> PinnedChildAsync(SqliteEditorDatabase db, string status)
+    private static async Task<(Guid Child, Guid Pinned)> PinnedChildAsync(SqliteEditorDatabase db, string state, string? parkedKind)
     {
         var child = await ShipAsync(db, versions: 2, withDraft: false);
         var pinned = await VersionIdAsync(db, child, 2);
-        await PinAsync(db, child, pinned, status);
+        await PinAsync(db, child, pinned, state, parkedKind);
         return (child, pinned);
     }
 
-    private static async Task PinAsync(
-        SqliteEditorDatabase db, Guid child, Guid? version, string status, string? manifest = null, bool noManifest = false)
+    private static async Task PinAsync(SqliteEditorDatabase db, Guid child, Guid version, string state, string? parkedKind = null)
     {
         var parent = await ShipAsync(db, versions: 1, withDraft: false);
         await db.InScopeAsync(async sp =>
         {
             var context = sp.GetRequiredService<WorkflowDbContext>();
-            context.WorkflowExecutionStates.Add(new WorkflowExecutionState(Guid.NewGuid(), parent, 1, status, "{}", "manual", null,
-                SqliteEditorDatabase.Clock.GetUtcNow(), noManifest ? null : manifest ?? $$"""{"{{child}}":"{{version}}"}"""));
-            return await context.SaveChangesAsync();
+            var run = await MachineRunRows.InsertAsync(
+                context, parent, Owner, state, parkedKind, admissionOrder: Interlocked.Increment(ref admissions));
+            return await context.Database.ExecuteSqlAsync(
+                $"INSERT INTO machine_run_pins (execution_id, workflow_id, version_id) VALUES ({run}, {child}, {version})");
         });
     }
+
+    private static long admissions;
 
     private static async Task<Guid> ShipAsync(SqliteEditorDatabase db, int versions = 3, bool withDraft = true)
     {
@@ -564,7 +531,7 @@ internal sealed class RetentionPeers : DbCommandInterceptor, IDbTransactionInter
             return Step.Versions;
         if (sql.StartsWith("SELECT DISTINCT", StringComparison.Ordinal) && sql.Contains("FROM \"workflow_execution_logs\"", StringComparison.Ordinal))
             return Step.Runs;
-        if (sql.Contains("FROM \"workflow_executions_state\"", StringComparison.Ordinal))
+        if (sql.Contains("FROM \"machine_run_pins\"", StringComparison.Ordinal))
             return Step.Pinned;
         return null;
     }

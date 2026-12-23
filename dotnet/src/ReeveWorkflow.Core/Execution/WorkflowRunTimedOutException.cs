@@ -7,7 +7,7 @@ namespace ReeveWorkflow.Core.Execution;
 public sealed class WorkflowRunTimedOutException : OperationCanceledException
 {
     public WorkflowRunTimedOutException(Guid workflowId, int? timeoutSeconds, Exception? innerException = null)
-        : base(BuildMessage(timeoutSeconds), innerException)
+        : base(WorkflowRunEndingMessages.TimedOut(timeoutSeconds), innerException)
     {
         WorkflowId = workflowId;
         TimeoutSeconds = timeoutSeconds;
@@ -16,6 +16,4 @@ public sealed class WorkflowRunTimedOutException : OperationCanceledException
     public Guid WorkflowId { get; }
 
     public int? TimeoutSeconds { get; }
-
-    private static string BuildMessage(int? timeoutSeconds) => WorkflowRunEnding.TimedOutMessage(timeoutSeconds);
 }

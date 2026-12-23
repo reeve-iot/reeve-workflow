@@ -72,85 +72,72 @@ public sealed class MachineCallArgumentTests
             compilation: Compilation, callees: [callee]);
     }
 
-    private static async Task<(MachineDriveResult Machine, MachineOneXEngineRuns OneX)> Both(Func<CoreWorld> world, Func<IWorkflowStartArgumentValidator> oneXValidator)
-    {
-        var machineWorld = world();
-        var driven = await new MachineReferenceDriver(machineWorld.World.WithStart(machineWorld.Begin())).RunAsync();
-        var oneXWorld = world();
-        var oneX = await MachineOneXEngine.RunAsync(oneXWorld.Root, oneXWorld.Blocks, oneXWorld.Begin().Parameters,
-            new MachineOneXEngineOptions { Clock = oneXWorld.World.Tracking, Ledger = oneXWorld.State, Compilation = Compilation, Validator = oneXValidator() });
-        return (driven, oneX);
-    }
+    private static Task<MachineDriveResult> DriveAsync(CoreWorld world) =>
+        new MachineReferenceDriver(world.World.WithStart(world.Begin())).RunAsync();
+
+    private const string Emitted = """e|emitc|Succeeded||-|-|{"Out":{"B":3,"G":2,"R":1}}""";
+
+    private const string Inputs = """{"P":{"B":3,"G":2,"R":1},"WorkflowId":"aaaaaaaa-0000-0000-0000-00000000000a"}""";
+
+    private const string CalleeRan = $$"""call|SubWorkflow|Succeeded||-|{{Inputs}}|{"Result":"c#1"}""";
 
     private static IReadOnlyList<string> Steps(MachineDriveResult driven) => MachineHistory.Steps(MachineCallHistory.Project(driven.Events, 1).Root, 1);
 
     [Fact]
-    public async Task The_validator_is_asked_for_an_argument_of_a_host_type_with_the_request_1x_builds()
+    public async Task The_validator_is_asked_for_an_argument_of_a_host_type_with_the_start_it_belongs_to()
     {
         var validator = new Validator(_ => []);
-        var oneXValidator = new Validator(_ => []);
 
-        var (driven, oneX) = await Both(() => HostWorld(validator), () => oneXValidator);
+        var driven = await DriveAsync(HostWorld(validator));
 
         driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
-        oneX.Failure.Should().BeNull();
         var asked = validator.Asked.Should().ContainSingle().Subject;
-        var oneXAsked = oneXValidator.Asked.Should().ContainSingle().Subject;
         (asked.Start.WorkflowId, asked.Start.VersionId, asked.Start.Kind, asked.Start.CallDepth, asked.Start.ParentExecutionId)
             .Should().Be((A, VersionOf(A), WorkflowStartKind.SubWorkflow, 1, CoreWorld.ExecutionId));
-        (oneXAsked.Start.WorkflowId, oneXAsked.Start.VersionId, oneXAsked.Start.Kind, oneXAsked.Start.CallDepth)
-            .Should().Be((A, VersionOf(A), WorkflowStartKind.SubWorkflow, 1));
         asked.Arguments.Should().ContainSingle().Which.Should().Be(new WorkflowStartArgument("P", "Color", new Color(1, 2, 3)));
-        oneXAsked.Arguments.Should().BeEquivalentTo(asked.Arguments);
-        Steps(driven).Should().Equal(MachineHistory.Steps(oneX.Runs[0]));
+        Steps(driven).Should().Equal(Emitted, CalleeRan);
     }
 
     [Theory]
-    [InlineData("FailWorkflow")]
-    [InlineData("ContinueWithDefault")]
-    [InlineData("EmitError")]
-    [InlineData("Skip")]
-    public async Task Findings_of_the_validator_fail_the_call_node_under_its_policy_with_the_1x_text_and_are_not_retried(string policyName)
+    [InlineData("FailWorkflow", "Failed", "null", "Error", "", "-")]
+    [InlineData("ContinueWithDefault", "Succeeded", "\"errorPolicy\"", "Warning", ". Using default output.", "{\"Result\":\"fallback\"}")]
+    [InlineData("EmitError", "Succeeded", "\"errorPolicy\"", "Warning", ". Emitting error output.", null)]
+    [InlineData("Skip", "Skipped", "\"errorPolicy\"", "Warning", ". Skipping node and downstream nodes.", "-")]
+    public async Task Findings_of_the_validator_fail_the_call_node_under_its_policy_and_are_not_retried(
+        string policyName, string status, string caughtBy, string level, string logTail, string? outputs)
     {
         var policy = Enum.Parse<NodeErrorPolicy>(policyName);
         var config = policy == NodeErrorPolicy.ContinueWithDefault ? "{\"Result\":\"fallback\"}" : null;
-        Validator Make() => new(_ => [new WorkflowValidationFinding("host-says-no", "that is not a light.") { Parameter = "P" }]);
-        var validator = Make();
-        var oneXValidator = Make();
+        var validator = new Validator(_ => [new WorkflowValidationFinding("host-says-no", "that is not a light.") { Parameter = "P" }]);
 
-        var (driven, oneX) = await Both(
-            () => HostWorld(validator, new NodeErrorConfig(policy, config), false, ("retryCount", 2), ("retryEnabled", true), ("retryBackoffSeconds", 1)), () => oneXValidator);
+        var driven = await DriveAsync(HostWorld(validator, new NodeErrorConfig(policy, config), false, ("retryCount", 2), ("retryEnabled", true), ("retryBackoffSeconds", 1)));
 
-        var message = "The start was refused (start-arguments-invalid): 1 problem(s), the first is host-says-no: that is not a light.";
+        const string message = "The start was refused (start-arguments-invalid): 1 problem(s), the first is host-says-no: that is not a light.";
         validator.Asked.Should().HaveCount(1, "a refused start is not retried");
-        oneXValidator.Asked.Should().HaveCount(1);
-        oneX.Advances.Should().BeEmpty("a refused start is not retried, so 1.x waits out no backoff");
-        Steps(driven).Should().Equal(MachineHistory.Steps(oneX.Runs[0]));
-        MachineHistory.Log(MachineCallHistory.Project(driven.Events, 1).Root, 1).Should().Equal(MachineHistory.Log(oneX.Runs[0]));
+        var shown = status == "Succeeded" ? string.Empty : message;
+        outputs ??= $$$"""{"_error":{"blockTypeId":"SubWorkflow","code":"block-failed","exceptionType":"WorkflowStartFindingsException","message":"{{{message}}}","nodeId":"call","timestampUtc":"2026-12-17T10:30:00\u002B00:00"}}""";
+        Steps(driven).Should().Equal(
+            Emitted,
+            $$$"""call|SubWorkflow|{{{status}}}|{{{shown}}}|{"blockTypeId":"SubWorkflow","caughtBy":{{{caughtBy}}},"message":"{{{message}}}","nodeId":"call","policy":"{{{policyName}}}","timestampUtc":"2026-12-17T10:30:00\u002B00:00","type":"WorkflowStartFindingsException"}|{{{Inputs}}}|{{{outputs}}}""");
+        MachineHistory.Log(MachineCallHistory.Project(driven.Events, 1).Root, 1).Should().Equal(
+            $"call|{level}|Block 'Run Sub-Workflow' failed with error ({policyName} policy): {message}{logTail}");
         if (policy == NodeErrorPolicy.FailWorkflow)
-        {
             driven.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Be(message);
-            oneX.Failure!.Message.Should().Be(message);
-        }
-        else
-        {
-            driven.Events.OfType<NodeFinished>().Single(finished => finished.Node.ToString() == "call").Error!.Message.Should().Be(policy == NodeErrorPolicy.Skip ? message : null);
-        }
     }
 
     [Fact]
-    public async Task A_validator_that_answers_nothing_or_throws_fails_the_call_with_admission_faulted_and_the_1x_text()
+    public async Task A_validator_that_answers_nothing_or_throws_fails_the_call_with_admission_faulted()
     {
-        var nothing = new Validator(_ => null);
-        var (nothingDriven, nothingOneX) = await Both(() => HostWorld(nothing), () => new Validator(_ => null));
-        var (thrownDriven, thrownOneX) = await Both(() => HostWorld(new ThrowingValidator()), () => new ThrowingValidator());
+        const string message = "Whether this workflow may start could not be answered.";
+        var nothing = await DriveAsync(HostWorld(new Validator(_ => null)));
+        var thrown = await DriveAsync(HostWorld(new ThrowingValidator()));
 
-        foreach (var (driven, oneX) in new[] { (nothingDriven, nothingOneX), (thrownDriven, thrownOneX) })
+        foreach (var driven in new[] { nothing, thrown })
         {
-            var failure = driven.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure;
-            failure.Message.Should().Be("Whether this workflow may start could not be answered.");
-            failure.Message.Should().Be(oneX.Failure!.Message);
-            Steps(driven).Should().Equal(MachineHistory.Steps(oneX.Runs[0]));
+            driven.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Be(message);
+            Steps(driven).Should().Equal(
+                Emitted,
+                $$$"""call|SubWorkflow|Failed|{{{message}}}|{"blockTypeId":"SubWorkflow","caughtBy":null,"message":"{{{message}}}","nodeId":"call","policy":"FailWorkflow","timestampUtc":"2026-12-17T10:30:00\u002B00:00","type":"WorkflowStartRefusedException"}|{{{Inputs}}}|-""");
         }
     }
 
@@ -173,20 +160,21 @@ public sealed class MachineCallArgumentTests
     public async Task A_call_that_the_chain_refuses_is_not_checked_and_reports_the_cycle()
     {
         var validator = new Validator(_ => []);
-        var oneXValidator = new Validator(_ => []);
 
-        var (driven, oneX) = await Both(() => HostWorld(validator, null, cyclic: true), () => oneXValidator);
+        var driven = await DriveAsync(HostWorld(validator, null, cyclic: true));
 
         validator.Asked.Should().HaveCount(1, "only the first call is checked; the call on the chain is refused first");
-        oneXValidator.Asked.Should().HaveCount(1);
-        driven.Events.OfType<NodeLogged>().Select(log => log.Message).Should().Contain(message => message.Contains("Sub-workflow cycle detected"));
-        Steps(driven).Should().Equal(MachineHistory.Steps(oneX.Runs[0]));
-        for (var index = 0; index < MachineCallHistory.Project(driven.Events, 1).Calls.Count; index++)
-            MachineHistory.Steps(MachineCallHistory.Project(driven.Events, 1).Calls[index].Events, 1).Should().Equal(MachineHistory.Steps(oneX.Runs[index + 1]));
+        Steps(driven).Should().Equal(Emitted, CalleeRan);
+        const string cycle = """Sub-workflow cycle detected: workflow \u0027aaaaaaaa-0000-0000-0000-00000000000a\u0027 is already running on this execution chain.""";
+        var call = MachineCallHistory.Project(driven.Events, 1).Calls.Should().ContainSingle().Subject;
+        MachineHistory.Steps(call.Events, 1).Should().Equal(
+            Emitted,
+            $$$"""s|SubWorkflow|Succeeded||{"blockTypeId":"SubWorkflow","caughtBy":"errorPolicy","message":"{{{cycle}}}","nodeId":"s","policy":"EmitError","timestampUtc":"2026-12-17T10:30:00\u002B00:00","type":"InvalidOperationException"}|{{{Inputs}}}|{"_error":{"blockTypeId":"SubWorkflow","code":"block-failed","exceptionType":"InvalidOperationException","message":"{{{cycle}}}","nodeId":"s","timestampUtc":"2026-12-17T10:30:00\u002B00:00"}}""",
+            """c|count|Succeeded||-|-|{"Continue":true,"N":1,"Out":"c#1"}""");
     }
 
     [Fact]
-    public async Task A_required_parameter_the_call_does_not_pass_fails_the_call_with_the_finding_the_1x_check_gives()
+    public async Task A_required_parameter_the_call_does_not_pass_fails_the_call_with_the_finding_of_the_parameter_check()
     {
         var world = HostWorld(new Validator(_ => []));
         var required = Signature(inputs: [("P", PortValueType.OfDeclaration("Color"), false), ("Q", PortValueType.String, true)], outputs: [("Result", PortValueType.String, false)]);
@@ -197,7 +185,7 @@ public sealed class MachineCallArgumentTests
 
         var driven = await new MachineReferenceDriver(changed).RunAsync();
 
-        var finding = ReeveWorkflow.Core.Execution.WorkflowStartArguments.Check(required, new Dictionary<string, object?> { ["P"] = new Color(1, 2, 3) }, Registry.Current).Findings.Should().ContainSingle().Subject;
+        var finding = ReeveWorkflow.Machine.WorkflowStartArguments.Check(required, new Dictionary<string, object?> { ["P"] = new Color(1, 2, 3) }, Registry.Current).Findings.Should().ContainSingle().Subject;
         driven.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Be(
             $"The start was refused (start-arguments-invalid): 1 problem(s), the first is {finding.Code}: {finding.Message}");
     }
@@ -213,7 +201,7 @@ public sealed class MachineCallArgumentTests
         var world = HostWorld(new Validator(_ => []), new NodeErrorConfig(policy, policy == NodeErrorPolicy.ContinueWithDefault ? "{\"Result\":\"fallback\"}" : null));
         var bare = world.World.WithCompiled(world.Root with { Compilation = null });
 
-        var runner = new MachineLeafRunner(world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5));
+        var runner = new MachineLeafRunner(world.Blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, world.Options, TimeSpan.FromSeconds(5), null);
 
         var refusedAtPolicy = Record.Exception(() => runner.PolicyFor(world.Program));
         var refused = await Record.ExceptionAsync(() => new MachineReferenceDriver(bare).RunAsync());

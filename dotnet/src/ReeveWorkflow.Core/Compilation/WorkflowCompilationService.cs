@@ -1,7 +1,4 @@
-#pragma warning disable RWMACHINE001
-
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -16,7 +13,6 @@ namespace ReeveWorkflow.Core.Compilation;
 /// <summary>A version's verdict and the program it compiled to.</summary>
 /// <param name="Verdict">The verdict.</param>
 /// <param name="Program">The compiled program; null exactly when <paramref name="Verdict"/> is invalid.</param>
-[Experimental("RWMACHINE001")]
 public sealed record CompiledWorkflowVersion(CompilationVerdict Verdict, WorkflowProgram? Program);
 
 /// <summary>The store seam's caller: answers "does this version compile" from an in-process memo, then a
@@ -42,8 +38,7 @@ public sealed record CompiledWorkflowVersion(CompilationVerdict Verdict, Workflo
 /// only over the entry this call read before it, and is dropped otherwise.</para>
 /// <para>A call opens at most one <see cref="IWorkflowRunScope"/> from the factory the engine reads, when it first
 /// needs the workflow store, the verdict store or a resolver, and disposes it when the call returns. A hit on a saved
-/// verdict whose definition has no node with ports resolved elsewhere needs none and opens none, and neither does one
-/// run admission asks whose only such nodes run workflows whose pinned versions admission has read. From the scope, the
+/// verdict whose definition has no node with ports resolved elsewhere needs none and opens none. From the scope, the
 /// call reads <see cref="IWorkflowRunScope.Store"/>, and asks <see cref="IWorkflowRunScope.Services"/> for
 /// <see cref="IWorkflowCompilationStore"/> and for every <see cref="INodePortResolver"/>; a provider that answers
 /// null for either has none. So a host that replaces the run scope factory or fills the store's slot changes what
@@ -119,15 +114,6 @@ public sealed class WorkflowCompilationService
         WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, CancellationToken cancellationToken) =>
         (await EnsureRecordedAsync(version, pinManifest, cancellationToken).ConfigureAwait(false)).Verdict;
 
-    internal async Task<(CompilationVerdict Verdict, WorkflowProgram? Program)> EnsureAdmittingAsync(
-        WorkflowVersion version, IReadOnlyDictionary<Guid, Guid> pinManifest,
-        IReadOnlyDictionary<Guid, WorkflowVersion> pinnedVersions, bool needsProgram, CancellationToken cancellationToken)
-    {
-        var (verdict, _, program) = await EnsureRecordedAsync(version, pinManifest, needsProgram, pinnedVersions, cancellationToken)
-            .ConfigureAwait(false);
-        return (verdict, program);
-    }
-
     /// <summary>The verdict <see cref="EnsureAsync"/> answers, together with the compiled program when the version
     /// compiles: what a host that drives runs itself lowers into a machine program. A verdict another process stored
     /// is compiled again here, because a store keeps no program.</summary>
@@ -137,27 +123,25 @@ public sealed class WorkflowCompilationService
     /// <returns>The verdict, and the program exactly when the verdict is valid.</returns>
     /// <exception cref="OperationCanceledException">Propagates uncaught.</exception>
     /// <exception cref="CompilationFaultException">An exception escaped a compiler phase; no verdict was recorded.</exception>
-    [Experimental("RWMACHINE001")]
     public async Task<CompiledWorkflowVersion> EnsureProgramAsync(
         WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, CancellationToken cancellationToken)
     {
-        var (verdict, _, program) = await EnsureRecordedAsync(version, pinManifest, needsProgram: true, pinnedVersions: null, cancellationToken)
+        var (verdict, _, program) = await EnsureRecordedAsync(version, pinManifest, needsProgram: true, cancellationToken)
             .ConfigureAwait(false);
         return new CompiledWorkflowVersion(verdict, program);
     }
 
     internal async Task<(CompilationVerdict Verdict, bool Saved)> EnsureRecordedAsync(
-        WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, CancellationToken cancellationToken,
-        IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions = null)
+        WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, CancellationToken cancellationToken)
     {
-        var (verdict, saved, _) = await EnsureRecordedAsync(version, pinManifest, false, pinnedVersions, cancellationToken)
+        var (verdict, saved, _) = await EnsureRecordedAsync(version, pinManifest, false, cancellationToken)
             .ConfigureAwait(false);
         return (verdict, saved);
     }
 
     private async Task<(CompilationVerdict Verdict, bool Saved, WorkflowProgram? Program)> EnsureRecordedAsync(
         WorkflowVersion version, IReadOnlyDictionary<Guid, Guid>? pinManifest, bool needsProgram,
-        IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(version);
 
@@ -176,7 +160,7 @@ public sealed class WorkflowCompilationService
         var definition = document?.Definition ?? StoredWorkflowDocument.Empty.Definition;
 
         var environment = await ResolveEnvironmentAsync(
-                call, definition, current.Shapes, pinManifest, pinnedVersions, null, cancellationToken)
+                call, definition, current.Shapes, pinManifest, null, cancellationToken)
             .ConfigureAwait(false);
 
         var helperPaths = cachedVersion.HelperPathsRead(current.Options.KeyShapes);
@@ -258,7 +242,7 @@ public sealed class WorkflowCompilationService
         var document = StoredWorkflowDocument.Read(definitionJson, out var unreadable);
         var definition = document?.Definition ?? StoredWorkflowDocument.Empty.Definition;
         var absent = new List<AbsentCallee>();
-        var environment = await ResolveEnvironmentAsync(call, definition, current.Shapes, null, null, absent, cancellationToken)
+        var environment = await ResolveEnvironmentAsync(call, definition, current.Shapes, null, absent, cancellationToken)
             .ConfigureAwait(false);
         var helperAware = await OptionsWithHelperChecksAsync(definition, current.Options, cancellationToken).ConfigureAwait(false);
 
@@ -309,7 +293,7 @@ public sealed class WorkflowCompilationService
         var current = CurrentSnapshot();
         var document = StoredWorkflowDocument.Read(definitionJson, out var unreadable);
         var definition = document?.Definition ?? StoredWorkflowDocument.Empty.Definition;
-        var environment = await ResolveEnvironmentAsync(call, definition, current.Shapes, null, null, null, cancellationToken)
+        var environment = await ResolveEnvironmentAsync(call, definition, current.Shapes, null, null, cancellationToken)
             .ConfigureAwait(false);
         var helperAware = await OptionsWithHelperChecksAsync(definition, current.Options, cancellationToken).ConfigureAwait(false);
 
@@ -460,8 +444,7 @@ public sealed class WorkflowCompilationService
 
     private static async Task<NodePortEnvironment> ResolveEnvironmentAsync(
         CallScope call, WorkflowDefinition definition, IBlockShapeSource shapes,
-        IReadOnlyDictionary<Guid, Guid>? pinManifest, IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions,
-        List<AbsentCallee>? absent, CancellationToken cancellationToken)
+        IReadOnlyDictionary<Guid, Guid>? pinManifest, List<AbsentCallee>? absent, CancellationToken cancellationToken)
     {
         var builder = new NodePortEnvironmentBuilder();
         var childCache = new Dictionary<Guid, Task<WorkflowVersion?>>();
@@ -474,7 +457,7 @@ public sealed class WorkflowCompilationService
                     continue;
 
                 var (resolution, absentCallee) = await ResolveNodeAsync(
-                        call, frame, node, shape, pinManifest, pinnedVersions, childCache, cancellationToken)
+                        call, frame, node, shape, pinManifest, childCache, cancellationToken)
                     .ConfigureAwait(false);
                 if (absentCallee is { } callee)
                     absent?.Add(new AbsentCallee(frame.Path, node.Id, callee));
@@ -522,8 +505,7 @@ public sealed class WorkflowCompilationService
 
     private static async Task<(NodePortResolution? Resolution, Guid? AbsentCallee)> ResolveNodeAsync(
         CallScope call, CanvasFrame frame, WorkflowNodeDefinition node, BlockShape shape,
-        IReadOnlyDictionary<Guid, Guid>? pinManifest, IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions,
-        Dictionary<Guid, Task<WorkflowVersion?>> childCache, CancellationToken cancellationToken)
+        IReadOnlyDictionary<Guid, Guid>? pinManifest, Dictionary<Guid, Task<WorkflowVersion?>> childCache, CancellationToken cancellationToken)
     {
         string? effective = null;
         if (shape.RunsWorkflowFrom is { } referenceInput)
@@ -535,7 +517,7 @@ public sealed class WorkflowCompilationService
                 return (null, null);
 
             if (string.Equals(node.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase))
-                return await ResolveSubWorkflowAsync(call, effective, pinManifest, pinnedVersions, childCache, cancellationToken)
+                return await ResolveSubWorkflowAsync(call, effective, pinManifest, childCache, cancellationToken)
                     .ConfigureAwait(false);
         }
 
@@ -548,7 +530,7 @@ public sealed class WorkflowCompilationService
 
     private static async Task<(NodePortResolution? Resolution, Guid? AbsentCallee)> ResolveSubWorkflowAsync(
         CallScope call, string reference, IReadOnlyDictionary<Guid, Guid>? pinManifest,
-        IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions, Dictionary<Guid, Task<WorkflowVersion?>> childCache,
+        Dictionary<Guid, Task<WorkflowVersion?>> childCache,
         CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(reference, out var childId))
@@ -559,7 +541,7 @@ public sealed class WorkflowCompilationService
 
         if (!childCache.TryGetValue(childId, out var pending))
         {
-            pending = LoadChildVersionAsync(call, childId, pinManifest, pinnedVersions, cancellationToken);
+            pending = LoadChildVersionAsync(call, childId, pinManifest, cancellationToken);
             childCache[childId] = pending;
         }
 
@@ -579,15 +561,10 @@ public sealed class WorkflowCompilationService
     }
 
     private static async Task<WorkflowVersion?> LoadChildVersionAsync(
-        CallScope call, Guid childId, IReadOnlyDictionary<Guid, Guid>? pinManifest,
-        IReadOnlyDictionary<Guid, WorkflowVersion>? pinnedVersions, CancellationToken cancellationToken)
+        CallScope call, Guid childId, IReadOnlyDictionary<Guid, Guid>? pinManifest, CancellationToken cancellationToken)
     {
         if (pinManifest is not null && pinManifest.TryGetValue(childId, out var pinnedVersionId))
-        {
-            if (pinnedVersions is not null && pinnedVersions.TryGetValue(pinnedVersionId, out var read))
-                return read;
             return await call.Inputs.Workflows.LoadVersionAsync(pinnedVersionId, cancellationToken).ConfigureAwait(false);
-        }
 
         var child = await call.Inputs.Workflows.LoadAsync(childId, cancellationToken).ConfigureAwait(false);
         if (child is null)

@@ -1,5 +1,3 @@
-#pragma warning disable RWMACHINE001
-
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.Logging;
@@ -39,19 +37,9 @@ public sealed class WorkflowEditor(
     IWorkflowDefinitionSecrets secrets,
     TimeProvider? clock = null,
     IWorkflowBlocks? blocks = null,
-    WorkflowEngineOptions? engine = null,
     IWorkflowNodeValidator? nodeValidator = null,
     ILogger<WorkflowEditor>? logger = null) : IWorkflowEditor
 {
-    private static readonly string[] NonTerminalStatuses =
-    [
-        nameof(WorkflowRunStateStatus.Pending),
-        nameof(WorkflowRunStateStatus.Running),
-        nameof(WorkflowRunStateStatus.Sleeping),
-        nameof(WorkflowRunStateStatus.Waiting),
-        nameof(WorkflowRunStateStatus.Suspended),
-    ];
-
     private readonly TimeProvider clock = clock ?? TimeProvider.System;
 
     private readonly WorkflowCompilationService compiler = compiler ?? throw new ArgumentNullException(nameof(compiler));
@@ -65,7 +53,6 @@ public sealed class WorkflowEditor(
         if (blocks is not null)
             WorkflowDefinitionAdmission.EnsureWaitsCanBeParked(request.DefinitionJson, blocks);
         EnsureWorkflowRowSettings(request.ExecutionTimeoutSeconds, request.RetryPolicyJson);
-        EnsureCheckpointPolicyIsAllowed(request.CheckpointPolicyJson);
         var hostMetadata = StoredHostMetadata(request.HostMetadata);
         var origin = request.Origin ?? WorkflowDefinitionOrigin.Edited;
         if (!Enum.IsDefined(origin))
@@ -84,7 +71,6 @@ public sealed class WorkflowEditor(
                 workflowId, request.Name, request.Description,
                 userId, now, hostMetadata,
                 request.ExecutionTimeoutSeconds, request.RetryPolicyJson);
-            workflow.SetCheckpointPolicyJson(request.CheckpointPolicyJson, now);
 
             if (request.ImportWarningsJson is { Length: > 0 })
                 workflow.SetImportWarnings(request.ImportWarningsJson);
@@ -117,7 +103,6 @@ public sealed class WorkflowEditor(
     {
         ArgumentNullException.ThrowIfNull(request);
         EnsureWorkflowRowSettings(request.ExecutionTimeoutSeconds, request.RetryPolicyJson);
-        EnsureCheckpointPolicyIsAllowed(request.CheckpointPolicyJson);
         var hostMetadata = StoredHostMetadata(request.HostMetadata);
 
         Workflow workflow;
@@ -139,7 +124,6 @@ public sealed class WorkflowEditor(
             var now = clock.GetUtcNow();
             workflow.Update(request.Name, request.Description, now, hostMetadata,
                 request.ExecutionTimeoutSeconds, request.RetryPolicyJson);
-            workflow.SetCheckpointPolicyJson(request.CheckpointPolicyJson, now);
 
             ApplyConcurrency(workflow, request.Mode, request.MaxConcurrentRuns,
                 request.MaxQueuedRuns, request.OverflowBehavior, now);
@@ -355,19 +339,10 @@ public sealed class WorkflowEditor(
         var response = WorkflowCatalog.MapToResponse(workflow, secrets);
         var now = clock.GetUtcNow();
 
-        await context.WorkflowExecutionStates
-            .Where(e => e.WorkflowId == workflowId && !NonTerminalStatuses.Contains(e.Status))
-            .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-
-        var active = await context.WorkflowExecutionStates
-            .CountAsync(e => e.WorkflowId == workflowId, cancellationToken).ConfigureAwait(false)
-            + await context.Set<MachineRunEntity>()
-                .CountAsync(run => run.WorkflowId == workflowId && run.State != MachineRunState.Finished, cancellationToken).ConfigureAwait(false);
+        var active = await context.Set<MachineRunEntity>()
+            .CountAsync(run => run.WorkflowId == workflowId && run.State != MachineRunState.Finished, cancellationToken).ConfigureAwait(false);
         if (active > 0)
             throw new WorkflowHasActiveExecutionsException(workflowId, active);
-
-        await context.WorkflowSuspensions.Where(s => s.WorkflowId == workflowId)
-            .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
         workflow.SetCurrentVersion(null, now);
         workflow.SetDraftVersion(null, now);
@@ -775,18 +750,6 @@ public sealed class WorkflowEditor(
         WorkflowHostMetadata.Refusal(requested) is { } refusal
             ? throw new InvalidWorkflowEditRequestException(refusal, WorkflowSaveRefusalCodes.HostMetadataInvalid)
             : WorkflowHostMetadata.Normalize(requested);
-
-    private void EnsureCheckpointPolicyIsAllowed(string? checkpointPolicyJson)
-    {
-        if (WorkflowCheckpointPolicy.Read(checkpointPolicyJson, WorkflowGraphHelpers.JsonOptions, out var mode) is { } unreadable)
-            throw new InvalidWorkflowEditRequestException(unreadable);
-
-        if (mode is null || engine is null)
-            return;
-
-        if (WorkflowCheckpointPolicy.RefusedBy(mode, engine.RunHeartbeatInterval, engine.Recovery.AbandonedAfter) is { } refusal)
-            throw new InvalidWorkflowEditRequestException(refusal);
-    }
 
     private static void ApplyConcurrency(Workflow workflow, string? mode, int? maxConcurrentRuns,
         int? maxQueuedRuns, string? overflowBehavior, DateTimeOffset now)

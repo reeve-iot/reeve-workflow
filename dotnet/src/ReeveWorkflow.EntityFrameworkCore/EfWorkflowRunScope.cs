@@ -4,7 +4,7 @@ using ReeveWorkflow.Core.Hosting;
 
 namespace ReeveWorkflow.EntityFrameworkCore;
 
-/// <summary>One dependency-injection scope per run, resolved once and handed over as a group. The engine never
+/// <summary>One dependency-injection scope per run, resolved once and handed over as a group. The library never
 /// learns what a service provider is; it gets the four things whose lifetime is the run's.</summary>
 /// <remarks>The store and the journal are the scope's own <c>IWorkflowStore</c> and
 /// <c>IWorkflowRunJournal</c>: what <c>Seams.Store</c> and <c>Seams.RunJournal</c> hold, or a host's own
@@ -19,7 +19,7 @@ public sealed class EfWorkflowRunScopeFactory(IServiceScopeFactory scopeFactory)
 }
 
 /// <summary>The scope itself, over one <see cref="WorkflowDbContext"/>.</summary>
-/// <remarks>Everything inside is resolved eagerly, because the engine holds this for the whole run: a lazy
+/// <remarks>Everything inside is resolved eagerly, because the caller holds this for the whole run: a lazy
 /// resolve would move a container failure from startup of the run to an arbitrary point inside one.</remarks>
 public sealed class EfWorkflowRunScope : IWorkflowRunScope
 {

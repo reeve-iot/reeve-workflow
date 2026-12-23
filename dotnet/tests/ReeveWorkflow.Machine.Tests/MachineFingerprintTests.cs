@@ -1,4 +1,7 @@
+using System.Reflection;
+using System.Reflection.Emit;
 using AwesomeAssertions;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Machine.Tests.Support;
 using static ReeveWorkflow.Machine.Tests.Support.MachineFixtures;
 
@@ -127,6 +130,37 @@ public class MachineFingerprintTests
         {
             System.Globalization.CultureInfo.CurrentCulture = original;
         }
+    }
+
+    private sealed record Holder<T>(T Held);
+
+    private static Type ModeOfAssemblyVersion(int major)
+    {
+        var assembly = AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("FingerprintValues") { Version = new Version(major, 0, 0, 0) }, AssemblyBuilderAccess.RunAndCollect);
+        var mode = assembly.DefineDynamicModule("FingerprintValues").DefineEnum("Mode", TypeAttributes.Public, typeof(int));
+        mode.DefineLiteral("On", 1);
+        return mode.CreateType();
+    }
+
+    private static object MapHolding<T>(T value) =>
+        new MapValue<T>([new KeyValuePair<string, T>("hall", value)], new Dictionary<string, int> { ["hall"] = 0 });
+
+    private static object GenericHolding<T>(T value) => new Holder<T>(value);
+
+    private static string WithValueOfAssemblyVersion(string wrapper, int major)
+    {
+        var mode = ModeOfAssemblyVersion(major);
+        var wrap = typeof(MachineFingerprintTests).GetMethod(wrapper, BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(mode);
+        return WithConfig(wrap.Invoke(null, [Enum.ToObject(mode, 1)])!);
+    }
+
+    [Theory]
+    [InlineData(nameof(MapHolding))]
+    [InlineData(nameof(GenericHolding))]
+    public void A_value_over_a_type_of_another_assembly_version_has_the_same_fingerprint(string wrapper)
+    {
+        WithValueOfAssemblyVersion(wrapper, 2).Should().Be(WithValueOfAssemblyVersion(wrapper, 1));
     }
 
     [Fact]

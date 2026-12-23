@@ -21,7 +21,7 @@ public sealed class WorkflowIndexBuildTests
             .ToArray();
 
         concurrent.Should().BeEmpty(
-            "the dispatch host's own two-replica test deadlocks on exactly this, and the annotation is how it "
+            "a replica waiting on a boot lock deadlocks with exactly this, and the annotation is how it "
             + "reaches a migration nobody hand-wrote");
     }
 }

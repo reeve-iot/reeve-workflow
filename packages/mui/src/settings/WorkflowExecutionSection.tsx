@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Box, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Typography } from '@mui/material'
-import type { SelectChangeEvent } from '@mui/material'
 import { findRepeatedMember } from '@reeve-iot/workflow-core'
 import { storedText } from '../storedText.js'
 
@@ -75,13 +74,12 @@ interface NumberFieldProps {
   max?: number
   above?: string
   hint: string
-  emptyFault?: string
   onCommit: (value: number) => void
   onCommitEmpty?: () => void
 }
 
 function NumberField(
-  { label, ariaLabel, testId, stored, note, min, below, max, above, hint, emptyFault, onCommit, onCommitEmpty }: NumberFieldProps,
+  { label, ariaLabel, testId, stored, note, min, below, max, above, hint, onCommit, onCommitEmpty }: NumberFieldProps,
 ) {
   const [draft, setDraft] = useState<string | null>(null)
   const [seen, setSeen] = useState(stored)
@@ -94,14 +92,12 @@ function NumberField(
 
   const ceiling = max ?? WIDEST_INT
   const over = above ?? `At most ${String(WIDEST_INT)} — a bigger number fails the request`
-  const read = readWhole(draft ?? stored, min, below, ceiling, over)
-  const empty = read.kind === 'empty' ? emptyFault ?? null : null
 
   const commit = () => {
     if (draft === null) return
     const written = readWhole(draft, min, below, ceiling, over)
-    if (written.kind === 'refused' || (written.kind === 'empty' && emptyFault !== undefined)) {
-      setRefusal(written.kind === 'refused' ? written.message : emptyFault ?? null)
+    if (written.kind === 'refused') {
+      setRefusal(written.message)
       return
     }
     setDraft(null)
@@ -113,7 +109,7 @@ function NumberField(
   return (
     <TextField
       fullWidth size="small" label={label} value={draft ?? stored}
-      error={refusal !== null || note !== null || empty !== null}
+      error={refusal !== null || note !== null}
       slotProps={{ htmlInput: { 'aria-label': ariaLabel, 'data-testid': testId } }}
       onChange={(event) => { setDraft(event.target.value); setRefusal(null) }}
       onBlur={commit}
@@ -121,7 +117,7 @@ function NumberField(
         if (event.key === 'Enter') { event.preventDefault(); commit() }
         else if (event.key === 'Escape') { setDraft(null); setRefusal(null) }
       }}
-      helperText={refusal ?? (draft === null ? note : null) ?? empty ?? hint}
+      helperText={refusal ?? (draft === null ? note : null) ?? hint}
     />
   )
 }
@@ -259,98 +255,6 @@ function RetryPolicyField({ value, onChange }: { value: string | null | undefine
   )
 }
 
-type CheckpointChoice = 'none' | 'EveryBlock' | 'BeforeNonIdempotentOnly' | 'Heartbeat' | 'unreadable'
-
-const MODE_LABELS: Record<CheckpointChoice, string> = {
-  none: 'None — the engine decides',
-  EveryBlock: 'Every block',
-  BeforeNonIdempotentOnly: 'Before non-idempotent blocks only',
-  Heartbeat: 'Heartbeat',
-  unreadable: 'Unreadable — the server refuses this policy at the next save',
-}
-
-interface CheckpointRead {
-  choice: CheckpointChoice
-  heartbeat: string
-}
-
-function readCheckpoint(text: string): CheckpointRead {
-  const object = readObject(text)
-  if (object === null) return { choice: text.trim() === '' ? 'none' : 'unreadable', heartbeat: '' }
-  const mode = readKey(object, 'Mode')
-  const seconds = readKey(object, 'HeartbeatSeconds')
-  if (mode.kind !== 'found') return { choice: 'unreadable', heartbeat: '' }
-  const secondsValue = keyedValue(seconds)
-  const hasSeconds = secondsValue !== undefined && secondsValue !== null
-  if (mode.value === 'Heartbeat') {
-    return typeof secondsValue === 'number' && Number.isInteger(secondsValue) && secondsValue > 0
-      ? { choice: 'Heartbeat', heartbeat: String(secondsValue) }
-      : { choice: 'unreadable', heartbeat: '' }
-  }
-  if (mode.value === 'EveryBlock' || mode.value === 'BeforeNonIdempotentOnly') {
-    return { choice: hasSeconds ? 'unreadable' : mode.value, heartbeat: '' }
-  }
-  return { choice: 'unreadable', heartbeat: '' }
-}
-
-function CheckpointPolicyField({ value, onChange }: { value: string | null | undefined; onChange: (next: string | null) => void }) {
-  const stored = value ?? ''
-  const read = readCheckpoint(stored)
-  const [chosen, setChosen] = useState<CheckpointChoice | null>(null)
-  const [seen, setSeen] = useState(stored)
-  if (seen !== stored) {
-    setSeen(stored)
-    setChosen(null)
-  }
-  const choice = chosen ?? read.choice
-
-  const choose = (next: CheckpointChoice) => {
-    if (next === 'Heartbeat') {
-      setChosen('Heartbeat')
-      return
-    }
-    setChosen(null)
-    onChange(next === 'none' ? null : JSON.stringify({ Mode: next }))
-  }
-
-  return (
-    <Box>
-      <Typography variant="body2" sx={{ mb: 1 }}>Checkpoint policy</Typography>
-      <Stack spacing={2}>
-        <FormControl fullWidth size="small" error={choice === 'unreadable'} data-testid="checkpoint-policy-mode">
-          <InputLabel>Checkpoint policy</InputLabel>
-          <Select<CheckpointChoice>
-            label="Checkpoint policy" value={choice}
-            slotProps={{ input: { 'aria-label': 'Checkpoint policy mode' } }}
-            onChange={(event: SelectChangeEvent<CheckpointChoice>) => { choose(event.target.value) }}
-          >
-            {(Object.keys(MODE_LABELS) as CheckpointChoice[])
-              .filter((option) => option !== 'unreadable')
-              .map((option) => <MenuItem key={option} value={option}>{MODE_LABELS[option]}</MenuItem>)}
-            {choice === 'unreadable' && (
-              <MenuItem value="unreadable" disabled>{MODE_LABELS.unreadable}</MenuItem>
-            )}
-          </Select>
-        </FormControl>
-        {choice === 'Heartbeat' && (
-          <NumberField
-            label="Heartbeat (seconds)"
-            ariaLabel="Checkpoint heartbeat seconds"
-            testId="checkpoint-policy-heartbeat-seconds"
-            stored={read.heartbeat}
-            note={null}
-            min={1}
-            below="Must be 1 or more — an interval of zero or less is not one the reader takes"
-            hint="How often a run writes its row while it sleeps between blocks"
-            emptyFault="A heartbeat policy needs a positive whole number of seconds"
-            onCommit={(seconds) => { onChange(JSON.stringify({ Mode: 'Heartbeat', HeartbeatSeconds: seconds })) }}
-          />
-        )}
-      </Stack>
-    </Box>
-  )
-}
-
 export interface WorkflowExecutionSectionProps {
   /** The workflow row's own deadline in seconds, as a create and an update take it; `null` is none. */
   executionTimeoutSeconds?: number | null
@@ -358,28 +262,22 @@ export interface WorkflowExecutionSectionProps {
   /** The row's retry policy, the JSON text of the column; `null` is no policy. */
   retryPolicyJson?: string | null
   onRetryPolicyJsonChange?: (next: string | null) => void
-  /** The row's checkpoint policy, the JSON text of the column; `null` is no policy. */
-  checkpointPolicyJson?: string | null
-  onCheckpointPolicyJsonChange?: (next: string | null) => void
 }
 
-/** The workflow row's own three engine settings: the deadline a whole run gets, and the retry and checkpoint
- * policies it names. Each control is rendered only where the host supplies that control's own callback. */
+/** The workflow row's own two engine settings: the deadline a whole run gets and the retry policy it names. Each control is rendered only where the host supplies that control's own callback. */
 export function WorkflowExecutionSection({
   executionTimeoutSeconds, onExecutionTimeoutSecondsChange,
   retryPolicyJson, onRetryPolicyJsonChange,
-  checkpointPolicyJson, onCheckpointPolicyJsonChange,
 }: WorkflowExecutionSectionProps) {
   const any = onExecutionTimeoutSecondsChange !== undefined
     || onRetryPolicyJsonChange !== undefined
-    || onCheckpointPolicyJsonChange !== undefined
   if (!any) return null
 
   return (
     <Box data-testid="workflow-execution-section" sx={{ mt: 3 }}>
       <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Workflow execution</Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-        What the row itself names: the deadline a run gets, and the retry and checkpoint policies it obeys.
+        What the row itself names: the deadline a run gets and the retry policy it obeys.
       </Typography>
       <Stack spacing={2}>
         {onExecutionTimeoutSecondsChange !== undefined && (
@@ -387,9 +285,6 @@ export function WorkflowExecutionSection({
         )}
         {onRetryPolicyJsonChange !== undefined && (
           <RetryPolicyField value={retryPolicyJson} onChange={onRetryPolicyJsonChange} />
-        )}
-        {onCheckpointPolicyJsonChange !== undefined && (
-          <CheckpointPolicyField value={checkpointPolicyJson} onChange={onCheckpointPolicyJsonChange} />
         )}
       </Stack>
     </Box>

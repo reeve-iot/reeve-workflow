@@ -1,21 +1,14 @@
 using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Execution;
 
 namespace ReeveWorkflow.Blocks;
 
 public sealed class IfElseBlock : IWorkflowBlockPlugin
 {
-    public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
-        CancellationToken cancellationToken)
-    {
-        if (context.SubCanvasExecutor is null)
-            throw new InvalidOperationException("IfElse block requires a SubCanvasExecutor.");
-
-        var branchName = ContainerRules.IfElseBranch(inputs);
-        return await context.SubCanvasExecutor.ExecuteAsync(branchName, inputs, cancellationToken).ConfigureAwait(false);
-    }
+        CancellationToken cancellationToken) =>
+        throw new WorkflowBlockNotExecutableException("IfElse");
 }
 
 public sealed class IfElseBlockFactory : IWorkflowBlockFactory
@@ -55,31 +48,11 @@ public sealed class IfElseBlockFactory : IWorkflowBlockFactory
 
 public sealed class WhileLoopBlock : IWorkflowBlockPlugin
 {
-    public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
-        CancellationToken cancellationToken)
-    {
-        if (context.SubCanvasExecutor is null)
-            throw new InvalidOperationException("WhileLoop block requires a SubCanvasExecutor.");
-
-        var maxIterations = ContainerRules.WhileMaxIterations(inputs);
-
-        var iteration = 0;
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (iteration >= maxIterations)
-                throw ContainerRules.WhileExceeded(maxIterations);
-
-            var outputs = await context.SubCanvasExecutor.ExecuteAsync("Body", inputs, cancellationToken).ConfigureAwait(false);
-            iteration++;
-
-            if (!ContainerRules.WhileContinues(outputs)) break;
-        }
-
-        return new Dictionary<string, object?> { ["Iterations"] = iteration };
-    }
+        CancellationToken cancellationToken) =>
+        throw new WorkflowBlockNotExecutableException("WhileLoop");
 }
 
 public sealed class WhileLoopBlockFactory : IWorkflowBlockFactory
@@ -118,51 +91,11 @@ public sealed class WhileLoopBlockFactory : IWorkflowBlockFactory
 
 public sealed class ForLoopBlock : IWorkflowBlockPlugin
 {
-    public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
-        CancellationToken cancellationToken)
-    {
-        if (context.SubCanvasExecutor is null)
-            throw new InvalidOperationException("ForLoop block requires a SubCanvasExecutor.");
-
-        var plan = ContainerRules.ForPlan(inputs, context.DeclaredOutputs, context.Types);
-        var (from, maxIterations) = (plan.From, plan.MaxIterations);
-        var step = plan.Step;
-        var collected = plan.Collected.ToDictionary(name => name, _ => new List<object?>(), StringComparer.Ordinal);
-        var index = 0;
-        var current = from;
-
-        while (plan.Holds(current))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (index >= maxIterations)
-                throw ContainerRules.ForExceeded(maxIterations);
-
-            var iterInputs = new Dictionary<string, object?>(inputs)
-            {
-                ["Index"] = index,
-                ["Current"] = current
-            };
-
-            var output = await context.SubCanvasExecutor.ExecuteAsync("Body", iterInputs, cancellationToken).ConfigureAwait(false);
-            foreach (var (name, values) in collected)
-                values.Add(output.GetValueOrDefault(name));
-
-            current += step;
-            index++;
-        }
-
-        var written = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Iterations"] = index };
-        foreach (var (name, values) in collected)
-        {
-            written[name] = ContainerRules.Collection(context.Types, name, values);
-        }
-
-        return written;
-    }
-
-    internal const int DefaultMaxIterations = (int)ContainerRules.ForDefaultMaxIterations;
+        CancellationToken cancellationToken) =>
+        throw new WorkflowBlockNotExecutableException("ForLoop");
 }
 
 public sealed class ForLoopBlockFactory : IWorkflowBlockFactory
@@ -219,48 +152,11 @@ public sealed class ForLoopBlockFactory : IWorkflowBlockFactory
 
 public sealed class IterateOverBlock : IWorkflowBlockPlugin
 {
-    public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
-        CancellationToken cancellationToken)
-    {
-        if (context.SubCanvasExecutor is null)
-            throw new InvalidOperationException("IterateOver block requires a SubCanvasExecutor.");
-
-        var plan = ContainerRules.IteratePlan(inputs, context.Types);
-        var collection = plan.Items;
-        var maxItems = plan.MaxItems;
-        var writesResults = plan.WritesResults;
-        var results = new List<object?>();
-        var index = 0;
-
-        foreach (var item in collection)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (index >= maxItems)
-                throw ContainerRules.IterateExceeded(maxItems);
-
-            var iterInputs = new Dictionary<string, object?>(inputs)
-            {
-                ["Item"] = item,
-                ["Index"] = index
-            };
-
-            var output = await context.SubCanvasExecutor.ExecuteAsync("Body", iterInputs, cancellationToken).ConfigureAwait(false);
-
-            if (output.TryGetValue("Result", out var result))
-                results.Add(result);
-
-            index++;
-        }
-
-        var written = new Dictionary<string, object?>();
-        if (writesResults)
-            written["Results"] = ContainerRules.Collection(context.Types, "Results", results);
-        return written;
-    }
-
-    internal const int DefaultMaxItems = (int)ContainerRules.IterateDefaultMaxItems;
+        CancellationToken cancellationToken) =>
+        throw new WorkflowBlockNotExecutableException("IterateOver");
 }
 
 public sealed class IterateOverBlockFactory : IWorkflowBlockFactory

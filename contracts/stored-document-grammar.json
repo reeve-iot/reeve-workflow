@@ -1297,27 +1297,6 @@
       ]
     },
     {
-      "path": "workflow row.CheckpointPolicyJson",
-      "values": [
-        {
-          "value": "string",
-          "state": "clicked",
-          "test": "workflow execution and concurrency settings persist through Save"
-        },
-        {
-          "value": "malformed",
-          "state": "prevented",
-          "test": "checkpoint controls reject malformed policy forms and preserve the last good value",
-          "why": "The checkpoint controls write only modes and positive heartbeat intervals accepted by WorkflowCheckpointPolicy.Read; the import DTO carries no checkpoint policy."
-        },
-        {
-          "value": "absent",
-          "state": "clicked",
-          "test": "new workflow settings keep the empty spelling"
-        }
-      ]
-    },
-    {
       "path": "workflow row.Mode",
       "values": [
         {

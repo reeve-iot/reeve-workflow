@@ -10,20 +10,19 @@ namespace ReeveWorkflow.Blocks.Tests;
 
 public sealed class BlockBadValueTests
 {
-    private static WorkflowBlockContext Context(ISubCanvasExecutor? executor = null) => new()
+    private static WorkflowBlockContext Context() => new()
     {
         ExecutionId = Guid.NewGuid(),
         UserId = Guid.NewGuid(),
         Logger = Substitute.For<ILogger>(),
         Services = Substitute.For<IServiceProvider>(),
-        SubCanvasExecutor = executor ?? Substitute.For<ISubCanvasExecutor>(),
     };
 
     private static Task<IReadOnlyDictionary<string, object?>> Run(IWorkflowBlockPlugin block, string port, object? value)
     {
         var inputs = new Dictionary<string, object?>
         {
-            ["To"] = 1.0, ["Collection"] = new List<object?> { 1 }, ["Url"] = "https://example.com/", ["DurationMs"] = 0L,
+            ["Url"] = "https://example.com/", ["DurationMs"] = 0L,
         };
         inputs[port] = value;
         return block.ExecuteAsync(inputs, Context(), CancellationToken.None);
@@ -31,21 +30,12 @@ public sealed class BlockBadValueTests
 
     public static TheoryData<string, string> BadValues => new()
     {
-        { "WhileLoop", "MaxIterations" },
-        { "ForLoop", "MaxIterations" },
-        { "ForLoop", "From" },
-        { "ForLoop", "To" },
-        { "ForLoop", "Step" },
-        { "IterateOver", "MaxItems" },
         { "WaitForDuration", "DurationMs" },
         { "HttpRequest", "TimeoutSeconds" },
     };
 
     private static IWorkflowBlockPlugin Create(string blockTypeId) => blockTypeId switch
     {
-        "WhileLoop" => new WhileLoopBlock(),
-        "ForLoop" => new ForLoopBlock(),
-        "IterateOver" => new IterateOverBlock(),
         "WaitForDuration" => new WaitForDurationBlock(),
         "HttpRequest" => new HttpRequestBlock(),
         _ => throw new ArgumentOutOfRangeException(nameof(blockTypeId)),
@@ -138,10 +128,6 @@ public sealed class BlockBadValueTests
         var rethrow = async () => await new RethrowBlock().ExecuteAsync(
             new Dictionary<string, object?> { ["Message"] = JsonText("boom") }, Context(), CancellationToken.None);
         await rethrow.Should().ThrowAsync<SubCanvasRethrowException>().WithMessage("boom");
-
-        var notAGuid = async () => await new SubWorkflowBlock().ExecuteAsync(
-            new Dictionary<string, object?> { ["WorkflowId"] = JsonText("not-a-guid") }, Context(), CancellationToken.None);
-        (await notAGuid.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Contain("valid Guid string");
     }
 
     [Theory]
@@ -177,19 +163,6 @@ public sealed class BlockBadValueTests
         (await map.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().EndWith("the value is an Object, not text.");
     }
 
-    [Fact]
-    public async Task An_absent_scalar_input_takes_the_blocks_documented_default()
-    {
-        var inputs = new Dictionary<string, object?> { ["To"] = 2.0, ["Url"] = "https://example.com/" };
-        var executor = Substitute.For<ISubCanvasExecutor>();
-        executor.ExecuteAsync("Body", Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<string, object?>());
-
-        var result = await new ForLoopBlock().ExecuteAsync(inputs, Context(executor), CancellationToken.None);
-
-        result["Iterations"].Should().Be(2, "From defaults to 0 and Step to 1 when they are not supplied");
-    }
-
     [Theory]
     [InlineData("StringToInt", "Value", "12abc")]
     [InlineData("StringToNumber", "Value", "1,5")]
@@ -222,17 +195,14 @@ public sealed class BlockBadValueTests
     }
 
     [Theory]
-    [InlineData("ForLoop", "To", "5")]
     [InlineData("WaitForDuration", "DurationMs", "5")]
-    [InlineData("ForLoop", "To", "2.5")]
     [InlineData("HttpRequest", "ThrowOnFailure", "true")]
     public async Task A_standard_scalar_input_does_not_parse_text_at_run_time(string blockTypeId, string port, string text)
     {
         var value = (object)text;
         var block = blockTypeId switch
         {
-            "ForLoop" => (IWorkflowBlockPlugin)new ForLoopBlock(),
-            "WaitForDuration" => new WaitForDurationBlock(),
+            "WaitForDuration" => (IWorkflowBlockPlugin)new WaitForDurationBlock(),
             _ => new HttpRequestBlock(),
         };
         var act = async () => await Run(block, port, value);
@@ -248,10 +218,6 @@ public sealed class BlockBadValueTests
         var wait = async () => await new WaitForDurationBlock().ExecuteAsync(
             new Dictionary<string, object?> { ["DurationMs"] = 3_000_000_000L }, Context(), cancelled.Token);
         await wait.Should().ThrowAsync<OperationCanceledException>();
-
-        var inputs = new Dictionary<string, object?> { ["MaxIterations"] = 3_000_000_000L, ["To"] = 1.0 };
-        var loop = await new ForLoopBlock().ExecuteAsync(inputs, Context(), CancellationToken.None);
-        loop["Iterations"].Should().Be(1);
     }
 
     [Theory]
@@ -264,5 +230,4 @@ public sealed class BlockBadValueTests
 
         (await act.Should().ThrowAsync<OverflowException>()).Which.Message.Should().Contain(port);
     }
-
 }

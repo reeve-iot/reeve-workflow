@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Hosting;
 
 namespace ReeveWorkflow.Machine.Kernel;
@@ -6,11 +5,9 @@ namespace ReeveWorkflow.Machine.Kernel;
 /// <summary>What <see cref="MachineWorkflowKernel"/> needs: the store and the clock the rows are stamped with.</summary>
 /// <param name="Store">The run store.</param>
 /// <param name="Clock">The clock; the same one the host's leaf runner reads.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineWorkflowKernelServices(IMachineRunStore Store, TimeProvider Clock);
 
 /// <summary>What a run of the workflow that <see cref="MachineWorkflowKernel.ReconcileAsync"/> decided is, and why. The host writes the audit and answers the caller of the front door from it.</summary>
-[Experimental("RWMACHINE001")]
 public abstract record MachineWorkflowAudit
 {
     private MachineWorkflowAudit()
@@ -18,23 +15,18 @@ public abstract record MachineWorkflowAudit
     }
 
     /// <summary>The run was refused its place: <paramref name="Refusal"/> says how, and <paramref name="Reason"/> why.</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record Refused(MachineRunRow Row, MachineRunRefusal Refusal, string Reason) : MachineWorkflowAudit;
 
-    /// <summary>A Restart start that waited was deleted because a newer one took its place. The row is audit only: it holds no place and nothing runs for it, so the host cancels nothing. <paramref name="Reason"/> says why, with the words the 1.x engine answers for the same outcome.</summary>
-    [Experimental("RWMACHINE001")]
+    /// <summary>A Restart start that waited was deleted because a newer one took its place. The row is audit only: it holds no place and nothing runs for it, so the host cancels nothing. <paramref name="Reason"/> says why.</summary>
     public sealed record StoodAside(MachineRunRow Row, string Reason) : MachineWorkflowAudit;
 
     /// <summary>This reconcile gave the run a place. <paramref name="From"/> is the state it waited in: <see cref="MachineRunState.Admitted"/> for a new start, <see cref="MachineRunState.Queued"/> or <see cref="MachineRunState.RestartPending"/> for a promoted one. A run that was running already is not named.</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record Granted(MachineRunRow Row, MachineRunState From) : MachineWorkflowAudit;
 
     /// <summary>The run waits for a place (Queue mode).</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record Queued(MachineRunRow Row) : MachineWorkflowAudit;
 
     /// <summary>The run waits until the runs in <paramref name="Superseding"/> have finished.</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record RestartPending(MachineRunRow Row, IReadOnlyList<Guid> Superseding) : MachineWorkflowAudit;
 }
 
@@ -43,12 +35,10 @@ public abstract record MachineWorkflowAudit
 /// <param name="Cancel">Runs that hold a place (running, or parked on a sleep) and were admitted before the newest restart that waits. Every reconcile lists them again while that restart waits, so a cancel that was lost is sent at the next tick. The host forwards each to the run's kernel, activating the run first when it has no kernel, because <see cref="MachineRunKernel.Cancel"/> before an activation answers <see cref="MachineRunSignal.Dropped"/>; the kernels apply the cancel, finish the runs and give the places back. Deleted rows are never here; they are <see cref="MachineWorkflowAudit.StoodAside"/>.</param>
 /// <param name="Audit">The grants, refusals, waits and deleted starts to record.</param>
 /// <param name="Backstop">Some row of the workflow is admitted, queued, restart-pending or running, so the host keeps a periodic reconcile armed; false lets it disarm. It covers a granted run whose activation was lost.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineWorkflowActions(
     IReadOnlyList<MachineRunRow> Run, IReadOnlyList<Guid> Cancel, IReadOnlyList<MachineWorkflowAudit> Audit, bool Backstop);
 
 /// <summary>What <see cref="MachineWorkflowKernel.CancelAsync"/> did with a cancel request.</summary>
-[Experimental("RWMACHINE001")]
 public abstract record MachineWorkflowCancel
 {
     private MachineWorkflowCancel()
@@ -56,24 +46,19 @@ public abstract record MachineWorkflowCancel
     }
 
     /// <summary>The run held no place and was finished cancelled in the store.</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record Cancelled(MachineRunRow Row) : MachineWorkflowCancel;
 
     /// <summary>The run holds a place: its activation applies the cancel, so the host forwards it to <see cref="MachineRunKernel.Cancel"/>.</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record ForwardToRun(MachineRunRow Row) : MachineWorkflowCancel;
 
     /// <summary>The run is finished already.</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record Finished(MachineRunRow Row) : MachineWorkflowCancel;
 
     /// <summary>There is no such run.</summary>
-    [Experimental("RWMACHINE001")]
     public sealed record Missing : MachineWorkflowCancel;
 }
 
 /// <summary>The decisions that belong to one workflow rather than to one run: which waiting runs get a place, and which refuse. It holds no state of its own; every call reads the store, so a host may create it for each call, and the store's transaction is what makes two callers agree.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernelServices services)
 {
     /// <summary>Decides every admitted run of the workflow in admission order, then promotes the queued ones into the places that are free.</summary>

@@ -1,9 +1,6 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.EntityFrameworkCore;
 
 /// <summary>The snake_case codes of the refusals of <see cref="WorkflowHistoryWriter"/>.</summary>
-[Experimental("RWMACHINE001")]
 public static class WorkflowHistoryWriteRules
 {
     /// <summary>The row the batch opens, or a step or a log entry in it, belongs to another run than the batch names. A batch built by the projection never does; refused before anything is staged.</summary>
@@ -22,7 +19,6 @@ public static class WorkflowHistoryWriteRules
 }
 
 /// <summary>A refusal of <see cref="WorkflowHistoryWriter"/>; <see cref="Code"/> is one of <see cref="WorkflowHistoryWriteRules"/>.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class WorkflowHistoryWriteException(string code, string message) : Exception(message)
 {
     /// <summary>The refusal's code.</summary>

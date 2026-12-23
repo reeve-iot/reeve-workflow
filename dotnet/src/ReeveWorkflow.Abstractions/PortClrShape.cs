@@ -169,5 +169,9 @@ internal abstract class PortClrShape
 
 internal interface IPortMap
 {
+    Type EntryType { get; }
+
+    Type ValueType { get; }
+
     IEnumerable<KeyValuePair<string, object?>> Entries { get; }
 }

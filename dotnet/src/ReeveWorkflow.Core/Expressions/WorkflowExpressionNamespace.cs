@@ -61,10 +61,10 @@ public sealed class WorkflowExpressionNamespace
 
     private readonly int answerVersion;
 
-    /// <summary>Creates an immutable resolver snapshot for one expression scope. Runs call the factory once per
-    /// graph walk, a waker calls it once per parked template per pass, and preview calls it only when the expression
-    /// references this namespace. A waker's service scope ends when the factory returns, so the resolver must not
-    /// retain scoped services.</summary>
+    /// <summary>Creates an immutable resolver snapshot for one expression scope. The leaf runner calls the factory each
+    /// time it runs a block or builds the answer of a wake, and preview calls it only when the expression references
+    /// this namespace. The service scope may end when the call that asked for the resolver does, so the resolver must
+    /// not retain scoped services.</summary>
     public Func<ExpressionNamespaceScope, CancellationToken, Task<IExpressionNamespaceResolver>> ResolverFactory { get; }
 }
 

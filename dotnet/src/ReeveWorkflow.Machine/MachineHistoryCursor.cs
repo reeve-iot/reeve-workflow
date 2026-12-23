@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ReeveWorkflow.Core.Model;
@@ -9,7 +8,6 @@ namespace ReeveWorkflow.Machine;
 /// <param name="Status">The status the attempt ended with.</param>
 /// <param name="Message">The attempt's message, or null.</param>
 /// <param name="At">The instant the attempt ended.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineHistoryEnding(WorkflowExecutionStatus Status, string? Message, DateTimeOffset At);
 
 /// <summary>What the history of a run remembers between two commits: where the next step sorts, how many steps and entries the current segment recorded, the current attempt, and the ending of an attempt that a retry follows. The caller stores it
@@ -21,10 +19,9 @@ public sealed record MachineHistoryEnding(WorkflowExecutionStatus Status, string
 /// <param name="SegmentEntries">The log entries the current segment recorded.</param>
 /// <param name="Waiting">A node waits, a durable sleep included.</param>
 /// <param name="Resuming">A node waits on something other than a durable sleep, so the next event begins a new segment.</param>
-/// <param name="Parked">The run has waited on something other than a durable sleep at least once; no log entry of it is recorded from then on, as 1.x records none in a resumed run. A durable sleep is not a park: 1.x sleeps in process when it records log entries.</param>
+/// <param name="Parked">The run has waited on something other than a durable sleep at least once; no log entry of it is recorded from then on. A durable sleep is not a park.</param>
 /// <param name="RetryEnding">The ending of the last attempt while the next one has not begun, or null.</param>
 /// <param name="Ended">The run's row has been ended.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineHistoryCursor(
     Guid ExecutionId, int Attempt, int NextSortOrder, int SegmentSteps, int SegmentEntries, bool Waiting, bool Resuming, bool Parked,
     MachineHistoryEnding? RetryEnding, bool Ended)

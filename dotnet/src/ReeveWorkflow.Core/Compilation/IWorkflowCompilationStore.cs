@@ -33,8 +33,7 @@ public sealed record CompilationKey(Guid WorkflowVersionId, string DefinitionDig
 
 /// <summary>Where a <see cref="CompilationVerdict"/> is persisted. Optional at the point that uses it —
 /// <c>WorkflowCompilationService</c> — without one, compilation is memoized in-process, correctness is
-/// unchanged, and what is lost is the report and the memory between restarts: the same shape as
-/// <c>IWorkflowSuspensionStore</c>.</summary>
+/// unchanged, and what is lost is the report and the memory between restarts.</summary>
 public interface IWorkflowCompilationStore
 {
     /// <summary>The verdict stored under this exact triple, or null on a miss — a miss the caller then

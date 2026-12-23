@@ -60,7 +60,6 @@ export function ParameterDeclarationDialog({
   concurrency, onConcurrencyChange,
   executionTimeoutSeconds, onExecutionTimeoutSecondsChange,
   retryPolicyJson, onRetryPolicyJsonChange,
-  checkpointPolicyJson, onCheckpointPolicyJsonChange,
   parameterTypes, generalSlot,
   title = 'Workflow Parameters',
 }: ParameterDeclarationDialogProps) {
@@ -78,7 +77,6 @@ export function ParameterDeclarationDialog({
   const showConcurrency = concurrency !== undefined && onConcurrencyChange !== undefined
   const showExecution = onExecutionTimeoutSecondsChange !== undefined
     || onRetryPolicyJsonChange !== undefined
-    || onCheckpointPolicyJsonChange !== undefined
   const rowTab = showConcurrency ? 'Concurrency' : 'Execution'
   const tabs = [
     'General', 'Inputs', 'Outputs',
@@ -251,8 +249,6 @@ export function ParameterDeclarationDialog({
             onExecutionTimeoutSecondsChange={onExecutionTimeoutSecondsChange}
             retryPolicyJson={retryPolicyJson}
             onRetryPolicyJsonChange={onRetryPolicyJsonChange}
-            checkpointPolicyJson={checkpointPolicyJson}
-            onCheckpointPolicyJsonChange={onCheckpointPolicyJsonChange}
           />
         )}
       </DialogContent>

@@ -1,13 +1,11 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine;
 
-/// <summary>Lowers a compiled workflow to a <see cref="MachineProgram"/>. A canvas becomes one leaf per node the 1.x walk runs, in its order, followed by an end that builds the run's outputs.
+/// <summary>Lowers a compiled workflow to a <see cref="MachineProgram"/>. A canvas becomes one leaf per node of the canvas, in execution order, followed by an end that builds the run's outputs.
 /// An IfElse, IfPresent, WhileLoop, ForLoop, IterateOver or TryCatch node becomes the span of an evaluation leaf, a region, the control of its kind and its bodies, lowered in place at any depth.</summary>
-[Experimental("RWMACHINE001")]
 internal static class MachineLowering
 {
     private static readonly Dictionary<string, (MachineContainerKind Kind, string[] Branches)> Containers = new(StringComparer.Ordinal)
@@ -203,8 +201,8 @@ internal static class MachineLowering
                 || node.Shape.RunsWorkflowFrom is not null)
             {
                 throw new MachineLoweringException(MachineLoweringRules.SubWorkflowNotLinked, context.PathOf(node.NodeId),
-                    $"Node '{node.NodeId}' calls another workflow, which the machine core does not link into its caller yet. "
-                    + "Run this workflow with the 1.x executor.");
+                    $"Node '{node.NodeId}' calls another workflow, and a workflow lowered on its own holds no callee. "
+                    + "Link it with MachineLinker, which links the SubWorkflow block of the standard blocks.");
             }
         }
 
@@ -216,14 +214,14 @@ internal static class MachineLowering
             {
                 throw new MachineLoweringException(MachineLoweringRules.ContainerNotLowered, path,
                     $"Node '{node.NodeId}' (block '{node.Shape.BlockTypeId}') holds sub-canvases, and the machine core lowers IfElse, IfPresent, WhileLoop, ForLoop, IterateOver and TryCatch only. "
-                    + "Run this workflow with the 1.x executor.");
+                    + "Use one of those containers instead.");
             }
 
             if (!node.Shape.SubCanvasNames.OrderBy(name => name, StringComparer.Ordinal).SequenceEqual(known.Branches.Order(StringComparer.Ordinal)))
             {
                 throw new MachineLoweringException(MachineLoweringRules.ContainerShapeUnexpected, path,
                     $"Node '{node.NodeId}' (block '{node.Shape.BlockTypeId}') declares the sub-canvases {string.Join(", ", node.Shape.SubCanvasNames)}, and the machine core lowers {string.Join(", ", known.Branches)}. "
-                    + "Run this workflow with the 1.x executor.");
+                    + "Register the block of the standard blocks under that id.");
             }
 
             var inner = new List<string>(ancestors) { node.NodeId };
@@ -326,14 +324,14 @@ internal static class MachineLowering
         {
             var child = walk.Child(node.NodeId, branch)
                 ?? throw new MachineLoweringException(MachineLoweringRules.ContainerShapeUnexpected, path,
-                    $"Node '{node.NodeId}' (block '{node.Shape.BlockTypeId}') has no compiled sub-canvas '{branch}'. Run this workflow with the 1.x executor.");
+                    $"Node '{node.NodeId}' (block '{node.Shape.BlockTypeId}') has no compiled sub-canvas '{branch}'. Add the '{branch}' canvas to the node and publish the workflow again.");
             var inputs = child.Canvas.Nodes.Where(n => n.Shape.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId)
                 .Select(n => path.Child(n.NodeId, branch)).ToList();
             if (inputs.Count == 0)
                 inputs.Add(path.Child("$input", branch));
             var bodyContext = new MachineCanvasContext(
                 child.Canvas.CanvasPath, path, branch, inputs[0],
-                InlineSubCanvasExecutor.BodyParameterSignature(child.Canvas.Signature, node.Passthrough), context.Callee);
+                BodySignatures.WithPassthrough(child.Canvas.Signature, node.Passthrough), context.Callee);
             foreach (var input in inputs)
                 written.Add(input);
             var outputNodes = child.Canvas.OutputNodeOrder.Select(child.Required).ToList();

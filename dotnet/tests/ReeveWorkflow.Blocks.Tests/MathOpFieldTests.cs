@@ -1,16 +1,12 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Catalog;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
-using ReeveWorkflow.Core.Tests.TestSupport;
 using Xunit;
 
 namespace ReeveWorkflow.Blocks.Tests;
@@ -87,24 +83,15 @@ public sealed class MathOpFieldTests
     [InlineData("add")]
     [InlineData("ADD")]
     [InlineData(" Add")]
-    public async Task A_value_outside_the_names_fails_the_node_with_config_value_not_allowed(string stored)
+    public void A_value_outside_the_names_is_refused_before_the_block_runs_with_config_value_not_allowed(string stored)
     {
-        var run = () => Run(Math(("Op", Json(stored))));
+        var node = CompiledGraph.Compile(Root(Math()), Blocks()).Program!.Canvases.Single(c => c.CanvasPath.IsRoot)
+            .Nodes.Single(n => n.NodeId == "math");
 
-        var failure = (await run.Should().ThrowAsync<WorkflowNodeExecutionException>()).Which;
-        failure.InnerException.Should().BeOfType<WorkflowConfigValueNotAllowedException>()
-            .Which.Message.Should().StartWith("config_value_not_allowed:").And.Contain("'Op'").And.Contain("'Add'").And.Contain("'Max'");
-    }
+        var refusal = NodeInputRules.RefuseValueOutsideEnum(
+            new MathBlockFactory(), node, new Dictionary<string, object?> { ["A"] = 7L, ["B"] = 3L, ["Op"] = stored });
 
-    [Fact]
-    public async Task The_failure_follows_the_nodes_error_policy_like_any_block_failure()
-    {
-        var node = Math(("Op", Json("Bogus")));
-        node.ErrorPolicy = new NodeErrorConfig(NodeErrorPolicy.ContinueWithDefault);
-
-        var run = () => Run(node);
-
-        await run.Should().NotThrowAsync("the node failed before the block ran, and ContinueWithDefault carried the run on");
+        refusal!.Message.Should().StartWith("config_value_not_allowed:").And.Contain("'Op'").And.Contain("'Add'").And.Contain("'Max'");
     }
 
     [Theory]
@@ -172,19 +159,6 @@ public sealed class MathOpFieldTests
         Edges = [new() { Id = "e0", SourceNodeId = "start", TargetNodeId = node.Id, Mappings = Json(new Dictionary<string, object>()) }],
     };
 
-    private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> Run(WorkflowNodeDefinition node)
-    {
-        var definition = Root(node);
-        var blocks = Blocks();
-        return await new WorkflowGraphExecutor(blocks, NullLoggerFactory.Instance, new NullWorkflowMetrics(),
-                new NullWorkflowNodeObserver(), NullHelperResolver.Instance)
-            .ExecuteCompiledAsync(TestPrograms.Walk(definition, blocks),
-                [], Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), EmptyServices.Instance,
-                [], [], WorkflowTraceMode.Full, false, null, null, depth: 0, visitedNodeIds: [],
-                isInsideTryCatch: false, inputParametersForRun: null, triggerIdForRun: null,
-                triggerEnvelopeForRun: null, cancellationToken: CancellationToken.None);
-    }
-
     private static RegisteredWorkflowBlocks Blocks()
     {
         var services = new ServiceCollection();
@@ -193,10 +167,4 @@ public sealed class MathOpFieldTests
     }
 
     private static JsonElement Json<T>(T value) => JsonSerializer.SerializeToElement(value);
-
-    private sealed class EmptyServices : IServiceProvider
-    {
-        public static readonly EmptyServices Instance = new();
-        public object? GetService(Type serviceType) => null;
-    }
 }

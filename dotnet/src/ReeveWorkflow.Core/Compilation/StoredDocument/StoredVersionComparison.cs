@@ -24,7 +24,7 @@ internal static class StoredVersionComparison
     private const string ErrorPolicyKey = "errorPolicy";
 
     private static readonly string[] RetryKeys =
-        [WorkflowGraphExecutor.ConfigRetryEnabled, WorkflowGraphExecutor.ConfigRetryCount, WorkflowGraphExecutor.ConfigRetryBackoffSeconds];
+        [NodeConfig.ConfigRetryEnabled, NodeConfig.ConfigRetryCount, NodeConfig.ConfigRetryBackoffSeconds];
 
     private static readonly JsonDocumentOptions ParseOptions = new() { MaxDepth = StoredDocumentLexer.MaxNesting };
 
@@ -221,7 +221,7 @@ internal static class StoredVersionComparison
         var configChanges = new Dictionary<string, WorkflowDiffValueChange>(StringComparer.Ordinal);
         foreach (var key in Keys(configA).Union(Keys(configB), StringComparer.Ordinal))
         {
-            var differs = key == WorkflowGraphExecutor.ConfigTimeoutSeconds ? timeoutA != timeoutB
+            var differs = key == NodeConfig.ConfigTimeoutSeconds ? timeoutA != timeoutB
                 : RetryKeys.Contains(key) ? retryA != retryB
                 : ConfigValue(configA, key) != ConfigValue(configB, key);
             if (differs && RawValue(configA, key) != RawValue(configB, key))
@@ -341,8 +341,8 @@ internal static class StoredVersionComparison
 
     private static string? ConfigValue(JsonElement? configuration, string key) =>
         Property(configuration, key) is not { } value
-        || key.StartsWith(WorkflowGraphExecutor.DesignTimeConfigPrefix, StringComparison.Ordinal)
-        || WorkflowGraphExecutor.PollyConfigKeys.Contains(key)
+        || key.StartsWith(NodeConfig.DesignTimeConfigPrefix, StringComparison.Ordinal)
+        || NodeConfig.PollyConfigKeys.Contains(key)
             ? null
             : EngineValue(WorkflowGraphHelpers.JsonToValue(value));
 
@@ -366,7 +366,7 @@ internal static class StoredVersionComparison
             {
                 try
                 {
-                    var read = WorkflowGraphExecutor.ReadResilience(
+                    var read = NodeResilience.ReadResilience(
                         ConfiguredResilienceForComparison(definition), definition.Id, block, idempotentOnly,
                         defaultContainerTimeoutSeconds: null);
                     timeout.Add(read.TimeoutSeconds?.ToString(CultureInfo.InvariantCulture) ?? "none");
@@ -389,10 +389,10 @@ internal static class StoredVersionComparison
         if (WorkflowCompiler.IsExemptFromResilienceChecks(node))
             return new ConfiguredResilience(null, null, null, null);
 
-        var timeoutSeconds = ReadInt(node, WorkflowGraphExecutor.ConfigTimeoutSeconds);
-        var retryCount = ReadInt(node, WorkflowGraphExecutor.ConfigRetryCount);
-        var retryBackoffSeconds = ReadDouble(node, WorkflowGraphExecutor.ConfigRetryBackoffSeconds);
-        var retryEnabled = ReadBool(node, WorkflowGraphExecutor.ConfigRetryEnabled);
+        var timeoutSeconds = ReadInt(node, NodeConfig.ConfigTimeoutSeconds);
+        var retryCount = ReadInt(node, NodeConfig.ConfigRetryCount);
+        var retryBackoffSeconds = ReadDouble(node, NodeConfig.ConfigRetryBackoffSeconds);
+        var retryEnabled = ReadBool(node, NodeConfig.ConfigRetryEnabled);
 
         return new ConfiguredResilience(timeoutSeconds, retryEnabled, retryCount, retryBackoffSeconds);
     }
@@ -468,7 +468,7 @@ internal static class StoredVersionComparison
     {
         if (Property(owner, "policy")?.GetString() != nameof(NodeErrorPolicy.ContinueWithDefault))
             return "unread";
-        var outputs = WorkflowGraphExecutor.ReadDefaultOutputs(value?.ValueKind == JsonValueKind.String ? value.Value.GetString() : null, out var unparsed);
+        var outputs = DefaultOutputsJson.Read(value?.ValueKind == JsonValueKind.String ? value.Value.GetString() : null, out var unparsed);
         return unparsed is not null ? "!" + Quote(unparsed) : EngineValue(outputs.OrderBy(p => p.Key, StringComparer.Ordinal)
             .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal));
     }

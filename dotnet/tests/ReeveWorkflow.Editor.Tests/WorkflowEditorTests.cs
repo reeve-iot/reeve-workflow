@@ -231,89 +231,6 @@ public sealed class WorkflowEditorTests
     }
 
     [Theory]
-    [InlineData("Whenever")]
-    [InlineData("0")]
-    [InlineData("3")]
-    [InlineData("-1")]
-    public async Task A_checkpoint_policy_that_says_nothing_this_package_reads_is_refused(string mode)
-    {
-        using var db = new SqliteEditorDatabase();
-
-        var create = () => db.EditAsync(editor => editor.CreateAsync(Owner,
-            new CreateWorkflowRequest("Ship", null, Definition, CheckpointPolicyJson: $$"""{"Mode":"{{mode}}"}""")));
-
-        (await create.Should().ThrowAsync<InvalidWorkflowEditRequestException>())
-            .WithMessage($"*{mode}*", "the refusal names what was written, not only that something was");
-    }
-
-    [Fact]
-    public async Task A_checkpoint_policy_with_no_heartbeat_behind_it_is_refused()
-    {
-        using var db = new SqliteEditorDatabase(configureEngine: options =>
-        {
-            options.RunHeartbeatInterval = null;
-            options.Recovery.Enabled = false;
-        });
-
-        var create = () => db.EditAsync(editor => editor.CreateAsync(Owner,
-            new CreateWorkflowRequest("Ship", null, Definition,
-                CheckpointPolicyJson: """{"Mode":"BeforeNonIdempotentOnly"}""")));
-
-        (await create.Should().ThrowAsync<InvalidWorkflowEditRequestException>())
-            .WithMessage("*RunHeartbeatInterval*");
-    }
-
-    [Fact]
-    public async Task A_checkpoint_policy_whose_interval_outlives_the_sweep_s_cutoff_is_refused()
-    {
-        using var db = new SqliteEditorDatabase(configureEngine: options =>
-        {
-            options.Recovery.AbandonedAfter = TimeSpan.FromMinutes(1);
-            options.RunHeartbeatInterval = TimeSpan.FromSeconds(10);
-        });
-
-        var create = () => db.EditAsync(editor => editor.CreateAsync(Owner,
-            new CreateWorkflowRequest("Ship", null, Definition,
-                CheckpointPolicyJson: """{"Mode":"Heartbeat","HeartbeatSeconds":60}""")));
-
-        (await create.Should().ThrowAsync<InvalidWorkflowEditRequestException>())
-            .WithMessage("*AbandonedAfter*", "a checkpoint older than the cutoff is re-entered from behind the run");
-    }
-
-    [Fact]
-    public async Task A_checkpoint_policy_the_engine_allows_is_stored_on_the_workflow()
-    {
-        using var db = new SqliteEditorDatabase(configureEngine: options =>
-        {
-            options.Recovery.AbandonedAfter = TimeSpan.FromMinutes(1);
-            options.RunHeartbeatInterval = TimeSpan.FromSeconds(10);
-        });
-        const string policy = """{"Mode":"Heartbeat","HeartbeatSeconds":30}""";
-
-        var created = await db.EditAsync(editor => editor.CreateAsync(Owner,
-            new CreateWorkflowRequest("Ship", null, Definition, CheckpointPolicyJson: policy)));
-
-        var stored = await db.ReadAsync(context => context.Workflows.SingleAsync(w => w.Id == created.Workflow.Id));
-        stored.CheckpointPolicyJson.Should().Be(policy, "a run reads the column, not the response");
-        created.Workflow.CheckpointPolicyJson.Should().Be(policy);
-    }
-
-    [Fact]
-    public async Task An_update_takes_a_checkpoint_policy_off_again()
-    {
-        using var db = new SqliteEditorDatabase();
-        var created = await db.EditAsync(editor => editor.CreateAsync(Owner,
-            new CreateWorkflowRequest("Ship", null, Definition, CheckpointPolicyJson: """{"Mode":"EveryBlock"}""")));
-
-        await db.EditAsync(editor => editor.UpdateAsync(Owner, created.Workflow.Id,
-            new UpdateWorkflowRequest("Ship", null, Definition)));
-
-        var stored = await db.ReadAsync(context => context.Workflows.SingleAsync(w => w.Id == created.Workflow.Id));
-        stored.CheckpointPolicyJson.Should().BeNull(
-            "an update states the whole workflow, as it does for the retry policy, so leaving it out takes it off");
-    }
-
-    [Theory]
     [InlineData("[]", "an array where a canvas is required (rule L7, at '')")]
     [InlineData("{\"nodes\":[{\"id\":\"a\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"a\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", "second node with id 'a' on this canvas (rule duplicate-node-id")]
     [InlineData("{\"nodes\":[{\"id\":\"a\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"b\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"Nodes\":[{\"id\":\"x\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},{\"id\":\"x\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", "a key 'Nodes' where 'nodes' is meant; keys match exactly (rule L5, at '/Nodes')")]
@@ -322,6 +239,7 @@ public sealed class WorkflowEditorTests
     [InlineData("""{"nodes":[{"id":"l","subCanvases":{"Body":{"nodes":[{"id":"x","position":{"x":0,"y":0},"configuration":{}},{"id":"x","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}},"position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""", "second node with id 'x' on this canvas (rule duplicate-node-id")]
     [InlineData("""{"nodes":[{"id":"a","config":{},"position":{"x":0,"y":0}}],"edges":[]}""", "unlisted key 'config' on node (rule stored-key-unknown, at '/nodes/0/config')")]
     [InlineData("""{"nodes":[],"connections":[],"edges":[]}""", "unlisted key 'connections' on canvas (rule stored-key-unknown, at '/connections')")]
+    [InlineData("""{"nodes":[],"edges":[],"checkpointPolicyJson":"{}"}""", "unlisted key 'checkpointPolicyJson' on canvas (rule stored-key-unknown, at '/checkpointPolicyJson')")]
     [InlineData("""{"nodes":[{"id":"a","position":{"x":0,"y":0},"configuration":{}}],"nodes":[{"id":"b","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""", "(rule L3, at '/nodes')")]
     [InlineData("""{"nodes":[{"id":"a","position":{"x":1e400,"y":0},"configuration":{}}],"edges":[]}""", "(rule L7, at '/nodes/0/position/x')")]
     [InlineData("""{"nodes":[{"id":"\ud800","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""", "(rule L4, at '/nodes/0/id')")]
@@ -410,42 +328,6 @@ public sealed class WorkflowEditorTests
         stored.Name.Should().Be("Ship");
     }
 
-    [Fact]
-    public async Task Delete_takes_the_run_rows_that_hold_the_workflow_back_with_it()
-    {
-        using var db = new SqliteEditorDatabase();
-        var created = await db.EditAsync(editor =>
-            editor.CreateAsync(Owner, new CreateWorkflowRequest("Ship", null, Definition)));
-        await SeedRunAsync(db, created.Workflow.Id, WorkflowRunStateStatus.Completed);
-
-        await db.EditAsync(editor => editor.DeleteAsync(Owner, created.Workflow.Id));
-
-        (await db.ReadAsync(context => context.Workflows.AnyAsync(w => w.Id == created.Workflow.Id)))
-            .Should().BeFalse();
-        (await db.ReadAsync(context => context.WorkflowExecutionStates.AnyAsync(e => e.WorkflowId == created.Workflow.Id)))
-            .Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData(WorkflowRunStateStatus.Running)]
-    [InlineData(WorkflowRunStateStatus.Sleeping)]
-    [InlineData(WorkflowRunStateStatus.Waiting)]
-    [InlineData(WorkflowRunStateStatus.Pending)]
-    [InlineData(WorkflowRunStateStatus.Suspended)]
-    public async Task Delete_is_refused_while_a_run_can_still_come_back(WorkflowRunStateStatus status)
-    {
-        using var db = new SqliteEditorDatabase();
-        var created = await db.EditAsync(editor =>
-            editor.CreateAsync(Owner, new CreateWorkflowRequest("Ship", null, Definition)));
-        await SeedRunAsync(db, created.Workflow.Id, status);
-
-        var delete = () => db.EditAsync(editor => editor.DeleteAsync(Owner, created.Workflow.Id));
-
-        await delete.Should().ThrowAsync<WorkflowHasActiveExecutionsException>();
-        (await db.ReadAsync(context => context.Workflows.AnyAsync(w => w.Id == created.Workflow.Id)))
-            .Should().BeTrue();
-    }
-
     [Theory]
     [InlineData("Admitted", null)]
     [InlineData("Queued", null)]
@@ -454,18 +336,17 @@ public sealed class WorkflowEditorTests
     [InlineData("Parked", "Sleep")]
     [InlineData("Parked", "Trigger")]
     [InlineData("Parked", "Recheck")]
-    public async Task Delete_is_refused_while_a_machine_run_has_not_finished_and_counts_it_with_the_1x_runs(string state, string? parkedKind)
+    public async Task Delete_is_refused_while_a_machine_run_has_not_finished(string state, string? parkedKind)
     {
         using var db = new SqliteEditorDatabase();
         var created = await db.EditAsync(editor =>
             editor.CreateAsync(Owner, new CreateWorkflowRequest("Ship", null, Definition)));
-        await SeedRunAsync(db, created.Workflow.Id, WorkflowRunStateStatus.Running);
         await SeedMachineRunAsync(db, created.Workflow.Id, state, parkedKind, outcome: null, admissionOrder: 1);
         await SeedMachineRunAsync(db, created.Workflow.Id, "Finished", parkedKind: null, outcome: "Completed", admissionOrder: 2);
 
         var delete = () => db.EditAsync(editor => editor.DeleteAsync(Owner, created.Workflow.Id));
 
-        (await delete.Should().ThrowAsync<WorkflowHasActiveExecutionsException>()).Which.ActiveExecutionCount.Should().Be(2);
+        (await delete.Should().ThrowAsync<WorkflowHasActiveExecutionsException>()).Which.ActiveExecutionCount.Should().Be(1);
         (await db.ReadAsync(context => context.Workflows.AnyAsync(w => w.Id == created.Workflow.Id)))
             .Should().BeTrue();
     }
@@ -481,35 +362,14 @@ public sealed class WorkflowEditorTests
 
         await db.EditAsync(editor => editor.DeleteAsync(Owner, created.Workflow.Id));
 
-        (await db.ReadAsync(context => context.Database.SqlQuery<int>($"SELECT count(*) AS Value FROM machine_runs").SingleAsync()))
-            .Should().Be(0);
+        (await db.ReadAsync(MachineRunRows.CountAsync)).Should().Be(0);
     }
 
-    private static Task<int> SeedMachineRunAsync(
+    private static Task<Guid> SeedMachineRunAsync(
         SqliteEditorDatabase db, Guid workflowId, string state, string? parkedKind, string? outcome, long admissionOrder) =>
-        db.InScopeAsync(sp =>
-        {
-            var context = sp.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext>();
-            var now = SqliteEditorDatabase.Clock.GetUtcNow();
-            return context.Database.ExecuteSqlAsync($"""
-                INSERT INTO machine_runs
-                    (execution_id, workflow_id, state, parked_kind, outcome, revision, wait_sequence, admission_order, image,
-                     history_cursor, owner_user_id, start_kind, trace_mode, record_log_entries, admitted_at, updated_at)
-                VALUES ({Guid.NewGuid()}, {workflowId}, {state}, {parkedKind}, {outcome}, 1, 0, {admissionOrder}, {new byte[] { 1 }},
-                    {"{}"}, {Owner}, 0, 0, 0, {now}, {now})
-                """);
-        });
-
-    private static Task<int> SeedRunAsync(SqliteEditorDatabase db, Guid workflowId, WorkflowRunStateStatus status) =>
-        db.InScopeAsync(async sp =>
-        {
-            var context = sp.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext>();
-            context.WorkflowExecutionStates.Add(new WorkflowExecutionState(
-                Guid.NewGuid(), workflowId, workflowVersion: 1, status.ToString(),
-                variablesJson: "{}", triggerSource: null, ownedByReplicaId: null,
-                startedAtUtc: SqliteEditorDatabase.Clock.GetUtcNow()));
-            return await context.SaveChangesAsync();
-        });
+        db.InScopeAsync(sp => MachineRunRows.InsertAsync(
+            sp.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext>(), workflowId, Owner, state, parkedKind, outcome,
+            admissionOrder));
 
     private const string UnreadableRow = """{"nodes":[{"id":"a","blockTypeId":"Harmless","position":{"x":0,"y":0},"configuration":{}}],"Nodes":[{"id":"a","blockTypeId":"RunScript","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""";
 

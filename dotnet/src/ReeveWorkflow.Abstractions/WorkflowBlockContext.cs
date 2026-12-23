@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 
 namespace ReeveWorkflow.Abstractions;
@@ -21,8 +20,6 @@ public sealed class WorkflowBlockContext
     /// resolves only when its code is in the effective granted ∩ requested set.</summary>
     public IWorkflowHostServices? HostServices { get; init; }
 
-    public ISubCanvasExecutor? SubCanvasExecutor { get; init; }
-
     /// <summary>The closed type of each port of the node, as its compile fixed it: an input or output by its name, a port of a
     /// sub-canvas as <c>&lt;sub-canvas&gt;.&lt;port&gt;</c> and a bound type parameter as <c>$&lt;name&gt;</c>. A block builds
     /// each output in its term's CLR type through it. Empty for a context built outside a compiled run.</summary>
@@ -32,9 +29,8 @@ public sealed class WorkflowBlockContext
     /// that collects them builds each through <see cref="Types"/>. Empty for a node with none and for a context built by hand.</summary>
     public IReadOnlyList<string> DeclaredOutputs { get; init; } = [];
 
-    /// <summary>The ids of the workflows whose starts led to this run, oldest first, exactly as the host gave them. Null when the executor carries
-    /// no chain (the 1.x executor); empty for a machine run started with none. The library neither reads nor checks it.</summary>
-    [Experimental("RWMACHINE001")]
+    /// <summary>The ids of the workflows whose starts led to this run, oldest first, exactly as the host gave them. Empty for a run
+    /// started with none; null for a context built outside a run. The library neither reads nor checks it.</summary>
     public IReadOnlyList<Guid>? StartChain { get; init; }
 
     internal IReadOnlyDictionary<string, ClosedPortType>? OutputTypes { get; init; }

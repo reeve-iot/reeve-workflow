@@ -24,45 +24,43 @@ public sealed class CompilationRegistrationTests : IDisposable
     public void Dispose() => connection.Dispose();
 
     [Fact]
-    public async Task A_store_in_Seams_Store_is_what_admission_reads()
+    public async Task A_store_in_Seams_Store_is_the_one_a_run_scope_reads_through()
     {
         var reads = new StoreReads();
         using var provider = Build(options => options.Seams.Store.Use(
             sp => new RecordingStore(new EfWorkflowStore(sp.GetRequiredService<WorkflowDbContext>()), reads),
             ServiceLifetime.Scoped));
         var workflowId = Seed(provider);
+        using var scope = provider.GetRequiredService<IWorkflowRunScopeFactory>().CreateScope();
 
-        await provider.GetRequiredService<IWorkflowEngine>().ExecuteAsync(workflowId, null, null);
+        await scope.Store.LoadAsync(workflowId, default);
 
-        reads.Loaded.Should().Contain(workflowId);
+        reads.Loaded.Should().Equal(workflowId);
     }
 
     [Fact]
-    public async Task A_store_registered_in_the_container_before_AddWorkflows_is_what_admission_reads()
+    public async Task A_store_registered_in_the_container_before_AddWorkflows_is_the_one_a_run_scope_reads_through()
     {
         var reads = new StoreReads();
         using var provider = Build(before: services => services.AddScoped<IWorkflowStore>(
             sp => new RecordingStore(new EfWorkflowStore(sp.GetRequiredService<WorkflowDbContext>()), reads)));
         var workflowId = Seed(provider);
+        using var scope = provider.GetRequiredService<IWorkflowRunScopeFactory>().CreateScope();
 
-        await provider.GetRequiredService<IWorkflowEngine>().ExecuteAsync(workflowId, null, null);
+        await scope.Store.LoadAsync(workflowId, default);
 
-        reads.Loaded.Should().Contain(workflowId);
+        reads.Loaded.Should().Equal(workflowId);
     }
 
     [Fact]
-    public async Task A_journal_in_Seams_RunJournal_is_what_a_run_is_opened_and_ended_through()
+    public void A_journal_in_Seams_RunJournal_is_the_one_a_run_scope_writes_through()
     {
-        var calls = new JournalCalls();
         using var provider = Build(options => options.Seams.RunJournal.Use(
-            sp => new RecordingJournal(new EfWorkflowRunJournal(sp.GetRequiredService<WorkflowDbContext>()), calls),
+            sp => new RecordingJournal(new EfWorkflowRunJournal(sp.GetRequiredService<WorkflowDbContext>())),
             ServiceLifetime.Scoped));
-        var workflowId = Seed(provider);
+        using var scope = provider.GetRequiredService<IWorkflowRunScopeFactory>().CreateScope();
 
-        await provider.GetRequiredService<IWorkflowEngine>().ExecuteAsync(workflowId, null, null);
-
-        calls.Opened.Should().Be(1);
-        calls.Ended.Should().Be(1, "the run's ending and its steps are written through the journal that opened it");
+        scope.Journal.Should().BeOfType<RecordingJournal>();
     }
 
     [Fact]
@@ -129,7 +127,7 @@ public sealed class CompilationRegistrationTests : IDisposable
     [Fact]
     public void A_journal_slot_filled_with_a_singleton_is_refused_at_AddWorkflows()
     {
-        var journal = new RecordingJournal(null, new JournalCalls());
+        var journal = new RecordingJournal(null);
         var building = () => Build(options => options.Seams.RunJournal.UseInstance(journal));
 
         building.Should().Throw<InvalidOperationException>().WithMessage("*singleton*Seams.RunJournal*registered in the container*");
@@ -139,7 +137,7 @@ public sealed class CompilationRegistrationTests : IDisposable
     public void A_journal_slot_filled_with_a_factory_named_singleton_is_refused_at_AddWorkflows()
     {
         var building = () => Build(options => options.Seams.RunJournal.Use(
-            _ => new RecordingJournal(null, new JournalCalls()), ServiceLifetime.Singleton));
+            _ => new RecordingJournal(null), ServiceLifetime.Singleton));
 
         building.Should().Throw<InvalidOperationException>().WithMessage("*singleton*Seams.RunJournal*registered in the container*");
     }
@@ -148,7 +146,7 @@ public sealed class CompilationRegistrationTests : IDisposable
     public void A_journal_registered_in_the_container_as_a_singleton_before_AddWorkflows_is_refused()
     {
         var building = () => Build(before: services => services.AddSingleton<IWorkflowRunJournal>(
-            _ => new RecordingJournal(null, new JournalCalls())));
+            _ => new RecordingJournal(null)));
 
         building.Should().Throw<InvalidOperationException>().WithMessage("*singleton*Seams.RunJournal*registered in the container*");
     }
@@ -158,9 +156,9 @@ public sealed class CompilationRegistrationTests : IDisposable
     {
         using var provider = Build(
             options => options.Seams.RunJournal.Use(
-                sp => new RecordingJournal(new EfWorkflowRunJournal(sp.GetRequiredService<WorkflowDbContext>()), new JournalCalls()),
+                sp => new RecordingJournal(new EfWorkflowRunJournal(sp.GetRequiredService<WorkflowDbContext>())),
                 ServiceLifetime.Scoped),
-            before: services => services.AddSingleton<IWorkflowRunJournal>(_ => new RecordingJournal(null, new JournalCalls())));
+            before: services => services.AddSingleton<IWorkflowRunJournal>(_ => new RecordingJournal(null)));
 
         using var scope = provider.GetRequiredService<IWorkflowRunScopeFactory>().CreateScope();
         scope.Journal.Should().BeOfType<RecordingJournal>().Which.Should().NotBeSameAs(
@@ -175,7 +173,7 @@ public sealed class CompilationRegistrationTests : IDisposable
     {
         using var provider = Build(after: services =>
         {
-            var journal = new RecordingJournal(null, new JournalCalls());
+            var journal = new RecordingJournal(null);
             switch (how)
             {
                 case "instance": services.AddSingleton<IWorkflowRunJournal>(journal); break;
@@ -196,7 +194,7 @@ public sealed class CompilationRegistrationTests : IDisposable
         using var provider = Build(
             options => options.Seams.RunScopeFactory.Use(
                 sp => new CountingScopes(new EfWorkflowRunScopeFactory(sp.GetRequiredService<IServiceScopeFactory>()), new ScopeCount())),
-            after: services => services.AddSingleton<IWorkflowRunJournal>(new RecordingJournal(null, new JournalCalls())));
+            after: services => services.AddSingleton<IWorkflowRunJournal>(new RecordingJournal(null)));
         var scopes = provider.GetRequiredService<IWorkflowRunScopeFactory>();
 
         var opening = () => scopes.CreateScope();
@@ -210,7 +208,7 @@ public sealed class CompilationRegistrationTests : IDisposable
     public void A_keyed_singleton_or_a_transient_journal_is_not_refused_before_or_after_AddWorkflows(bool keyed)
     {
         Action<IServiceCollection> register = keyed
-            ? services => services.AddKeyedSingleton<IWorkflowRunJournal>("audit", new RecordingJournal(null, new JournalCalls()))
+            ? services => services.AddKeyedSingleton<IWorkflowRunJournal>("audit", new RecordingJournal(null))
             : services => services.AddTransient<IWorkflowRunJournal>(sp => new EfWorkflowRunJournal(sp.GetRequiredService<WorkflowDbContext>()));
 
         using var before = Build(before: register);
@@ -244,7 +242,7 @@ public sealed class CompilationRegistrationTests : IDisposable
         var map = typeof(EfWorkflowStore).GetInterfaceMap(typeof(IWorkflowStore));
 
         map.TargetMethods.Should().NotBeEmpty().And.OnlyContain(m => m.DeclaringType == typeof(EfWorkflowStore));
-        map.TargetMethods.Should().HaveCount(4);
+        map.TargetMethods.Should().HaveCount(3);
     }
 
     [Fact]
@@ -431,22 +429,19 @@ public sealed class CompilationRegistrationTests : IDisposable
     }
 
     [Fact]
-    public async Task A_run_scope_factory_in_its_slot_is_what_both_the_compiler_and_the_engine_open()
+    public async Task A_run_scope_factory_in_its_slot_is_what_the_compiler_opens()
     {
         var opened = new ScopeCount();
         using var provider = Build(options => options.Seams.RunScopeFactory.Use(
             sp => new CountingScopes(new EfWorkflowRunScopeFactory(sp.GetRequiredService<IServiceScopeFactory>()), opened)));
-        var workflowId = Seed(provider);
         var service = provider.GetRequiredService<WorkflowCompilationService>();
         var afterConstruction = opened.Count;
 
         await service.EnsureAsync(CallerOf(Guid.NewGuid()), null, default);
         var afterCompile = opened.Count;
-        await provider.GetRequiredService<IWorkflowEngine>().ExecuteAsync(workflowId, null, null);
 
         afterConstruction.Should().Be(1, "the constructor checks the resolvers in one scope");
         afterCompile.Should().Be(2);
-        opened.Count.Should().BeGreaterThan(2, "the run opened its scope from the same factory");
     }
 
     [Fact]
@@ -676,41 +671,22 @@ public sealed class CompilationRegistrationTests : IDisposable
 
         public Task<(Guid VersionId, string DefinitionJson)?> LoadCurrentVersionOfAsync(Guid workflowId, CancellationToken cancellationToken) =>
             inner.LoadCurrentVersionOfAsync(workflowId, cancellationToken);
-
-        public Task<WorkflowVersion?> LoadVersionNumberedAsync(Guid workflowId, int versionNumber, CancellationToken cancellationToken) =>
-            inner.LoadVersionNumberedAsync(workflowId, versionNumber, cancellationToken);
     }
 
-    private sealed class JournalCalls
+    private sealed class RecordingJournal(IWorkflowRunJournal? inner) : IWorkflowRunJournal
     {
-        public int Opened;
-        public int Saved;
-        public int Ended;
-    }
-
-    private sealed class RecordingJournal(IWorkflowRunJournal? inner, JournalCalls calls) : IWorkflowRunJournal
-    {
-        public Task OpenRunAsync(WorkflowExecutionLog log, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref calls.Opened);
-            return inner!.OpenRunAsync(log, cancellationToken);
-        }
+        public Task OpenRunAsync(WorkflowExecutionLog log, CancellationToken cancellationToken) =>
+            inner!.OpenRunAsync(log, cancellationToken);
 
         public Task<WorkflowExecutionLog?> LoadRunAsync(Guid executionLogId, CancellationToken cancellationToken) =>
             inner!.LoadRunAsync(executionLogId, cancellationToken);
 
-        public Task SaveRunAsync(CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref calls.Saved);
-            return inner!.SaveRunAsync(cancellationToken);
-        }
+        public Task SaveRunAsync(CancellationToken cancellationToken) =>
+            inner!.SaveRunAsync(cancellationToken);
 
         public Task SaveRunDetailsAsync(
             Guid? executionId, bool recordLogEntries, IReadOnlyList<WorkflowExecutionLogEntry> logEntries,
-            IReadOnlyList<WorkflowExecutionStep> executionSteps, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref calls.Ended);
-            return inner!.SaveRunDetailsAsync(executionId, recordLogEntries, logEntries, executionSteps, cancellationToken);
-        }
+            IReadOnlyList<WorkflowExecutionStep> executionSteps, CancellationToken cancellationToken) =>
+            inner!.SaveRunDetailsAsync(executionId, recordLogEntries, logEntries, executionSteps, cancellationToken);
     }
 }

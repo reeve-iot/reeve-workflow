@@ -1,11 +1,9 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Abstractions;
 
 namespace ReeveWorkflow.Machine.Testing;
 
 /// <summary>A block that counts its effect in a <see cref="RecordingLedger"/>, keyed by run and node, then does what the ledger scripts for its node: by default it
 /// answers <c>Out</c> and <c>Extra</c> built from its input <c>In</c>. Several of them, with different type ids and idempotence, can stand in one workflow.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class RecordingBlock(
     RecordingLedger ledger, bool idempotent, bool requiredIn = false, string blockTypeId = RecordingBlock.DefaultTypeId, string displayName = "Recording")
     : IWorkflowBlockFactory, IWorkflowBlockPlugin

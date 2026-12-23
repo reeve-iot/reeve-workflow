@@ -34,7 +34,7 @@ public sealed class SecretReadMaskingEndpointTests : IAsyncLifetime
     private static readonly string[] Proven =
     [
         "createWorkflow", "updateWorkflow", "publishWorkflow", "rollbackWorkflow",
-        "getWorkflow", "getVersion", "diffVersions", "getExecution", "getExecutionReplay",
+        "getWorkflow", "getVersion", "diffVersions",
     ];
 
     private static readonly Dictionary<string, string> CarriesNeither = new(StringComparer.Ordinal)
@@ -49,6 +49,8 @@ public sealed class SecretReadMaskingEndpointTests : IAsyncLifetime
         ["getBlockTypes"] = "the catalogue",
         ["getWorkflows"] = "summaries without documents",
         ["executeWorkflow"] = "the run's outputs, which are run-time data",
+        ["getExecution"] = "recorded inputs, which are masked when the run writes them",
+        ["getExecutionReplay"] = "recorded inputs, which are masked when the run writes them",
         ["getExecutions"] = "rows without steps",
         ["getVersions"] = "summaries without documents",
     };
@@ -76,6 +78,7 @@ public sealed class SecretReadMaskingEndpointTests : IAsyncLifetime
             .AddWorkflowEditor()
             .AddWorkflowEngine(options => options.TraceMode = WorkflowTraceMode.Full);
 
+        builder.Services.AddSingleton<IWorkflowExecuteStarter, UnusedExecuteStarter>();
         app = builder.Build();
         using (var scope = app.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().Database.EnsureCreatedAsync();
@@ -103,7 +106,7 @@ public sealed class SecretReadMaskingEndpointTests : IAsyncLifetime
     [Fact]
     public void Every_response_the_two_surfaces_list_is_proven_masked_or_named_as_carrying_neither_a_definition_nor_a_recorded_input()
     {
-        var read = WebApplication.CreateBuilder().Build();
+        var read = UnusedExecuteStarter.BuildApp();
         read.MapWorkflowApi("api/workflows").AllowAnonymous();
         read.MapWorkflowBlockApi("api/workflow-blocks").AllowAnonymous();
         read.MapWorkflowExpressionApi("api/expressions").AllowAnonymous();
@@ -146,10 +149,6 @@ public sealed class SecretReadMaskingEndpointTests : IAsyncLifetime
                 break;
             case "diffVersions":
                 await ProveDiff();
-                break;
-            case "getExecution":
-            case "getExecutionReplay":
-                await ProveRecordedInputs(replay: operation == "getExecutionReplay");
                 break;
             default:
                 throw new InvalidOperationException(operation);
@@ -239,29 +238,6 @@ public sealed class SecretReadMaskingEndpointTests : IAsyncLifetime
         var change = node.GetProperty("configChanges").GetProperty("Headers");
         foreach (var side in new[] { "from", "to" })
             EntriesOf(JsonElement.Parse(change.GetProperty(side).GetString()!)).Should().Contain("X-Custom", "***");
-    }
-
-    private async Task ProveRecordedInputs(bool replay)
-    {
-        var (id, _) = await SeedAsync([Definition(CipherOne)]);
-        using (var run = await client.PostAsync($"/api/read/{id}/execute", null))
-            run.StatusCode.Should().Be(HttpStatusCode.OK, await run.Content.ReadAsStringAsync());
-        await using var scope = app.Services.CreateAsyncScope();
-        var executionId = (await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionLogs
-            .AsNoTracking().SingleAsync(l => l.WorkflowId == id)).Id;
-
-        using var read = await client.GetAsync($"/api/read/{id}/executions/{executionId}" + (replay ? "/replay" : ""));
-        var body = await read.Content.ReadAsStringAsync();
-        read.StatusCode.Should().Be(HttpStatusCode.OK, body);
-
-        AssertNoneOf(body);
-        using var document = JsonDocument.Parse(body);
-        var steps = replay ? document.RootElement : document.RootElement.GetProperty("steps");
-        foreach (var nodeId in new[] { "h", "e" })
-        {
-            var step = steps.EnumerateArray().Should().ContainSingle(s => s.GetProperty("nodeId").GetString() == nodeId).Subject;
-            AssertEntries(EntriesOf(JsonElement.Parse(step.GetProperty("inputsJson").GetString()!).GetProperty("Headers")), withCipher: true);
-        }
     }
 
     private static string WorkflowDefinitionOf(string body) => JsonElement.Parse(body).GetProperty("definitionJson").GetString()!;

@@ -247,7 +247,6 @@ export interface WorkflowExecutionStepResponse {
 }
 
 export interface WorkflowExportDto {
-  readonly checkpointPolicyJson: string | null
   readonly definitionJson: string | null
   readonly description: string | null
   readonly executionTimeoutSeconds: number | null
@@ -274,7 +273,6 @@ export interface WorkflowImportValidationResult {
 }
 
 export interface WorkflowResponse {
-  readonly checkpointPolicyJson: string | null
   readonly createdAtUtc: string
   readonly createdByUserId: string
   readonly currentVersionId: string | null

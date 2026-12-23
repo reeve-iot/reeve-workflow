@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
@@ -8,13 +7,11 @@ namespace ReeveWorkflow.Core.Hosting;
 
 /// <summary>A host's check of the nodes of a version against facts only the host knows, such as a helper's current type or
 /// a device a literal names. Optional: with none filled, it finds nothing.</summary>
-/// <remarks>Asked at every admission, once for the started version and once for each version it reaches, after the
-/// compile and the argument check and outside the compile cache; and by the editor after the commit of every save, publish
-/// and rollback (a rollback's copy is committed first, then judged). It should check only facts that do not change under a
-/// compiled version. A throw or a null answer refuses a start with <see cref="WorkflowStartRefusalCodes.AdmissionFaulted"/>
-/// and, in the editor, stops a publish with <see cref="WorkflowEditorFindingCodes.HostValidatorFaulted"/>. Resolved once
-/// with the engine, so it is a singleton.
-///</remarks>
+/// <remarks>The editor asks it after the commit of every save, publish and rollback (a rollback's copy is committed first,
+/// then judged). The library does not ask it at a start: a host that wants a version judged at admission asks it in its starter,
+/// with the <see cref="WorkflowValidationPhase.Admission"/> phase. It should check only facts that do not change under a
+/// compiled version. In the editor a throw or a null answer stops a publish with <see cref="WorkflowEditorFindingCodes.HostValidatorFaulted"/>.
+/// Resolved once, so it is a singleton.</remarks>
 public interface IWorkflowNodeValidator
 {
     /// <summary>Judges the nodes of one version. An empty list passes them.</summary>
@@ -49,7 +46,6 @@ public sealed record WorkflowNodeValidationRequest(
     /// <param name="program">The program <paramref name="version"/> compiled to
     /// (<see cref="WorkflowCompilationService.EnsureProgramAsync"/>).</param>
     /// <param name="phase">The door that asks.</param>
-    [Experimental("RWMACHINE001")]
     public static WorkflowNodeValidationRequest For(
         WorkflowVersion version, WorkflowProgram program, WorkflowValidationPhase phase)
     {

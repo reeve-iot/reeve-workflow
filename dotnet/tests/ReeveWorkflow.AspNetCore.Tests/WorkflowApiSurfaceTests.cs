@@ -20,7 +20,7 @@ public sealed partial class WorkflowApiSurfaceTests
 
     private static IReadOnlyList<Endpoint> Mapped()
     {
-        var app = WebApplication.CreateBuilder().Build();
+        var app = UnusedExecuteStarter.BuildApp();
         app.MapWorkflowApi(WorkflowPrefix).AllowAnonymous();
         app.MapWorkflowBlockApi(BlockPrefix).AllowAnonymous();
         app.MapWorkflowExpressionApi(ExpressionPrefix).AllowAnonymous();

@@ -1,9 +1,6 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Machine;
 
 /// <summary>The kebab-case codes of the refusals <see cref="MachineLowering"/> answers.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineLoweringRules
 {
     /// <summary>A node holds sub-canvases and is not IfElse, IfPresent, WhileLoop, ForLoop, IterateOver or TryCatch, so the machine does not lower it.</summary>
@@ -33,7 +30,6 @@ public static class MachineLoweringRules
 
 /// <summary>A compiled workflow the machine refuses to lower. <see cref="Code"/> is one of <see cref="MachineLoweringRules"/>;
 /// the message says what the operator can do.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineLoweringException : Exception
 {
     public MachineLoweringException(string code, MachineNodePath? node, string message) : base(message)

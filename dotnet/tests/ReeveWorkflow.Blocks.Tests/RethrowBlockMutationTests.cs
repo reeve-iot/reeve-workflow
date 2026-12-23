@@ -9,13 +9,12 @@ namespace ReeveWorkflow.Blocks.Tests;
 
 public sealed class RethrowBlockMutationTests
 {
-    private static WorkflowBlockContext MakeContext(ISubCanvasExecutor? executor = null) => new()
+    private static WorkflowBlockContext MakeContext() => new()
     {
         ExecutionId = Guid.NewGuid(),
         UserId = Guid.NewGuid(),
         Logger = Substitute.For<ILogger>(),
-        Services = Substitute.For<IServiceProvider>(),
-        SubCanvasExecutor = executor
+        Services = Substitute.For<IServiceProvider>()
     };
 
     [Fact]

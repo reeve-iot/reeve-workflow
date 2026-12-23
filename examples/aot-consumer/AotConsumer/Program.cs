@@ -8,7 +8,6 @@ using AotConsumer;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.AspNetCore;
@@ -19,7 +18,6 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Hosting.Defaults;
-using ReeveWorkflow.Npgsql;
 
 var connectionString = Environment.GetEnvironmentVariable("REEVE_AOT_POSTGRES") is { Length: > 0 } configured
     ? configured
@@ -38,8 +36,6 @@ var registry = new WorkflowTypeRegistry(
     },
 ]);
 CheckVocabulary(checks, registry);
-
-await CheckRunLockAsync(checks, connectionString, cancellationToken);
 
 await using var dataSource = NpgsqlDataSource.Create(connectionString);
 var store = new PostgresWorkflowStore(dataSource);
@@ -61,18 +57,12 @@ builder.Services.AddSingleton<IWorkflowRunScopeFactory>(sp => new FixtureRunScop
 builder.Services.AddSingleton(new CompilationOptions { TypeRegistry = registry });
 builder.Services.AddSingleton(sp => new WorkflowCompilationService(
     sp.GetRequiredService<IWorkflowBlocks>(), sp.GetRequiredService<IWorkflowRunScopeFactory>(), sp.GetRequiredService<CompilationOptions>()));
-builder.Services.AddSingleton<IWorkflowEngine>(sp => new WorkflowEngine(
-    new WorkflowEngineSeams
-    {
-        RunScopes = sp.GetRequiredService<IWorkflowRunScopeFactory>(),
-        Blocks = sp.GetRequiredService<IWorkflowBlocks>(),
-        Compiler = sp.GetRequiredService<WorkflowCompilationService>(),
-        ExecutionGate = AlwaysRunningExecutionGate.Instance,
-        Metrics = NullWorkflowMetrics.Instance,
-        NodeObserver = NullWorkflowNodeObserver.Instance,
-    },
-    new WorkflowEngineSettings { ReplicaId = "aot-fixture" },
-    sp.GetRequiredService<ILoggerFactory>()));
+builder.Services.AddSingleton(new FixtureClock());
+builder.Services.AddSingleton<IWorkflowBlockFactory, FailingBlockFactory>();
+builder.Services.AddSingleton<IWorkflowBlockFactory>(sp => new SleeperBlockFactory(sp.GetRequiredService<FixtureClock>()));
+builder.Services.AddSingleton<IWorkflowBlockFactory, DoorBlockFactory>();
+builder.Services.AddScoped<FixtureDriver>();
+builder.Services.AddScoped<IWorkflowExecuteStarter, FixtureExecuteStarter>();
 builder.Services.AddSingleton<IWorkflowCatalog>(new FixtureCatalog(store));
 builder.Services.AddSingleton(new ExpressionPreviewService());
 
@@ -94,6 +84,7 @@ await CheckBlockCatalogueAsync(checks, http, cancellationToken);
 await CheckExpressionPreviewAsync(checks, http, cancellationToken);
 await CheckRunAsync(checks, http, store, workflowId, cancellationToken);
 await CheckRefusalsAsync(checks, http, workflowId, cancellationToken);
+await Flows.CheckAsync(checks, app.Services, store, ownerId, cancellationToken);
 
 await app.StopAsync(cancellationToken);
 return checks.Report();
@@ -118,22 +109,6 @@ static void CheckVocabulary(Checks checks, WorkflowTypeRegistry registry)
             WorkflowRegistrationCodes.PortTypeRegistrationInvalid, refusal?.Code);
         checks.True("the refusal names the For<T> factory", refusal?.Message.Contains("WorkflowTypeRecord.For<Fahrenheit>(\"Fahrenheit\")", StringComparison.Ordinal) == true);
     }
-}
-
-static async Task CheckRunLockAsync(Checks checks, string connectionString, CancellationToken cancellationToken)
-{
-    var options = new NpgsqlWorkflowLockOptions { ConnectionString = connectionString, KeyPrefix = "aot-fixture:" };
-    await using var first = new NpgsqlWorkflowRunLockProvider(options, NullLogger<NpgsqlWorkflowRunLockProvider>.Instance);
-    await using var second = new NpgsqlWorkflowRunLockProvider(options, NullLogger<NpgsqlWorkflowRunLockProvider>.Instance);
-
-    var key = Guid.NewGuid().ToString("N");
-    var held = await first.TryAcquireAsync(key, cancellationToken);
-    checks.True("the Npgsql run lock is taken on PostgreSQL", held is not null && await held.IsValidAsync(cancellationToken));
-    checks.True("a second session cannot take a held run lock", await second.TryAcquireAsync(key, cancellationToken) is null);
-    if (held is not null)
-        await held.DisposeAsync();
-    await using var again = await second.TryAcquireAsync(key, cancellationToken);
-    checks.True("a released run lock can be taken again", again is not null);
 }
 
 static async Task CheckBlockCatalogueAsync(Checks checks, HttpClient http, CancellationToken cancellationToken)
@@ -176,7 +151,7 @@ static async Task CheckRunAsync(Checks checks, HttpClient http, PostgresWorkflow
     if (run?.OutputsJson is { } persisted)
     {
         using var stored = JsonDocument.Parse(persisted);
-        checks.Json("the run's outputs come back from PostgreSQL as written", House.ExpectedStoredOutputs, stored.RootElement);
+        checks.Json("the run's outputs come back from PostgreSQL as written", House.ExpectedOutputs, stored.RootElement);
     }
     else
     {
@@ -211,17 +186,6 @@ public readonly record struct Fahrenheit(double Degrees);
 internal static class House
 {
     public const string ExpectedOutputs = """
-        {
-          "latest": { "degrees": 21.5 },
-          "series": [ { "degrees": 19 }, { "degrees": 20.25 }, { "degrees": 21.5 } ],
-          "rooms": { "kitchen": { "degrees": 22 }, "hall": { "degrees": 18.5 } },
-          "missing": null,
-          "label": "upstairs",
-          "size": 7
-        }
-        """;
-
-    public const string ExpectedStoredOutputs = """
         {
           "latest": { "Degrees": 21.5 },
           "series": [ { "Degrees": 19 }, { "Degrees": 20.25 }, { "Degrees": 21.5 } ],
@@ -310,7 +274,7 @@ internal sealed class Checks(string runtime)
         return failures.Count == 0 ? 0 : 1;
     }
 
-    private static bool Contains(JsonElement expected, JsonElement actual) =>
+    internal static bool Contains(JsonElement expected, JsonElement actual) =>
         expected.ValueKind == JsonValueKind.Object && actual.ValueKind == JsonValueKind.Object
             ? expected.EnumerateObject().All(member => actual.TryGetProperty(member.Name, out var value) && Contains(member.Value, value))
             : JsonElement.DeepEquals(expected, actual);

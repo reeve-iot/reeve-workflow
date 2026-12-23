@@ -9,7 +9,7 @@ namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineHarnessTests
 {
-    private static MachineScenario Chain3(bool idempotent = true) => new("chain of three", () =>
+    internal static MachineScenario Chain3(bool idempotent = true) => new("chain of three", () =>
     {
         var world = Chain(["a", "b", "c"], idempotent: idempotent);
         return world.World.WithStart(world.Begin());
@@ -70,27 +70,6 @@ public sealed class MachineHarnessTests
             base.Apply(program, policy, input is LeafStarted && image.Pending is RunImageStarted ? image with { Pending = new RunImageNotPending() } : image, input, now);
     }
 
-    private sealed class ChangesAnOutput : DelegatingCore
-    {
-        public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
-        {
-            if (input is not LeafCompleted completed || image.Pending is not RunImageStarted started)
-                return base.Apply(program, policy, image, input, now);
-            var changed = completed.Outputs.ToDictionary(entry => entry.Key, entry => (object?)(entry.Value.GetString() + "!"));
-            var outputs = RunImageValues.Canonicalize(program, started.Node.ToMachine(), changed);
-            return base.Apply(program, policy, image, completed with { Outputs = outputs.Json }, now);
-        }
-    }
-
-    private sealed class SkipsLogLines : DelegatingCore
-    {
-        public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
-        {
-            var step = base.Apply(program, policy, image, input, now);
-            return step with { Events = [.. step.Events.Where(machineEvent => machineEvent is not NodeLogged)] };
-        }
-    }
-
     private sealed class CountsStartsInAField : DelegatingCore
     {
         private int starts;
@@ -148,35 +127,15 @@ public sealed class MachineHarnessTests
                 : base.Decide(program, policy, image, now);
     }
 
-    private sealed class FailsTheDefaultPath : DelegatingCore
-    {
-        public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now) =>
-            base.Apply(program, policy, image, input is LeafFailed { Error.ExceptionType: nameof(TaskCanceledException) } failed
-                ? failed with { Error = failed.Error with { EscapesPolicy = true } }
-                : input, now);
-    }
-
     private sealed class LogsWhenItEndsARecovery : DelegatingCore
     {
         public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
         {
             var step = base.Apply(program, policy, image, input, now);
-            if (input is not LeafFailed { Error.Code: WorkflowRunRecoverySweep.NotIdempotentReason })
+            if (input is not LeafFailed { Error.Code: MachineRunReasons.NotIdempotent })
                 return step;
             var leaf = program.LeafOf(((RunImageStarted)image.Pending).Node.ToMachine())!;
             return step with { Events = [new NodeLogged(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, LogEntryLevel.Error, "recovery refused", null), .. step.Events] };
-        }
-    }
-
-    private sealed class DivergesFromTheSecondAttempt : DelegatingCore
-    {
-        public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
-        {
-            var step = base.Apply(program, policy, image, input, now);
-            if (input is not LeafStarted started || image.Clock.Attempt < 2)
-                return step;
-            var leaf = program.LeafOf(started.Node)!;
-            return step with { Events = [.. step.Events, new NodeLogged(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, LogEntryLevel.Info, "later attempt", null)] };
         }
     }
 
@@ -185,7 +144,7 @@ public sealed class MachineHarnessTests
         public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
         {
             var step = base.Apply(program, policy, image, input, now);
-            if (input is not LeafFailed { Error.Code: WorkflowRunRecoverySweep.NotIdempotentReason })
+            if (input is not LeafFailed { Error.Code: MachineRunReasons.NotIdempotent })
                 return step;
             var leaf = program.LeafOf(((RunImageStarted)image.Pending).Node.ToMachine())!;
             var finished = new NodeFinished(now, image.Clock.Attempt, leaf.Node, leaf.BlockTypeId, WorkflowExecutionStepStatus.Failed, now, now, 0, null, null, null);
@@ -209,7 +168,7 @@ public sealed class MachineHarnessTests
         public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
         {
             var step = base.Apply(program, policy, image, input, now);
-            return input is LeafFailed { Error.Code: WorkflowRunRecoverySweep.NotIdempotentReason }
+            return input is LeafFailed { Error.Code: MachineRunReasons.NotIdempotent }
                 ? step with { Image = step.Image with { Run = step.Image.Run with { InitialDelayMs = 9 } } }
                 : step;
         }
@@ -313,118 +272,6 @@ public sealed class MachineHarnessTests
     }
 
     [Fact]
-    public async Task A_core_that_changes_an_output_differs_from_1x_and_the_report_says_where()
-    {
-        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(Chain3(), MachineCoreFactory<ChangesAnOutput>(), null))
-            .Should().ThrowAsync<MachineHarnessException>();
-
-        caught.Which.Kind.Should().Be(MachineHarnessFailure.DifferentialMismatch);
-        caught.Which.Message.Should().Contain("scenario 'chain of three'").And.Contain("differ from 1.x").And.Contain("first difference at line");
-    }
-
-    private static readonly string[] RetryWarnings =
-    [
-        "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/3) due to: net",
-        "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/3) due to: net",
-    ];
-
-    [Fact]
-    public async Task A_core_that_skips_a_log_line_differs_from_1x_in_the_log_and_naming_exactly_that_difference_lets_the_check_pass()
-    {
-        var scenario = M4Programs.Of("retry until it succeeds");
-        var intended = new[] { new MachineIntendedDifference("no-retry-warning", MachineDifferenceFacet.Log, "the planted core does not log", [], RetryWarnings, "b") };
-
-        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<SkipsLogLines>(), null))
-            .Should().ThrowAsync<MachineHarnessException>();
-        var named = await MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<SkipsLogLines>(), intended);
-
-        caught.Which.Message.Should().Contain("the Log of the machine differ from 1.x");
-        named.AppliedDifferences.Should().Equal("no-retry-warning");
-    }
-
-    [Fact]
-    public async Task A_named_difference_the_machine_does_not_show_is_refused_even_though_the_machine_differs_from_1x()
-    {
-        var scenario = M4Programs.Of("retry until it succeeds");
-        var intended = new[] { new MachineIntendedDifference("wrong-lines", MachineDifferenceFacet.Log, "not what the machine shows", ["attempt 1: b|Warning|something else"], RetryWarnings, "b") };
-
-        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<SkipsLogLines>(), intended))
-            .Should().ThrowAsync<MachineHarnessException>();
-
-        caught.Which.Kind.Should().Be(MachineHarnessFailure.IntendedDifferenceNotShown);
-        caught.Which.Message.Should().Contain("the machine does not show what 'wrong-lines' says").And.Contain("something else");
-    }
-
-    [Fact]
-    public async Task A_named_difference_that_1x_does_not_show_is_refused()
-    {
-        var scenario = M4Programs.Of("retry until it succeeds");
-        var intended = new[] { new MachineIntendedDifference("wrong-1x", MachineDifferenceFacet.Log, "1.x shows something else", [], ["attempt 1: b|Warning|something else"], "b") };
-
-        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<SkipsLogLines>(), intended))
-            .Should().ThrowAsync<MachineHarnessException>();
-
-        caught.Which.Kind.Should().Be(MachineHarnessFailure.IntendedDifferenceNotShown);
-        caught.Which.Message.Should().Contain("1.x does not show what 'wrong-1x' says");
-    }
-
-    [Fact]
-    public async Task A_difference_named_for_a_node_where_the_sides_agree_is_refused_as_stale_even_when_another_node_differs()
-    {
-        var scenario = M4Programs.Of("retry until it succeeds");
-        var intended = new[]
-        {
-            new MachineIntendedDifference("real", MachineDifferenceFacet.Log, "the planted core does not log", [], RetryWarnings, "b"),
-            new MachineIntendedDifference("stale", MachineDifferenceFacet.Log, "nothing differs at c", [], [], "c"),
-        };
-
-        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<SkipsLogLines>(), intended))
-            .Should().ThrowAsync<MachineHarnessException>();
-
-        caught.Which.Kind.Should().Be(MachineHarnessFailure.StaleIntendedDifference);
-        caught.Which.Message.Should().Contain("'stale'").And.Contain("'c'").And.Contain("Remove it");
-    }
-
-    [Fact]
-    public async Task A_difference_the_caller_does_not_name_is_a_mismatch_even_when_the_outcome_and_message_are_covered()
-    {
-        var scenario = M4Programs.Of("a block that cancels itself");
-        var onlyTheOutcome = M4Programs.IntendedDifferences("a block that cancels itself").Where(difference => difference.Facet is MachineDifferenceFacet.Outcome or MachineDifferenceFacet.Message).ToList();
-
-        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, onlyTheOutcome))
-            .Should().ThrowAsync<MachineHarnessException>();
-
-        caught.Which.Kind.Should().Be(MachineHarnessFailure.DifferentialMismatch);
-        caught.Which.Message.Should().Contain("the Steps of the machine differ from 1.x");
-    }
-
-    [Fact]
-    public async Task A_core_whose_default_output_path_fails_the_run_is_caught_even_with_that_difference_named()
-    {
-        var scenario = M4Programs.Of("a block that cancels itself");
-        var intended = M4Programs.IntendedDifferences("a block that cancels itself");
-
-        await MachineHarness.DifferentialAsync(scenario, intended);
-        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<FailsTheDefaultPath>(), intended))
-            .Should().ThrowAsync<MachineHarnessException>();
-
-        caught.Which.Kind.Should().Be(MachineHarnessFailure.IntendedDifferenceNotShown);
-        caught.Which.Message.Should().Contain("the machine does not show what 'block-cancellation-follows-the-error-policy' says");
-    }
-
-    [Fact]
-    public async Task An_intended_difference_that_shows_no_difference_is_refused_as_stale()
-    {
-        var intended = new[] { new MachineIntendedDifference("stale", MachineDifferenceFacet.Outcome, "nothing differs", ["x"], ["x"]) };
-
-        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(Chain3(), intended))
-            .Should().ThrowAsync<MachineHarnessException>();
-
-        caught.Which.Kind.Should().Be(MachineHarnessFailure.StaleIntendedDifference);
-        caught.Which.Message.Should().Contain("'stale'").And.Contain("Remove it");
-    }
-
-    [Fact]
     public async Task A_core_that_never_settles_is_refused_by_the_step_bound_instead_of_hanging()
     {
         var caught = await FluentActions.Awaiting(() => MachineHarness.CutAnywhereAsync(
@@ -449,6 +296,24 @@ public sealed class MachineHarnessTests
         world.State.EffectCounts().Should().Equal(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2, ["c"] = 2 });
         resumed.Events.OfType<NodeStarted>().Single(started => started.Node.NodeId == "b").Recovered.Should().BeTrue();
         resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+    }
+
+    internal static MachineScenario HangUnderATimeout()
+    {
+        return WithoutLedger("hang under a timeout", ledger => ledger.Hang("b"), node =>
+        {
+            if (node.Id == "b")
+                Configure(node, ("timeoutSeconds", 4), ("retryEnabled", false));
+        });
+    }
+
+    internal static MachineScenario PollyBackoff()
+    {
+        return WithoutLedger("backoff", ledger => ledger.Throw("b", call => call < 2 ? new HttpRequestException("net") : null), node =>
+        {
+            if (node.Id == "b")
+                Configure(node, ("retryCount", 1), ("retryBackoffSeconds", 2));
+        });
     }
 
     private static MachineScenario Backoff() => new("retry with a backoff", () =>
@@ -521,32 +386,24 @@ public sealed class MachineHarnessTests
     }
 
     [Fact]
-    public async Task A_block_that_hangs_on_its_token_under_a_node_timeout_is_ended_by_the_timeout_on_the_machine_and_on_1x_without_a_ledger()
+    public async Task A_block_that_hangs_on_its_token_under_a_node_timeout_is_ended_by_the_timeout_without_a_ledger()
     {
-        var scenario = WithoutLedger("hang under a timeout", ledger => ledger.Hang("b"), node =>
-        {
-            if (node.Id == "b")
-                Configure(node, ("timeoutSeconds", 4), ("retryEnabled", false));
-        });
+        var scenario = HangUnderATimeout();
 
-        var report = await MachineHarness.DifferentialAsync(scenario);
         var machine = await new MachineReferenceDriver(scenario.Create()).RunAsync();
 
-        report.Attempts.Should().Be(1);
         machine.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.NodeId.Should().Be("b");
     }
 
     [Fact]
-    public async Task A_block_that_hangs_and_ignores_its_token_is_refused_by_name_on_the_machine_and_on_1x_once_no_timer_is_due()
+    public async Task A_block_that_hangs_and_ignores_its_token_is_refused_by_name_once_no_timer_is_due()
     {
         var scenario = WithoutLedger("a block that never ends", ledger =>
             ledger.Behaviours["b"] = _ => new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task);
 
         var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-        var onOneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
 
         onTheMachine.Which.Code.Should().Be(MachineDriverRules.LeafStuck);
-        onOneX.Which.Code.Should().Be(MachineDriverRules.OneXStuck);
     }
 
     [Fact]
@@ -562,7 +419,7 @@ public sealed class MachineHarnessTests
     }
 
     [Fact]
-    public async Task The_block_registry_is_built_again_for_every_process_and_for_the_1x_executor()
+    public async Task The_block_registry_is_built_again_for_every_process()
     {
         var builds = 0;
         var core = Chain(["a", "b"]);
@@ -577,9 +434,6 @@ public sealed class MachineHarnessTests
         builds.Should().Be(1);
         await new MachineReferenceDriver(world).ResumeAsync(first.Steps[2].Image);
         builds.Should().Be(2);
-        await MachineOneXRunner.RunAsync(world);
-
-        builds.Should().Be(3);
     }
 
     private static MachineScenario Scripted(string name, Action<RecordingLedger, Func<MachineWorld>> script) => new(name, () =>
@@ -599,33 +453,25 @@ public sealed class MachineHarnessTests
         thread.Join();
     }
 
-    private static async Task BothSidesRefuseAsync(MachineScenario scenario, string machineCode, string oneXCode)
+    private static async Task RefusedAsync(MachineScenario scenario, string code)
     {
-        var onTheMachine = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
-        var onOneX = await FluentActions.Awaiting(() => MachineOneXRunner.RunAsync(scenario.Create())).Should().ThrowAsync<MachineDriverException>();
+        var refused = await FluentActions.Awaiting(() => new MachineReferenceDriver(scenario.Create()).RunAsync()).Should().ThrowAsync<MachineDriverException>();
 
-        onTheMachine.Which.Code.Should().Be(machineCode);
-        onOneX.Which.Code.Should().Be(oneXCode);
+        refused.Which.Code.Should().Be(code);
     }
 
     [Fact]
-    public async Task A_polly_backoff_is_waited_out_on_the_clock_on_the_machine_and_on_1x_without_a_ledger()
+    public async Task A_polly_backoff_is_waited_out_on_the_clock_without_a_ledger()
     {
-        var scenario = WithoutLedger("backoff", ledger => ledger.Throw("b", call => call < 2 ? new HttpRequestException("net") : null), node =>
-        {
-            if (node.Id == "b")
-                Configure(node, ("retryCount", 1), ("retryBackoffSeconds", 2));
-        });
+        var scenario = PollyBackoff();
 
-        var report = await MachineHarness.DifferentialAsync(scenario);
         var machine = await new MachineReferenceDriver(scenario.Create()).RunAsync();
 
-        report.Attempts.Should().Be(1);
         machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
     [Fact]
-    public async Task A_block_that_posts_back_to_the_harness_from_another_thread_is_refused_by_name_on_both_sides()
+    public async Task A_block_that_posts_back_to_the_harness_from_another_thread_is_refused_by_name()
     {
         var scenario = Scripted("posts back", (ledger, _) => ledger.Behaviours["b"] = _ =>
         {
@@ -634,11 +480,11 @@ public sealed class MachineHarnessTests
             return new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task;
         });
 
-        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+        await RefusedAsync(scenario, MachineDriverRules.LeftThePump);
     }
 
     [Fact]
-    public async Task A_block_that_creates_a_timer_of_the_world_from_another_thread_is_refused_by_name_on_both_sides()
+    public async Task A_block_that_creates_a_timer_of_the_world_from_another_thread_is_refused_by_name()
     {
         var scenario = Scripted("timer from a thread", (ledger, world) => ledger.Behaviours["b"] = _ =>
         {
@@ -647,11 +493,11 @@ public sealed class MachineHarnessTests
             return new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task;
         });
 
-        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+        await RefusedAsync(scenario, MachineDriverRules.LeftThePump);
     }
 
     [Fact]
-    public async Task A_block_that_waits_on_the_system_time_provider_is_refused_as_stuck_on_both_sides_because_no_timer_of_the_world_is_due()
+    public async Task A_block_that_waits_on_the_system_time_provider_is_refused_as_stuck_because_no_timer_of_the_world_is_due()
     {
         using var real = new CancellationTokenSource();
         var scenario = Scripted("system time", (ledger, _) => ledger.Behaviours["b"] = async _ =>
@@ -660,21 +506,8 @@ public sealed class MachineHarnessTests
             return new Dictionary<string, object?>();
         });
 
-        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeafStuck, MachineDriverRules.OneXStuck);
+        await RefusedAsync(scenario, MachineDriverRules.LeafStuck);
         await real.CancelAsync();
-    }
-
-    [Fact]
-    public async Task A_core_that_diverges_only_in_a_later_attempt_fails_the_differential_because_every_attempt_is_compared()
-    {
-        var scenario = M4Programs.Of("a run attempted three times with a shared backoff");
-
-        await MachineHarness.DifferentialAsync(scenario);
-        var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, MachineCoreFactory<DivergesFromTheSecondAttempt>(), null))
-            .Should().ThrowAsync<MachineHarnessException>();
-
-        caught.Which.Kind.Should().Be(MachineHarnessFailure.DifferentialMismatch);
-        caught.Which.Message.Should().Contain("the Log of the machine differ from 1.x").And.Contain("attempt 2: ");
     }
 
     [Fact]
@@ -722,7 +555,7 @@ public sealed class MachineHarnessTests
 
     [Theory]
     [MemberData(nameof(TwentyRows))]
-    public async Task A_block_whose_run_completes_on_another_thread_is_refused_by_name_on_both_sides(int row)
+    public async Task A_block_whose_run_completes_on_another_thread_is_refused_by_name(int row)
     {
         var scenario = Scripted("completes elsewhere " + row, (ledger, _) => ledger.Behaviours["b"] = async _ =>
         {
@@ -731,7 +564,7 @@ public sealed class MachineHarnessTests
             return NoOutputs;
         });
 
-        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+        await RefusedAsync(scenario, MachineDriverRules.LeftThePump);
     }
 
     public static TheoryData<int> TwentyRows() => [.. Enumerable.Range(1, 20)];
@@ -757,7 +590,7 @@ public sealed class MachineHarnessTests
     }
 
     [Fact]
-    public async Task A_callback_sent_to_the_harness_from_another_thread_is_refused_by_name_on_both_sides()
+    public async Task A_callback_sent_to_the_harness_from_another_thread_is_refused_by_name()
     {
         var scenario = Scripted("sent from a thread", (ledger, _) => ledger.Behaviours["b"] = _ =>
         {
@@ -776,11 +609,11 @@ public sealed class MachineHarnessTests
             return new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task;
         });
 
-        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+        await RefusedAsync(scenario, MachineDriverRules.LeftThePump);
     }
 
     [Fact]
-    public async Task A_block_that_reads_the_clock_of_the_world_from_another_thread_is_refused_by_name_on_both_sides()
+    public async Task A_block_that_reads_the_clock_of_the_world_from_another_thread_is_refused_by_name()
     {
         var scenario = Scripted("clock from a thread", (ledger, world) => ledger.Behaviours["b"] = _ =>
         {
@@ -789,11 +622,11 @@ public sealed class MachineHarnessTests
             return new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task;
         });
 
-        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+        await RefusedAsync(scenario, MachineDriverRules.LeftThePump);
     }
 
     [Fact]
-    public async Task A_block_that_disposes_a_timer_of_the_world_from_another_thread_is_refused_by_name_on_both_sides()
+    public async Task A_block_that_disposes_a_timer_of_the_world_from_another_thread_is_refused_by_name()
     {
         var scenario = Scripted("dispose from a thread", (ledger, world) => ledger.Behaviours["b"] = _ =>
         {
@@ -802,11 +635,11 @@ public sealed class MachineHarnessTests
             return new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task;
         });
 
-        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+        await RefusedAsync(scenario, MachineDriverRules.LeftThePump);
     }
 
     [Fact]
-    public async Task A_block_that_changes_a_timer_of_the_world_from_another_thread_is_refused_by_name_on_both_sides()
+    public async Task A_block_that_changes_a_timer_of_the_world_from_another_thread_is_refused_by_name()
     {
         var scenario = Scripted("change from a thread", (ledger, world) => ledger.Behaviours["b"] = _ =>
         {
@@ -815,7 +648,7 @@ public sealed class MachineHarnessTests
             return new TaskCompletionSource<IReadOnlyDictionary<string, object?>>().Task;
         });
 
-        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+        await RefusedAsync(scenario, MachineDriverRules.LeftThePump);
     }
 
     [Fact]
@@ -828,7 +661,7 @@ public sealed class MachineHarnessTests
             return Task.FromResult(NoOutputs);
         });
 
-        await BothSidesRefuseAsync(scenario, MachineDriverRules.LeftThePump, MachineDriverRules.LeftThePump);
+        await RefusedAsync(scenario, MachineDriverRules.LeftThePump);
     }
 
     [Fact]
@@ -846,6 +679,4 @@ public sealed class MachineHarnessTests
         run.Should().Throw<MachineDriverException>().Which.Should().Match<MachineDriverException>(
             thrown => thrown.Code == MachineDriverRules.LeftThePump && thrown.Message.Contains("completed on another thread"));
     }
-
-    private static Func<IMachineCore> MachineCoreFactory<TCore>() where TCore : IMachineCore, new() => () => new TCore();
 }

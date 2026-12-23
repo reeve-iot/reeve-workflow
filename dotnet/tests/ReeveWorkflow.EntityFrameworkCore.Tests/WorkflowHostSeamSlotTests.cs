@@ -88,16 +88,6 @@ public class WorkflowHostSeamSlotTests
             Task.FromResult<WorkflowBlockSandbox?>(null);
     }
 
-    private sealed class HostSuspensions : IWorkflowSuspensionStore
-    {
-        public Task<Core.Model.WorkflowSuspension> SuspendAsync(
-            SuspendRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task CancelByExecutionAsync(Guid executionLogId, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-        public void RegisterForResumption(Core.Model.WorkflowSuspension suspension) { }
-        public void TearDownByExecution(Guid executionLogId) { }
-    }
-
     [Fact]
     public void A_host_that_names_its_blocks_once_has_answered_the_walk_and_the_palette_both()
     {
@@ -108,20 +98,6 @@ public class WorkflowHostSeamSlotTests
         blocks.GetAll().Should().ContainSingle()
             .Which.BlockTypeId.Should().Be(
                 "the.one", "the palette and the walk must be reading one collection, not two");
-    }
-
-    [Fact]
-    public void The_execution_gate_takes_a_function_rather_than_a_class()
-    {
-        var suspended = true;
-
-        using var provider = Build(configure: options => options.Seams.ExecutionGate.Use(() => suspended));
-        var gate = provider.GetRequiredService<IWorkflowExecutionGate>();
-        var whileSuspended = gate.IsExecutionSuspended;
-        suspended = false;
-
-        whileSuspended.Should().BeTrue();
-        gate.IsExecutionSuspended.Should().BeFalse("the gate is read per run attempt, not captured once");
     }
 
     private static ServiceProvider Build(
@@ -223,12 +199,47 @@ public class WorkflowHostSeamSlotTests
         with.GetRequiredService<IWorkflowBlockSandbox>().Should().BeOfType<HostSandbox>();
     }
 
-    [Fact]
-    public void A_host_with_its_own_place_to_park_a_run_replaces_the_one_this_package_fills()
+    [Theory]
+    [InlineData(typeof(IWorkflowStartAdmission), ServiceLifetime.Singleton)]
+    [InlineData(typeof(IWorkflowAuditSink), ServiceLifetime.Singleton)]
+    [InlineData(typeof(IWorkflowAuditSink), ServiceLifetime.Scoped)]
+    [InlineData(typeof(IWorkflowStartArgumentValidator), ServiceLifetime.Singleton)]
+    public void What_a_host_names_in_a_slot_is_what_the_container_answers_with_its_lifetime(Type seam, ServiceLifetime lifetime)
     {
-        using var with = Build(configure: options => options.Seams.SuspensionStore.Use<HostSuspensions>());
+        using var provider = Build(configure: options =>
+        {
+            if (seam == typeof(IWorkflowStartAdmission))
+                options.Seams.StartAdmission.Use<HostAdmission>(lifetime);
+            else if (seam == typeof(IWorkflowAuditSink))
+                options.Seams.AuditSink.Use<HostAudit>(lifetime);
+            else
+                options.Seams.StartArgumentValidator.Use<HostValidator>(lifetime);
+        });
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
 
-        with.GetRequiredService<IWorkflowSuspensionStore>().Should().BeOfType<HostSuspensions>();
+        var answered = first.ServiceProvider.GetRequiredService(seam);
+
+        answered.GetType().DeclaringType.Should().Be<WorkflowHostSeamSlotTests>();
+        ReferenceEquals(answered, second.ServiceProvider.GetRequiredService(seam)).Should().Be(lifetime == ServiceLifetime.Singleton);
+    }
+
+    private sealed class HostAdmission : IWorkflowStartAdmission
+    {
+        public ValueTask<WorkflowStartDecision> DecideAsync(WorkflowStartRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(WorkflowStartDecision.Admit);
+    }
+
+    private sealed class HostAudit : IWorkflowAuditSink
+    {
+        public Task WriteAsync(WorkflowAuditEvent auditEvent, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class HostValidator : IWorkflowStartArgumentValidator
+    {
+        public ValueTask<IReadOnlyList<WorkflowValidationFinding>> ValidateAsync(
+            WorkflowStartArgumentsRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<WorkflowValidationFinding>>([]);
     }
 
     [Fact]
@@ -238,7 +249,7 @@ public class WorkflowHostSeamSlotTests
         options.Seams.Metrics.Use<HostMetrics>();
 
         options.Seams.Metrics.IsHostSupplied.Should().BeTrue();
-        options.Seams.NodeObserver.IsHostSupplied.Should().BeFalse();
+        options.Seams.Catalog.IsHostSupplied.Should().BeFalse();
     }
 
     [Fact]

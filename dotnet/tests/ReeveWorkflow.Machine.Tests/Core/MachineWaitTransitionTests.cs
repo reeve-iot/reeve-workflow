@@ -297,7 +297,7 @@ public sealed class MachineWaitTransitionTests
             [Edge("e0", "start", "tc"), Edge("o1", "tc", "out", ("v", "V"))]);
         var core = CoreWorld.Custom(
             graph, ContainerPrograms.Out(("V", ReeveWorkflow.Abstractions.PortValueType.String)), state,
-            [new SourceBlock(), new CountBlock(state, true), new WaitBlock(state, plan, clock)], clock: clock);
+            [new SourceBlock(), new CountBlock(state, true), new WaitBlock(state, plan)], clock: clock);
         var world = new WaitWorld(core, plan, clock);
         var start = core.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 });
         for (var step = 1; step < 20; step++)

@@ -1,8 +1,8 @@
 namespace ReeveWorkflow.Core.Model;
 
-/// <summary>Why a resume ended a parked or recovering run instead of walking on. Each code says where it is written: the
-/// <c>pinned_version_*</c> codes prefix the run's error message as <c>code: detail</c>; the other two are written as below.
-///</summary>
+/// <summary>Why a parked or recovering run was ended instead of carried on, as the stored history holds it. A machine or its host
+/// writes <c>pinned_version_uncompilable</c>, <c>resume_value_invalid</c> and <c>scripting_denied</c>; the library writes none of the
+/// others, which name endings that stored runs can carry.</summary>
 public static class WorkflowAbandonmentReasons
 {
     /// <summary>The pinned version's definition does not read as a graph; the detail is the version id.</summary>
@@ -15,21 +15,18 @@ public static class WorkflowAbandonmentReasons
     /// rules the compile refused it by.</summary>
     public const string PinnedVersionUncompilable = "pinned_version_uncompilable";
 
-    /// <summary>A value the parked run persisted does not read back as its closed term, or a parked child's answer is missing; the
-    /// detail names the payload, the node and the port.</summary>
+    /// <summary>A value of a parked run does not read back as its declared type; the detail names the payload, the node and the port.</summary>
     public const string ResumeValueInvalid = "resume_value_invalid";
 
-    /// <summary>The journal entry a checkpoint names is gone, so there is nothing to carry the run on under. Written bare, as the
-    /// failure reason of the run-state row; no journal entry exists to carry it.</summary>
+    /// <summary>The journal entry of the run was gone.</summary>
     public const string JournalEntryMissing = "journal_entry_missing";
 
-    /// <summary>The run's state row had already ended when the resume found it. Prefixes the journal entry's message, whether that
-    /// entry ends Failed or Cancelled.</summary>
+    /// <summary>The run's stored state had already ended.</summary>
     public const string RunStateEnded = "run_state_ended";
 
     /// <summary>The pinned version contains a privileged block (a script) and the workflow's owner no longer holds
-    /// <see cref="ReeveWorkflow.Core.Hosting.WorkflowCapabilities.Scripting"/> when the parked or recovering run was to be
-    /// re-entered; the detail is the version id. The gate admission runs is asked again on every re-entry, so a capability
-    /// revoked while a run was parked stops it before any of its blocks runs again.</summary>
+    /// <see cref="ReeveWorkflow.Core.Hosting.WorkflowCapabilities.Scripting"/> when the run was to be re-entered; the detail is the
+    /// version id. A host asks <see cref="ReeveWorkflow.Core.Execution.WorkflowScriptingGate"/> again on every re-entry and ends
+    /// the run with this reason.</summary>
     public const string ScriptingDenied = "scripting_denied";
 }

@@ -88,7 +88,7 @@ internal sealed partial class MachineTransition
                 CancelBeforeTheNextAttempt(restarting);
                 return;
             case Cancel:
-                End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null);
+                End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEndingMessages.Cancelled, null);
                 return;
             case RunDeadlineReached:
                 if (RunImageWaitRules.HoldsDeadlines(Image.Pending) || Image.Clock.Deadline is not { } deadline || now < deadline)
@@ -468,6 +468,8 @@ internal sealed partial class MachineTransition
 
         if (error.EscapesPolicy)
         {
+            if (IsRethrow(error))
+                error = WithCurrentCause(error);
             if (error.ExceptionType == nameof(InvalidBlockTypeException))
                 Log(leaf, LogEntryLevel.Error, WorkflowWalkTexts.BlockNotFound(leaf.BlockTypeId));
             Escape(leaf.Node.NodeId, leaf.BlockTypeId, error);
@@ -492,7 +494,7 @@ internal sealed partial class MachineTransition
         var stack = WorkflowNodeFailureRules.CutStackTrace(error.StackTrace);
         var errorJson = JsonSerializer.Serialize(
             WorkflowNodeFailureRules.ErrorNote(error.ExceptionType, message, subject.BlockTypeId, subject.Path.NodeId, config.Policy, Image.Handlers.Count > HandlerBase(), now),
-            CoreJson.Info<WorkflowNodeErrorNote>());
+            MachineNoteJsonContext.Default.WorkflowNodeErrorNote);
         var display = subject.DisplayName;
         switch (config.Policy)
         {
@@ -540,7 +542,7 @@ internal sealed partial class MachineTransition
 
         if (Image.Frames.OfType<RunImageRegionFrame>().LastOrDefault() is { } outer)
         {
-            FailRegion(outer, MachineErrors.Wrapper(error.Message));
+            FailRegion(outer, MachineErrors.Wrapper(error));
             return;
         }
 
@@ -579,7 +581,7 @@ internal sealed partial class MachineTransition
         try
         {
             string? unparsed = null;
-            var defaults = subject.Compiled.BindDefaultOutputs() ?? WorkflowGraphExecutor.ReadDefaultOutputs(config.DefaultOutputJson, out unparsed);
+            var defaults = subject.Compiled.BindDefaultOutputs() ?? DefaultOutputsJson.Read(config.DefaultOutputJson, out unparsed);
             defaults = ValueGate.Outputs(subject.Compiled, defaults);
             if (unparsed is not null)
                 Log(subject, LogEntryLevel.Warning, WorkflowNodeFailureRules.DefaultOutputUnparsedLog(unparsed));
@@ -624,7 +626,7 @@ internal sealed partial class MachineTransition
         var all = RunImageValues.ReadCanvas(image, program, null, null);
         if (program.ParameterNode is { } input)
             all[input.NodeId] = RunImageValues.ReadParameters(image, program);
-        return RunImageValues.WriteRunOutputs(WorkflowExecutionHelpers.BuildResultOutputs(all, end.OutputNodes), end.OutputTypes);
+        return RunImageValues.WriteRunOutputs(MachineRunValues.BuildResultOutputs(all, end.OutputNodes), end.OutputTypes);
     }
 
     private void Finish(MachineEnd end)
@@ -718,7 +720,7 @@ internal sealed partial class MachineTransition
         }
 
         OpenAttempt(restarting, null);
-        End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null);
+        End(RunImageEndingKind.Cancelled, WorkflowExecutionStatus.Cancelled, WorkflowRunEndingMessages.Cancelled, null);
     }
 
     private void BeginAttempt(MachineInput input)
@@ -741,7 +743,7 @@ internal sealed partial class MachineTransition
 
     private void TimedOut() => End(
         RunImageEndingKind.TimedOut, WorkflowExecutionStatus.TimedOut,
-        WorkflowRunEnding.TimedOutMessage(Image.Run.TimeoutSeconds), null);
+        WorkflowRunEndingMessages.TimedOut(Image.Run.TimeoutSeconds), null);
 
     private void End(RunImageEndingKind kind, WorkflowExecutionStatus status, string message, RunImageFailure? failure)
     {

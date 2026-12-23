@@ -1,9 +1,6 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Machine;
 
 /// <summary>The snake_case codes of the refusals of <see cref="MachineHistoryProjection"/>. Every one is a defect of the driver that hands over the events or the cursor, never of a workflow; the message says what the driver did.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineHistoryRules
 {
     /// <summary>An event belongs to another attempt than the cursor's current one, or arrives before the run's first <see cref="RunStarted"/>. Hand the events of a commit to the projection in the order the core emitted them, with the cursor the previous commit returned.</summary>
@@ -38,7 +35,6 @@ public static class MachineHistoryRules
 }
 
 /// <summary>A refusal of <see cref="MachineHistoryProjection"/> or <see cref="MachineHistoryCursor"/>; <see cref="Code"/> is one of <see cref="MachineHistoryRules"/>.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineHistoryException : Exception
 {
     /// <summary>Creates a refusal.</summary>

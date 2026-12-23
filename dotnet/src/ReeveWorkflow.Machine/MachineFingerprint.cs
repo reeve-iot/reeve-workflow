@@ -2,6 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 
@@ -295,6 +296,9 @@ internal static class MachineFingerprint
             case IDictionary dictionary:
                 Dictionary(builder, dictionary);
                 break;
+            case IPortMap map:
+                PortMap(builder, map);
+                break;
             case IEnumerable sequence:
                 var items = sequence.Cast<object?>().ToList();
                 builder.Append('l').Count(items.Count);
@@ -302,22 +306,34 @@ internal static class MachineFingerprint
                     Value(builder, item);
                 break;
             default:
-                builder.Append('x').Text(value.GetType().FullName).Text(Json(value));
+                builder.Append('x').Text(value.GetType().ToString()).Text(Json(value));
                 break;
         }
     }
 
-    private static string Json(object value)
+    internal static void PortMap(StringBuilder builder, IPortMap map)
+    {
+        var entries = map.Entries.ToList();
+        builder.Append('l').Count(entries.Count);
+        foreach (var (key, value) in entries)
+            builder.Append('x').Text(map.EntryType.ToString()).Text($"{{\"Key\":{Json(key)},\"Value\":{Json(value, map.ValueType)}}}");
+    }
+
+    private static string Json(object? value) => Json(value, typeof(object));
+
+    private static string Json(object? value, Type declared)
     {
         try
         {
-            return JsonSerializer.Serialize(value, CoreJson.Any);
+            return declared != typeof(object) && (CoreJson.Options.TryGetTypeInfo(declared, out var info) || HostJsonTypes.TryGet(declared, out info))
+                ? JsonSerializer.Serialize(value, info)
+                : JsonSerializer.Serialize(value, CoreJson.Any);
         }
         catch (Exception exception) when (exception is NotSupportedException or JsonException or InvalidOperationException)
         {
             throw new MachineLoweringException(MachineLoweringRules.ValueNotFingerprintable, null,
-                $"A value of type '{value.GetType().FullName}' in a node's configuration has no JSON form, so the program cannot be fingerprinted. "
-                + "Register the type with the workflow type registry, or run this workflow with the 1.x executor.");
+                $"A value of type '{value?.GetType().FullName}' in a node's configuration has no JSON form, so the program cannot be fingerprinted. "
+                + "Register the type with the workflow type registry.");
         }
     }
 

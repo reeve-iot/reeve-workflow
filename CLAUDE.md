@@ -68,8 +68,8 @@ Never claim a build or a test passed without the output that shows it. If you co
 A test proves behaviour, never a value: assert what the code does, not that a constant holds its literal or that a
 file contains a line. A test for a refusal pins the specific failure. Never write a test that reads source or project
 files and matches a pattern. No fixed sleeps and no wall-clock assertions; use fake time or an awaited signal.
-Behaviour that depends on PostgreSQL or Redis is tested in the example host's tests, against the real servers in
-containers. The test stack is
+Behaviour that depends on PostgreSQL is tested against the real server in a container, in
+`dotnet/tests/ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests`. The test stack is
 vitest for TypeScript and xUnit v3 with AwesomeAssertions for .NET; the rest is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Documentation

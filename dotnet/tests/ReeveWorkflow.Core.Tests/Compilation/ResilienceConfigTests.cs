@@ -196,9 +196,9 @@ public class ResilienceConfigTests
     [Fact]
     public void Every_Polly_config_key_gets_a_door_check()
     {
-        foreach (var key in WorkflowGraphExecutor.PollyConfigKeys)
+        foreach (var key in NodeConfig.PollyConfigKeys)
         {
-            var badValue = key == WorkflowGraphExecutor.ConfigRetryEnabled
+            var badValue = key == NodeConfig.ConfigRetryEnabled
                 ? JsonSerializer.SerializeToElement("not-a-boolean")
                 : JsonSerializer.SerializeToElement("not-a-number");
 

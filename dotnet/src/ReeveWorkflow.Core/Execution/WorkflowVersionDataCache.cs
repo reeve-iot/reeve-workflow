@@ -153,10 +153,7 @@ internal static class WorkflowVersionDataCache
         }
     }
 
-    internal sealed record DefinitionParseFailure(string Message, string? Path, long? LineNumber, long? BytePositionInLine)
-    {
-        internal JsonException CreateException() => new(Message, Path, LineNumber, BytePositionInLine);
-    }
+    internal sealed record DefinitionParseFailure(string Message, string? Path, long? LineNumber, long? BytePositionInLine);
 
     private sealed record DigestSlot(string? Inputs, string? Outputs, string Digest);
     private sealed record ParsedDefinition(WorkflowDefinition? Definition, DefinitionParseFailure? Failure);

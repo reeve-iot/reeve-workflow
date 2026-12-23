@@ -1,14 +1,11 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Blocks.Tests;
@@ -91,17 +88,7 @@ public sealed class ExpressionBlockTests
         var seen = new Dictionary<string, object?>();
         var compiled = Compile("expr:${previous.a.X} + 1", "Int", seen);
         compiled.Diagnostics.Should().BeEmpty();
-        var executor = new WorkflowGraphExecutor(
-            compiled.Blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
-            NullHelperResolver.Instance, new WorkflowGraphExecutorOptions());
-
-        await executor.ExecuteGraphAsync(
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = new Dictionary<string, object?>() },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Substitute.For<IServiceProvider>(), [], [], WorkflowTraceMode.None,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: new Dictionary<string, object?>(), triggerIdForRun: null, triggerEnvelopeForRun: null,
-            cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(compiled.Program!));
+        (await MachineGraph.RunAsync(compiled.Definition, compiled.Blocks)).Completed();
 
         seen.Should().ContainKey("sink").WhoseValue.Should().BeOfType<long>().Which.Should().Be(6L);
     }

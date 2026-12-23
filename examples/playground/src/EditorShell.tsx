@@ -36,7 +36,6 @@ const EMPTY_SETTINGS: WorkflowSettings = {
   description: null,
   executionTimeoutSeconds: null,
   retryPolicyJson: null,
-  checkpointPolicyJson: null,
   concurrency: { mode: 'Single', maxConcurrentRuns: 1, maxQueuedRuns: 10, overflowBehavior: 'Drop' },
 }
 
@@ -55,7 +54,6 @@ function settingsOf(workflow: WorkflowResponse): WorkflowSettings {
     description: workflow.description,
     executionTimeoutSeconds: workflow.executionTimeoutSeconds,
     retryPolicyJson: workflow.retryPolicyJson,
-    checkpointPolicyJson: workflow.checkpointPolicyJson,
     concurrency: {
       mode: declared(CONCURRENCY_MODES, workflow.mode, 'concurrency mode'),
       maxConcurrentRuns: workflow.maxConcurrentRuns,
@@ -198,7 +196,6 @@ function WorkflowWorkspace({
           executionTimeoutSeconds: settings.executionTimeoutSeconds,
           expectedRevision: row?.revision ?? null,
           retryPolicyJson: settings.retryPolicyJson,
-          checkpointPolicyJson: settings.checkpointPolicyJson,
           changeMessage: null,
           autoPublish,
           mode: settings.concurrency.mode,
@@ -444,7 +441,6 @@ export function EditorShell({ seams }: { seams: Seams }) {
           hostMetadata: null,
           executionTimeoutSeconds: EMPTY_SETTINGS.executionTimeoutSeconds,
           retryPolicyJson: EMPTY_SETTINGS.retryPolicyJson,
-          checkpointPolicyJson: EMPTY_SETTINGS.checkpointPolicyJson,
           mode: null,
           maxConcurrentRuns: null,
           maxQueuedRuns: null,

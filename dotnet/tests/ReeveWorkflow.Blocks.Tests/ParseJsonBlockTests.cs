@@ -127,7 +127,7 @@ public sealed class ParseJsonBlockTests
 
         outputs["parse"]["Success"].Should().Be(true);
         outputs["sink"]["Count"].Should().Be(3.0);
-        outputs["sink"]["Tags"].Should().BeAssignableTo<IReadOnlyList<string>>().Which.Should().Equal("a");
+        outputs["sink"]["Tags"].Should().BeAssignableTo<IEnumerable<object?>>().Which.Should().Equal("a");
     }
 
     [Fact]

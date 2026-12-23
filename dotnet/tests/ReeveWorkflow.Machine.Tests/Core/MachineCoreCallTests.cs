@@ -115,7 +115,7 @@ public sealed class MachineCoreCallTests
     }
 
     [Fact]
-    public async Task A_cycle_and_the_eleventh_level_fail_the_call_node_with_the_1x_texts_and_the_cycle_is_checked_first()
+    public async Task A_cycle_and_the_eleventh_level_fail_the_call_node_with_their_own_texts_and_the_cycle_is_checked_first()
     {
         var (_, cycle) = await Drive("call: a cycle through another callee fails the call node under EmitError");
         var (_, deep) = await Drive("call: a chain of eleven callees fails at the eleventh level under EmitError");
@@ -173,18 +173,13 @@ public sealed class MachineCoreCallTests
     }
 
     [Fact]
-    public async Task A_Rethrow_in_a_callee_is_caught_by_the_Catch_of_the_caller_where_1x_ends_the_run()
+    public async Task A_Rethrow_in_a_callee_is_caught_by_the_Catch_of_the_caller()
     {
-        var name = "call: a Rethrow in a callee reaches the Catch of the caller";
-        var (_, driven) = await Drive(name);
-        var oneXWorld = ScenarioOf(name).World();
-        var oneX = await MachineOneXEngine.RunAsync(oneXWorld.Root, oneXWorld.Blocks, ScenarioOf(name).Begin(oneXWorld).Parameters, new MachineOneXEngineOptions { Clock = oneXWorld.World.Tracking });
+        var (_, driven) = await Drive("call: a Rethrow in a callee reaches the Catch of the caller");
 
         MachineCanonical.Outcome(driven.Outcome).Should().Be("completed:{\"Caught\":true,\"Msg\":\"from the callee\",\"V\":\"ff#1\"}");
         driven.Image.Frames.Should().BeEmpty();
         driven.Image.Handlers.Should().BeEmpty();
-        oneX.Failure.Should().BeOfType<SubCanvasRethrowException>().Which.Message.Should().Be("from the callee");
-        oneX.Runs[0].Steps.Select(step => step.NodeId).Should().BeEmpty("1.x ends the run with no step of the Catch or the Finally");
     }
 
     [Theory]

@@ -17,8 +17,7 @@ A pull request that adds a domain concept to `packages/core` will be declined. T
 
 - Node.js as pinned in `.nvmrc`, with npm.
 - The .NET 11 SDK.
-- Docker, for the example host's PostgreSQL and multi-replica tests and the editor end-to-end suite (both use
-  Testcontainers).
+- Docker, for the PostgreSQL tests and the editor end-to-end suite (both use Testcontainers).
 - Python 3, only if you change the port-type name corpus (`python3 tools/grammar/port-type-names.py --check` checks
   it; `--write` regenerates the rows below its marker line).
 
@@ -27,9 +26,9 @@ A pull request that adds a domain concept to `packages/core` will be declined. T
 | Path | Contains |
 |---|---|
 | `packages/*` | The four npm packages. Tests sit beside the code as `*.test.ts(x)`. |
-| `dotnet/src`, `dotnet/tests` | The fourteen NuGet packages and their test projects. |
-| `dotnet/benchmarks` | The executor benchmarks. |
-| `examples/*` | Private example projects that use the packages from outside: `adopter`, `aot-consumer`, `dispatch`, `dispatch-host`, `playground`. |
+| `dotnet/src`, `dotnet/tests` | The eleven NuGet packages and their test projects. |
+| `dotnet/benchmarks` | The expression benchmarks. |
+| `examples/*` | Private example projects that use the packages from outside: `adopter`, `aot-consumer`, `dispatch`, `playground` (whose `host` folder is the .NET host of the end-to-end suite). |
 | `contracts/` | Data files the C# and TypeScript tests read, so the two halves agree on validation, port types and expressions. |
 | `tools/` | The stored-document grammar checks, the release scripts and an ESLint rule for the end-to-end suite. |
 
@@ -54,11 +53,11 @@ dotnet test dotnet/ReeveWorkflow.slnx --filter "Category!=Docker" -m:1
 `-m:1` runs the .NET test projects one at a time. At default parallelism a loaded machine can kill the run with an
 internal CLR error, no test output and exit code 0, so read the pass counts and not only the exit code.
 
-The filter leaves out the tests that need a Docker daemon: the example host's tests against PostgreSQL and Redis from
-Testcontainers, several of which start the host as two or three real processes. Run them with:
+The filter leaves out the tests that need a Docker daemon. In .NET these are the tests against a TimescaleDB container
+from Testcontainers, and no others. Run them with:
 
 ```bash
-dotnet test examples/dispatch-host/Dispatch.Host.Tests/Dispatch.Host.Tests.csproj -c Release --filter "Category=Docker"
+dotnet test dotnet/tests/ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests -c Release --filter "Category=Docker"
 ```
 
 React is a peer dependency spanning 18 and 19, so CI runs the vitest suite a second time with React 18 installed
@@ -104,14 +103,20 @@ generated from them and committed. A test regenerates the files and compares, so
 an endpoint changes, copy the new description over the surface file, run the tests once, move the `*.actual` file the
 failure names over the generated module, and fix whatever fails to compile.
 
+### The machine's recorded histories
+
+`dotnet/tests/ReeveWorkflow.Machine.Tests/Records` holds what the machine shows for each recorded scenario. When a change
+of that behaviour is intended, run the Machine tests once, copy the `<family>.json.actual` file the failure names from the
+test's output directory over `Records/<family>.json`, and review the diff as part of the change.
+
 ### Editor end-to-end tests
 
-The Playwright suite in `examples/playground/e2e` runs the editor in a browser against the example host, with
-PostgreSQL and Redis from Testcontainers. To run it locally:
+The Playwright suite in `examples/playground/e2e` runs the editor in a browser against the test host in
+`examples/playground/host`, with PostgreSQL from Testcontainers. To run it locally:
 
 ```bash
-dotnet publish examples/dispatch-host/Dispatch.Host/Dispatch.Host.csproj \
-  -c Release -r linux-x64 --self-contained true -o artifacts/dispatch-host
+dotnet publish examples/playground/host/Playground.Host.csproj \
+  -c Release -r linux-x64 --self-contained true -o artifacts/playground-host
 npm ci
 npm run e2e:install --workspace @reeve-iot/workflow-playground # first time only
 npm run build --workspace @reeve-iot/workflow-playground
@@ -119,7 +124,7 @@ npm run e2e --workspace @reeve-iot/workflow-playground
 ```
 
 Set `E2E_HOST_ENTRYPOINT` to the path of the published host executable if it is not
-`artifacts/dispatch-host/Dispatch.Host`.
+`artifacts/playground-host/Playground.Host`.
 
 Send every request the editor makes through the helpers in `examples/playground/e2e/support/canvas.ts` (opening the
 page, creating, saving, publishing, running, rolling back, opening a file) instead of clicking the control yourself.
@@ -182,8 +187,8 @@ finding that is wrong, or one the code keeps on purpose, is marked as a false po
 
 ## Benchmarks
 
-`dotnet/benchmarks/ReeveWorkflow.Benchmarks` measures the executor's own overhead (the graph walk, node input
-binding, expressions and the waker). CI builds it but never runs it. From that directory:
+`dotnet/benchmarks/ReeveWorkflow.Benchmarks` measures what an expression costs: parsing, typing and
+compiling it, and evaluating the typed closure. CI builds it but never runs it. From that directory:
 
 ```bash
 dotnet run -c Release -- --filter '*'
@@ -199,7 +204,7 @@ every pull request:
 - `node`: `npm ci`, `tsc -b`, the test type-check, vitest, `npm pack --dry-run` for the four packages, and vitest
   again on React 18.
 - `dotnet`: build, pack and the tests that need no Docker, with the SonarQube Cloud analysis.
-- `dotnet-docker`: the example host's Docker tests.
+- `dotnet-docker`: the PostgreSQL tests that need Docker.
 - `e2e-editor`: the editor end-to-end suite.
 
 Each job runs only when a path it depends on changed: a change to the documentation alone runs none of them, a change
@@ -211,7 +216,7 @@ areas changed by a run that was replaced or failed are tested by the next one. A
 does not block a merge. The SonarQube Cloud analysis runs inside the `dotnet` job, so a change that reaches only the
 TypeScript packages is not analysed, and a change to any workflow file or to `renovate.json`, which the analysis reads,
 runs that job. Moving or deleting the root `README.md`, which `dotnet pack` includes, is not caught. A README under
-`packages/` or `examples/dispatch-host/` belongs to its package or host and runs the job that reads it.
+`packages/` belongs to its package and runs the job that reads it.
 
 Keep a pull request to one concern: a refactor and a behaviour change in the same diff are two reviews. A breaking
 change (renaming an export, changing a signature, renaming a canonical port type) needs a major version and a

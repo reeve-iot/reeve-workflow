@@ -1,9 +1,6 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Machine.Testing;
 
 /// <summary>The codes of the refusals of the reference driver and the harness.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineDriverRules
 {
     /// <summary>The run took more steps than the driver allows; the core probably loops.</summary>
@@ -15,22 +12,13 @@ public static class MachineDriverRules
     /// <summary>A wait's wake time is earlier than the clock, which only moves forward.</summary>
     public const string WakeInThePast = "machine_driver_wake_in_the_past";
 
-    /// <summary>The 1.x executor waits and no timer is due; or the 1.x engine is parked with nothing left to wake it, or has neither finished nor changed a timer for 30 s of real time. A block that waits on its own cancellation token needs the world's <see cref="RecordingLedger"/>, because without one the harness cannot see it hang.</summary>
-    public const string OneXStuck = "machine_driver_one_x_stuck";
-
-    /// <summary>More than one block hangs on its own cancellation token at once on the 1.x engine, which the harness can read as the engine parking on one block only.</summary>
-    public const string OneXMoreThanOneHang = "machine_driver_one_x_more_than_one_hang";
-
-    /// <summary>A block of the 1.x engine created a second live timer of the world's clock while one was live, which the harness cannot tell from the first.</summary>
-    public const string OneXSecondWorldTimer = "machine_driver_one_x_second_world_timer";
-
     /// <summary>A leaf waits and no timer is due.</summary>
     public const string LeafStuck = "machine_driver_leaf_stuck";
 
     /// <summary>Something a run waits for completed on a thread other than the harness's, so no instant of the fake clock ends it.</summary>
     public const string LeftThePump = "machine_driver_left_the_pump";
 
-    /// <summary>In awaited leaf mode a leaf, or anything the 1.x walk runs other than the executor itself, created a timer of the world's clock with a due time. The clock does not move while a leaf runs, so such a timer can never fire in time.</summary>
+    /// <summary>In awaited leaf mode a leaf created a timer of the world's clock with a due time. The clock does not move while a leaf runs, so such a timer can never fire in time.</summary>
     public const string AwaitedLeafWaitsOnTheClock = "machine_driver_awaited_leaf_waits_on_the_clock";
 
     /// <summary>In awaited leaf mode a leaf moved the world's clock while it ran.</summary>
@@ -42,14 +30,11 @@ public static class MachineDriverRules
     /// <summary>In awaited leaf mode the program has a block that can suspend the run.</summary>
     public const string AwaitedBlockCanSuspend = "machine_driver_awaited_block_can_suspend";
 
-    /// <summary>In awaited leaf mode a timer of the world's clock with a due time was created while no leaf ran: after a leaf was accepted, between leaves, between 1.x attempts, or between a cut and a later resume.</summary>
+    /// <summary>In awaited leaf mode a timer of the world's clock with a due time was created while no leaf ran: after a leaf was accepted, between leaves, or between a cut and a later resume.</summary>
     public const string AwaitedTimerOutsideALeaf = "machine_driver_awaited_timer_outside_a_leaf";
 
-    /// <summary>In awaited leaf mode a wait would move the clock past a live timer that neither the leaf runner nor the 1.x executor created.</summary>
+    /// <summary>In awaited leaf mode a wait would move the clock past a live timer that the leaf runner did not create.</summary>
     public const string AwaitedAdvanceFiresATimer = "machine_driver_awaited_advance_fires_a_timer";
-
-    /// <summary>In awaited leaf mode the 1.x walk waited on a delay of the executor, and the delay was cancelled from another thread before the harness moved the clock to it.</summary>
-    public const string AwaitedWaitCancelled = "machine_driver_awaited_wait_cancelled";
 
     /// <summary>A leaf wait whose wake time has come, and which the core still answers with a wait: nothing wakes it.</summary>
     public const string WaitNotWoken = "machine_driver_wait_not_woken";
@@ -59,14 +44,12 @@ public static class MachineDriverRules
 }
 
 /// <summary>A refusal of the reference driver; <see cref="Code"/> is one of <see cref="MachineDriverRules"/>.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineDriverException(string code, string message) : Exception(message)
 {
     public string Code { get; } = code;
 }
 
 /// <summary>What the reference driver was given besides the world.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineDriverOptions
 {
     /// <summary>The most decisions a run may take before the driver refuses it with <see cref="MachineDriverRules.StepLimit"/>.</summary>
@@ -82,7 +65,6 @@ public sealed class MachineDriverOptions
 /// <param name="Image">The image after it.</param>
 /// <param name="Events">What the transition emitted.</param>
 /// <param name="At">The clock when the image was persisted.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineDriveStep(int Index, MachineInput? Input, RunImage Image, IReadOnlyList<MachineEvent> Events, DateTimeOffset At);
 
 /// <summary>A run driven to its end.</summary>
@@ -90,7 +72,6 @@ public sealed record MachineDriveStep(int Index, MachineInput? Input, RunImage I
 /// <param name="Events">Every event, in order.</param>
 /// <param name="Image">The last image.</param>
 /// <param name="Steps">Every persist point, in order.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineDriveResult(MachineOutcome Outcome, IReadOnlyList<MachineEvent> Events, RunImage Image, IReadOnlyList<MachineDriveStep> Steps);
 
 /// <summary>The in-memory reference driver: Decide, run the leaf, Apply, over a fake clock. A backoff or attempt wait moves the clock to its wake time. It persists
@@ -111,7 +92,6 @@ public sealed record MachineDriveResult(MachineOutcome Outcome, IReadOnlyList<Ma
 /// a leaf that moves the clock, with <see cref="MachineDriverRules.AwaitedClockMoved"/>;
 /// and a program with a block that can suspend, at boot, with <see cref="MachineDriverRules.AwaitedBlockCanSuspend"/>.
 /// The driver accepts a leaf only once it has completed and no operation on a world timer is in progress, so the verdict on what the leaf's own awaited work does never depends on thread timing; a timer that work the leaf left running creates is refused by when it is created.</para></summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOptions? options = null)
 {
     private readonly MachineDriverOptions options = options ?? new MachineDriverOptions();

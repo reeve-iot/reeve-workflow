@@ -229,7 +229,7 @@ public sealed class MachineFaultedWakeTests
         var loop = Box("f", "ForLoop", [("To", 1), ("timeoutSeconds", 60)], Body(Canvas([Node("v", WaitBlock.DefaultTypeId)], Edge("e0", "bin", "v"))));
         var world = new WaitWorld(CoreWorld.Custom(
             Graph([StartNode(), wait, loop, Output()], [Edge("e0", "start", "w", ("Name", "In")), Edge("e1", "w", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
-            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, plan, clock)], clock: clock), plan, clock);
+            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, plan)], clock: clock), plan, clock);
         var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 5000 }), T).Image;
         image = Apply(world, image, new LeafStarted(W), T);
         image = Apply(world, image, new LeafWaits(Keys, null), T);

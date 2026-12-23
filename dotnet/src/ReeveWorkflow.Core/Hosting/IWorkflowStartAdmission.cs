@@ -1,13 +1,8 @@
 namespace ReeveWorkflow.Core.Hosting;
 
 /// <summary>A host's say over whether a new run may start. Optional: with none filled, every start is admitted.</summary>
-/// <remarks>Asked once per start attempt that passes the fire-dedup claim, by the one admission every start passes,
-/// before the scripting gate, the compile and the lease. An admit is not a run: a start that then loses the lease (Single or Drop with a run
-/// in flight, an Error overflow, a queued start dropped at its turn) was asked, and a Single workflow on N replicas asks
-/// on each, so do not count admissions as runs. Never asked for a run already admitted: a resume after a wait, a
-/// re-entry or replay of an abandoned run, a retry of an attempt; a child that a replayed parent starts again is a new
-/// start and is asked. A throw after the fire claim drops that fire on every replica. Resolved once with
-/// the engine, so it is a singleton; reach scoped services through a scope of its own.</remarks>
+/// <remarks>The library does not call it: the host's starter asks it once for each new run, before it commits the run.
+/// It is not asked again for a run already admitted, such as a wake after a wait or another attempt of a run.</remarks>
 public interface IWorkflowStartAdmission
 {
     /// <summary>Decides one start. Throwing is not an admit: the start is refused with
@@ -18,11 +13,11 @@ public interface IWorkflowStartAdmission
 /// <summary>Which door a new run came in by.</summary>
 public enum WorkflowStartKind
 {
-    /// <summary>Nothing fired it: a call to <c>ExecuteAsync</c> with no fire and no parent, such as the mounted execute
+    /// <summary>Nothing fired it: a start with no fire and no parent, such as the mounted execute
     /// endpoint or a host's own call.</summary>
     Manual,
 
-    /// <summary>A fire started it: a call to <c>ExecuteAsync</c> that handed over a <c>WorkflowFire</c>.</summary>
+    /// <summary>A fire started it: a start that handed over a <c>WorkflowFire</c>.</summary>
     Trigger,
 
     /// <summary>A run a block of another run started.</summary>

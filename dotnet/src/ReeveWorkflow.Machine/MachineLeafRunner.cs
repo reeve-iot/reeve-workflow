@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Polly.Timeout;
@@ -15,7 +14,6 @@ namespace ReeveWorkflow.Machine;
 /// the input to apply. It is impure and async; the pure core never calls it. The runner stamps wake instants with the options' <see cref="WorkflowGraphExecutorOptions.TimeProvider"/>
 /// and the driver applies them with its own clock, so the options must read the driver's clock: a runner built without a time provider is refused. A driver or a runner
 /// that does not run a node (a container or a boundary node) is refused with <see cref="MachineRules.ContextNotALeaf"/>, and an image of another program with <see cref="RunImageRules.ProgramMismatch"/>.</summary>
-[Experimental("RWMACHINE001")]
 public sealed partial class MachineLeafRunner
 {
     private const string BlockLoggerCategory = "Workflow.Block";
@@ -29,7 +27,7 @@ public sealed partial class MachineLeafRunner
 
     public MachineLeafRunner(
         IWorkflowBlocks blocks, ILoggerFactory loggers, IHelperResolver helpers, WorkflowGraphExecutorOptions options,
-        TimeSpan recheckInterval, IWorkflowBlockSandbox? sandbox = null, CompilationOptions? compilation = null)
+        TimeSpan recheckInterval, IWorkflowBlockSandbox? sandbox, CompilationOptions? compilation = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(loggers);
@@ -40,6 +38,10 @@ public sealed partial class MachineLeafRunner
         if (options.TimeProvider is null)
             throw new ArgumentException(
                 "The runner stamps wake instants with the options' TimeProvider, and the driver applies them with its own clock. Set WorkflowGraphExecutorOptions.TimeProvider to the driver's clock.", nameof(options));
+        if (options.MaxPayloadValueBytes < 1)
+            throw new ArgumentOutOfRangeException(
+                nameof(options), options.MaxPayloadValueBytes,
+                "MaxPayloadValueBytes must be positive: set WorkflowGraphExecutorOptions.MaxPayloadValueBytes to 1 or more.");
         this.options = options;
         this.recheckInterval = recheckInterval;
         host = new MachineLeafHost(blocks, loggers.CreateLogger(BlockLoggerCategory), options, sandbox, helpers, compilation);
@@ -98,10 +100,9 @@ public sealed partial class MachineLeafRunner
 
         var node = scope.Node;
         var inputs = await WorkflowNodeInputs.BindAsync(
-            node, scope.Factory, scope.Previous, scope.Expressions, host.HelperResolver, null, cancellationToken,
-            refuseQuietCancellationOfHelperRead: true).ConfigureAwait(false);
+            node, scope.Factory, scope.Previous, scope.Expressions, host.HelperResolver, cancellationToken).ConfigureAwait(false);
 
-        var observed = MachineObserved.Cut(WorkflowGraphExecutor.RecordedInputs(services, node, inputs.Bound, WorkflowTraceMode.Full), options.MaxPayloadValueBytes);
+        var observed = MachineObserved.Cut(RecordedNodeInputs.RecordedInputs(services, node, inputs.Bound, WorkflowTraceMode.Full), options.MaxPayloadValueBytes);
         if (inputs.Refusal is { } refusal)
             return new LeafFailed(ErrorOf(refusal, retryable: refusal.InnerException is OperationCanceledException), observed);
 
@@ -204,7 +205,7 @@ public sealed partial class MachineLeafRunner
 
         try
         {
-            var gated = ValueGate.Outputs(node, WorkflowNodeRun.WithPassthrough(node, inputs.Bound, outputs));
+            var gated = ValueGate.Outputs(node, NodePassthrough.Merge(node, inputs.Bound, outputs));
             WorkflowOutputSize.EnsureWithin(node.NodeId, gated, options.MaxNodeOutputBytes);
             return new LeafCompleted(RunImageValues.Canonicalize(program, invoke.Node, gated).Json, observed);
         }

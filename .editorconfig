@@ -11,7 +11,7 @@ trim_trailing_whitespace = true
 [*.md]
 trim_trailing_whitespace = false
 
-[{dotnet/tests/**,examples/dispatch-host/Dispatch.Host.Tests/**}.cs]
+[dotnet/tests/**.cs]
 dotnet_diagnostic.CA1861.severity = none
 dotnet_diagnostic.CA1859.severity = none
 dotnet_diagnostic.CA2027.severity = none

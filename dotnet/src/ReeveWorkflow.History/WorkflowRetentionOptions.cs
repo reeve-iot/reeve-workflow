@@ -14,8 +14,8 @@ public sealed class WorkflowVersionRetentionOptions
 {
     /// <summary>A superseded version goes once this many newer superseded versions exist, or once it was created more
     /// than <see cref="RetentionDays"/> ago, whichever comes first. Current and draft are neither counted nor deleted,
-    /// and no version a run references, or a run that has not ended pins in its manifest in a state row when the sweep
-    /// reads the pins, is deleted.</summary>
+    /// and no version a run references, or a machine run that has not finished pins when the sweep reads the pins, is
+    /// deleted.</summary>
     [Range(1, 10_000)]
     public int MaxVersionsPerWorkflow { get; init; } = 50;
 
@@ -29,8 +29,7 @@ public sealed class WorkflowVersionRetentionOptions
     public int SweepIntervalHours { get; init; } = 24;
 }
 
-/// <summary>Retention for run history: execution logs, their entries and node steps, wait-block
-/// suspensions, and the terminal distributed-execution state rows.</summary>
+/// <summary>Retention for run history: execution logs, their entries and node steps, and finished machine runs.</summary>
 public sealed class WorkflowExecutionHistoryRetentionOptions
 {
     /// <summary>Days a finished run stays queryable before the sweep deletes it.</summary>

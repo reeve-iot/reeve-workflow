@@ -235,8 +235,7 @@ public sealed class WorkflowCatalog(
             w.CreatedByUserId, w.CreatedAtUtc, w.UpdatedAtUtc,
             w.CurrentVersionId, w.DraftVersionId,
             w.CurrentVersion?.VersionNumber, w.DraftVersion?.VersionNumber,
-            w.Mode.ToString(), w.MaxConcurrentRuns, w.MaxQueuedRuns, w.OverflowBehavior.ToString(),
-            w.CheckpointPolicyJson)
+            w.Mode.ToString(), w.MaxConcurrentRuns, w.MaxQueuedRuns, w.OverflowBehavior.ToString())
         {
             DocumentsFrom = w.CurrentVersion is not null ? WorkflowDocumentsSource.Current : WorkflowDocumentsSource.Draft,
             Revision = w.Revision,
@@ -422,7 +421,6 @@ public sealed class WorkflowCatalog(
         ids.Add(id);
     }
 
-#pragma warning disable RWMACHINE001
     private static WorkflowExecutionLogEntryResponse MapLogEntryResponse(WorkflowExecutionLogEntry e) =>
         new(e.Id, e.NodeId, e.BlockTypeId, e.Level.ToString(), e.Message, e.DataJson, e.IterationIndex, e.CallStackJson, e.Timestamp)
         {
@@ -436,7 +434,6 @@ public sealed class WorkflowCatalog(
             AttemptNumber = s.AttemptNumber,
             CallStackJson = s.CallStackJson,
         };
-#pragma warning restore RWMACHINE001
 
     private static WorkflowExecutionResponse MapExecutionResponse(WorkflowExecutionLog e)
     {

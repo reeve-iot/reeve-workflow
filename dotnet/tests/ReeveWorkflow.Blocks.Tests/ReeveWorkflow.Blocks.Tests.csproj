@@ -28,12 +28,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\ReeveWorkflow.Core.Tests\TestSupport\TestPrograms.cs" Link="TestPrograms.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\..\src\ReeveWorkflow.Blocks\ReeveWorkflow.Blocks.csproj" />
     <ProjectReference Include="..\..\src\ReeveWorkflow.AspNetCore\ReeveWorkflow.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\ReeveWorkflow.Machine.Testing\ReeveWorkflow.Machine.Testing.csproj" />
   </ItemGroup>
 
 </Project>

@@ -12,7 +12,7 @@ public sealed class WaitSleepTests
         { "a durable sleep of zero length", 0, 0 },
     };
 
-    private static MachineScenario ScenarioOf(string name, int milliseconds, int iterations) =>
+    internal static MachineScenario ScenarioOf(string name, int milliseconds, int iterations) =>
         new(name, () => WaitPrograms.Sleep(milliseconds, iterations).World.World);
 
     [Theory]
@@ -26,14 +26,5 @@ public sealed class WaitSleepTests
 
         pumped.Cuts.Should().BeGreaterThan(3);
         awaited.Cuts.Should().Be(pumped.Cuts);
-    }
-
-    [Theory]
-    [MemberData(nameof(Programs))]
-    public async Task A_durable_sleep_agrees_with_the_1x_executor_sleeping_in_process(string name, int milliseconds, int iterations)
-    {
-        var report = await MachineHarness.DifferentialAsync(ScenarioOf(name, milliseconds, iterations));
-
-        report.Steps.Should().BeGreaterThan(2);
     }
 }

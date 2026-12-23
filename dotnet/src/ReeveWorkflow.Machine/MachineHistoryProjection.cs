@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine;
@@ -6,18 +5,16 @@ namespace ReeveWorkflow.Machine;
 /// <summary>What one commit adds to the history, and the cursor for the next one.</summary>
 /// <param name="Batch">The rows to stage: the run's row when it opens or changes, and the steps and log entries of the commit.</param>
 /// <param name="Cursor">The cursor to store with the run and hand to the next commit.</param>
-[Experimental("RWMACHINE001")]
 public sealed record MachineHistoryResult(WorkflowHistoryBatch Batch, MachineHistoryCursor Cursor);
 
-/// <summary>Turns the events of a commit into the rows of the 1.x history tables: the run's row, its steps and its node log entries. It does no I/O; a writer stages the rows in the transaction that holds the run's image.
+/// <summary>Turns the events of a commit into the rows of the history tables: the run's row, its steps and its node log entries. It does no I/O; a writer stages the rows in the transaction that holds the run's image.
 /// <para>A run has one row, whose id is its execution id, for every attempt; the steps and entries carry their attempt number, and the steps' sort order counts across the whole run. <see cref="RunStarted"/> of the first attempt opens the row as running;
-/// <see cref="RunFinished"/> with <see cref="RunFinished.WillRetry"/> false ends it as the 1.x executor ends a run (status, completion time, the message as the error message, the outputs of a succeeded run as 1.x serializes them, and no failure reason, which 1.x sets only for a start it refused);
+/// <see cref="RunFinished"/> with <see cref="RunFinished.WillRetry"/> false ends it (status, completion time, the message as the error message, the outputs of a succeeded run as JSON, and no failure reason, which only a refused start carries);
 /// one with it true leaves the row running and the cursor remembers the ending.</para>
-/// <para>A step is written for every <see cref="NodeFinished"/> the options' trace mode admits: with <see cref="WorkflowTraceMode.None"/> only one that carries an error; with <see cref="WorkflowTraceMode.Full"/> also its inputs, as they are, and its outputs, cut as 1.x cuts them.
-/// A node is named by its own id (<see cref="MachineNodePath.NodeId"/>), a node of a callee included, as 1.x names a node inside a container; the callee's steps and entries sit under the root run's row, and its steps and entries tell callees apart by their call stack. <see cref="NodeWaiting"/> writes no step: the node writes one when it wakes. <see cref="NodeStarted"/> and <see cref="CallEntered"/> write nothing.</para>
-/// <para>The count of steps and of entries that <see cref="MachineHistoryOptions.MaxRecordedSteps"/> bounds restarts at each attempt and when a wait that parks the run ends, as the 1.x executor's does at a start and at a resume. A durable sleep is not such a wait: 1.x sleeps in process when it records log entries. A log entry is recorded only while
-/// <see cref="MachineHistoryOptions.RecordLogEntries"/> is true and the run has never parked, as 1.x records none from a resumed segment.</para></summary>
-[Experimental("RWMACHINE001")]
+/// <para>A step is written for every <see cref="NodeFinished"/> the options' trace mode admits: with <see cref="WorkflowTraceMode.None"/> only one that carries an error; with <see cref="WorkflowTraceMode.Full"/> also its inputs, as they are, and its outputs, cut to <see cref="MachineHistoryOptions.MaxPayloadValueBytes"/>.
+/// A node is named by its own id (<see cref="MachineNodePath.NodeId"/>), a node of a callee or of a container included; the callee's steps and entries sit under the root run's row, and its steps and entries tell callees apart by their call stack. <see cref="NodeWaiting"/> writes no step: the node writes one when it wakes. <see cref="NodeStarted"/> and <see cref="CallEntered"/> write nothing.</para>
+/// <para>The count of steps and of entries that <see cref="MachineHistoryOptions.MaxRecordedSteps"/> bounds restarts at each attempt and when a wait that parks the run ends, so each segment of a run has its own budget. A durable sleep is not such a wait. A log entry is recorded only while
+/// <see cref="MachineHistoryOptions.RecordLogEntries"/> is true and the run has never parked.</para></summary>
 public static class MachineHistoryProjection
 {
     /// <summary>Projects the events of one commit.</summary>

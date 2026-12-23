@@ -26,11 +26,14 @@ public sealed class MapStartupRefusalTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync() => await connection.DisposeAsync();
 
-    private void AddLibrary(IServiceCollection services) =>
+    private void AddLibrary(IServiceCollection services)
+    {
         services.AddWorkflows(options =>
         {
             options.ConfigureDbContext(db => db.UseSqlite(connection));
         }).AddWorkflowEditor();
+        services.AddSingleton<IWorkflowExecuteStarter, UnusedExecuteStarter>();
+    }
 
     private WebApplication NewApp()
     {

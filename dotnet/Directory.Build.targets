@@ -75,28 +75,6 @@
     <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.EntityFrameworkCore" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.Debug'">
-    <WorkflowAllowedPackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
-    <WorkflowAllowedPackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
-    <WorkflowAllowedPackageReference Include="Microsoft.Extensions.Options" />
-    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.EntityFrameworkCore" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.Redis'">
-    <WorkflowAllowedPackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-    <WorkflowAllowedPackageReference Include="StackExchange.Redis" />
-    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Core" />
-    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.DependencyInjection" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.Npgsql'">
-    <WorkflowAllowedPackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-    <WorkflowAllowedPackageReference Include="Npgsql" />
-    <WorkflowAllowedPackageReference Include="Reeve.EntityFrameworkCore.AdvisoryLocks" />
-    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Core" />
-    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.DependencyInjection" />
-  </ItemGroup>
-
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.AspNetCore'">
     <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Core" />
     <WorkflowAllowedFrameworkReference Include="Microsoft.AspNetCore.App" />

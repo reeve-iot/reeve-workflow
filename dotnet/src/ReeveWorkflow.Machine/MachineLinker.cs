@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
@@ -11,7 +10,6 @@ internal sealed record MachineLinkPlan(IReadOnlyList<MachinePlanCallee> Callees)
 
 /// <summary>Links the workflows a root workflow calls into one <see cref="MachineProgram"/>: each distinct workflow reachable from the root is lowered once, at the version the run's manifest pins, and a
 /// SubWorkflow node becomes a region around a call to the callee's entry. Linking reads no store and compiles nothing; the host's <see cref="IMachineCalleeSource"/> answers compiled versions.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineLinker
 {
     private sealed record Discovered(

@@ -20,7 +20,7 @@ public sealed class RefusalCodesContractTests
     }
 
     private static IReadOnlyList<Assembly> LibraryAssemblies { get; } =
-        [typeof(WorkflowErrorCodes).Assembly, typeof(WorkflowGraphExecutor).Assembly];
+        [typeof(WorkflowErrorCodes).Assembly, typeof(WorkflowRunAdmission).Assembly];
 
     private static Type ClassNamed(string name)
     {
@@ -72,7 +72,6 @@ public sealed class RefusalCodesContractTests
         var codes = Rows().Select(r => r.Code).ToList();
         new WorkflowConfigValueNotAllowedException("n", "Op", ["Add"], "x").Code.Should().Be("config_value_not_allowed").And.BeOneOf(codes);
         new WorkflowRequiredInputAbsentException("n", "A").Code.Should().Be("required-input-value-absent").And.BeOneOf(codes);
-        new WorkflowSuspendConfigInvalidException("n", "r").Code.Should().Be("suspend-config-invalid").And.BeOneOf(codes);
         new Core.Expressions.ExpressionEvaluationException("m", 0).Code.Should().Be("expression-runtime-error").And.BeOneOf(codes);
         new Core.Compilation.JsonProjectionException("m", Core.Compilation.JsonProjectionException.Narrowing).Code
             .Should().Be("json-projection-failed").And.BeOneOf(codes);

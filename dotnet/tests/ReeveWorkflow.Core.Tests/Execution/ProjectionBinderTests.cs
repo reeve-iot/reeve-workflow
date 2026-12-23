@@ -1,12 +1,12 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Core.Tests.TestSupport;
+using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
 namespace ReeveWorkflow.Core.Tests.Execution;
@@ -52,12 +52,11 @@ public sealed class ProjectionBinderTests
     [InlineData("$.name", "Int", "narrowing")]
     public async Task A_failed_projection_fails_the_receiver_under_its_policy(string path, string term, string category)
     {
-        var outputs = await RunWithOutputsAsync(policy: NodeErrorPolicy.EmitError, ("In", term, true, path, null));
+        var error = await ErrorOfTheSinkAsync(("In", term, true, path, null));
 
-        var error = (Dictionary<string, object?>)outputs["sink"]["_error"]!;
-        error["code"].Should().Be(WorkflowErrorCodes.JsonProjectionFailed);
-        error["category"].Should().Be(category);
-        error["message"].Should().BeOfType<string>().Which.Should().Contain($"the path '{path}'")
+        error.GetProperty("code").GetString().Should().Be(WorkflowErrorCodes.JsonProjectionFailed);
+        error.GetProperty("category").GetString().Should().Be(category);
+        error.GetProperty("message").GetString().Should().Contain($"the path '{path}'")
             .And.NotContain(WorkflowErrorCodes.JsonProjectionFailed, "_error.code carries the code");
     }
 
@@ -66,36 +65,19 @@ public sealed class ProjectionBinderTests
     {
         var path = "$" + string.Concat(Enumerable.Repeat("[" + string.Join(",", Enumerable.Repeat("*", 200)) + "]", 2));
 
-        var outputs = await RunWithOutputsAsync(policy: NodeErrorPolicy.EmitError, ("In", "Collection<Int>", true, path, null));
+        var error = await ErrorOfTheSinkAsync(("In", "Collection<Int>", true, path, null));
 
-        var error = (Dictionary<string, object?>)outputs["sink"]["_error"]!;
-        error["code"].Should().Be(WorkflowErrorCodes.JsonProjectionFailed);
-        error["category"].Should().Be("too-large");
-        error["message"].Should().BeOfType<string>().Which.Should().Contain($"the path '{path}' takes more than");
+        error.GetProperty("code").GetString().Should().Be(WorkflowErrorCodes.JsonProjectionFailed);
+        error.GetProperty("category").GetString().Should().Be("too-large");
+        error.GetProperty("message").GetString().Should().Contain($"the path '{path}' takes more than");
     }
 
     [Fact]
     public async Task The_source_keeps_its_Json_value_and_nothing_else_is_written()
     {
-        var outputs = await RunWithOutputsAsync(policy: null, ("A", "Int", true, "$.a", null));
+        var run = await RunCoreAsync(null, [], [("A", "Int", true, "$.a", null)]);
 
-        outputs["src"].Keys.Should().BeEquivalentTo(["Doc"]);
-        outputs.Keys.Should().BeEquivalentTo(["in", "src", "sink"]);
-    }
-
-    [Fact]
-    public async Task A_replay_from_the_recorded_source_value_evaluates_the_projection_again()
-    {
-        var wire = ("A", "Int", true, "$.a", (string?)null);
-        var fresh = await RunAsync(wire);
-        var recorded = PersistedValueCodec.ForDisplay(
-            JsonSerializer.Serialize(new Dictionary<string, object?> { ["src"] = new Dictionary<string, object?> { ["Doc"] = JsonElement.Parse(Payload) } }));
-        var seen = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
-
-        await RunCoreAsync(null, seen, [wire], recorded["src"]);
-
-        seen.Should().NotContainKey("src", "a replay does not run the recorded source again");
-        seen["sink"]["A"].Should().Be(1L).And.Be(fresh["sink"]["A"]);
+        run.Step("src").Outputs!.Keys.Should().BeEquivalentTo(["Doc"]);
     }
 
     private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunAsync(
@@ -106,14 +88,16 @@ public sealed class ProjectionBinderTests
         return seen;
     }
 
-    private static Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunWithOutputsAsync(
-        NodeErrorPolicy? policy, params (string Input, string Term, bool Required, string Path, string? From)[] wires) =>
-        RunCoreAsync(policy, [], wires);
+    private static async Task<JsonElement> ErrorOfTheSinkAsync(
+        params (string Input, string Term, bool Required, string Path, string? From)[] wires)
+    {
+        var run = await RunCoreAsync(NodeErrorPolicy.EmitError, [], wires);
+        return run.Step("sink").Outputs!["_error"];
+    }
 
-    private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunCoreAsync(
+    private static Task<MachineDriveResult> RunCoreAsync(
         NodeErrorPolicy? policy, Dictionary<string, IReadOnlyDictionary<string, object?>> seen,
-        (string Input, string Term, bool Required, string Path, string? From)[] wires,
-        IReadOnlyDictionary<string, object?>? recordedSource = null)
+        (string Input, string Term, bool Required, string Path, string? From)[] wires)
     {
         var mappings = wires.ToDictionary(w => w.Input, w => (object)new
         {
@@ -141,19 +125,7 @@ public sealed class ProjectionBinderTests
         ]);
         var result = WorkflowCompiler.Compile(definition, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty);
         result.Diagnostics.Should().BeEmpty(string.Join("; ", result.Diagnostics.Select(d => d.RuleId + ": " + d.Message)));
-        var executor = new WorkflowGraphExecutor(
-            blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance, NullWorkflowNodeObserver.Instance,
-            NullHelperResolver.Instance, new WorkflowGraphExecutorOptions());
-        var parameters = new Dictionary<string, object?>();
-        return await executor.ExecuteGraphAsync(
-            recordedSource is null
-                ? new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = parameters }
-                : new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["in"] = parameters, ["src"] = recordedSource },
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new NoServices(), [], [], WorkflowTraceMode.Full,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: parameters, triggerIdForRun: null, triggerEnvelopeForRun: null,
-            cancellationToken: CancellationToken.None, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: null, compiled: CompiledWalk.Root(result.Program!));
+        return MachineRuns.RunAsync(MachineRuns.Pinned(result.Program!), blocks);
     }
 
     private sealed class TestFactory(
@@ -180,10 +152,5 @@ public sealed class ProjectionBinderTests
                 ? new Dictionary<string, object?> { ["Doc"] = JsonElement.Parse(Payload) }
                 : new Dictionary<string, object?>());
         }
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
     }
 }

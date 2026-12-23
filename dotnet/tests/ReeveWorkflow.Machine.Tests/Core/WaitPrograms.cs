@@ -23,7 +23,7 @@ internal static class WaitPrograms
         var loop = Box("f", "ForLoop", [("To", iterations), .. loopConfig], Body(body));
         var world = CoreWorld.Custom(
             Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
-            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, waitPlan, clock)], clock: clock);
+            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, waitPlan)], clock: clock);
         return new WaitWorld(world, waitPlan, clock);
     }
 
@@ -39,7 +39,7 @@ internal static class WaitPrograms
         var loop = Box("f", "ForLoop", [("To", iterations)], Body(body));
         var world = CoreWorld.Custom(
             Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
-            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, waitPlan, clock, idempotent: false)], clock: clock);
+            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, waitPlan, idempotent: false)], clock: clock);
         return new WaitWorld(world, waitPlan, clock);
     }
 
@@ -74,7 +74,7 @@ internal static class WaitPrograms
                 Edge("e0", "start", "a", ("Name", "In")), Edge("e1", "a", "w", ("Out", "In")), Edge("e2", "w", "b", ("Out", "In")),
                 Edge("e3", "a", "c", ("Out", "In")), Edge("eo", "c", "out", ("Out", "Result")),
             ]);
-        var world = CoreWorld.Custom(graph, Support.MachineFixtures.ChainSignature, state, [new WaitBlock(state, waitPlan, clock)], clock: clock);
+        var world = CoreWorld.Custom(graph, Support.MachineFixtures.ChainSignature, state, [new WaitBlock(state, waitPlan)], clock: clock);
         state.Throw("c", call => call < 2 ? new InvalidOperationException("later") : null);
         return new WaitWorld(world, waitPlan, clock);
     }
@@ -89,7 +89,7 @@ internal static class WaitPrograms
         var loop = Box("f", "ForLoop", [("To", iterations)], Body(Canvas([wait], Edge("e0", "bin", "w"))));
         var world = CoreWorld.Custom(
             Graph([StartNode(), loop, Node("b", ScriptBlock.Id), Output()], [Edge("e0", "start", "f"), Edge("e1", "f", "b"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
-            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, waitPlan, clock)], clock: clock);
+            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, waitPlan)], clock: clock);
         state.Throw("b", call => call < 2 ? new InvalidOperationException("later") : null);
         return new WaitWorld(world, waitPlan, clock);
     }
@@ -105,7 +105,7 @@ internal static class WaitPrograms
         var guarded = TryPrograms.Try("t", tryBody, catchBody, finallyBody);
         var world = CoreWorld.Custom(
             Graph([StartNode(), guarded, Node("b", ScriptBlock.Id), Output()], [Edge("e0", "start", "t"), Edge("e1", "t", "b", ("v", "In")), Edge("eo", "b", "out", ("Out", "Result"))]),
-            Support.MachineFixtures.ChainSignature, state, [new WaitBlock(state, waitPlan, clock)], clock: clock);
+            Support.MachineFixtures.ChainSignature, state, [new WaitBlock(state, waitPlan)], clock: clock);
         state.Throw("b", call => call < 2 ? new InvalidOperationException("later") : null);
         return new WaitWorld(world, waitPlan, clock);
     }
@@ -119,7 +119,7 @@ internal static class WaitPrograms
         var graph = Graph(
             [StartNode(), Node("a", ScriptBlock.Id), Node("w", WaitBlock.DefaultTypeId), Output()],
             [Edge("e0", "start", "a", ("Name", "In")), Edge("e1", "a", "w", ("Out", "In")), ProjectionEdge("o1", "w", "out", "Doc", "Missing", "$.a[5]")]);
-        return new WaitWorld(CoreWorld.Custom(graph, Out(("Missing", PortValueType.Int)), state, [new WaitBlock(state, waitPlan, clock)], clock: clock), waitPlan, clock);
+        return new WaitWorld(CoreWorld.Custom(graph, Out(("Missing", PortValueType.Int)), state, [new WaitBlock(state, waitPlan)], clock: clock), waitPlan, clock);
     }
 
     public static WaitWorld Predicate(Action<WaitPlan, FakeTimeProvider>? plan = null, string condition = "expr:${value} > 5", TimeSpan? timeout = null) =>
@@ -138,7 +138,7 @@ internal static class WaitPrograms
                     CoreWorld.Configure(node, (WaitBlock.ConditionPort.Name, condition));
             });
 
-    public static WaitWorld Sleep(int milliseconds, int iterations = 0, long maxOutputBytes = ReeveWorkflow.Core.Execution.WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes)
+    public static WaitWorld Sleep(long milliseconds, int iterations = 0, long maxOutputBytes = ReeveWorkflow.Core.Execution.WorkflowGraphExecutorOptions.DefaultMaxNodeOutputBytes)
     {
         var clock = new FakeTimeProvider(CoreWorld.Start);
         var state = new RecordingLedger();

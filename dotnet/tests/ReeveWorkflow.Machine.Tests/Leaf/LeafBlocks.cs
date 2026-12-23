@@ -45,8 +45,8 @@ internal sealed class SourceBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
 
 internal sealed record ContextSnapshot(
     Guid ExecutionId, Guid UserId, string? NodeId, IReadOnlyDictionary<string, string> Types, IReadOnlyList<string> DeclaredOutputs,
-    IReadOnlyDictionary<string, string> OutputTypes, bool HasSubCanvasExecutor, IReadOnlyDictionary<string, object?> Evaluated,
-    IReadOnlyDictionary<string, string> Revealed, IReadOnlyList<string> AsyncLocalsSet, bool Sandboxed, bool HasHostServices);
+    IReadOnlyDictionary<string, string> OutputTypes, IReadOnlyDictionary<string, object?> Evaluated,
+    IReadOnlyDictionary<string, string> Revealed, bool Sandboxed, bool HasHostServices);
 
 internal sealed class ProbeBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
 {
@@ -99,10 +99,9 @@ internal sealed class ProbeBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
             context.Types.ToDictionary(entry => entry.Key, entry => entry.Value.Term.ToString()),
             context.DeclaredOutputs,
             (context.OutputTypes ?? new Dictionary<string, ClosedPortType>()).ToDictionary(entry => entry.Key, entry => entry.Value.Term.ToString()),
-            context.SubCanvasExecutor is not null,
             Evaluated(context, inputs),
             revealed,
-            AsyncLocalProbe.Set(), context.Services.GetService(typeof(SandboxMarker)) is not null, context.HostServices is not null));
+            context.Services.GetService(typeof(SandboxMarker)) is not null, context.HostServices is not null));
         return new Dictionary<string, object?> { ["Done"] = true };
     }
 }
@@ -123,88 +122,6 @@ internal sealed class RevealingCodec : IWorkflowSecretCodec
         ValueTask.FromResult($"plain({stored.Substring(4)})@{site.NodeId}/{site.Input}/{site.Key}/{site.CanvasPath}");
 }
 
-internal sealed class AsyncLocalField(string name, object holder, System.Reflection.PropertyInfo value, Type valueType)
-{
-    public string Name { get; } = name;
-
-    public bool IsDefault
-    {
-        get
-        {
-            var current = value.GetValue(holder);
-            return current is null || (valueType.IsValueType && Equals(current, Activator.CreateInstance(valueType)));
-        }
-    }
-
-    public IDisposable Arm()
-    {
-        value.SetValue(holder, NonDefault(valueType));
-        return new Disarm(Reset);
-    }
-
-    private static object NonDefault(Type type)
-    {
-        var underlying = Nullable.GetUnderlyingType(type) ?? type;
-        if (underlying.IsEnum)
-            return Enum.GetValues(underlying).Cast<object>().First(item => !Equals(item, Activator.CreateInstance(underlying)));
-        if (underlying.IsValueType)
-            return Convert.ChangeType(1, underlying);
-        if (underlying.IsInterface && underlying.IsGenericType)
-        {
-            var arguments = underlying.GetGenericArguments();
-            var definition = underlying.GetGenericTypeDefinition();
-            if (definition == typeof(IReadOnlyDictionary<,>))
-                return Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(arguments))!;
-            if (definition == typeof(IReadOnlyList<>))
-                return Array.CreateInstance(arguments[0], 0);
-        }
-
-        return System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(underlying);
-    }
-
-    private void Reset() => value.SetValue(
-        holder, valueType.IsValueType && Nullable.GetUnderlyingType(valueType) is null ? Activator.CreateInstance(valueType) : null);
-
-    private sealed class Disarm(Action reset) : IDisposable
-    {
-        public void Dispose() => reset();
-    }
-}
-
-internal static class AsyncLocalProbe
-{
-    private static readonly Lazy<IReadOnlyList<AsyncLocalField>> All = new(Enumerate);
-
-    public static IReadOnlyList<AsyncLocalField> Fields => All.Value;
-
-    public static List<string> Set() => [.. Fields.Where(field => !field.IsDefault).Select(field => field.Name)];
-
-    private static IReadOnlyList<AsyncLocalField> Enumerate()
-    {
-        var assemblies = new[]
-        {
-            typeof(WorkflowBlockContext).Assembly, typeof(WorkflowGraphExecutor).Assembly, typeof(ReeveWorkflow.Blocks.SubWorkflowBlock).Assembly,
-            typeof(MachineProgram).Assembly,
-        };
-        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public
-            | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
-        var fields = new List<AsyncLocalField>();
-        foreach (var type in assemblies.SelectMany(assembly => assembly.GetTypes()))
-        {
-            foreach (var field in type.GetFields(flags))
-            {
-                if (!field.FieldType.IsGenericType || field.FieldType.GetGenericTypeDefinition() != typeof(AsyncLocal<>))
-                    continue;
-                fields.Add(new AsyncLocalField(
-                    $"{type.FullName}.{field.Name}", field.GetValue(null)!, field.FieldType.GetProperty("Value")!,
-                    field.FieldType.GetGenericArguments()[0]));
-            }
-        }
-
-        return fields.OrderBy(field => field.Name, StringComparer.Ordinal).ToList();
-    }
-}
-
 internal sealed class SandboxMarker;
 
 internal sealed class FakeSandbox : IWorkflowBlockSandbox
@@ -214,7 +131,6 @@ internal sealed class FakeSandbox : IWorkflowBlockSandbox
         Task.FromResult<WorkflowBlockSandbox?>(new WorkflowBlockSandbox(
             new FakeHostServices(),
             new ServiceCollection().AddSingleton(new SandboxMarker()).BuildServiceProvider(),
-            inner => inner,
             inner => new Bang(inner)));
 
     private sealed class FakeHostServices : IWorkflowHostServices

@@ -1,9 +1,6 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace ReeveWorkflow.Machine;
 
 /// <summary>The snake_case codes of the refusals <see cref="MachineCore"/> answers.</summary>
-[Experimental("RWMACHINE001")]
 public static class MachineRules
 {
     /// <summary>The instruction pointer is on an instruction the machine does not execute yet.</summary>
@@ -44,9 +41,6 @@ public static class MachineRules
 
     /// <summary>A block type the program runs is not registered.</summary>
     public const string BlockNotRegistered = "machine_block_not_registered";
-
-    /// <summary>A block asked to suspend the run with the 1.x suspend exception and does not implement the leaf wait contract, which the machine holds.</summary>
-    public const string BlockSuspends = "machine_block_suspends";
 
     /// <summary>A leaf runs a container block whose factory is not the one of the standard blocks, which the machine lowers by block type id.</summary>
     public const string ContainerFactoryNotStandard = "machine_container_factory_not_standard";
@@ -98,7 +92,6 @@ public static class MachineRules
 }
 
 /// <summary>A transition the machine refuses, or a leaf host refuses a wake with. <see cref="Code"/> is one of <see cref="MachineRules"/> or the host's own; the message says what the operator can do.</summary>
-[Experimental("RWMACHINE001")]
 public sealed class MachineStepException(string code, string message, Exception? inner = null) : Exception(message, inner)
 {
     public string Code { get; } = code;

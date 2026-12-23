@@ -47,7 +47,7 @@ public sealed class MachineStartChainTests
     }
 
     [Fact]
-    public async Task A_leaf_and_a_leaf_of_a_called_workflow_read_the_start_chain_of_the_run_in_their_context_where_1x_has_none()
+    public async Task A_leaf_and_a_leaf_of_a_called_workflow_read_the_start_chain_of_the_run_in_their_context()
     {
         var chain = CoreWorld.Chain(["a", "b"]);
         var call = CallPrograms.ScenarioOf("call: a callee of one leaf");
@@ -55,11 +55,9 @@ public sealed class MachineStartChainTests
 
         var onChain = await new MachineReferenceDriver(chain.World).RunAsync(chain.BeginWith(Parameters, startChain: Lineage));
         var onCall = await new MachineReferenceDriver(called.World).RunAsync(called.BeginWith(Parameters, startChain: Lineage));
-        var oneX = await MachineOneXRunner.RunAsync(CoreWorld.Chain(["a", "b"]).World);
 
         MachineCanonical.Outcome(onChain.Outcome).Should().Contain($"b(a(n){Suffix}){Suffix}");
         string.Join("\n", MachineCanonical.Events(onCall.Events)).Should().Contain($"c#1{Suffix}");
-        oneX.Outputs!["Result"].Should().Be("b(a(n))");
     }
 
     [Fact]
@@ -122,16 +120,6 @@ public sealed class MachineStartChainTests
         var report = await MachineHarness.CutAnywhereAsync(WithLineage(CallPrograms.Of("call: a callee of two leaves")));
 
         report.Cuts.Should().BeGreaterThan(2);
-    }
-
-    [Fact]
-    public async Task The_differential_against_1x_refuses_a_world_that_starts_with_a_chain()
-    {
-        var chained = WithLineage(CallPrograms.Of("call: a callee of two leaves"));
-
-        var refused = await Record.ExceptionAsync(() => MachineHarness.DifferentialAsync(chained));
-
-        refused.Should().BeOfType<ArgumentException>().Which.Message.Should().Contain("1.x has no start chain");
     }
 
     private sealed class ChainTamperingBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
@@ -221,7 +209,7 @@ public sealed class MachineStartChainTests
         var graph = Graph(
             [StartNode(), Node("a", WaitBlock.DefaultTypeId), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
             [Edge("e0", "start", "a", ("Name", "In")), Edge("eo", "a", "out", ("Out", "Result"))]);
-        var world = CoreWorld.Custom(graph, Support.MachineFixtures.ChainSignature, state, [new ChainTamperingWait(new WaitBlock(state, plan, clock))], clock: clock);
+        var world = CoreWorld.Custom(graph, Support.MachineFixtures.ChainSignature, state, [new ChainTamperingWait(new WaitBlock(state, plan))], clock: clock);
         var start = world.BeginWith(Parameters, triggerId: Trigger, timeoutSeconds: 3600, startChain: Lineage);
         var machine = world.World.WithStart(start).WithDeliveries([new MachineDelivery(CoreWorld.Start.AddHours(1), "k")]);
 

@@ -1,6 +1,6 @@
 namespace ReeveWorkflow.Core.Execution;
 
-/// <summary>Raised when a workflow trigger is rejected because the run coordinator's concurrency budget
+/// <summary>Raised when a workflow trigger is rejected because a workflow's concurrency budget
 /// is exhausted and <see cref="ReeveWorkflow.Core.Model.WorkflowOverflowBehavior.Error"/> is set.</summary>
 public sealed class WorkflowConcurrencyException : Exception
 {

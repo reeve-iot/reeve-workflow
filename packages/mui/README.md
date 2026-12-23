@@ -18,7 +18,7 @@ on `@reeve-iot/workflow-core` directly and MUI never enters your bundle.
 ## What it contains
 
 The workflow canvas, block nodes, the block palette, the node configuration panel (with Resiliency, Error Handling,
-Passthrough and Type Arguments sections), `WorkflowExecutionSection` for a workflow's deadline, retry and checkpoint
+Passthrough and Type Arguments sections), `WorkflowExecutionSection` for a workflow's deadline and retry
 policy, `ConcurrencySection` for its concurrency mode and queue, the mapping dialog, port value editors, navigation
 and validation display. Every component reads and writes through the editor store of `core`; none fetches. To load and
 save over HTTP, add

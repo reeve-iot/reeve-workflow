@@ -28,7 +28,7 @@ reviews:
         tolerant readers for rare cases: the project refuses such cases with a clear
         error instead. Flag a finding as serious only for wrong behaviour, lost data,
         a race, a security hole or a broken documented guarantee.
-    - path: "{dotnet/tests,packages/*/src/**/*.test.{ts,tsx},examples/dispatch-host/Dispatch.Host.Tests}/**"
+    - path: "{dotnet/tests,packages/*/src/**/*.test.{ts,tsx}}/**"
       instructions: >-
         A test proves behaviour, never a value. Flag tests that assert a constant's
         literal, read source or project files, or use fixed sleeps or wall-clock

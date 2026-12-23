@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using ReeveWorkflow.Abstractions;
@@ -106,30 +105,19 @@ internal sealed class LeafWorld
 
     public static MachineLeafHost Host(
         RegisteredWorkflowBlocks blocks, TimeProvider clock, IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null,
-        IWorkflowBlockSandbox? sandbox = null, ILogger? logger = null) =>
-        new(blocks, logger ?? NullLogger.Instance,
+        IWorkflowBlockSandbox? sandbox = null) =>
+        new(blocks, NullLogger.Instance,
             new WorkflowGraphExecutorOptions { TimeProvider = clock, ExpressionNamespaces = namespaces ?? [] }, sandbox, NullHelperResolver.Instance);
 
-    public async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunOnOneXAsync(
-        IServiceProvider services, TimeProvider clock, IReadOnlyDictionary<string, object?>? parameters = null,
-        IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null, Guid? triggerId = null, TriggerEnvelope? envelope = null,
-        IWorkflowBlockSandbox? sandbox = null)
-    {
-        parameters ??= new Dictionary<string, object?>();
-        var executor = new WorkflowGraphExecutor(Blocks, NullLoggerFactory.Instance, NullWorkflowMetrics.Instance,
-            NullWorkflowNodeObserver.Instance, NullHelperResolver.Instance,
-            new WorkflowGraphExecutorOptions { TimeProvider = clock, ExpressionNamespaces = namespaces ?? [] }, sandbox: sandbox);
-        return await executor.ExecuteGraphAsync(
-            new Dictionary<string, IReadOnlyDictionary<string, object?>> { ["start"] = parameters },
-            Compiled.WorkflowId, ExecutionId, UserId, services, [], [], WorkflowTraceMode.Full,
-            debugMode: false, iterationIndex: null, callStackJson: null, depth: 0, visitedNodeIds: [], isInsideTryCatch: false,
-            inputParametersForRun: parameters, triggerIdForRun: triggerId, triggerEnvelopeForRun: envelope,
-            cancellationToken: CancellationToken.None, compiled: CompiledWalk.Root(Compiled.Program), parameterSignature: Parameters);
-    }
+    public static MachineLeafRunner Runner(
+        RegisteredWorkflowBlocks blocks, TimeProvider clock, IReadOnlyList<WorkflowExpressionNamespace>? namespaces = null,
+        IWorkflowBlockSandbox? sandbox = null) =>
+        new(blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance,
+            new WorkflowGraphExecutorOptions { TimeProvider = clock, ExpressionNamespaces = namespaces ?? [] }, TimeSpan.FromSeconds(1), sandbox);
 
-    public async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunOnTheMachineAsync(
-        IServiceProvider services, MachineLeafHost host, IReadOnlyDictionary<string, object?>? parameters = null,
-        RunImageTrigger? trigger = null, Action<string>? beforeLeaf = null)
+    public async Task<Dictionary<string, IReadOnlyDictionary<string, JsonElement>>> RunOnTheMachineAsync(
+        IServiceProvider services, MachineLeafRunner runner, IReadOnlyDictionary<string, object?>? parameters = null,
+        RunImageTrigger? trigger = null)
     {
         var image = RunImageFixtures.ImageOf(Program, 0) with
         {
@@ -139,45 +127,30 @@ internal sealed class LeafWorld
             Parameters = RunImageValues.CanonicalizeParameters(Program, parameters ?? new Dictionary<string, object?>()).Json,
             Trigger = trigger,
         };
-        var results = new Dictionary<string, IReadOnlyDictionary<string, object?>>();
+        var results = new Dictionary<string, IReadOnlyDictionary<string, JsonElement>>();
         foreach (var leaf in Program.Instructions.OfType<MachineLeaf>())
         {
             image = image with { Ip = Program.IndexOf(leaf.Node.NodeId) };
-            beforeLeaf?.Invoke(leaf.Node.NodeId);
-            var outputs = await RunLeafAsync(image, leaf, host, services);
-            var canonical = RunImageValues.Canonicalize(Program, leaf.Node, outputs);
+            var answer = await RunLeafAsync(image, leaf, runner, services);
+            var outputs = answer as LeafCompleted
+                ?? throw new InvalidOperationException($"Node '{leaf.Node}' did not complete: {((LeafFailed)answer).Error.Message}");
             image = image with
             {
-                LiveValues = [.. image.LiveValues, .. canonical.Json.Select(entry => RunImageLiveValue.Of(leaf.Node, entry.Key, entry.Value))],
+                LiveValues = [.. image.LiveValues, .. outputs.Outputs.Select(entry => RunImageLiveValue.Of(leaf.Node, entry.Key, entry.Value))],
             };
-            results[leaf.Node.NodeId] = canonical.Values;
+            results[leaf.Node.NodeId] = outputs.Outputs;
         }
 
         return results;
     }
 
-    public async Task<IReadOnlyDictionary<string, object?>> RunLeafAsync(
-        RunImage image, MachineLeaf leaf, MachineLeafHost host, IServiceProvider services)
-    {
-        var scope = await MachineLeafScope.CreateAsync(Program, image, leaf, host, services, CancellationToken.None);
-        var node = scope.Node;
-        var wired = new HashSet<string>(StringComparer.Ordinal);
-        var bound = WorkflowGraphExecutor.ResolveInputs(node, scope.Previous, wired);
-        WorkflowGraphExecutor.MergeCompiledConfigIntoInputs(bound, node);
-        var rawInputs = WorkflowExecutionHelpers.ExpressionInputNames(scope.Factory);
-        var helperValues = new Dictionary<HelperPath, object?>();
-        if (WorkflowExecutionHelpers.HasExpressionInputs(bound, rawInputs))
-            WorkflowGraphExecutor.EvaluateExpressionInputs(bound, node, scope.Expressions.Scope(helperValues, scope.Previous), rawInputs);
+    public Task<MachineInput> RunLeafAsync(RunImage image, MachineLeaf leaf, MachineLeafRunner runner, IServiceProvider services) =>
+        runner.RunAsync(Program, image, new InvokeLeaf(leaf.Node, leaf.BlockTypeId, Timeout.InfiniteTimeSpan, 0, false), services,
+            CancellationToken.None);
 
-        var context = MachineLeafContext.Build(scope, helperValues, bound, wired);
-        var outputs = await scope.Factory.Create().ExecuteAsync(bound, context, CancellationToken.None);
-        return ValueGate.Outputs(node, outputs);
-    }
-
-    public static string Canonical(MachineProgram program, string node, IReadOnlyDictionary<string, object?> outputs) =>
+    public static string Canonical(IReadOnlyDictionary<string, JsonElement> outputs) =>
         JsonSerializer.Serialize(new SortedDictionary<string, JsonElement>(
-            RunImageValues.Canonicalize(program, MachineNodePath.Of(node), outputs).Json.ToDictionary(entry => entry.Key, entry => entry.Value),
-            StringComparer.Ordinal));
+            outputs.ToDictionary(entry => entry.Key, entry => entry.Value), StringComparer.Ordinal));
 
     public static IServiceProvider Services(Action<IServiceCollection>? configure = null)
     {

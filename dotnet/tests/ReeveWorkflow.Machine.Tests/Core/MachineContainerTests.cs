@@ -70,7 +70,7 @@ public sealed class MachineContainerTests
     }
 
     [Fact]
-    public async Task A_container_timeout_ends_the_region_on_fake_time_with_the_message_of_1x()
+    public async Task A_container_timeout_ends_the_region_on_fake_time_with_its_message()
     {
         var world = World("container: a timeout under FailWorkflow");
 
@@ -202,38 +202,9 @@ public sealed class MachineContainerTests
         ContainerRules.WhileContinues(new Dictionary<string, object?>()).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task The_blocks_and_the_rules_fail_alike_on_a_non_boolean_condition()
+    internal static MachineScenario AwaitedLoop()
     {
-        var context = new WorkflowBlockContext
-        {
-            ExecutionId = Guid.NewGuid(), UserId = Guid.NewGuid(), SubCanvasExecutor = new NoCall(),
-            Logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, Services = new NoServices(),
-        };
-
-        var block = () => new IfElseBlock().ExecuteAsync(new Dictionary<string, object?> { ["Condition"] = 1L }, context, CancellationToken.None);
-
-        (await block.Should().ThrowAsync<ArgumentException>()).WithMessage("Input 'Condition' is required and must be a boolean.");
-    }
-
-    private sealed class NoServices : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
-    }
-
-    private sealed class NoCall : ISubCanvasExecutor
-    {
-        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(string subCanvasName, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("no call expected");
-
-        public Task<SubCanvasResult> TryExecuteAsync(string subCanvasName, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("no call expected");
-    }
-
-    [Fact]
-    public async Task A_container_runs_in_awaited_mode_with_frames_open_at_every_cut_and_agrees_with_1x()
-    {
-        var scenario = new MachineScenario("an awaited loop", () =>
+        return new MachineScenario("an awaited loop", () =>
         {
             var world = M4Programs.Of("container: ForLoop collecting a declared output").Create();
             world.Ledger!.Behaviours["c"] = async call =>
@@ -243,12 +214,16 @@ public sealed class MachineContainerTests
             };
             return world.WithLeafMode(MachineLeafMode.Awaited);
         });
+    }
+
+    [Fact]
+    public async Task A_container_runs_in_awaited_mode_with_frames_open_at_every_cut()
+    {
+        var scenario = AwaitedLoop();
 
         var cuts = await MachineHarness.CutAnywhereAsync(scenario);
-        var diff = await MachineHarness.DifferentialAsync(scenario);
 
         cuts.Cuts.Should().BeGreaterThan(5);
-        diff.Attempts.Should().Be(1);
     }
 
     public static TheoryData<string, string> Outcomes() => new()

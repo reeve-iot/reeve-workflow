@@ -5,8 +5,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
-using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.Machine.Testing;
 
@@ -21,40 +19,14 @@ internal static class MachineCanonical
     public static string Image(RunImage image) =>
         WithoutStackTraces(JsonNode.Parse(System.Text.Encoding.UTF8.GetString(RunImageSerializer.Serialize(image).Utf8Json)))!.ToJsonString();
 
-    public static string Outcome(MachineOutcome outcome, bool withNode = true) => outcome switch
+    public static string Outcome(MachineOutcome outcome) => outcome switch
     {
         MachineOutcome.Completed completed => "completed:" + Json(completed.Outputs),
-        MachineOutcome.Failed failed => $"failed:{failed.Failure.Code}|{(withNode ? failed.Failure.NodeId ?? "-" : "*")}|{failed.Failure.Message}",
+        MachineOutcome.Failed failed => $"failed:{failed.Failure.Code}|{failed.Failure.NodeId ?? "-"}|{failed.Failure.Message}",
         MachineOutcome.TimedOut => "timed_out",
         MachineOutcome.Cancelled => "cancelled",
         _ => Json(outcome),
     };
-
-    public static (string Text, bool NamesNode) OneXOutcome(MachineOneXRun run, MachineCompiledWorkflow compiled)
-    {
-        var last = run.Last;
-        return last.Failure switch
-        {
-            null => ("completed:" + OneXOutputs(run.Outputs!, compiled), true),
-            SuspendedWorkflowException suspended => ($"suspended:{suspended.SuspendResult.Kind}", true),
-            _ when last.Ending?.Outcome == WorkflowAttemptOutcome.TimedOut => ("timed_out", true),
-            _ when last.Ending?.Outcome == WorkflowAttemptOutcome.Cancelled => ("cancelled", true),
-            WorkflowNodeExecutionException node => ($"failed:{WorkflowFailureCoding.OfNode(node).Code}|{node.NodeId}|{node.Message}", true),
-            var other => ($"failed:{WorkflowFailureCoding.Of(other).Code}|*|{other.Message}", false),
-        };
-    }
-
-    private static string OneXOutputs(IReadOnlyDictionary<string, object?> outputs, MachineCompiledWorkflow compiled)
-    {
-        try
-        {
-            return Json(RunImageValues.WriteRunOutputs(outputs, compiled.OutputTypes));
-        }
-        catch (Exception ex) when (ExpressionJsonValue.Unwritable(ex))
-        {
-            return Json(outputs);
-        }
-    }
 
     private static JsonNode? Node(object? value)
     {

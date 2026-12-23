@@ -67,7 +67,7 @@ public sealed class WorkflowEditorApiSurfaceTests
     [Fact]
     public void No_operation_name_collides_with_one_the_executor_publishes()
     {
-        var executorApp = WebApplication.CreateBuilder().Build();
+        var executorApp = UnusedExecuteStarter.BuildApp();
         executorApp.MapWorkflowApi("/api/workflows").AllowAnonymous();
         executorApp.MapWorkflowBlockApi("/api/workflow-blocks").AllowAnonymous();
         executorApp.MapWorkflowExpressionApi("/api/expressions").AllowAnonymous();

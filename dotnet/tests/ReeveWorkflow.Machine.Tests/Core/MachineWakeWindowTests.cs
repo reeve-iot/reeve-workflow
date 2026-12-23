@@ -67,7 +67,7 @@ public sealed class MachineWakeWindowTests
         var loop = Box("f", "ForLoop", [("To", 1), ("timeoutSeconds", 10)], Body(body));
         var world = CoreWorld.Custom(
             Graph([StartNode(), loop, Output()], [Edge("e0", "start", "f"), Edge("o1", "f", "out", ("Iterations", "Count"))]),
-            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, waitPlan, clock)], clock: clock, helpers: helpers,
+            Out(("Count", PortValueType.Int)), state, [new WaitBlock(state, waitPlan)], clock: clock, helpers: helpers,
             compilation: new CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
                 new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") }));
         return new WaitWorld(world, waitPlan, clock);
@@ -103,19 +103,6 @@ public sealed class MachineWakeWindowTests
         var (atWait, wait) = await MachineFaultedWakeTests.ToTheWaitIn(world, image, T, "w");
         var started = MachineCore.Apply(world.Program, world.Policy, atWait, new LeafStarted(wait), T).Image;
         return MachineCore.Apply(world.Program, world.Policy, started, new LeafWaits(spec, null), T).Image;
-    }
-
-    private static async Task<MachineOneXEngine> ParkedOnOneXAsync(WaitWorld world)
-    {
-        var helpers = world.World.World.NewHelpers();
-        var engine = MachineOneXEngine.Create(
-            world.World.Root, world.World.World.NewBlocks(), world.World.World.Tracking, helpers: helpers,
-            compilation: new CompilationOptions { HelperResolver = helpers }.WithHelperChecks(
-                new Dictionary<HelperPath, NamespacePathCheckAnswer> { [new HelperPath(["k"])] = new(NamespacePathCheck.Yes, "String") }));
-        var started = engine.StartAsync(new Dictionary<string, object?> { ["Name"] = "n" });
-        await engine.PumpAsync(started);
-        await started;
-        return engine;
     }
 
     private static RunImageWaitRecheck RecheckTimedOutAt30 => new(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], WaitTimeout);
@@ -193,32 +180,22 @@ public sealed class MachineWakeWindowTests
     }
 
     [Fact]
-    public async Task A_delivery_before_the_wait_times_out_whose_outputs_are_built_past_it_wakes_the_run_as_1x_does()
+    public async Task A_delivery_before_the_wait_times_out_whose_outputs_are_built_past_it_wakes_the_run()
     {
         var delivered = T.AddSeconds(25);
         WaitWorld Create() => TimedOutAt30(plan => plan.Trigger("w", ["k"], WaitTimeout), clock => Helpers.SlowFrom(clock, delivered));
         var machineWorld = Create();
         var driven = await new MachineReferenceDriver(
             machineWorld.World.World.WithStart(machineWorld.World.Begin()).WithDeliveries([new MachineDelivery(delivered, "k")])).RunAsync();
-        var oneXWorld = Create();
-        var engine = await ParkedOnOneXAsync(oneXWorld);
-        oneXWorld.Clock.Advance(delivered - T);
-        var waking = engine.WakeAsync(new ReeveWorkflow.Core.Hosting.WorkflowSuspensionWake
-        {
-            ExecutionLogId = engine.Journal.Opened.Single().Id, Reason = ReeveWorkflow.Core.Hosting.WorkflowSuspensionWakeReasons.Trigger,
-        });
-        await engine.PumpAsync(waking);
-        await waking;
-        var runs = new WaitRuns(driven, engine, machineWorld);
 
-        var machine = WaitDifferential.MachineLines(runs);
-        var oneX = WaitDifferential.OneXLines(runs);
-        runs.Machine.Events.OfType<NodeWoke>().Should().ContainSingle().Which.Should().Match<NodeWoke>(
+        driven.Events.OfType<NodeWoke>().Should().ContainSingle().Which.Should().Match<NodeWoke>(
             woke => woke.Cause == MachineWakeCause.Trigger && woke.At == delivered + ReadTakes && woke.At > T + WaitTimeout);
-        runs.Machine.Outcome.Should().BeOfType<MachineOutcome.Completed>();
-        runs.OneX.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, runs.OneX.Describe());
-        machine.Steps.Should().Equal(oneX.Steps);
-        machine.Log.Should().Equal(oneX.Log);
+        driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        MachineHistory.Steps(driven.Events, 1).Should().Equal(
+            """a|script|Succeeded||-|{"In":"n"}|{"Extra":"x","Out":"a(n)"}""",
+            """w|wait|Succeeded||-|{"Condition":"expr:${helper.k} == \u0022hv\u0022","In":"a(n)"}|{"Data":"","Out":"w(satisfied)","Outcome":"satisfied"}""",
+            """b|script|Succeeded||-|{"In":"w(satisfied)"}|{"Extra":"x","Out":"b(w(satisfied))"}""");
+        MachineHistory.Log(driven.Events, 1).Should().Equal("w|Info|Block 'Wait' requested suspension.");
     }
 
     [Fact]
@@ -288,31 +265,20 @@ public sealed class MachineWakeWindowTests
     }
 
     [Fact]
-    public async Task A_recheck_that_takes_time_is_asked_again_an_interval_after_the_last_check_began_and_times_out_as_1x_does_with_its_passes_at_their_fixed_rate()
+    public async Task A_recheck_that_takes_time_is_asked_again_an_interval_after_the_last_check_began_and_times_out()
     {
         WaitWorld Create() => TimedOutAt30(
             plan => plan.Recheck("w", TimeSpan.FromSeconds(10), timeout: WaitTimeout), clock => Helpers.TakingFourSecondsAfterThePark(clock, T.AddSeconds(25)));
         var machineWorld = Create();
         var driven = await new MachineReferenceDriver(machineWorld.World.World.WithStart(machineWorld.World.Begin())).RunAsync();
-        var oneXWorld = Create();
-        var engine = await ParkedOnOneXAsync(oneXWorld);
-        foreach (var pass in new[] { 10, 20, 30 })
-        {
-            oneXWorld.Clock.Advance(T.AddSeconds(pass) - oneXWorld.Clock.GetUtcNow());
-            var passing = engine.PassAsync();
-            await engine.PumpAsync(passing);
-            await passing;
-        }
 
-        var runs = new WaitRuns(driven, engine, machineWorld);
-
-        var machine = WaitDifferential.MachineLines(runs);
-        var oneX = WaitDifferential.OneXLines(runs);
         driven.Events.OfType<NodeWoke>().Should().ContainSingle().Which.Cause.Should().Be(MachineWakeCause.Timeout);
         driven.Outcome.Should().BeOfType<MachineOutcome.Completed>();
-        engine.Journal.Opened.Single().Status.Should().Be(WorkflowExecutionStatus.Succeeded, engine.Describe());
-        machine.Steps.Should().Equal(oneX.Steps);
-        machine.Log.Should().Equal(oneX.Log);
+        MachineHistory.Steps(driven.Events, 1).Should().Equal(
+            """a|script|Succeeded||-|{"In":"n"}|{"Extra":"x","Out":"a(n)"}""",
+            """w|wait|Succeeded||-|{"Condition":"expr:${helper.k} == \u0022hv\u0022","In":"a(n)"}|{"Data":"","Out":"w(timed_out)","Outcome":"timed_out"}""",
+            """b|script|Succeeded||-|{"In":"w(timed_out)"}|{"Extra":"x","Out":"b(w(timed_out))"}""");
+        MachineHistory.Log(driven.Events, 1).Should().Equal("w|Info|Block 'Wait' requested suspension.");
     }
 
     [Fact]

@@ -14,6 +14,8 @@ internal sealed record IterateOverPlan(IEnumerable Items, long MaxItems, bool Wr
 
 internal static class ContainerRules
 {
+    public const int MaxBodyDepth = 10;
+
     public const long WhileDefaultMaxIterations = 100;
 
     public const long ForDefaultMaxIterations = 10_000;

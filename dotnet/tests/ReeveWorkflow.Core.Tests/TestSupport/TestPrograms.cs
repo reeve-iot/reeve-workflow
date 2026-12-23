@@ -9,10 +9,7 @@ namespace ReeveWorkflow.Core.Tests.TestSupport;
 
 internal static class TestPrograms
 {
-    public static CompiledWalk Untyped { get; } =
-        CompiledWalk.Root(new WorkflowProgram([new CompiledCanvas(CanvasPath.Root, CanvasSignature.Empty, [], [])]));
-
-    public static CompiledWalk Walk(
+    public static WorkflowProgram Program(
         WorkflowDefinition root,
         IWorkflowBlocks blocks,
         IReadOnlyDictionary<string, string>? terms = null,
@@ -28,36 +25,8 @@ internal static class TestPrograms
             : null);
         var canvases = new List<CompiledCanvas>();
         Lower(CanvasPath.Root, root, blocks, terms, parameters, namespaces?.ToArray() ?? [], helper, vocabulary, nodeTypes, canvases, []);
-        return CompiledWalk.Root(new WorkflowProgram(canvases));
+        return new WorkflowProgram(canvases);
     }
-
-    public static Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> ExecuteCompiledAsync(
-        this WorkflowGraphExecutor executor,
-        CompiledWalk compiled,
-        Dictionary<string, IReadOnlyDictionary<string, object?>> executedOutputs,
-        Guid workflowId,
-        Guid executionId,
-        Guid userId,
-        IServiceProvider services,
-        List<WorkflowExecutionLogEntry> logEntries,
-        List<WorkflowExecutionStep> executionSteps,
-        WorkflowTraceMode traceMode,
-        bool debugMode,
-        int? iterationIndex,
-        string? callStackJson,
-        int depth,
-        HashSet<string> visitedNodeIds,
-        bool isInsideTryCatch,
-        IReadOnlyDictionary<string, object?>? inputParametersForRun,
-        Guid? triggerIdForRun,
-        TriggerEnvelope? triggerEnvelopeForRun,
-        CancellationToken cancellationToken,
-        CanvasSignature? parameterSignature = null) =>
-        executor.ExecuteGraphAsync(
-            executedOutputs, workflowId, executionId, userId, services, logEntries, executionSteps, traceMode,
-            debugMode, iterationIndex, callStackJson, depth, visitedNodeIds, isInsideTryCatch, inputParametersForRun,
-            triggerIdForRun, triggerEnvelopeForRun, cancellationToken, debugHook: null, debugCounter: null, stateExecutionId: null,
-            mayParkSleep: false, parameterSignature: parameterSignature, compiled: compiled);
 
     private static void Lower(
         CanvasPath path, WorkflowDefinition canvas, IWorkflowBlocks blocks, IReadOnlyDictionary<string, string>? terms,
@@ -124,7 +93,7 @@ internal static class TestPrograms
                 .Select(connection => new CompiledEdge(connection.SourceNodeId ?? string.Empty,
                     connection.Mappings is { } mappings ? [.. WorkflowGraphHelpers.ReadMappings(mappings)] : []))
                 .ToArray();
-            var inputs = WorkflowGraphExecutor.MergeConfigBeforeCompile(
+            var inputs = NodeConfig.MergeConfigBeforeCompile(
                 new Dictionary<string, object?>(), node.Config ?? new Dictionary<string, JsonElement>());
             nodes.Add(new CompiledNode(node.Id, shape, inputs, expressions, incoming, branches,
                 WorkflowCompiler.ConfiguredResilienceOf(node),
@@ -167,6 +136,8 @@ internal static class TestPrograms
 
         names.UnionWith((node.OutputPorts ?? []).Select(p => p.Name));
         names.UnionWith(node.Passthrough ?? []);
+        if (node.ErrorPolicy?.Policy == NodeErrorPolicy.EmitError)
+            names.Add("_error");
         return names;
     }
 

@@ -23,7 +23,7 @@ public static class WorkflowHistoryServiceCollectionExtensions
         var builder = services.AddOptions<WorkflowRetentionOptions>();
         if (configure is not null) builder.Configure(configure);
 
-        services.TryAddSingleton(WorkflowLeaderGates.DerivedFrom);
+        services.TryAddSingleton<IWorkflowLeaderGate, SingleReplicaLeaderGate>();
 
         var resolveClock = clock ?? (sp => sp.GetService<TimeProvider>() ?? TimeProvider.System);
 

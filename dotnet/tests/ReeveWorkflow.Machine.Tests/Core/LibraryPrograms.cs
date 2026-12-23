@@ -309,85 +309,9 @@ internal static class LibraryPrograms
         ["library: an output the type's JSON writer cannot write"] = "failed:output_not_canonical|e|Output 'Out' of node 'e' has no canonical JSON form: boom.",
     };
 
-    public const string CanonicalName = "a leaf output must have a canonical form";
-
-    private const string CanonicalReason = "The machine writes every leaf output as canonical JSON and fails the node with output_not_canonical when it cannot (a value whose type's JSON writer throws, a non-finite number inside a Collection or a Map); 1.x keeps the value as it is, its output gate checks a non-finite number only on a plain Number port, and it fails only where it later writes the value.";
-
-    private const string NonFiniteDetail = ".NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling).";
-
     public const string CollectionNaNName = "library: an output that is a collection holding NaN";
 
     public const string MapInfinityName = "library: an output that is a map holding infinity";
-
-    private static IReadOnlyList<MachineIntendedDifference> NotCanonical(string detail, string oneXOutcome, string oneXStep)
-    {
-        var message = $"Output 'Out' of node 'e' has no canonical JSON form: {detail} Make the block write a finite number, a value without cycles, or a value of the output's port type.";
-        var errorJson = $$"""{"blockTypeId":"emit","caughtBy":null,"message":"{{message.Replace("'", "\\u0027", StringComparison.Ordinal)}}","nodeId":"e","policy":"FailWorkflow","type":"RunImageException"}""";
-        return
-        [
-            new(CanonicalName, MachineDifferenceFacet.Outcome, CanonicalReason, [$"failed:output_not_canonical|e|{message} in 1 attempt(s)"], [oneXOutcome + " in 1 attempt(s)"]),
-            new(CanonicalName, MachineDifferenceFacet.Steps, CanonicalReason, [$"attempt 1: e|emit|Failed|{message}|{errorJson}|-|-"], [oneXStep], "e"),
-            new(CanonicalName, MachineDifferenceFacet.Log, CanonicalReason,
-                [$"attempt 1: e|Error|Block 'Emit' failed with error (FailWorkflow policy): {message}"], [], "e"),
-            new(CanonicalName, MachineDifferenceFacet.Message, CanonicalReason, [$"attempt 1: {message}"], ["attempt 1: <none>"]),
-        ];
-    }
-
-    public static IReadOnlyList<MachineIntendedDifference> Intended(string name) => name switch
-    {
-        "library: a plain cancellation in the block is retried under the node's policy" =>
-        [
-            new(M4Programs.CancelName, MachineDifferenceFacet.Outcome, M4Programs.CancelReason,
-                ["""completed:{"Result":"c(fallback)"} in 1 attempt(s)"""], ["cancelled in 1 attempt(s)"]),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
-                ["""attempt 1: b|script|Succeeded||{"blockTypeId":"script","caughtBy":"errorPolicy","message":"the block gave up","nodeId":"b","policy":"ContinueWithDefault","type":"OperationCanceledException"}|{"In":"a(n)"}|{"Out":"fallback"}"""],
-                [], "b"),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
-                ["""attempt 1: c|script|Succeeded||-|{"In":"fallback"}|{"Extra":"x","Out":"c(fallback)"}"""],
-                [], "c"),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
-                ["attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the block gave up", "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the block gave up. Using default output."],
-                [], "b"),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Message, M4Programs.CancelReason, ["attempt 1: <none>"], ["attempt 1: Workflow execution was cancelled."]),
-        ],
-        "library: a cancelled helper read is retried under the node's policy" =>
-        [
-            new(M4Programs.CancelName, MachineDifferenceFacet.Outcome, M4Programs.CancelReason,
-                ["""completed:{"Result":"b(fallback)"} in 1 attempt(s)"""], ["cancelled in 1 attempt(s)"]),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
-                ["""attempt 1: a|script|Succeeded||{"blockTypeId":"script","caughtBy":"errorPolicy","message":"Reading helper values for node \u0027a\u0027 failed: OperationCanceledException: the read gave up","nodeId":"a","policy":"ContinueWithDefault","type":"ExpressionEvaluationException"}|{"In":"n","Other":"expr:${helper.k}"}|{"Out":"fallback"}"""],
-                [], "a"),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
-                ["""attempt 1: b|script|Succeeded||-|{"In":"fallback"}|{"Extra":"x","Out":"b(fallback)"}"""],
-                [], "b"),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
-                ["attempt 1: a|Warning|Retrying block 'Script' (attempt 1/1) due to: Reading helper values for node 'a' failed: OperationCanceledException: the read gave up", "attempt 1: a|Warning|Block 'Script' failed with error (ContinueWithDefault policy): Reading helper values for node 'a' failed: OperationCanceledException: the read gave up. Using default output."],
-                [], "a"),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Message, M4Programs.CancelReason, ["attempt 1: <none>"], ["attempt 1: Workflow execution was cancelled."]),
-        ],
-        "library: a cancelled host lookup is retried under the node's policy" =>
-        [
-            new(M4Programs.CancelName, MachineDifferenceFacet.Outcome, M4Programs.CancelReason,
-                ["""completed:{"Result":"fallback"} in 1 attempt(s)"""], ["cancelled in 1 attempt(s)"]),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
-                ["""attempt 1: a|script|Succeeded||{"blockTypeId":"script","caughtBy":"errorPolicy","message":"the lookup gave up","nodeId":"a","policy":"ContinueWithDefault","type":"OperationCanceledException"}|-|{"Out":"fallback"}"""],
-                [], "a"),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Steps, M4Programs.CancelReason,
-                ["""attempt 1: b|script|Succeeded||{"blockTypeId":"script","caughtBy":"errorPolicy","message":"the lookup gave up","nodeId":"b","policy":"ContinueWithDefault","type":"OperationCanceledException"}|-|{"Out":"fallback"}"""],
-                [], "b"),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
-                ["attempt 1: a|Warning|Retrying block 'Script' (attempt 1/1) due to: the lookup gave up", "attempt 1: a|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the lookup gave up. Using default output."],
-                [], "a"),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Log, M4Programs.CancelReason,
-                ["attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the lookup gave up", "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the lookup gave up. Using default output."],
-                [], "b"),
-            new(M4Programs.CancelName, MachineDifferenceFacet.Message, M4Programs.CancelReason, ["attempt 1: <none>"], ["attempt 1: Workflow execution was cancelled."]),
-        ],
-        HostBoomName => NotCanonical("boom.", """completed:{"Result":{"$":"HostBoom"}}""", """attempt 1: e|emit|Succeeded||-|-|{"Out":{}}"""),
-        CollectionNaNName => NotCanonical(NonFiniteDetail, """completed:{"Result":["NaN"]}""", """attempt 1: e|emit|Succeeded||-|-|{"Out":"[unserializable]"}"""),
-        MapInfinityName => NotCanonical(NonFiniteDetail, """completed:{"Result":{"k":"Infinity"}}""", """attempt 1: e|emit|Succeeded||-|-|{"Out":"[unserializable]"}"""),
-        _ => [],
-    };
 
     public static CoreWorld BoomWorld(NodeErrorPolicy policy, string? defaults = null) => Of(
         [Library("e", EmitBlock.Id), Output()],

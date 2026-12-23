@@ -65,7 +65,16 @@ public sealed class MachineHistoryProjectionTests
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 
     [Fact]
-    public async Task A_plain_run_opens_its_row_with_what_the_caller_and_the_events_say_and_ends_it_as_one_x_ends_a_run()
+    public void A_step_output_under_a_secret_name_is_masked_and_the_others_are_kept()
+    {
+        var batch = Project([Started(), Finished(outputs: Map("""{"password":"hunter2","city":"Gdynia"}"""))]).Batch;
+
+        var written = batch.Steps.Single().OutputsJson;
+        written.Should().Contain("Gdynia").And.NotContain("hunter2");
+    }
+
+    [Fact]
+    public async Task A_plain_run_opens_its_row_with_what_the_caller_and_the_events_say_and_ends_it_as_the_run_ended()
     {
         var world = Chain(["a", "b"]);
         var driven = await DriveAsync(world, world.Begin(startChain: [Guid.Parse("66666666-6666-6666-6666-666666666666")]));
@@ -140,7 +149,7 @@ public sealed class MachineHistoryProjectionTests
     }
 
     [Fact]
-    public void The_outputs_of_a_succeeded_run_are_cut_as_one_x_cuts_them()
+    public void The_outputs_of_a_succeeded_run_are_cut_to_the_payload_cap()
     {
         var finished = new RunFinished(Start, 1, WorkflowExecutionStatus.Succeeded, null, null, Map($$"""{"text":"{{new string('y', 30)}}"}"""), false, null);
 
@@ -218,7 +227,7 @@ public sealed class MachineHistoryProjectionTests
     }
 
     [Fact]
-    public async Task A_container_body_node_is_named_by_its_own_id_as_one_x_names_it()
+    public async Task A_container_body_node_is_named_by_its_own_id_as_the_graph_names_it()
     {
         var world = M4Programs.Of("container: WhileLoop that stops on the third body").Create();
         var driven = await new MachineReferenceDriver(world).RunAsync();
@@ -273,7 +282,7 @@ public sealed class MachineHistoryProjectionTests
         whole.Steps.Select(step => (step.NodeId, step.SortOrder, step.Status)).Should().Equal(
             [("a", 0, WorkflowExecutionStepStatus.Succeeded), ("w", 1, WorkflowExecutionStepStatus.Succeeded), ("b", 2, WorkflowExecutionStepStatus.Failed)],
             "the segment after the wake counts afresh, so a limit of one admits the first step of each segment");
-        whole.Entries.Select(entry => entry.Message).Should().Equal(["Block 'Wait' requested suspension."], "no entry is recorded once the run has waited, as in a resumed 1.x segment");
+        whole.Entries.Select(entry => entry.Message).Should().Equal(["Block 'Wait' requested suspension."], "no entry is recorded once the run has waited, as in a resumed segment");
         whole.Ending!.Status.Should().Be(WorkflowExecutionStatus.Failed);
     }
 
@@ -477,12 +486,12 @@ public sealed class MachineHistoryProjectionTests
     {
         var failed = Ended(retry: true, status: WorkflowExecutionStatus.Failed);
         var cursor = Project([Started(), failed]).Cursor;
-        var cancelled = new RunFinished(Start.AddSeconds(9), 2, WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage, null, null, false, null);
+        var cancelled = new RunFinished(Start.AddSeconds(9), 2, WorkflowExecutionStatus.Cancelled, "Workflow execution was cancelled.", null, null, false, null);
 
         var batch = MachineHistoryProjection.Project([Started(2), cancelled], cursor, Options()).Batch;
 
         (batch.Opened, batch.Attempt).Should().Be((null, 2));
-        (batch.Ending!.Status, batch.Ending.ErrorMessage).Should().Be((WorkflowExecutionStatus.Cancelled, WorkflowRunEnding.CancelledMessage));
+        (batch.Ending!.Status, batch.Ending.ErrorMessage).Should().Be((WorkflowExecutionStatus.Cancelled, "Workflow execution was cancelled."));
     }
 
     private static MachineFailure Named(string code = "machine_block_not_registered") => new(code, null, "the run was ended by name", null, null, null);

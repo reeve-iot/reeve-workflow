@@ -37,10 +37,13 @@ public static class WorkflowApiEndpoints
     /// <summary>Mounts every workflow endpoint under one prefix and hands the group back so the caller can
     /// require its own policy. Nothing here authorizes, and a mapping that declares neither <c>.RequireAuthorization(...)</c>
     /// nor <c>.AllowAnonymous()</c> on the returned group fails when the host builds its endpoints.</summary>
+    /// <exception cref="InvalidOperationException">No <c>IWorkflowExecuteStarter</c> is registered: the execute
+    /// endpoint has nothing to start a run with.</exception>
     public static RouteGroupBuilder MapWorkflowApi(this IEndpointRouteBuilder endpoints, string prefix)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+        RefuseWithoutAStarter(endpoints);
 
         var root = '/' + prefix.Trim('/');
 
@@ -98,6 +101,18 @@ public static class WorkflowApiEndpoints
         AuthorizationIntent.Require(endpoints, group, "workflow API", nameof(MapWorkflowApi));
 
         return group;
+    }
+
+    private static void RefuseWithoutAStarter(IEndpointRouteBuilder endpoints)
+    {
+        if (endpoints.ServiceProvider.GetRequiredService<IServiceProviderIsService>()
+            .IsService(typeof(IWorkflowExecuteStarter)))
+            return;
+
+        throw new InvalidOperationException(
+            "The workflow API was mapped without an IWorkflowExecuteStarter, so its execute endpoint has nothing to "
+            + "start a run with. Register one before the mapping, for example "
+            + "services.AddScoped<IWorkflowExecuteStarter, YourStarter>().");
     }
 
     private static async Task<IResult> GetWorkflowsAsync(
@@ -365,29 +380,14 @@ public static class WorkflowApiEndpoints
         }
     }
 
-    private static async Task<IReadOnlyDictionary<string, object?>> StartAsync(
+    private static Task<IReadOnlyDictionary<string, object?>> StartAsync(
         IServiceProvider services,
         Guid id,
         Guid userId,
         ExecuteWorkflowRequest? request,
-        CancellationToken cancellationToken)
-    {
-        var recordLogEntries = request?.DebugMode ?? true;
-#pragma warning disable RWMACHINE001
-        var starter = services.GetService<IWorkflowExecuteStarter>();
-        if (starter is not null)
-            return await starter.ExecuteAsync(
-                new WorkflowExecuteStart(id, userId, request?.InputParameters, recordLogEntries), cancellationToken);
-#pragma warning restore RWMACHINE001
-
-        using var observationScope = WorkflowRunObservationScope.Push(
-            new WorkflowRunObservation { RecordLogEntries = recordLogEntries });
-        return await services.GetRequiredService<IWorkflowEngine>().ExecuteAsync(
-            id,
-            fire: null,
-            inputParameters: request?.InputParameters,
-            cancellationToken: cancellationToken);
-    }
+        CancellationToken cancellationToken) =>
+        services.GetRequiredService<IWorkflowExecuteStarter>().ExecuteAsync(
+            new WorkflowExecuteStart(id, userId, request?.InputParameters, request?.DebugMode ?? true), cancellationToken);
 
     private static bool TryGetUserId(ClaimsPrincipal user, out Guid userId)
     {

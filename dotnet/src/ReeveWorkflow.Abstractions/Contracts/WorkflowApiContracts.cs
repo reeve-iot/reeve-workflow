@@ -24,8 +24,7 @@ public sealed record WorkflowResponse(
     string Mode = "Single",
     int MaxConcurrentRuns = 1,
     int MaxQueuedRuns = 10,
-    string OverflowBehavior = "Drop",
-    string? CheckpointPolicyJson = null)
+    string OverflowBehavior = "Drop")
 {
     /// <summary>Whose documents <see cref="DefinitionJson"/> and the two parameter lists are, one of
     /// <see cref="WorkflowDocumentsSource"/>'s values; null when whoever built the response did not say.</summary>
@@ -100,7 +99,7 @@ public sealed record WorkflowExecutionDetailResponse(
 {
     /// <summary>As <see cref="WorkflowExecutionResponse.FailureReason"/>.</summary>
     public string? FailureReason { get; init; }
-    /// <summary>When the run was first granted a place; null for a run of the 1.x executor and for a machine run whose row is gone.</summary>
+    /// <summary>When the run was first granted a place; null for older rows and for a run whose run row is gone.</summary>
     public DateTimeOffset? GrantedAtUtc { get; init; }
 }
 public sealed record WorkflowExecutionStepResponse(
@@ -118,9 +117,9 @@ public sealed record WorkflowExecutionStepResponse(
     string? ErrorStackTrace,
     string? ErrorJson)
 {
-    /// <summary>The attempt of the run the step belongs to; 1 for a step of the 1.x executor.</summary>
+    /// <summary>The attempt of the run the step belongs to; 1 for older rows.</summary>
     public int AttemptNumber { get; init; } = 1;
-    /// <summary>The calls the node sits in, as <see cref="WorkflowExecutionLogEntryResponse.CallStackJson"/> names them; null for a node of the root workflow, for a step of the 1.x executor and for a machine step written by a version before 1.10.0.</summary>
+    /// <summary>The calls the node sits in, as <see cref="WorkflowExecutionLogEntryResponse.CallStackJson"/> names them; null for a node of the root workflow, and for older rows.</summary>
     public string? CallStackJson { get; init; }
 }
 public sealed record WorkflowExecutionLogEntryResponse(
@@ -134,7 +133,7 @@ public sealed record WorkflowExecutionLogEntryResponse(
     string? CallStackJson,
     DateTimeOffset Timestamp)
 {
-    /// <summary>The attempt of the run the entry belongs to; 1 for an entry of the 1.x executor.</summary>
+    /// <summary>The attempt of the run the entry belongs to; 1 for older rows.</summary>
     public int AttemptNumber { get; init; } = 1;
 }
 /// <summary>Everything a C# Script block author can use, generated from the actual compilation environment so
@@ -320,19 +319,12 @@ public sealed record WorkflowExportDto(
     string? Mode = null,
     int? MaxConcurrentRuns = null,
     int? MaxQueuedRuns = null,
-    string? OverflowBehavior = null)
-{
-    /// <summary>
-    /// On export, copy the workflow's policy here; on import, pass it to
-    /// <c>CreateWorkflowRequest.CheckpointPolicyJson</c>. Null preserves the engine's default.
-    /// </summary>
-    public string? CheckpointPolicyJson { get; init; }
-}
+    string? OverflowBehavior = null);
 public sealed record ExecuteWorkflowRequest(
     IReadOnlyDictionary<string, object?>? InputParameters = null,
     bool DebugMode = true);
 
-/// <summary>409 body when the per-workflow concurrency coordinator rejects a run under
+/// <summary>409 body when the per-workflow concurrency budget rejects a run under
 /// <c>OverflowBehavior.Error</c>. Structured so a caller can tell it from a 404 or a 400.</summary>
 public sealed record WorkflowConcurrencyConflictResponse(
     Guid WorkflowId,

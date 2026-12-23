@@ -1,6 +1,3 @@
-#pragma warning disable RWMACHINE001
-
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,10 +8,9 @@ namespace ReeveWorkflow.EntityFrameworkCore;
 
 /// <summary>The machine run store over the workflow context's <c>machine_runs</c>, <c>machine_run_budgets</c>, <c>machine_run_waits</c> and <c>machine_run_pins</c> tables, which need PostgreSQL.</summary>
 /// <remarks>Every operation is one transaction on a context of its own. A workflow's budget row is locked before any of its run rows, so the database serialises the places of a workflow
-/// across processes and no two transactions wait for each other. A scope is opened per call, as the run-state store does.</remarks>
+/// across processes and no two transactions wait for each other. A scope is opened per call.</remarks>
 /// <param name="scopeFactory">Where each call's workflow context comes from.</param>
 /// <param name="metrics">Receives the size of every image written; null records nothing.</param>
-[Experimental("RWMACHINE001")]
 public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory, IWorkflowMetrics? metrics = null) : IMachineRunStore
 {
     private static readonly Expression<Func<MachineRunEntity, MachineRunRow>> ToRow = run => new MachineRunRow(

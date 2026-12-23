@@ -33,9 +33,6 @@ public sealed class WorkflowChangeLogTagTests
         guard.Refused.Should().BeEmpty();
         guard.AcceptedBulkOperations.Should().Contain("ExecuteUpdate<Workflow>");
         guard.AcceptedBulkOperations.Should().Contain("ExecuteUpdate<WorkflowVersion>");
-        guard.AcceptedBulkOperations.Should().Contain("ExecuteDelete<WorkflowExecutionState>");
-        guard.AcceptedBulkOperations.Should().Contain("ExecuteDelete<WorkflowSuspension>");
-        guard.UntaggedRunDeletes.Should().BeEquivalentTo("ExecuteDelete<WorkflowExecutionState>", "ExecuteDelete<WorkflowSuspension>");
     }
 }
 
@@ -44,7 +41,6 @@ internal sealed class WorkflowChangeLogGuard : IQueryExpressionInterceptor
     private const string Tag = "reeve-cluster: appended to change log";
 
     public List<string> AcceptedBulkOperations { get; } = [];
-    public List<string> UntaggedRunDeletes { get; } = [];
     public List<string> Refused { get; } = [];
 
     public Expression QueryCompilationStarting(Expression query, QueryExpressionEventData eventData)
@@ -65,12 +61,6 @@ internal sealed class WorkflowChangeLogGuard : IQueryExpressionInterceptor
                 throw new InvalidOperationException("Change-log guard refused untagged " + operation);
             }
             AcceptedBulkOperations.Add(operation);
-        }
-        else if (bulk.Method.Name == "ExecuteDelete")
-        {
-            AcceptedBulkOperations.Add(operation);
-            if (!tagged)
-                UntaggedRunDeletes.Add(operation);
         }
         return query;
     }

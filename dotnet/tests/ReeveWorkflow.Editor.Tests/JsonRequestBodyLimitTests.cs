@@ -38,6 +38,7 @@ public sealed class JsonRequestBodyLimitTests : IAsyncLifetime
         .AddWorkflowEngine()
         .AddWorkflowEditor();
 
+        builder.Services.AddSingleton<IWorkflowExecuteStarter, UnusedExecuteStarter>();
         app = builder.Build();
         using (var scope = app.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().Database.EnsureCreatedAsync();

@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
@@ -10,7 +9,6 @@ namespace ReeveWorkflow.Core.Execution;
 /// <remarks>Asked at admission and again whenever a parked or recovering run is re-entered, so a capability revoked
 /// while a run waits takes effect before any of its blocks runs again. A denial is audited as
 /// <see cref="WorkflowAuditEventKinds.ScriptingDenied"/>; an audit write that fails is logged and the denial stands.</remarks>
-[Experimental("RWMACHINE001")]
 public static class WorkflowScriptingGate
 {
     /// <summary>The reason recorded on the audit when a start is refused.</summary>

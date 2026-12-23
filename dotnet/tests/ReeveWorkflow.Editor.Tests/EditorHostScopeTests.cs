@@ -19,7 +19,7 @@ public sealed class EditorHostScopeTests
     public static readonly string[] Setups =
     [
         "workflow and versions", "added version", "modified current version", "tracked draft, modified current version",
-        "modified run log", "modified workflow", "added run state", "stale after a peer's publish, with a modified run log",
+        "modified run log", "modified workflow", "added run log", "stale after a peer's publish, with a modified run log",
     ];
 
     public static readonly string[] Doors = ["settings", "write", "gate"];
@@ -370,9 +370,10 @@ public sealed class EditorHostScopeTests
             case "modified workflow":
                 (await context.Workflows.Include(w => w.CurrentVersion).Include(w => w.DraftVersion).SingleAsync(w => w.Id == id)).SetWaitPollIntervalSeconds(7, now);
                 break;
-            case "added run state":
+            case "added run log":
                 await context.Workflows.SingleAsync(w => w.Id == id);
-                context.WorkflowExecutionStates.Add(new WorkflowExecutionState(Guid.NewGuid(), id, 1, "Sleeping", "{}", "manual", null, now, null));
+                context.WorkflowExecutionLogs.Add(new WorkflowExecutionLog(
+                    Guid.NewGuid(), null, id, current, null, WorkflowExecutionStatus.Running, now));
                 break;
             default:
                 await context.Workflows.Include(w => w.CurrentVersion).Include(w => w.DraftVersion).SingleAsync(w => w.Id == id);

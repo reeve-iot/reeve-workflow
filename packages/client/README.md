@@ -53,8 +53,8 @@ tends to answer with, comes through as the raw text with its status intact.
   is empty when something else refused.
 - A 503 carries `Retry-After` (`error.headers.get('Retry-After')`). From publish, rollback or `getVersionCompilation` it
   means the server could not tell whether a version compiles: nothing was done and the same request may succeed
-  later. From execute it means the same and nothing ran; the refused start is kept as one failed run whose
-  `failureReason` is `compilation-unanswered`, which `hasErrors=true` lists.
+  later. From execute it means the same and nothing ran; whether the refused start is also kept as a failed run
+  is up to the host's execute starter.
 - A 503 from a create, or from an update that asked to publish, means the save was stored but publishing could not be
   finished. Its body (`WorkflowSaveUnpublishedProblemDetails`) carries the workflow and the draft the save left, so
   publish that draft rather than send the create again.

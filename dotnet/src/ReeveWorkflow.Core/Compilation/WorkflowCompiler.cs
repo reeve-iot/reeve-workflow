@@ -776,8 +776,8 @@ public static partial class WorkflowCompiler
 
     internal static bool MergeWouldForwardConfigKey(WorkflowNodeDefinition node, string portName) =>
         node.Config?.ContainsKey(portName) == true
-        && !WorkflowGraphExecutor.PollyConfigKeys.Contains(portName)
-        && !portName.StartsWith(WorkflowGraphExecutor.DesignTimeConfigPrefix, StringComparison.Ordinal);
+        && !NodeConfig.PollyConfigKeys.Contains(portName)
+        && !portName.StartsWith(NodeConfig.DesignTimeConfigPrefix, StringComparison.Ordinal);
 
     internal static bool IsExpressionText(string? text) =>
         ExpressionSource.IsExpression(text);

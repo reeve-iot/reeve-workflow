@@ -13,7 +13,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-    <PackageReference Include="Polly.Core" />
   </ItemGroup>
 
   <ItemGroup>
@@ -53,7 +52,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ReeveWorkflow.AspNetCore" />
-    <InternalsVisibleTo Include="ReeveWorkflow.Editor" />
   </ItemGroup>
 
 </Project>

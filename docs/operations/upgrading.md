@@ -2,11 +2,11 @@
 
 How to move a host from one version of reeve-workflow to another. What each release changes, and any steps it
 needs, are in [../../CHANGELOG.md](../../CHANGELOG.md) under that version's **Upgrading** heading. This page is
-the general procedure.
+the general procedure. The upgrade to 2.0.0 has a page of its own: [Upgrading to 2.0](upgrading-to-2.0.md).
 
 ## Version policy
 
-- Every package has the same version. The four npm packages and the fourteen NuGet packages are released together
+- Every package has the same version. The four npm packages and the eleven NuGet packages are released together
   under one version, taken from the release tag. Use one version for all of them in a host.
 - Versions follow semantic versioning. Renaming or removing an export, changing a signature, narrowing an
   accepted type, and renaming a persisted name, a wire name or a refusal id are breaking changes and ship only in
@@ -18,13 +18,14 @@ the general procedure.
 1. Read the **Upgrading** notes in [../../CHANGELOG.md](../../CHANGELOG.md) for every version between the one you
    run and the one you are moving to, in order. Steps are not repeated in later versions.
 2. Make the code changes they ask for, and move every reeve-workflow package to the new version in one change.
-3. Back up the database if any of those versions changes the schema or rewrites stored data.
-4. Migrate, then deploy: apply the library's migrations before a replica on the new version serves (see
+3. When a version's notes say the versions must not overlap, stop every replica now.
+4. Back up the database if any of those versions changes the schema or rewrites stored data.
+5. Migrate, then deploy: apply the library's migrations before a replica on the new version serves (see
    [Applying migrations](#applying-migrations)). A version's notes say when a migration may also run after the
    deploy.
-5. Roll the replicas, following the [rolling-upgrade rules](#rolling-upgrades) and any note that says the
-   versions must not overlap.
-6. Run the [compilation sweep](#after-the-upgrade) to list the workflow versions that do not compile under the new version.
+6. Start the replicas on the new version if you stopped them, and otherwise roll them, following the
+   [rolling-upgrade rules](#rolling-upgrades).
+7. Run the [compilation sweep](#after-the-upgrade) to list the workflow versions that do not compile under the new version.
 
 ## Schema ownership
 
@@ -66,9 +67,9 @@ The library takes no lock around a migration. EF Core locks its history table on
 transaction and rereads the history only on the first acquisition, so two replicas that each start several
 migrations behind interleave, and one fails on a duplicate history row or on DDL that already exists. With
 exactly one migration outstanding they serialise. Migrate under a boot lock of your own: one migrating job, or an
-advisory lock on a dedicated unpooled connection around the call. The example host does the second with
-`pg_try_advisory_lock` in a hosted service that runs before the others
-(`examples/dispatch-host/Dispatch.Host/Engine/WorkflowSchemaMigrationService.cs`).
+advisory lock on a dedicated unpooled connection around the call. For the second, poll `pg_try_advisory_lock` rather
+than block in `pg_advisory_lock`, which holds a transaction open that a concurrent index build waits for, and do it
+before anything else in the host uses the schema.
 
 The usual cause of "the workflow model has changes that no migration covers" on PostgreSQL is a missing
 `.AddPostgreSqlSchema()` after `AddWorkflows`. The compilation sweep asks the same question before it runs and
@@ -96,9 +97,8 @@ statement that deletes them.
 Some releases change what a stored document may say, and their notes carry a one-time data step. The procedure
 that always works:
 
-1. Optionally let runs that should finish do so on the old version. They are the
-   `automation.workflow_executions_state` rows whose status is `Pending`, `Running`, `Sleeping`, `Waiting` or
-   `Suspended`.
+1. Optionally let runs that should finish do so on the old version. They are the `automation.machine_runs` rows
+   whose `state` is not `Finished`.
 2. If the notes say the versions must not overlap, stop every old replica. Nothing checks this: an old replica
    left running can write to rows the step changes.
 3. Back up the database.
@@ -135,40 +135,34 @@ workflows it is not a substitute.
 ### Declaring a wait bound
 
 A host that declares `WaitBoundFrom` on a wait block makes every node of that block without a bound a compile
-failure, and a version that holds one stops compiling. A 1.x resume compiles only the version the parked run itself
-pinned, so a parked run whose own pinned version holds such a node is abandoned at its next wake with
-`pinned_version_uncompilable`, whichever wait the run is parked in. A root whose pinned callee version holds one does
-not fail at the resume: it fails later at the SubWorkflow node, when the child's start is refused because the child
-does not compile, and the node's error policy or a Try can catch that. Before the serving replicas run it:
+failure, and a version that holds one stops compiling. Before the serving replicas run it:
 
 1. Nothing reports the rule without the declaration, so check with a build of the host that already declares
    `WaitBoundFrom`, in a separate process or staging. Check the current versions (the
-   [compilation sweep](#after-the-upgrade) lists those that fail) and the versions parked runs pin separately.
+   [compilation sweep](#after-the-upgrade) lists those that fail) and the versions unfinished runs pin
+   (`IMachineRunStore.FindPinnedAsync`) separately.
 2. Set a timeout on each node it names. There is no upper limit.
 3. Expect the runs parked on a version that still holds an unbounded wait to end at their next wake.
 
 Adding the compile rule moves `DependencyFingerprint.CompilerVersion`, so every stored verdict is compiled again when
 it is next read and every dependency hash differs from the earlier release's. `MachineFingerprint` includes the
-compiler version, so a machine run image parked before the release is refused with `run_image_program_mismatch` when
-it resumes.
+compiler version, so a run image parked before the release is refused with `run_image_program_mismatch` when it
+resumes.
 
 ## Rolling upgrades
 
-During a rolling upgrade, replicas on two versions share the database, Redis and the signal channels. Within one
-major version:
+During a rolling upgrade, replicas on two versions share the database. Within one major version:
 
-- Wire messages and persisted payloads may gain fields, never rename or remove one. A replica ignores what it
-  does not know: a field a newer replica added, or a debugger command name from a newer version. Run
-  checkpoints, parked payloads and admission outcome strings follow the same rule.
-- Contracts between replicas do not move in a mixed rollout. Channel names (`Defaults.SignalChannels`), the Redis
-  key prefixes, the advisory-lock `KeyPrefix` and `LockId` are read by every replica. Two that disagree do not
-  fail: they stop sharing a budget or stop hearing each other. Change one only in a rollout with no mixed
-  versions.
+- Persisted names and wire names are not renamed or removed. A run image and a history cursor are read strictly: a
+  replica that meets a member it does not know refuses it, and the driver kernel ends a run whose image does not read.
+- A run that moves between replicas is linked again where it lands. When the two compile or lower it differently (the
+  library's compiler version, a block's shape, the type vocabulary), it ends with `run_image_program_mismatch`. Where
+  a release's notes say its run images or fingerprints differ, do not let runs move between the versions: drain them,
+  or stop the replicas.
 - Schema changes are additive before the deploy. A migration a new replica needs runs before it serves, and an
   old replica keeps working against the migrated schema unless the version's notes say otherwise.
-- Features that write new kinds of row are turned on after every replica can read them. Durable-sleep parking is
-  the standing example; see [parking.md](parking.md#turning-parking-on-and-off). Turning such a feature off, or
-  rolling back below the version that introduced it, means draining its rows first.
+- Features that write new kinds of row are turned on after every replica can read them. Turning such a feature off,
+  or rolling back below the version that introduced it, means draining its rows first.
 - A release that cannot overlap with the previous one says so in its Upgrading notes. Then stop the replicas
   instead of rolling them.
 

@@ -1,0 +1,2990 @@
+[
+  {
+    "Scenario": "a block that cancels itself",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c()\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"the block\\u0027s own client timed out\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"TaskCanceledException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 1: c|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"c()\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the block's own client timed out",
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the block's own client timed out. Using default output."
+    ]
+  },
+  {
+    "Scenario": "a caller cancel and then a failure ContinueWithDefault catches, at the last node",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"thrown after the cancel\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): thrown after the cancel. Using default output."
+    ]
+  },
+  {
+    "Scenario": "a caller cancel and then a failure ContinueWithDefault catches, with a node after it",
+    "Attempts": 1,
+    "Outcome": "cancelled",
+    "Messages": [
+      "attempt 1: Workflow execution was cancelled."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"thrown after the cancel\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): thrown after the cancel. Using default output."
+    ]
+  },
+  {
+    "Scenario": "a caller cancel and then a failure EmitError catches, at the last node",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"thrown after the cancel\",\"nodeId\":\"b\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|{\"_error\":{\"blockTypeId\":\"script\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"thrown after the cancel\",\"nodeId\":\"b\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (EmitError policy): thrown after the cancel. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "a caller cancel and then a failure EmitError catches, with a node after it",
+    "Attempts": 1,
+    "Outcome": "cancelled",
+    "Messages": [
+      "attempt 1: Workflow execution was cancelled."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"thrown after the cancel\",\"nodeId\":\"b\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|{\"_error\":{\"blockTypeId\":\"script\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"thrown after the cancel\",\"nodeId\":\"b\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (EmitError policy): thrown after the cancel. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "a caller cancel and then a failure Skip catches, at the last node",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|thrown after the cancel|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"thrown after the cancel\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): thrown after the cancel. Skipping node and downstream nodes."
+    ]
+  },
+  {
+    "Scenario": "a caller cancel and then a failure Skip catches, with a node after it",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|thrown after the cancel|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"thrown after the cancel\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): thrown after the cancel. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "a caller cancel and then a failure the node retries",
+    "Attempts": 1,
+    "Outcome": "cancelled",
+    "Messages": [
+      "attempt 1: Workflow execution was cancelled."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/2) due to: net"
+    ]
+  },
+  {
+    "Scenario": "a definition failure is not attempted again",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|b|The workflow is invalid: the block cannot run this",
+    "Messages": [
+      "attempt 1: The workflow is invalid: the block cannot run this"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "a failed default",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"x\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|{\"Out\":\"x\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): boom. Using default output."
+    ]
+  },
+  {
+    "Scenario": "a failure that is not retried",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|b|boom",
+    "Messages": [
+      "attempt 1: boom"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "a helper value read before the leaf",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"a(n)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\",\"Other\":\"hv\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "a node timeout",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|b|The operation didn't complete within the allowed timeout of '00:00:05'.",
+    "Messages": [
+      "attempt 1: The operation didn't complete within the allowed timeout of '00:00:05'."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Failed|The operation didn't complete within the allowed timeout of '00:00:05'.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:05\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): The operation didn't complete within the allowed timeout of '00:00:05'."
+    ]
+  },
+  {
+    "Scenario": "a node timeout shorter than the deadline",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|a|The operation didn't complete within the allowed timeout of '00:00:05'.",
+    "Messages": [
+      "attempt 1: The operation didn't complete within the allowed timeout of '00:00:05'."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Failed|The operation didn't complete within the allowed timeout of '00:00:05'.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"a\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:27\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"In\":\"n\"}|-"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Retrying block 'Script' (attempt 1/3) due to: The operation didn't complete within the allowed timeout of '00:00:05'.",
+      "attempt 1: a|Warning|Retrying block 'Script' (attempt 2/3) due to: The operation didn't complete within the allowed timeout of '00:00:05'.",
+      "attempt 1: a|Warning|Retrying block 'Script' (attempt 3/3) due to: The operation didn't complete within the allowed timeout of '00:00:05'.",
+      "attempt 1: a|Error|Block 'Script' failed with error (FailWorkflow policy): The operation didn't complete within the allowed timeout of '00:00:05'."
+    ]
+  },
+  {
+    "Scenario": "a retry count on a block that does not retry",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|net|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"net\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"HttpRequestException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retry count 2 is not used: block 'script' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): net. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "a run attempted three times with a shared backoff",
+    "Attempts": 3,
+    "Outcome": "failed:block-failed|b|boom",
+    "Messages": [
+      "attempt 1: boom",
+      "attempt 2: boom",
+      "attempt 3: boom"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 2: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 2: b|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:02\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 3: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 3: b|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:06\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): boom",
+      "attempt 2: b|Error|Block 'Script' failed with error (FailWorkflow policy): boom",
+      "attempt 3: b|Error|Block 'Script' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "a skipped node",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Skipped|boom|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"a\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Block 'Script' failed with error (Skip policy): boom. Skipping node and downstream nodes.",
+      "attempt 1: b|Warning|Node skipped due to upstream error policy.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "a timed out run that has a retry policy",
+    "Attempts": 1,
+    "Outcome": "timed_out",
+    "Messages": [
+      "attempt 1: Workflow execution timed out after 10 seconds."
+    ],
+    "Steps": [],
+    "Log": []
+  },
+  {
+    "Scenario": "a timeout burns a retry",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|The operation didn't complete within the allowed timeout of '00:00:05'.|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:15\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/2) due to: The operation didn't complete within the allowed timeout of '00:00:05'.",
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/2) due to: The operation didn't complete within the allowed timeout of '00:00:05'.",
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): The operation didn't complete within the allowed timeout of '00:00:05'.. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "an exhausted timeout that is skipped",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|The operation didn't complete within the allowed timeout of '00:00:05'.|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:05\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): The operation didn't complete within the allowed timeout of '00:00:05'.. Skipping node and downstream nodes."
+    ]
+  },
+  {
+    "Scenario": "container: ContinueWithDefault in the body",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[1,99,3]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||{\"blockTypeId\":\"count\",\"caughtBy\":\"errorPolicy\",\"message\":\"body failed\",\"nodeId\":\"c\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|{\"N\":99}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[1,99,3]}"
+    ],
+    "Log": [
+      "attempt 1: c|Warning|Block 'Count' failed with error (ContinueWithDefault policy): body failed. Using default output."
+    ]
+  },
+  {
+    "Scenario": "container: ContinueWithDefault on the container after its body failed",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":7}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Failed|body failed|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"body failed\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"body failed\",\"nodeId\":\"f\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":3}|{\"Iterations\":7}"
+    ],
+    "Log": [
+      "attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): body failed",
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (ContinueWithDefault policy): body failed. Using default output."
+    ]
+  },
+  {
+    "Scenario": "container: EmitError in the body",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[1,null,3]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||{\"blockTypeId\":\"count\",\"caughtBy\":\"errorPolicy\",\"message\":\"body failed\",\"nodeId\":\"c\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|{\"_error\":{\"blockTypeId\":\"count\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"body failed\",\"nodeId\":\"c\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[1,null,3]}"
+    ],
+    "Log": [
+      "attempt 1: c|Warning|Block 'Count' failed with error (EmitError policy): body failed. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: FailWorkflow in the body, EmitError on the container",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Failed|body failed|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"body failed\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"body failed\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":3}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"WorkflowNodeExecutionException\",\"message\":\"body failed\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): body failed",
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): body failed. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: FailWorkflow in the body, FailWorkflow on the container",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|f|body failed",
+    "Messages": [
+      "attempt 1: body failed"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Failed|body failed|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"body failed\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|ForLoop|Failed|body failed|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":null,\"message\":\"body failed\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":3}|-"
+    ],
+    "Log": [
+      "attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): body failed",
+      "attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): body failed"
+    ]
+  },
+  {
+    "Scenario": "container: FailWorkflow in the body, Skip on the container",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Failed|body failed|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"body failed\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|ForLoop|Skipped|body failed|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"body failed\",\"nodeId\":\"f\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":3}|-"
+    ],
+    "Log": [
+      "attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): body failed",
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (Skip policy): body failed. Skipping node and downstream nodes."
+    ]
+  },
+  {
+    "Scenario": "container: ForLoop collecting a declared output",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":4,\"Squares\":[1,2,3,4]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":4,\"Out\":\"c#4\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":4}|{\"Iterations\":4,\"Squares\":[1,2,3,4]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: ForLoop counting down",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[1,2,3]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"From\":3,\"Step\":-1,\"To\":0}|{\"Iterations\":3,\"Squares\":[1,2,3]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: ForLoop over its limit",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"ForLoop exceeded the maximum iteration limit of 2.\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"MaxIterations\":2,\"To\":5}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"ForLoop exceeded the maximum iteration limit of 2.\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): ForLoop exceeded the maximum iteration limit of 2.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: ForLoop reading a sibling of the body",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[0,10,20]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: e1|Coalesce|Succeeded||-|{\"Default\":5,\"Value\":0}|{\"Result\":0}",
+      "attempt 1: e2|Expression|Succeeded||-|{\"Expression\":0}|{\"Result\":0}",
+      "attempt 1: e1|Coalesce|Succeeded||-|{\"Default\":5,\"Value\":1}|{\"Result\":1}",
+      "attempt 1: e2|Expression|Succeeded||-|{\"Expression\":10}|{\"Result\":10}",
+      "attempt 1: e1|Coalesce|Succeeded||-|{\"Default\":5,\"Value\":2}|{\"Result\":2}",
+      "attempt 1: e2|Expression|Succeeded||-|{\"Expression\":20}|{\"Result\":20}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[0,10,20]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: ForLoop with a fractional step",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":4,\"cur\":[0,0.1,0.2,0.30000000000000004]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0.5,\"Value\":0}|{\"Result\":0}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0.5,\"Value\":0.1}|{\"Result\":0.1}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0.5,\"Value\":0.2}|{\"Result\":0.2}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0.5,\"Value\":0.30000000000000004}|{\"Result\":0.30000000000000004}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"Step\":0.1,\"To\":0.35}|{\"Iterations\":4,\"cur\":[0,0.1,0.2,0.30000000000000004]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: ForLoop with no iteration",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":0,\"Squares\":[]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: f|ForLoop|Succeeded||-|{\"From\":5,\"To\":4}|{\"Iterations\":0,\"Squares\":[]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: ForLoop without a declared output",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: IfElse chosen by a wired condition with a passthrough",
+    "Attempts": 1,
+    "Outcome": "completed:{\"R\":\"t#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src2|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: ife|IfElse|Succeeded||-|{\"Condition\":true}|{\"v\":\"t#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: IfElse in a ForLoop in an IterateOver, with the same ids in both branches",
+    "Attempts": 1,
+    "Outcome": "completed:{\"R\":[\"s#1\",\"s#2\"]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: idx|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":0}|{\"Result\":0}",
+      "attempt 1: cond|Expression|Succeeded||-|{\"Expression\":false}|{\"Result\":false}",
+      "attempt 1: s|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"s#1\"}",
+      "attempt 1: ife|IfElse|Succeeded||-|{\"Condition\":false}|{\"v\":\"s#1\"}",
+      "attempt 1: idx|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":1}|{\"Result\":1}",
+      "attempt 1: cond|Expression|Succeeded||-|{\"Expression\":true}|{\"Result\":true}",
+      "attempt 1: s|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"s#2\"}",
+      "attempt 1: ife|IfElse|Succeeded||-|{\"Condition\":true}|{\"v\":\"s#2\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2,\"Squares\":[\"s#1\",\"s#2\"]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: IfElse takes the Else branch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"R\":\"e#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src2|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: e|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"e#1\"}",
+      "attempt 1: ife|IfElse|Succeeded||-|{\"Condition\":false}|{\"v\":\"e#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: IfElse takes the Then branch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"R\":\"t#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src2|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: ife|IfElse|Succeeded||-|{\"Condition\":true}|{\"v\":\"t#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: IfPresent present",
+    "Attempts": 1,
+    "Outcome": "completed:{\"R\":\"t#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src2|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: t|count|Succeeded||-|{\"In\":\"42\"}|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: ifp|IfPresent|Succeeded||-|{\"Value\":\"42\"}|{\"v\":\"t#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: IterateOver of an empty collection",
+    "Attempts": 1,
+    "Outcome": "completed:{\"R\":[]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src2|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: flt|Filter|Succeeded||-|{\"Collection\":[1,3,2,5,4],\"Predicate\":\"expr:${item} \\u003E 100\"}|{\"Filtered\":[]}",
+      "attempt 1: it|IterateOver|Succeeded||-|{\"Collection\":[]}|{\"Results\":[]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: IterateOver over its item limit",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src2|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: it|IterateOver|Succeeded||{\"blockTypeId\":\"IterateOver\",\"caughtBy\":\"errorPolicy\",\"message\":\"IterateOver exceeded the maximum item limit of 2.\",\"nodeId\":\"it\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"Collection\":[1,3,2,5,4],\"MaxItems\":2}|{\"_error\":{\"blockTypeId\":\"IterateOver\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"IterateOver exceeded the maximum item limit of 2.\",\"nodeId\":\"it\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: it|Warning|Block 'Iterate Over' failed with error (EmitError policy): IterateOver exceeded the maximum item limit of 2.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: IterateOver with typed results",
+    "Attempts": 1,
+    "Outcome": "completed:{\"R\":[1,3,2,5,4]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src2|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":1}|{\"Result\":1}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":3}|{\"Result\":3}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":2}|{\"Result\":2}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":5}|{\"Result\":5}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":4,\"Out\":\"c#4\"}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":4}|{\"Result\":4}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":5,\"Out\":\"c#5\"}",
+      "attempt 1: it|IterateOver|Succeeded||-|{\"Collection\":[1,3,2,5,4]}|{\"Results\":[1,3,2,5,4]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: WhileLoop over its limit under EmitError",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|{\"Limit\":100}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|{\"Limit\":100}|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: w|WhileLoop|Succeeded||{\"blockTypeId\":\"WhileLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"WhileLoop exceeded the maximum iteration limit of 2.\",\"nodeId\":\"w\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"MaxIterations\":2}|{\"_error\":{\"blockTypeId\":\"WhileLoop\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"WhileLoop exceeded the maximum iteration limit of 2.\",\"nodeId\":\"w\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: w|Warning|Block 'While Loop' failed with error (EmitError policy): WhileLoop exceeded the maximum iteration limit of 2.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: WhileLoop over its limit under FailWorkflow",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|w|WhileLoop exceeded the maximum iteration limit of 2.",
+    "Messages": [
+      "attempt 1: WhileLoop exceeded the maximum iteration limit of 2."
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|{\"Limit\":100}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|{\"Limit\":100}|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: w|WhileLoop|Failed|WhileLoop exceeded the maximum iteration limit of 2.|{\"blockTypeId\":\"WhileLoop\",\"caughtBy\":null,\"message\":\"WhileLoop exceeded the maximum iteration limit of 2.\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"MaxIterations\":2}|-"
+    ],
+    "Log": [
+      "attempt 1: w|Error|Block 'While Loop' failed with error (FailWorkflow policy): WhileLoop exceeded the maximum iteration limit of 2."
+    ]
+  },
+  {
+    "Scenario": "container: WhileLoop that stops on the third body",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|{\"Limit\":3}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|{\"Limit\":3}|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: c|count|Succeeded||-|{\"Limit\":3}|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: w|WhileLoop|Succeeded||-|-|{\"Iterations\":3}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: a ForLoop with a zero step",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"\\u0027Step\\u0027 must not be zero.\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"ArgumentException\"}|{\"Step\":0,\"To\":3}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"ArgumentException\",\"message\":\"\\u0027Step\\u0027 must not be zero.\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): 'Step' must not be zero.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: a ForLoop with no iteration allowed",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"\\u0027MaxIterations\\u0027 must be greater than 0.\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"ArgumentException\"}|{\"MaxIterations\":0,\"To\":3}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"ArgumentException\",\"message\":\"\\u0027MaxIterations\\u0027 must be greater than 0.\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): 'MaxIterations' must be greater than 0.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: a WhileLoop with no iteration allowed",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: w|WhileLoop|Succeeded||{\"blockTypeId\":\"WhileLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"\\u0027MaxIterations\\u0027 must be greater than 0.\",\"nodeId\":\"w\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"ArgumentException\"}|{\"MaxIterations\":0}|{\"_error\":{\"blockTypeId\":\"WhileLoop\",\"code\":\"block-failed\",\"exceptionType\":\"ArgumentException\",\"message\":\"\\u0027MaxIterations\\u0027 must be greater than 0.\",\"nodeId\":\"w\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: w|Warning|Block 'While Loop' failed with error (EmitError policy): 'MaxIterations' must be greater than 0.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: a body block that cancels itself under a container without retry",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|f|the block's own client timed out",
+    "Messages": [
+      "attempt 1: the block's own client timed out"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Failed|the block's own client timed out|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"the block\\u0027s own client timed out\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"TaskCanceledException\"}|-|-",
+      "attempt 1: f|ForLoop|Failed|the block's own client timed out|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":null,\"message\":\"the block\\u0027s own client timed out\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":3}|-"
+    ],
+    "Log": [
+      "attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): the block's own client timed out",
+      "attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): the block's own client timed out"
+    ]
+  },
+  {
+    "Scenario": "container: a body block that cancels itself under a retried container",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|f|the block's own client timed out",
+    "Messages": [
+      "attempt 1: the block's own client timed out"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Failed|the block's own client timed out|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"the block\\u0027s own client timed out\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"TaskCanceledException\"}|-|-",
+      "attempt 1: f|ForLoop|Failed|the block's own client timed out|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":null,\"message\":\"the block\\u0027s own client timed out\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":3}|-"
+    ],
+    "Log": [
+      "attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): the block's own client timed out",
+      "attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): the block's own client timed out"
+    ]
+  },
+  {
+    "Scenario": "container: a body leaf that returns after the container deadline is followed by another",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: d|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"d#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:06\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":3}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"TimeoutRejectedException\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:06\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): The operation didn't complete within the allowed timeout of '00:00:05'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: a body that is not idempotent",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[1,2,3]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[1,2,3]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: a body that returns after the container deadline",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:06\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":3}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"TimeoutRejectedException\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:06\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): The operation didn't complete within the allowed timeout of '00:00:05'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: a body with no input node that reads its parameter",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[0,1,2]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":0}|{\"Result\":0}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":1}|{\"Result\":1}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":2}|{\"Result\":2}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[0,1,2]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: a body with two input nodes",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[0,1,2]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":0}|{\"Result\":0}",
+      "attempt 1: y|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":0}|{\"Result\":0}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":1}|{\"Result\":1}",
+      "attempt 1: y|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":1}|{\"Result\":1}",
+      "attempt 1: x|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":2}|{\"Result\":2}",
+      "attempt 1: y|Coalesce|Succeeded||-|{\"Default\":0,\"Value\":2}|{\"Result\":2}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[0,1,2]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: a caller cancel and then a body failure that a retry-enabled container does not retry and that escapes it",
+    "Attempts": 1,
+    "Outcome": "cancelled",
+    "Messages": [
+      "attempt 1: Workflow execution was cancelled."
+    ],
+    "Steps": [],
+    "Log": []
+  },
+  {
+    "Scenario": "container: a caller cancel and then a body failure the container's ContinueWithDefault takes",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":7}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Failed|thrown after the cancel|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"thrown after the cancel\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"thrown after the cancel\",\"nodeId\":\"f\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":2}|{\"Iterations\":7}"
+    ],
+    "Log": [
+      "attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): thrown after the cancel",
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (ContinueWithDefault policy): thrown after the cancel. Using default output."
+    ]
+  },
+  {
+    "Scenario": "container: a container input that cannot be evaluated",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src2|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"\\u0027/\\u0027 failed (division-by-zero)\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"ExpressionEvaluationException\"}|{\"To\":\"expr:${previous.src2.Whole} / (${previous.src2.Whole} - 7)\"}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"category\":\"division-by-zero\",\"code\":\"expression-runtime-error\",\"exceptionType\":\"ExpressionEvaluationException\",\"message\":\"\\u0027/\\u0027 failed (division-by-zero)\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): '/' failed (division-by-zero). Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: a container skipped by an upstream Skip",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|a|a failed",
+    "Messages": [
+      "attempt 1: a failed"
+    ],
+    "Steps": [
+      "attempt 1: a|count|Failed|a failed|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"a failed\",\"nodeId\":\"a\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: a|Error|Block 'Count' failed with error (FailWorkflow policy): a failed"
+    ]
+  },
+  {
+    "Scenario": "container: a container whose id repeats an ancestor's fails its body call",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":1}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: twin|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"Circular reference detected at node \\u0027twin\\u0027. Sub-canvas execution aborted.\",\"nodeId\":\"twin\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"To\":1}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"Circular reference detected at node \\u0027twin\\u0027. Sub-canvas execution aborted.\",\"nodeId\":\"twin\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}",
+      "attempt 1: twin|ForLoop|Succeeded||-|{\"To\":1}|{\"Iterations\":1}"
+    ],
+    "Log": [
+      "attempt 1: twin|Warning|Block 'For Loop' failed with error (EmitError policy): Circular reference detected at node 'twin'. Sub-canvas execution aborted.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: a repeated id with no iteration never fails",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":1}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: twin|ForLoop|Succeeded||-|{\"To\":0}|{\"Iterations\":0}",
+      "attempt 1: twin|ForLoop|Succeeded||-|{\"To\":1}|{\"Iterations\":1}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: a retried container restarts its body once per attempt",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[3,4,5]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":4,\"Out\":\"c#4\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":5,\"Out\":\"c#5\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[3,4,5]}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Retrying block 'For Loop' (attempt 1/2) due to: The operation didn't complete within the allowed timeout of '00:00:05'."
+    ]
+  },
+  {
+    "Scenario": "container: a retried container that stays hung falls to its policy",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:11\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":3}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"TimeoutRejectedException\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:11\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Retrying block 'For Loop' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:05'.",
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): The operation didn't complete within the allowed timeout of '00:00:05'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: a run attempted again over a failing loop",
+    "Attempts": 2,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[3,4,5]}",
+    "Messages": [
+      "attempt 1: first attempt",
+      "attempt 2: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Failed|first attempt|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"first attempt\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|ForLoop|Failed|first attempt|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":null,\"message\":\"first attempt\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":3}|-",
+      "attempt 2: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 2: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":4,\"Out\":\"c#4\"}",
+      "attempt 2: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":5,\"Out\":\"c#5\"}",
+      "attempt 2: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[3,4,5]}"
+    ],
+    "Log": [
+      "attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): first attempt",
+      "attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): first attempt"
+    ]
+  },
+  {
+    "Scenario": "container: a skipped body leaf does not leak into the next iteration",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[1,null,2]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: s|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"s#1\"}",
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: s|count|Skipped|skip me|{\"blockTypeId\":\"count\",\"caughtBy\":\"errorPolicy\",\"message\":\"skip me\",\"nodeId\":\"s\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: s|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"s#3\"}",
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"t#2\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[1,null,2]}"
+    ],
+    "Log": [
+      "attempt 1: s|Warning|Block 'Count' failed with error (Skip policy): skip me. Skipping node and downstream nodes.",
+      "attempt 1: t|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "container: a timeout under ContinueWithDefault",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":0}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"f\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:04\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":3}|{\"Iterations\":0}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (ContinueWithDefault policy): The operation didn't complete within the allowed timeout of '00:00:04'.. Using default output."
+    ]
+  },
+  {
+    "Scenario": "container: a timeout under EmitError",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:04\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":3}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"TimeoutRejectedException\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:04\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): The operation didn't complete within the allowed timeout of '00:00:04'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: a timeout under FailWorkflow",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|f|The operation didn't complete within the allowed timeout of '00:00:04'.",
+    "Messages": [
+      "attempt 1: The operation didn't complete within the allowed timeout of '00:00:04'."
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: f|ForLoop|Failed|The operation didn't complete within the allowed timeout of '00:00:04'.|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":null,\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:04\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":3}|-"
+    ],
+    "Log": [
+      "attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): The operation didn't complete within the allowed timeout of '00:00:04'."
+    ]
+  },
+  {
+    "Scenario": "container: a timeout under Skip",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: f|ForLoop|Skipped|The operation didn't complete within the allowed timeout of '00:00:04'.|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"f\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:04\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":3}|-"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (Skip policy): The operation didn't complete within the allowed timeout of '00:00:04'.. Skipping node and downstream nodes."
+    ]
+  },
+  {
+    "Scenario": "container: an IterateOver with no item allowed",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src2|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: it|IterateOver|Succeeded||{\"blockTypeId\":\"IterateOver\",\"caughtBy\":\"errorPolicy\",\"message\":\"\\u0027MaxItems\\u0027 must be greater than 0.\",\"nodeId\":\"it\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"ArgumentException\"}|{\"Collection\":[1,3,2,5,4],\"MaxItems\":0}|{\"_error\":{\"blockTypeId\":\"IterateOver\",\"code\":\"block-failed\",\"exceptionType\":\"ArgumentException\",\"message\":\"\\u0027MaxItems\\u0027 must be greater than 0.\",\"nodeId\":\"it\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: it|Warning|Block 'Iterate Over' failed with error (EmitError policy): 'MaxItems' must be greater than 0.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: an inner timeout shorter than the outer",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":2}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: inner|ForLoop|Skipped|The operation didn't complete within the allowed timeout of '00:00:03'.|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:03\\u0027.\",\"nodeId\":\"inner\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:03\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":2}|-",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":4,\"Out\":\"c#4\"}",
+      "attempt 1: inner|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2}",
+      "attempt 1: outer|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2}"
+    ],
+    "Log": [
+      "attempt 1: inner|Warning|Block 'For Loop' failed with error (Skip policy): The operation didn't complete within the allowed timeout of '00:00:03'.. Skipping node and downstream nodes."
+    ]
+  },
+  {
+    "Scenario": "container: an outer timeout shorter than the inner",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: outer|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:03\\u0027.\",\"nodeId\":\"outer\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:03\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":2}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"TimeoutRejectedException\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:03\\u0027.\",\"nodeId\":\"outer\",\"timestampUtc\":\"2026-12-17T10:30:03\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: outer|Warning|Block 'For Loop' failed with error (EmitError policy): The operation didn't complete within the allowed timeout of '00:00:03'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: an unused retry count in a body is noted once per run",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[1,2,3]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[1,2,3]}"
+    ],
+    "Log": [
+      "attempt 1: c|Warning|Retry count 2 is not used: block 'count' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries."
+    ]
+  },
+  {
+    "Scenario": "container: eleven containers deep fail at the eleventh body call",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|d1|Workflow execution exceeded max depth of 10. Possible recursion.",
+    "Messages": [
+      "attempt 1: Workflow execution exceeded max depth of 10. Possible recursion."
+    ],
+    "Steps": [
+      "attempt 1: d11|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d11\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"Condition\":true}|-",
+      "attempt 1: d10|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d10\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Condition\":true}|-",
+      "attempt 1: d9|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d9\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Condition\":true}|-",
+      "attempt 1: d8|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d8\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Condition\":true}|-",
+      "attempt 1: d7|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d7\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Condition\":true}|-",
+      "attempt 1: d6|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d6\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Condition\":true}|-",
+      "attempt 1: d5|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d5\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Condition\":true}|-",
+      "attempt 1: d4|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d4\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Condition\":true}|-",
+      "attempt 1: d3|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d3\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Condition\":true}|-",
+      "attempt 1: d2|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d2\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Condition\":true}|-",
+      "attempt 1: d1|IfElse|Failed|Workflow execution exceeded max depth of 10. Possible recursion.|{\"blockTypeId\":\"IfElse\",\"caughtBy\":null,\"message\":\"Workflow execution exceeded max depth of 10. Possible recursion.\",\"nodeId\":\"d1\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Condition\":true}|-"
+    ],
+    "Log": [
+      "attempt 1: d11|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion.",
+      "attempt 1: d10|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion.",
+      "attempt 1: d9|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion.",
+      "attempt 1: d8|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion.",
+      "attempt 1: d7|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion.",
+      "attempt 1: d6|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion.",
+      "attempt 1: d5|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion.",
+      "attempt 1: d4|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion.",
+      "attempt 1: d3|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion.",
+      "attempt 1: d2|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion.",
+      "attempt 1: d1|Error|Block 'If / Else' failed with error (FailWorkflow policy): Workflow execution exceeded max depth of 10. Possible recursion."
+    ]
+  },
+  {
+    "Scenario": "container: ten containers deep run to the end",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: leaf|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"leaf#1\"}",
+      "attempt 1: d10|IfElse|Succeeded||-|{\"Condition\":true}|-",
+      "attempt 1: d9|IfElse|Succeeded||-|{\"Condition\":true}|-",
+      "attempt 1: d8|IfElse|Succeeded||-|{\"Condition\":true}|-",
+      "attempt 1: d7|IfElse|Succeeded||-|{\"Condition\":true}|-",
+      "attempt 1: d6|IfElse|Succeeded||-|{\"Condition\":true}|-",
+      "attempt 1: d5|IfElse|Succeeded||-|{\"Condition\":true}|-",
+      "attempt 1: d4|IfElse|Succeeded||-|{\"Condition\":true}|-",
+      "attempt 1: d3|IfElse|Succeeded||-|{\"Condition\":true}|-",
+      "attempt 1: d2|IfElse|Succeeded||-|{\"Condition\":true}|-",
+      "attempt 1: d1|IfElse|Succeeded||-|{\"Condition\":true}|-"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: the container timeout during a body leaf's retry delay",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:05\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":3}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"TimeoutRejectedException\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:05\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: c|Warning|Retrying block 'Count' (attempt 1/1) due to: net",
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): The operation didn't complete within the allowed timeout of '00:00:05'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: the deadline wins over the iteration limit at the loop top",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: f|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"f\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:06\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"MaxIterations\":2,\"To\":5}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"TimeoutRejectedException\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:05\\u0027.\",\"nodeId\":\"f\",\"timestampUtc\":\"2026-12-17T10:30:06\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Block 'For Loop' failed with error (EmitError policy): The operation didn't complete within the allowed timeout of '00:00:05'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "container: the run deadline during a container retry backoff",
+    "Attempts": 1,
+    "Outcome": "timed_out",
+    "Messages": [
+      "attempt 1: Workflow execution timed out after 10 seconds."
+    ],
+    "Steps": [],
+    "Log": [
+      "attempt 1: f|Warning|Retrying block 'For Loop' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:02'."
+    ]
+  },
+  {
+    "Scenario": "container: the run deadline in the middle of an iteration",
+    "Attempts": 1,
+    "Outcome": "timed_out",
+    "Messages": [
+      "attempt 1: Workflow execution timed out after 6 seconds."
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "container: the same node id and block on two canvases notes each unused retry count with its own count",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":2}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2}"
+    ],
+    "Log": [
+      "attempt 1: c|Warning|Retry count 2 is not used: block 'count' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1: c|Warning|Retry count 3 is not used: block 'count' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries."
+    ]
+  },
+  {
+    "Scenario": "container: the same node id on two canvases notes each unused retry count with its own block",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":2}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: c|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2}"
+    ],
+    "Log": [
+      "attempt 1: c|Warning|Retry count 2 is not used: block 'ForLoop' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1: c|Warning|Retry count 2 is not used: block 'count' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries."
+    ]
+  },
+  {
+    "Scenario": "container: two nested timeouts due at the same instant",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: outer|ForLoop|Succeeded||{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:03\\u0027.\",\"nodeId\":\"outer\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:03\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":2}|{\"_error\":{\"blockTypeId\":\"ForLoop\",\"code\":\"block-failed\",\"exceptionType\":\"TimeoutRejectedException\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:03\\u0027.\",\"nodeId\":\"outer\",\"timestampUtc\":\"2026-12-17T10:30:03\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: outer|Warning|Block 'For Loop' failed with error (EmitError policy): The operation didn't complete within the allowed timeout of '00:00:03'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "driven: a failed run that is attempted again",
+    "Attempts": 2,
+    "Outcome": "completed:{\"Result\":\"b(a(n))\"}",
+    "Messages": [
+      "attempt 1: first attempt",
+      "attempt 2: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Failed|first attempt|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"first attempt\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 2: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 2: b|script|Succeeded||-|{\"In\":\"a(n)\"}|{\"Extra\":\"x\",\"Out\":\"b(a(n))\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): first attempt"
+    ]
+  },
+  {
+    "Scenario": "driven: a node timeout that is retried",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|b|The operation didn't complete within the allowed timeout of '00:00:04'.",
+    "Messages": [
+      "attempt 1: The operation didn't complete within the allowed timeout of '00:00:04'."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Failed|The operation didn't complete within the allowed timeout of '00:00:04'.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:09\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:04'.",
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): The operation didn't complete within the allowed timeout of '00:00:04'."
+    ]
+  },
+  {
+    "Scenario": "driven: a plain chain",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c(b(a(n)))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a(n)\"}|{\"Extra\":\"x\",\"Out\":\"b(a(n))\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"b(a(n))\"}|{\"Extra\":\"x\",\"Out\":\"c(b(a(n)))\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "driven: a retry with a backoff",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(a(n))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a(n)\"}|{\"Extra\":\"x\",\"Out\":\"b(a(n))\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/3) due to: net",
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/3) due to: net"
+    ]
+  },
+  {
+    "Scenario": "driven: a run that times out",
+    "Attempts": 1,
+    "Outcome": "timed_out",
+    "Messages": [
+      "attempt 1: Workflow execution timed out after 9 seconds."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "driven: every policy that goes on",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"a\",\"nodeId\":\"a\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|{\"_error\":{\"blockTypeId\":\"script\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"a\",\"nodeId\":\"a\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"b\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|{\"Out\":\"fallback\"}",
+      "attempt 1: c|script|Skipped|c|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"c\",\"nodeId\":\"c\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"fallback\"}|-"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Block 'Script' failed with error (EmitError policy): a. Emitting error output.",
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): b. Using default output.",
+      "attempt 1: c|Warning|Block 'Script' failed with error (Skip policy): c. Skipping node and downstream nodes.",
+      "attempt 1: d|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "driven: two skips that fan into one node",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"d(n)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Skipped|a|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"a\",\"nodeId\":\"a\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-",
+      "attempt 1: b|script|Skipped|b|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"b\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-",
+      "attempt 1: d|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"d(n)\"}"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Block 'Script' failed with error (Skip policy): a. Skipping node and downstream nodes.",
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): b. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "error policy ContinueWithDefault against BlockThrows",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c(fallback)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|{\"Out\":\"fallback\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"fallback\"}|{\"Extra\":\"x\",\"Out\":\"c(fallback)\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): boom. Using default output."
+    ]
+  },
+  {
+    "Scenario": "error policy ContinueWithDefault against OutputOfWrongType",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c(fallback)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"block-output-type-mismatch: output \\u0027Out\\u0027 of node \\u0027b\\u0027: a Int32 is not a value of \\u0027String\\u0027.\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowOutputTypeMismatchException\"}|{\"In\":\"a(n)\"}|{\"Out\":\"fallback\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"fallback\"}|{\"Extra\":\"x\",\"Out\":\"c(fallback)\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): block-output-type-mismatch: output 'Out' of node 'b': a Int32 is not a value of 'String'.. Using default output."
+    ]
+  },
+  {
+    "Scenario": "error policy ContinueWithDefault against OutputTooLarge",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c(fallback)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"block-output-too-large: the outputs of node \\u0027b\\u0027 are larger than the 64-byte limit on one node\\u0027s outputs.\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeOutputTooLargeException\"}|{\"In\":\"a(n)\"}|{\"Out\":\"fallback\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"fallback\"}|{\"Extra\":\"x\",\"Out\":\"c(fallback)\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): block-output-too-large: the outputs of node 'b' are larger than the 64-byte limit on one node's outputs.. Using default output."
+    ]
+  },
+  {
+    "Scenario": "error policy ContinueWithDefault against RequiredInputAbsent",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c(fallback)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"a fails first\",\"nodeId\":\"a\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"required-input-value-absent: input \\u0027In\\u0027 of node \\u0027b\\u0027 is required and holds no value.\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowRequiredInputAbsentException\"}|-|{\"Out\":\"fallback\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"fallback\"}|{\"Extra\":\"x\",\"Out\":\"c(fallback)\"}"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Block 'Script' failed with error (ContinueWithDefault policy): a fails first. Using default output.",
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): required-input-value-absent: input 'In' of node 'b' is required and holds no value.. Using default output."
+    ]
+  },
+  {
+    "Scenario": "error policy EmitError against BlockThrows",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c()\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|{\"_error\":{\"blockTypeId\":\"script\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"boom\",\"nodeId\":\"b\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}",
+      "attempt 1: c|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"c()\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (EmitError policy): boom. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "error policy EmitError against OutputOfWrongType",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c()\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"block-output-type-mismatch: output \\u0027Out\\u0027 of node \\u0027b\\u0027: a Int32 is not a value of \\u0027String\\u0027.\",\"nodeId\":\"b\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowOutputTypeMismatchException\"}|{\"In\":\"a(n)\"}|{\"_error\":{\"blockTypeId\":\"script\",\"code\":\"block-output-type-mismatch\",\"exceptionType\":\"WorkflowOutputTypeMismatchException\",\"message\":\"block-output-type-mismatch: output \\u0027Out\\u0027 of node \\u0027b\\u0027: a Int32 is not a value of \\u0027String\\u0027.\",\"nodeId\":\"b\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}",
+      "attempt 1: c|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"c()\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (EmitError policy): block-output-type-mismatch: output 'Out' of node 'b': a Int32 is not a value of 'String'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "error policy EmitError against OutputTooLarge",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c()\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"block-output-too-large: the outputs of node \\u0027b\\u0027 are larger than the 64-byte limit on one node\\u0027s outputs.\",\"nodeId\":\"b\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeOutputTooLargeException\"}|{\"In\":\"a(n)\"}|{\"_error\":{\"blockTypeId\":\"script\",\"code\":\"block-output-too-large\",\"exceptionType\":\"WorkflowNodeOutputTooLargeException\",\"message\":\"block-output-too-large: the outputs of node \\u0027b\\u0027 are larger than the 64-byte limit on one node\\u0027s outputs.\",\"nodeId\":\"b\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}",
+      "attempt 1: c|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"c()\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (EmitError policy): block-output-too-large: the outputs of node 'b' are larger than the 64-byte limit on one node's outputs.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "error policy EmitError against RequiredInputAbsent",
+    "Attempts": 1,
+    "Outcome": "failed:required-input-value-absent|c|required-input-value-absent: input 'In' of node 'c' is required and holds no value.",
+    "Messages": [
+      "attempt 1: required-input-value-absent: input 'In' of node 'c' is required and holds no value."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"a fails first\",\"nodeId\":\"a\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"required-input-value-absent: input \\u0027In\\u0027 of node \\u0027b\\u0027 is required and holds no value.\",\"nodeId\":\"b\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowRequiredInputAbsentException\"}|-|{\"_error\":{\"blockTypeId\":\"script\",\"code\":\"required-input-value-absent\",\"exceptionType\":\"WorkflowRequiredInputAbsentException\",\"message\":\"required-input-value-absent: input \\u0027In\\u0027 of node \\u0027b\\u0027 is required and holds no value.\",\"nodeId\":\"b\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}",
+      "attempt 1: c|script|Failed|required-input-value-absent: input 'In' of node 'c' is required and holds no value.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"required-input-value-absent: input \\u0027In\\u0027 of node \\u0027c\\u0027 is required and holds no value.\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowRequiredInputAbsentException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Block 'Script' failed with error (ContinueWithDefault policy): a fails first. Using default output.",
+      "attempt 1: b|Warning|Block 'Script' failed with error (EmitError policy): required-input-value-absent: input 'In' of node 'b' is required and holds no value.. Emitting error output.",
+      "attempt 1: c|Error|Block 'Script' failed with error (FailWorkflow policy): required-input-value-absent: input 'In' of node 'c' is required and holds no value."
+    ]
+  },
+  {
+    "Scenario": "error policy FailWorkflow against BlockThrows",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|b|boom",
+    "Messages": [
+      "attempt 1: boom"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "error policy FailWorkflow against OutputOfWrongType",
+    "Attempts": 1,
+    "Outcome": "failed:block-output-type-mismatch|b|block-output-type-mismatch: output 'Out' of node 'b': a Int32 is not a value of 'String'.",
+    "Messages": [
+      "attempt 1: block-output-type-mismatch: output 'Out' of node 'b': a Int32 is not a value of 'String'."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Failed|block-output-type-mismatch: output 'Out' of node 'b': a Int32 is not a value of 'String'.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"block-output-type-mismatch: output \\u0027Out\\u0027 of node \\u0027b\\u0027: a Int32 is not a value of \\u0027String\\u0027.\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowOutputTypeMismatchException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): block-output-type-mismatch: output 'Out' of node 'b': a Int32 is not a value of 'String'."
+    ]
+  },
+  {
+    "Scenario": "error policy FailWorkflow against OutputTooLarge",
+    "Attempts": 1,
+    "Outcome": "failed:block-output-too-large|b|block-output-too-large: the outputs of node 'b' are larger than the 64-byte limit on one node's outputs.",
+    "Messages": [
+      "attempt 1: block-output-too-large: the outputs of node 'b' are larger than the 64-byte limit on one node's outputs."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Failed|block-output-too-large: the outputs of node 'b' are larger than the 64-byte limit on one node's outputs.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"block-output-too-large: the outputs of node \\u0027b\\u0027 are larger than the 64-byte limit on one node\\u0027s outputs.\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeOutputTooLargeException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): block-output-too-large: the outputs of node 'b' are larger than the 64-byte limit on one node's outputs."
+    ]
+  },
+  {
+    "Scenario": "error policy FailWorkflow against RequiredInputAbsent",
+    "Attempts": 1,
+    "Outcome": "failed:required-input-value-absent|b|required-input-value-absent: input 'In' of node 'b' is required and holds no value.",
+    "Messages": [
+      "attempt 1: required-input-value-absent: input 'In' of node 'b' is required and holds no value."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"a fails first\",\"nodeId\":\"a\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-",
+      "attempt 1: b|script|Failed|required-input-value-absent: input 'In' of node 'b' is required and holds no value.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"required-input-value-absent: input \\u0027In\\u0027 of node \\u0027b\\u0027 is required and holds no value.\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowRequiredInputAbsentException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Block 'Script' failed with error (ContinueWithDefault policy): a fails first. Using default output.",
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): required-input-value-absent: input 'In' of node 'b' is required and holds no value."
+    ]
+  },
+  {
+    "Scenario": "error policy Skip against BlockThrows",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|boom|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): boom. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "error policy Skip against OutputOfWrongType",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|block-output-type-mismatch: output 'Out' of node 'b': a Int32 is not a value of 'String'.|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"block-output-type-mismatch: output \\u0027Out\\u0027 of node \\u0027b\\u0027: a Int32 is not a value of \\u0027String\\u0027.\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowOutputTypeMismatchException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): block-output-type-mismatch: output 'Out' of node 'b': a Int32 is not a value of 'String'.. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "error policy Skip against OutputTooLarge",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|block-output-too-large: the outputs of node 'b' are larger than the 64-byte limit on one node's outputs.|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"block-output-too-large: the outputs of node \\u0027b\\u0027 are larger than the 64-byte limit on one node\\u0027s outputs.\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeOutputTooLargeException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): block-output-too-large: the outputs of node 'b' are larger than the 64-byte limit on one node's outputs.. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "error policy Skip against RequiredInputAbsent",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"a fails first\",\"nodeId\":\"a\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-",
+      "attempt 1: b|script|Skipped|required-input-value-absent: input 'In' of node 'b' is required and holds no value.|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"required-input-value-absent: input \\u0027In\\u0027 of node \\u0027b\\u0027 is required and holds no value.\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowRequiredInputAbsentException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Block 'Script' failed with error (ContinueWithDefault policy): a fails first. Using default output.",
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): required-input-value-absent: input 'In' of node 'b' is required and holds no value.. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "library: Filter, JsonToText, TextToJson, ParseJson and a projection wire",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Last\":4,\"Second\":2,\"Text\":\"[3,5,4]\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: flt|Filter|Succeeded||-|{\"Collection\":[1,3,2,5,4],\"Predicate\":\"expr:${item} \\u003E 2\"}|{\"Filtered\":[3,5,4]}",
+      "attempt 1: pj|ParseJson|Succeeded||-|{\"Json\":\"{\\u0022a\\u0022:[1,2]}\"}|{\"Success\":true,\"Value\":{\"a\":[1,2]}}",
+      "attempt 1: j2t|JsonToText|Succeeded||-|{\"Value\":[3,5,4]}|{\"Text\":\"[3,5,4]\"}",
+      "attempt 1: t2j|TextToJson|Succeeded||-|{\"Text\":\"[3,5,4]\"}|{\"Value\":[3,5,4]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "library: Rethrow outside a Try escapes the node's error policy",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|r|stop here",
+    "Messages": [
+      "attempt 1: stop here"
+    ],
+    "Steps": [
+      "attempt 1: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "library: a WaitForDuration the host does not list as a durable sleep",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Done\":true}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: w|WaitForDuration|Succeeded||-|{\"DurationMs\":0}|{\"Completed\":true,\"DurationMs\":0}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "library: a block that throws a timeout rejection is retried",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c(b(a(n)))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a(n)\"}|{\"Extra\":\"x\",\"Out\":\"b(a(n))\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"b(a(n))\"}|{\"Extra\":\"x\",\"Out\":\"c(b(a(n)))\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/2) due to: the block's own pipeline timed out",
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/2) due to: the block's own pipeline timed out"
+    ]
+  },
+  {
+    "Scenario": "library: a cancel and then a normal return",
+    "Attempts": 1,
+    "Outcome": "cancelled",
+    "Messages": [
+      "attempt 1: Workflow execution was cancelled."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a(n)\"}|{\"Extra\":\"x\",\"Out\":\"b(a(n))\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "library: a cancelled helper read is retried under the node's policy",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(fallback)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"Reading helper values for node \\u0027a\\u0027 failed: OperationCanceledException: the read gave up\",\"nodeId\":\"a\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"ExpressionEvaluationException\"}|{\"In\":\"n\",\"Other\":\"expr:${helper.k}\"}|{\"Out\":\"fallback\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"fallback\"}|{\"Extra\":\"x\",\"Out\":\"b(fallback)\"}"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Retrying block 'Script' (attempt 1/1) due to: Reading helper values for node 'a' failed: OperationCanceledException: the read gave up",
+      "attempt 1: a|Warning|Block 'Script' failed with error (ContinueWithDefault policy): Reading helper values for node 'a' failed: OperationCanceledException: the read gave up. Using default output."
+    ]
+  },
+  {
+    "Scenario": "library: a cancelled host lookup is retried under the node's policy",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"fallback\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"the lookup gave up\",\"nodeId\":\"a\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"OperationCanceledException\"}|-|{\"Out\":\"fallback\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"the lookup gave up\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"OperationCanceledException\"}|-|{\"Out\":\"fallback\"}"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Retrying block 'Script' (attempt 1/1) due to: the lookup gave up",
+      "attempt 1: a|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the lookup gave up. Using default output.",
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the lookup gave up",
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the lookup gave up. Using default output."
+    ]
+  },
+  {
+    "Scenario": "library: a negative node timeout is applied as one second",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|b|The operation didn't complete within the allowed timeout of '00:00:01'.",
+    "Messages": [
+      "attempt 1: The operation didn't complete within the allowed timeout of '00:00:01'."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Failed|The operation didn't complete within the allowed timeout of '00:00:01'.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:01\\u0027.\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:01\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): The operation didn't complete within the allowed timeout of '00:00:01'."
+    ]
+  },
+  {
+    "Scenario": "library: a negative retry backoff is applied as none",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(a(n))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a(n)\"}|{\"Extra\":\"x\",\"Out\":\"b(a(n))\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/2) due to: net",
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/2) due to: net"
+    ]
+  },
+  {
+    "Scenario": "library: a node timeout of zero is applied as one second",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|b|The operation didn't complete within the allowed timeout of '00:00:01'.",
+    "Messages": [
+      "attempt 1: The operation didn't complete within the allowed timeout of '00:00:01'."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Failed|The operation didn't complete within the allowed timeout of '00:00:01'.|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:01\\u0027.\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:01\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): The operation didn't complete within the allowed timeout of '00:00:01'."
+    ]
+  },
+  {
+    "Scenario": "library: a plain cancellation in the block is retried under the node's policy",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c(fallback)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"the block gave up\",\"nodeId\":\"b\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"OperationCanceledException\"}|{\"In\":\"a(n)\"}|{\"Out\":\"fallback\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"fallback\"}|{\"Extra\":\"x\",\"Out\":\"c(fallback)\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/1) due to: the block gave up",
+      "attempt 1: b|Warning|Block 'Script' failed with error (ContinueWithDefault policy): the block gave up. Using default output."
+    ]
+  },
+  {
+    "Scenario": "library: a trigger envelope read through a host namespace",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Exec\":\"33333333-3333-3333-3333-333333333333\",\"Topic\":\"door\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: topic|Expression|Succeeded||-|{\"Expression\":\"door\"}|{\"Result\":\"door\"}",
+      "attempt 1: exec|Expression|Succeeded||-|{\"Expression\":\"33333333-3333-3333-3333-333333333333\"}|{\"Result\":\"33333333-3333-3333-3333-333333333333\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "library: a value outside the enum a block field allows",
+    "Attempts": 1,
+    "Outcome": "failed:config_value_not_allowed|math|config_value_not_allowed: field 'Op' of node 'math' must be one of 'Add', 'Sub', 'Mul', 'Div', 'Mod', 'Pow', 'Min', 'Max', but the value is '42'.",
+    "Messages": [
+      "attempt 1: config_value_not_allowed: field 'Op' of node 'math' must be one of 'Add', 'Sub', 'Mul', 'Div', 'Mod', 'Pow', 'Min', 'Max', but the value is '42'."
+    ],
+    "Steps": [
+      "attempt 1: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: math|Math|Failed|config_value_not_allowed: field 'Op' of node 'math' must be one of 'Add', 'Sub', 'Mul', 'Div', 'Mod', 'Pow', 'Min', 'Max', but the value is '42'.|{\"blockTypeId\":\"Math\",\"caughtBy\":null,\"message\":\"config_value_not_allowed: field \\u0027Op\\u0027 of node \\u0027math\\u0027 must be one of \\u0027Add\\u0027, \\u0027Sub\\u0027, \\u0027Mul\\u0027, \\u0027Div\\u0027, \\u0027Mod\\u0027, \\u0027Pow\\u0027, \\u0027Min\\u0027, \\u0027Max\\u0027, but the value is \\u002742\\u0027.\",\"nodeId\":\"math\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowConfigValueNotAllowedException\"}|{\"A\":7,\"B\":7,\"Op\":\"42\"}|-"
+    ],
+    "Log": [
+      "attempt 1: math|Error|Block 'Math' failed with error (FailWorkflow policy): config_value_not_allowed: field 'Op' of node 'math' must be one of 'Add', 'Sub', 'Mul', 'Div', 'Mod', 'Pow', 'Min', 'Max', but the value is '42'."
+    ]
+  },
+  {
+    "Scenario": "library: an expression that cannot be evaluated",
+    "Attempts": 1,
+    "Outcome": "failed:expression-runtime-error|expr|'/' failed (division-by-zero)",
+    "Messages": [
+      "attempt 1: '/' failed (division-by-zero)"
+    ],
+    "Steps": [
+      "attempt 1: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: expr|Expression|Failed|'/' failed (division-by-zero)|{\"blockTypeId\":\"Expression\",\"caughtBy\":null,\"message\":\"\\u0027/\\u0027 failed (division-by-zero)\",\"nodeId\":\"expr\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"ExpressionEvaluationException\"}|{\"Expression\":\"expr:${previous.src.Whole} / (${previous.src.Whole} - 7)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: expr|Error|Block 'Evaluate Expression' failed with error (FailWorkflow policy): '/' failed (division-by-zero)"
+    ]
+  },
+  {
+    "Scenario": "library: an external cancel",
+    "Attempts": 1,
+    "Outcome": "cancelled",
+    "Messages": [
+      "attempt 1: Workflow execution was cancelled."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "library: an output that cannot be built",
+    "Attempts": 1,
+    "Outcome": "failed:json-projection-failed|out|json-projection-failed (value-absent): Input 'Missing' of 'out' from 'pj': the path '$.a[5]' found nothing, and Int is not nullable.",
+    "Messages": [
+      "attempt 1: json-projection-failed (value-absent): Input 'Missing' of 'out' from 'pj': the path '$.a[5]' found nothing, and Int is not nullable."
+    ],
+    "Steps": [
+      "attempt 1: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: pj|ParseJson|Succeeded||-|{\"Json\":\"{\\u0022a\\u0022:[1,2]}\"}|{\"Success\":true,\"Value\":{\"a\":[1,2]}}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "library: an output that is NaN",
+    "Attempts": 1,
+    "Outcome": "failed:block-output-type-mismatch|e|block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'.",
+    "Messages": [
+      "attempt 1: block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'."
+    ],
+    "Steps": [
+      "attempt 1: e|emit|Failed|block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'.|{\"blockTypeId\":\"emit\",\"caughtBy\":null,\"message\":\"block-output-type-mismatch: output \\u0027Out\\u0027 of node \\u0027e\\u0027: a non-finite number is not a value of \\u0027Number\\u0027.\",\"nodeId\":\"e\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowOutputTypeMismatchException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: e|Error|Block 'Emit' failed with error (FailWorkflow policy): block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'."
+    ]
+  },
+  {
+    "Scenario": "library: an output that is a collection holding NaN",
+    "Attempts": 1,
+    "Outcome": "failed:output_not_canonical|e|Output 'Out' of node 'e' has no canonical JSON form: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling). Make the block write a finite number, a value without cycles, or a value of the output's port type.",
+    "Messages": [
+      "attempt 1: Output 'Out' of node 'e' has no canonical JSON form: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling). Make the block write a finite number, a value without cycles, or a value of the output's port type."
+    ],
+    "Steps": [
+      "attempt 1: e|emit|Failed|Output 'Out' of node 'e' has no canonical JSON form: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling). Make the block write a finite number, a value without cycles, or a value of the output's port type.|{\"blockTypeId\":\"emit\",\"caughtBy\":null,\"message\":\"Output \\u0027Out\\u0027 of node \\u0027e\\u0027 has no canonical JSON form: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using \\u0027JsonSerializer\\u0027, consider specifying \\u0027JsonNumberHandling.AllowNamedFloatingPointLiterals\\u0027 (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling). Make the block write a finite number, a value without cycles, or a value of the output\\u0027s port type.\",\"nodeId\":\"e\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"RunImageException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: e|Error|Block 'Emit' failed with error (FailWorkflow policy): Output 'Out' of node 'e' has no canonical JSON form: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling). Make the block write a finite number, a value without cycles, or a value of the output's port type."
+    ]
+  },
+  {
+    "Scenario": "library: an output that is a cycle",
+    "Attempts": 1,
+    "Outcome": "failed:block-output-type-mismatch|e|block-output-type-mismatch: output 'Out' of node 'e': a List`1 is not a value of 'Json?'.",
+    "Messages": [
+      "attempt 1: block-output-type-mismatch: output 'Out' of node 'e': a List`1 is not a value of 'Json?'."
+    ],
+    "Steps": [
+      "attempt 1: e|emit|Failed|block-output-type-mismatch: output 'Out' of node 'e': a List`1 is not a value of 'Json?'.|{\"blockTypeId\":\"emit\",\"caughtBy\":null,\"message\":\"block-output-type-mismatch: output \\u0027Out\\u0027 of node \\u0027e\\u0027: a List\\u00601 is not a value of \\u0027Json?\\u0027.\",\"nodeId\":\"e\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowOutputTypeMismatchException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: e|Error|Block 'Emit' failed with error (FailWorkflow policy): block-output-type-mismatch: output 'Out' of node 'e': a List`1 is not a value of 'Json?'."
+    ]
+  },
+  {
+    "Scenario": "library: an output that is a map holding infinity",
+    "Attempts": 1,
+    "Outcome": "failed:output_not_canonical|e|Output 'Out' of node 'e' has no canonical JSON form: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling). Make the block write a finite number, a value without cycles, or a value of the output's port type.",
+    "Messages": [
+      "attempt 1: Output 'Out' of node 'e' has no canonical JSON form: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling). Make the block write a finite number, a value without cycles, or a value of the output's port type."
+    ],
+    "Steps": [
+      "attempt 1: e|emit|Failed|Output 'Out' of node 'e' has no canonical JSON form: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling). Make the block write a finite number, a value without cycles, or a value of the output's port type.|{\"blockTypeId\":\"emit\",\"caughtBy\":null,\"message\":\"Output \\u0027Out\\u0027 of node \\u0027e\\u0027 has no canonical JSON form: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using \\u0027JsonSerializer\\u0027, consider specifying \\u0027JsonNumberHandling.AllowNamedFloatingPointLiterals\\u0027 (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling). Make the block write a finite number, a value without cycles, or a value of the output\\u0027s port type.\",\"nodeId\":\"e\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"RunImageException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: e|Error|Block 'Emit' failed with error (FailWorkflow policy): Output 'Out' of node 'e' has no canonical JSON form: .NET number values such as positive and negative infinity cannot be written as valid JSON. To make it work when using 'JsonSerializer', consider specifying 'JsonNumberHandling.AllowNamedFloatingPointLiterals' (see https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonnumberhandling). Make the block write a finite number, a value without cycles, or a value of the output's port type."
+    ]
+  },
+  {
+    "Scenario": "library: an output that is an object that is not JSON",
+    "Attempts": 1,
+    "Outcome": "failed:block-output-type-mismatch|e|block-output-type-mismatch: output 'Out' of node 'e': a Object is not a value of 'Json?'.",
+    "Messages": [
+      "attempt 1: block-output-type-mismatch: output 'Out' of node 'e': a Object is not a value of 'Json?'."
+    ],
+    "Steps": [
+      "attempt 1: e|emit|Failed|block-output-type-mismatch: output 'Out' of node 'e': a Object is not a value of 'Json?'.|{\"blockTypeId\":\"emit\",\"caughtBy\":null,\"message\":\"block-output-type-mismatch: output \\u0027Out\\u0027 of node \\u0027e\\u0027: a Object is not a value of \\u0027Json?\\u0027.\",\"nodeId\":\"e\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowOutputTypeMismatchException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: e|Error|Block 'Emit' failed with error (FailWorkflow policy): block-output-type-mismatch: output 'Out' of node 'e': a Object is not a value of 'Json?'."
+    ]
+  },
+  {
+    "Scenario": "library: an output that is negative infinity",
+    "Attempts": 1,
+    "Outcome": "failed:block-output-type-mismatch|e|block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'.",
+    "Messages": [
+      "attempt 1: block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'."
+    ],
+    "Steps": [
+      "attempt 1: e|emit|Failed|block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'.|{\"blockTypeId\":\"emit\",\"caughtBy\":null,\"message\":\"block-output-type-mismatch: output \\u0027Out\\u0027 of node \\u0027e\\u0027: a non-finite number is not a value of \\u0027Number\\u0027.\",\"nodeId\":\"e\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowOutputTypeMismatchException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: e|Error|Block 'Emit' failed with error (FailWorkflow policy): block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'."
+    ]
+  },
+  {
+    "Scenario": "library: an output that is positive infinity",
+    "Attempts": 1,
+    "Outcome": "failed:block-output-type-mismatch|e|block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'.",
+    "Messages": [
+      "attempt 1: block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'."
+    ],
+    "Steps": [
+      "attempt 1: e|emit|Failed|block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'.|{\"blockTypeId\":\"emit\",\"caughtBy\":null,\"message\":\"block-output-type-mismatch: output \\u0027Out\\u0027 of node \\u0027e\\u0027: a non-finite number is not a value of \\u0027Number\\u0027.\",\"nodeId\":\"e\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowOutputTypeMismatchException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: e|Error|Block 'Emit' failed with error (FailWorkflow policy): block-output-type-mismatch: output 'Out' of node 'e': a non-finite number is not a value of 'Number'."
+    ]
+  },
+  {
+    "Scenario": "library: an output the type's JSON writer cannot write",
+    "Attempts": 1,
+    "Outcome": "failed:output_not_canonical|e|Output 'Out' of node 'e' has no canonical JSON form: boom. Make the block write a finite number, a value without cycles, or a value of the output's port type.",
+    "Messages": [
+      "attempt 1: Output 'Out' of node 'e' has no canonical JSON form: boom. Make the block write a finite number, a value without cycles, or a value of the output's port type."
+    ],
+    "Steps": [
+      "attempt 1: e|emit|Failed|Output 'Out' of node 'e' has no canonical JSON form: boom. Make the block write a finite number, a value without cycles, or a value of the output's port type.|{\"blockTypeId\":\"emit\",\"caughtBy\":null,\"message\":\"Output \\u0027Out\\u0027 of node \\u0027e\\u0027 has no canonical JSON form: boom. Make the block write a finite number, a value without cycles, or a value of the output\\u0027s port type.\",\"nodeId\":\"e\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"RunImageException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: e|Error|Block 'Emit' failed with error (FailWorkflow policy): Output 'Out' of node 'e' has no canonical JSON form: boom. Make the block write a finite number, a value without cycles, or a value of the output's port type."
+    ]
+  },
+  {
+    "Scenario": "library: conversions, math, expression and coalesce chained",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Flag\":\"true\",\"Label\":\"42\",\"Text\":\"42\",\"Total\":89}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: s2i|StringToInt|Succeeded||-|{\"Value\":\"42\"}|{\"Result\":42}",
+      "attempt 1: co2|Coalesce|Succeeded||-|{\"Default\":\"dflt\",\"Value\":\"42\"}|{\"Result\":\"42\"}",
+      "attempt 1: b|StringToBool|Succeeded||-|{\"Value\":\"true\"}|{\"Result\":true}",
+      "attempt 1: i2s|IntToString|Succeeded||-|{\"Value\":42}|{\"Result\":\"42\"}",
+      "attempt 1: b2s|BoolToString|Succeeded||-|{\"Value\":true}|{\"Result\":\"true\"}",
+      "attempt 1: s2n|StringToNumber|Succeeded||-|{\"Value\":\"42\"}|{\"Result\":42}",
+      "attempt 1: n2s|NumberToString|Succeeded||-|{\"Value\":42}|{\"Result\":\"42\"}",
+      "attempt 1: math|Math|Succeeded||-|{\"A\":42,\"B\":2.5,\"Op\":\"Add\"}|{\"Result\":44.5}",
+      "attempt 1: expr|Expression|Succeeded||-|{\"Expression\":89}|{\"Result\":89}",
+      "attempt 1: co|Coalesce|Succeeded||-|{\"Default\":89}|{\"Result\":89}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "library: literal mappings, an error-port wire, a projection into a block and a passthrough",
+    "Attempts": 1,
+    "Outcome": "completed:{\"B\":\"b(a failed)\",\"Kept\":[5,4],\"Product\":7,\"Tag\":\"42\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: a|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"a failed\",\"nodeId\":\"a\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\",\"Other\":\"lit\"}|{\"_error\":{\"blockTypeId\":\"script\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"a failed\",\"nodeId\":\"a\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}",
+      "attempt 1: pj|ParseJson|Succeeded||-|{\"Json\":\"{\\u0022a\\u0022:[1,2]}\"}|{\"Success\":true,\"Value\":{\"a\":[1,2]}}",
+      "attempt 1: flt|Filter|Succeeded||-|{\"Collection\":[1,3,2,5,4],\"Predicate\":\"expr:${item} \\u003E 3\",\"Tag\":\"42\"}|{\"Filtered\":[5,4],\"Tag\":\"42\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a failed\"}|{\"Extra\":\"x\",\"Out\":\"b(a failed)\"}",
+      "attempt 1: math|Math|Succeeded||-|{\"A\":1,\"B\":7,\"Op\":\"Mul\"}|{\"Result\":7}"
+    ],
+    "Log": [
+      "attempt 1: a|Warning|Block 'Script' failed with error (EmitError policy): a failed. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "library: parameters, an optional parameter filled with null, now and an input wired to an output",
+    "Attempts": 1,
+    "Outcome": "completed:{\"After\":true,\"Echo\":\"Ada\",\"NickEcho\":null,\"Nickname\":null,\"Who\":\"Ada\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: who|Expression|Succeeded||-|{\"Expression\":\"Ada\"}|{\"Result\":\"Ada\"}",
+      "attempt 1: nick|Expression|Succeeded||-|{\"Expression\":null}|{\"Result\":null}",
+      "attempt 1: at|Expression|Succeeded||-|{\"Expression\":true}|{\"Result\":true}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "library: secret inputs masked in the step",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"a(n)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\",\"Key\":{\"k\":\"***\",\"p\":\"plain\"}}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "library: several output nodes",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Echo\":\"n\",\"One\":\"42\",\"Two\":7}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "retries exhausted fall to EmitError",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c()\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"net\",\"nodeId\":\"b\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"HttpRequestException\"}|{\"In\":\"a(n)\"}|{\"_error\":{\"blockTypeId\":\"script\",\"code\":\"block-failed\",\"exceptionType\":\"HttpRequestException\",\"message\":\"net\",\"nodeId\":\"b\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}",
+      "attempt 1: c|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"c()\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/2) due to: net",
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/2) due to: net",
+      "attempt 1: b|Warning|Block 'Script' failed with error (EmitError policy): net. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "retry until it succeeds",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c(b(a(n)))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a(n)\"}|{\"Extra\":\"x\",\"Out\":\"b(a(n))\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"b(a(n))\"}|{\"Extra\":\"x\",\"Out\":\"c(b(a(n)))\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/3) due to: net",
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/3) due to: net"
+    ]
+  },
+  {
+    "Scenario": "retry with idempotent False and retryEnabled True",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|net|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"net\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"HttpRequestException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/2) due to: net",
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/2) due to: net",
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): net. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "retry with idempotent False and retryEnabled unset",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|net|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"net\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"HttpRequestException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retry count 2 is not used: block 'script' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): net. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "retry with idempotent True and retryEnabled False",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|net|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"net\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"HttpRequestException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): net. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "retry with idempotent True and retryEnabled unset",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Skipped|net|{\"blockTypeId\":\"script\",\"caughtBy\":\"errorPolicy\",\"message\":\"net\",\"nodeId\":\"b\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"HttpRequestException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/2) due to: net",
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/2) due to: net",
+      "attempt 1: b|Warning|Block 'Script' failed with error (Skip policy): net. Skipping node and downstream nodes.",
+      "attempt 1: c|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "the deadline during a retry backoff",
+    "Attempts": 1,
+    "Outcome": "timed_out",
+    "Messages": [
+      "attempt 1: Workflow execution timed out after 10 seconds."
+    ],
+    "Steps": [],
+    "Log": [
+      "attempt 1: a|Warning|Retrying block 'Script' (attempt 1/1) due to: net"
+    ]
+  },
+  {
+    "Scenario": "the deadline in the middle of a leaf",
+    "Attempts": 1,
+    "Outcome": "timed_out",
+    "Messages": [
+      "attempt 1: Workflow execution timed out after 10 seconds."
+    ],
+    "Steps": [],
+    "Log": []
+  },
+  {
+    "Scenario": "try: Catch fails, Finally still runs, the node fails with the aggregate",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)",
+    "Messages": [
+      "attempt 1: TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: k|count|Failed|catch boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"catch boom\",\"nodeId\":\"k\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): boom",
+      "attempt 1: k|Error|Block 'Count' failed with error (FailWorkflow policy): catch boom",
+      "attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)"
+    ]
+  },
+  {
+    "Scenario": "try: Catch rethrows and Finally fails",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (boom) (finally boom)",
+    "Messages": [
+      "attempt 1: TryCatch block completed with unhandled sub-canvas errors. (boom) (finally boom)"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|count|Failed|finally boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"finally boom\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (boom) (finally boom)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (boom) (finally boom)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): boom",
+      "attempt 1: f|Error|Block 'Count' failed with error (FailWorkflow policy): finally boom",
+      "attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (boom) (finally boom)"
+    ]
+  },
+  {
+    "Scenario": "try: Catch rethrows and Finally succeeds",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|r|passed up",
+    "Messages": [
+      "attempt 1: passed up"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "try: Finally fails after Try completed",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (finally boom)",
+    "Messages": [
+      "attempt 1: TryCatch block completed with unhandled sub-canvas errors. (finally boom)"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: f|count|Failed|finally boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"finally boom\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (finally boom)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (finally boom)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: f|Error|Block 'Count' failed with error (FailWorkflow policy): finally boom",
+      "attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (finally boom)"
+    ]
+  },
+  {
+    "Scenario": "try: Finally rethrows after Try completed",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|r|passed up",
+    "Messages": [
+      "attempt 1: passed up"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "try: Finally's result mapping fails after Try and Catch failed",
+    "Attempts": 1,
+    "Outcome": "failed:json-projection-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)",
+    "Messages": [
+      "attempt 1: TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: k|count|Failed|catch boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"catch boom\",\"nodeId\":\"k\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: pj|ParseJson|Succeeded||-|{\"Json\":\"{\\u0022a\\u0022:[1]}\"}|{\"Success\":true,\"Value\":{\"a\":[1]}}",
+      "attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (Input \\u0027v\\u0027 of \\u0027bout\\u0027 from \\u0027pj\\u0027: the path \\u0027$.a[5]\\u0027 found nothing, and String is not nullable.)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): boom",
+      "attempt 1: k|Error|Block 'Count' failed with error (FailWorkflow policy): catch boom",
+      "attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)"
+    ]
+  },
+  {
+    "Scenario": "try: Finally's result mapping fails after Try completed",
+    "Attempts": 1,
+    "Outcome": "failed:json-projection-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)",
+    "Messages": [
+      "attempt 1: TryCatch block completed with unhandled sub-canvas errors. (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: pj|ParseJson|Succeeded||-|{\"Json\":\"{\\u0022a\\u0022:[1]}\"}|{\"Success\":true,\"Value\":{\"a\":[1]}}",
+      "attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (Input \\u0027v\\u0027 of \\u0027bout\\u0027 from \\u0027pj\\u0027: the path \\u0027$.a[5]\\u0027 found nothing, and String is not nullable.)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (Input 'v' of 'bout' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.)"
+    ]
+  },
+  {
+    "Scenario": "try: Try completes, Catch is skipped and Finally runs",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":false,\"Msg\":\"\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "try: Try, Catch and Finally all fail",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (finally boom)",
+    "Messages": [
+      "attempt 1: TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (finally boom)"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: k|count|Failed|catch boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"catch boom\",\"nodeId\":\"k\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|count|Failed|finally boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"finally boom\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (finally boom)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (finally boom)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): boom",
+      "attempt 1: k|Error|Block 'Count' failed with error (FailWorkflow policy): catch boom",
+      "attempt 1: f|Error|Block 'Count' failed with error (FailWorkflow policy): finally boom",
+      "attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom) (finally boom)"
+    ]
+  },
+  {
+    "Scenario": "try: a Finally whose block is not idempotent",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"boom\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"boom\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "try: a Rethrow from an inner Catch reaches the outer Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"passed up\",\"V\":\"f2#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f1|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f1#1\"}",
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"passed up\"}|{\"Result\":\"passed up\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"SubCanvasRethrowException\"}|{\"Result\":\"SubCanvasRethrowException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f2|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f2#1\"}",
+      "attempt 1: outer|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"passed up\",\"v\":\"f2#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "try: a Rethrow from an inner Finally reaches the outer Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"passed up\",\"V\":\"f2#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"passed up\"}|{\"Result\":\"passed up\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"SubCanvasRethrowException\"}|{\"Result\":\"SubCanvasRethrowException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f2|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f2#1\"}",
+      "attempt 1: outer|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"passed up\",\"v\":\"f2#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "try: a Rethrow in a Try body inside a container reaches the Catch of the Try",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"from the loop\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"from the loop\"}|{\"Result\":\"from the loop\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"SubCanvasRethrowException\"}|{\"Result\":\"SubCanvasRethrowException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"from the loop\",\"v\":\"f#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "try: a Rethrow raised in a Try body is caught by its own Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"passed up\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"passed up\"}|{\"Result\":\"passed up\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"SubCanvasRethrowException\"}|{\"Result\":\"SubCanvasRethrowException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"passed up\",\"v\":\"f#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "try: a Try inside a ForLoop fails on the second iteration and Finally runs once per iteration",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3,\"Squares\":[\"f#1\",\"f#2\",\"f#3\"]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#1\"}",
+      "attempt 1: t|count|Failed|iteration 2|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"iteration 2\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"f#2\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"iteration 2\",\"v\":\"f#2\"}",
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"t#3\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"f#3\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3,\"Squares\":[\"f#1\",\"f#2\",\"f#3\"]}"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): iteration 2"
+    ]
+  },
+  {
+    "Scenario": "try: a Try inside a retried container is dropped with the attempt",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":2,\"Squares\":[\"f#1\",\"f#2\"]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"t#2\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#1\"}",
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"t#3\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"f#2\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#2\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2,\"Squares\":[\"f#1\",\"f#2\"]}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Retrying block 'For Loop' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:05'."
+    ]
+  },
+  {
+    "Scenario": "try: a Try leaf that exhausts its retries reaches Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"net\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|net|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"net\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"HttpRequestException\"}|-|-",
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"net\"}|{\"Result\":\"net\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"HttpRequestException\"}|{\"Result\":\"HttpRequestException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"t\"}|{\"Result\":\"t\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"count\"}|{\"Result\":\"count\"}",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"net\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Warning|Retrying block 'Count' (attempt 1/1) due to: net",
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): net"
+    ]
+  },
+  {
+    "Scenario": "try: a Try leaf that recovers on retry never reaches Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":false,\"Msg\":\"\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"t#2\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Warning|Retrying block 'Count' (attempt 1/2) due to: net"
+    ]
+  },
+  {
+    "Scenario": "try: a Try leaf under ContinueWithDefault never reaches Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":false,\"Msg\":\"\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||{\"blockTypeId\":\"count\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|{\"Out\":\"fallback\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Warning|Block 'Count' failed with error (ContinueWithDefault policy): boom. Using default output."
+    ]
+  },
+  {
+    "Scenario": "try: a Try leaf under EmitError never reaches Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":false,\"Msg\":\"\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||{\"blockTypeId\":\"count\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|{\"_error\":{\"blockTypeId\":\"count\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"boom\",\"nodeId\":\"t\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Warning|Block 'Count' failed with error (EmitError policy): boom. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "try: a Try leaf under Skip never reaches Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":false,\"Msg\":\"\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Skipped|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Warning|Block 'Count' failed with error (Skip policy): boom. Skipping node and downstream nodes."
+    ]
+  },
+  {
+    "Scenario": "try: a block's own cancellation in Try reaches Catch as a failure of the leaf",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"the block\\u0027s own client timed out\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|the block's own client timed out|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"the block\\u0027s own client timed out\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:07\\u002B00:00\",\"type\":\"TaskCanceledException\"}|-|-",
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"the block\\u0027s own client timed out\"}|{\"Result\":\"the block\\u0027s own client timed out\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"TaskCanceledException\"}|{\"Result\":\"TaskCanceledException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"t\"}|{\"Result\":\"t\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"count\"}|{\"Result\":\"count\"}",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"the block\\u0027s own client timed out\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Warning|Retrying block 'Count' (attempt 1/3) due to: the block's own client timed out",
+      "attempt 1: t|Warning|Retrying block 'Count' (attempt 2/3) due to: the block's own client timed out",
+      "attempt 1: t|Warning|Retrying block 'Count' (attempt 3/3) due to: the block's own client timed out",
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): the block's own client timed out"
+    ]
+  },
+  {
+    "Scenario": "try: a caller cancel and then a failure in Try with a leaf in Catch under ContinueWithDefault",
+    "Attempts": 1,
+    "Outcome": "cancelled",
+    "Messages": [
+      "attempt 1: Workflow execution was cancelled."
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|thrown after the cancel|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"thrown after the cancel\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): thrown after the cancel"
+    ]
+  },
+  {
+    "Scenario": "try: a caller cancel and then a failure in Try with a leaf in Catch under FailWorkflow",
+    "Attempts": 1,
+    "Outcome": "cancelled",
+    "Messages": [
+      "attempt 1: Workflow execution was cancelled."
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|thrown after the cancel|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"thrown after the cancel\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): thrown after the cancel"
+    ]
+  },
+  {
+    "Scenario": "try: a container in Catch and a failing container in Finally",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"boom\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: lp|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2,\"Squares\":[1,2]}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":4,\"Out\":\"c#4\"}",
+      "attempt 1: lp|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2,\"Squares\":[3,4]}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"boom\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "try: a container with a timeout inside Try fails under its policy and reaches Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: lp|ForLoop|Failed|The operation didn't complete within the allowed timeout of '00:00:04'.|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"TryCatch\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"lp\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:04\\u002B00:00\",\"type\":\"TimeoutRejectedException\"}|{\"To\":3}|-",
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\"}|{\"Result\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"TimeoutRejectedException\"}|{\"Result\":\"TimeoutRejectedException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"lp\"}|{\"Result\":\"lp\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"ForLoop\"}|{\"Result\":\"ForLoop\"}",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: lp|Error|Block 'For Loop' failed with error (FailWorkflow policy): The operation didn't complete within the allowed timeout of '00:00:04'."
+    ]
+  },
+  {
+    "Scenario": "try: a failing Try reaches Catch with the six fields of the error",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"boom\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"boom\"}|{\"Result\":\"boom\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"InvalidOperationException\"}|{\"Result\":\"InvalidOperationException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"t\"}|{\"Result\":\"t\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"count\"}|{\"Result\":\"count\"}",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"boom\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "try: a failure through a ForLoop in Try reaches Catch as a wrapped failure",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"loop body failed\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Failed|loop body failed|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"loop body failed\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: lp|ForLoop|Failed|loop body failed|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":\"TryCatch\",\"message\":\"loop body failed\",\"nodeId\":\"lp\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":3}|-",
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"loop body failed\"}|{\"Result\":\"loop body failed\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"WorkflowNodeExecutionException\"}|{\"Result\":\"WorkflowNodeExecutionException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"lp\"}|{\"Result\":\"lp\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"ForLoop\"}|{\"Result\":\"ForLoop\"}",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"loop body failed\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: c|Error|Block 'Count' failed with error (FailWorkflow policy): loop body failed",
+      "attempt 1: lp|Error|Block 'For Loop' failed with error (FailWorkflow policy): loop body failed"
+    ]
+  },
+  {
+    "Scenario": "try: a retried TryCatch node does not merge the Catch result of its first attempt",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":false,\"Msg\":\"\",\"V\":\"t#2\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|first attempt|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"first attempt\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"t#2\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"f#2\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"t#2\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): first attempt",
+      "attempt 1: tc|Warning|Retrying block 'Try / Catch' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:05'."
+    ]
+  },
+  {
+    "Scenario": "try: an aggregate under ContinueWithDefault on the TryCatch node",
+    "Attempts": 1,
+    "Outcome": "completed:{\"V\":\"fallback\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: f|count|Failed|finally boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"finally boom\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: tc|TryCatch|Succeeded||{\"blockTypeId\":\"TryCatch\",\"caughtBy\":\"errorPolicy\",\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (finally boom)\",\"nodeId\":\"tc\",\"policy\":\"ContinueWithDefault\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|{\"v\":\"fallback\"}"
+    ],
+    "Log": [
+      "attempt 1: f|Error|Block 'Count' failed with error (FailWorkflow policy): finally boom",
+      "attempt 1: tc|Warning|Block 'Try / Catch' failed with error (ContinueWithDefault policy): TryCatch block completed with unhandled sub-canvas errors. (finally boom). Using default output."
+    ]
+  },
+  {
+    "Scenario": "try: an aggregate under EmitError on the TryCatch node",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: f|count|Failed|finally boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"finally boom\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: tc|TryCatch|Succeeded||{\"blockTypeId\":\"TryCatch\",\"caughtBy\":\"errorPolicy\",\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (finally boom)\",\"nodeId\":\"tc\",\"policy\":\"EmitError\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|{\"_error\":{\"blockTypeId\":\"TryCatch\",\"code\":\"block-failed\",\"exceptionType\":\"AggregateException\",\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (finally boom)\",\"nodeId\":\"tc\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\"}}"
+    ],
+    "Log": [
+      "attempt 1: f|Error|Block 'Count' failed with error (FailWorkflow policy): finally boom",
+      "attempt 1: tc|Warning|Block 'Try / Catch' failed with error (EmitError policy): TryCatch block completed with unhandled sub-canvas errors. (finally boom). Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "try: an aggregate under FailWorkflow on the TryCatch node",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|tc|TryCatch block completed with unhandled sub-canvas errors. (finally boom)",
+    "Messages": [
+      "attempt 1: TryCatch block completed with unhandled sub-canvas errors. (finally boom)"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: f|count|Failed|finally boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"finally boom\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (finally boom)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":null,\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (finally boom)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: f|Error|Block 'Count' failed with error (FailWorkflow policy): finally boom",
+      "attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (finally boom)"
+    ]
+  },
+  {
+    "Scenario": "try: an aggregate under Skip on the TryCatch node",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: f|count|Failed|finally boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"finally boom\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: tc|TryCatch|Skipped|TryCatch block completed with unhandled sub-canvas errors. (finally boom)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":\"errorPolicy\",\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (finally boom)\",\"nodeId\":\"tc\",\"policy\":\"Skip\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: f|Error|Block 'Count' failed with error (FailWorkflow policy): finally boom",
+      "attempt 1: tc|Warning|Block 'Try / Catch' failed with error (Skip policy): TryCatch block completed with unhandled sub-canvas errors. (finally boom). Skipping node and downstream nodes."
+    ]
+  },
+  {
+    "Scenario": "try: an unused retry count on the TryCatch node is noted once",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":false,\"Msg\":\"\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: tc|Warning|Retry count 2 is not used: block 'TryCatch' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries."
+    ]
+  },
+  {
+    "Scenario": "try: the TryCatch node reads its policy once the aggregate is outside another Try",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)\",\"V\":\"of#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: t|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"t\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: k|count|Failed|catch boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"catch boom\",\"nodeId\":\"k\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":\"TryCatch\",\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|-",
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)\"}|{\"Result\":\"TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"AggregateException\"}|{\"Result\":\"AggregateException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"tc\"}|{\"Result\":\"tc\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"TryCatch\"}|{\"Result\":\"TryCatch\"}",
+      "attempt 1: ok|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"ok#1\"}",
+      "attempt 1: of|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"of#1\"}",
+      "attempt 1: outer|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)\",\"v\":\"of#1\"}"
+    ],
+    "Log": [
+      "attempt 1: t|Error|Block 'Count' failed with error (FailWorkflow policy): boom",
+      "attempt 1: k|Error|Block 'Count' failed with error (FailWorkflow policy): catch boom",
+      "attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (boom) (catch boom)"
+    ]
+  },
+  {
+    "Scenario": "try: the TryCatch node's own timeout during Try runs an empty Catch and Finally",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"A task was canceled.\",\"V\":\"A task was canceled.\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"A task was canceled.\",\"v\":\"A task was canceled.\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "try: the TryCatch node's own timeout during Try shows Code to an empty Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"A task was canceled.\",\"V\":\"block-failed\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"A task was canceled.\",\"v\":\"block-failed\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "try: the TryCatch node's own timeout during Try shows ExceptionType to an empty Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"A task was canceled.\",\"V\":\"OperationCanceledException\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"A task was canceled.\",\"v\":\"OperationCanceledException\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "try: the TryCatch node's own timeout during Try with a leaf in Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"A task was canceled.\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c1|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"block-failed\"}|{\"Result\":\"block-failed\"}",
+      "attempt 1: c2|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c3|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"A task was canceled.\"}|{\"Result\":\"A task was canceled.\"}",
+      "attempt 1: c4|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":\"OperationCanceledException\"}|{\"Result\":\"OperationCanceledException\"}",
+      "attempt 1: c5|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: c6|Coalesce|Succeeded||-|{\"Default\":\"none\",\"Value\":null}|{\"Result\":\"none\"}",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"A task was canceled.\",\"v\":\"f#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "try: the TryCatch node's own timeout during a Try nested in its Try",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"A task was canceled.\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: outer|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"A task was canceled.\",\"v\":\"f#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "try: the run deadline during Try with a leaf in Catch",
+    "Attempts": 1,
+    "Outcome": "timed_out",
+    "Messages": [
+      "attempt 1: Workflow execution timed out after 5 seconds."
+    ],
+    "Steps": [],
+    "Log": []
+  },
+  {
+    "Scenario": "try: the run deadline during Try with an empty Catch",
+    "Attempts": 1,
+    "Outcome": "timed_out",
+    "Messages": [
+      "attempt 1: Workflow execution timed out after 5 seconds."
+    ],
+    "Steps": [],
+    "Log": []
+  },
+  {
+    "Scenario": "try: three Try nodes deep with the same ids in every part",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"TryCatch block completed with unhandled sub-canvas errors. (Circular reference detected at node \\u0027tc\\u0027. Sub-canvas execution aborted.) (Circular reference detected at node \\u0027tc\\u0027. Sub-canvas execution aborted.) (Circular reference detected at node \\u0027tc\\u0027. Sub-canvas execution aborted.)\",\"V\":\"f#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: tc|TryCatch|Failed|TryCatch block completed with unhandled sub-canvas errors. (Circular reference detected at node 'tc'. Sub-canvas execution aborted.) (Circular reference detected at node 'tc'. Sub-canvas execution aborted.) (Circular reference detected at node 'tc'. Sub-canvas execution aborted.)|{\"blockTypeId\":\"TryCatch\",\"caughtBy\":\"TryCatch\",\"message\":\"TryCatch block completed with unhandled sub-canvas errors. (Circular reference detected at node \\u0027tc\\u0027. Sub-canvas execution aborted.) (Circular reference detected at node \\u0027tc\\u0027. Sub-canvas execution aborted.) (Circular reference detected at node \\u0027tc\\u0027. Sub-canvas execution aborted.)\",\"nodeId\":\"tc\",\"policy\":\"FailWorkflow\",\"timestampUtc\":\"2026-12-17T10:30:00\\u002B00:00\",\"type\":\"AggregateException\"}|-|-",
+      "attempt 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1: f|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"TryCatch block completed with unhandled sub-canvas errors. (Circular reference detected at node \\u0027tc\\u0027. Sub-canvas execution aborted.) (Circular reference detected at node \\u0027tc\\u0027. Sub-canvas execution aborted.) (Circular reference detected at node \\u0027tc\\u0027. Sub-canvas execution aborted.)\",\"v\":\"f#1\"}"
+    ],
+    "Log": [
+      "attempt 1: tc|Error|Block 'Try / Catch' failed with error (FailWorkflow policy): TryCatch block completed with unhandled sub-canvas errors. (Circular reference detected at node 'tc'. Sub-canvas execution aborted.) (Circular reference detected at node 'tc'. Sub-canvas execution aborted.) (Circular reference detected at node 'tc'. Sub-canvas execution aborted.)"
+    ]
+  }
+]
