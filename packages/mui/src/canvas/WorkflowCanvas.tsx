@@ -1,7 +1,14 @@
 import type { DragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Box } from '@mui/material'
-import { computeCenteringPan, describeStoredDocumentFault, useWorkflowEditorStore, useWorkflowEditorStoreApi } from '@reeve-iot/workflow-core'
+import {
+  WORKFLOW_INPUT_BLOCK_TYPE_ID,
+  WORKFLOW_OUTPUT_BLOCK_TYPE_ID,
+  computeCenteringPan,
+  describeStoredDocumentFault,
+  useWorkflowEditorStore,
+  useWorkflowEditorStoreApi,
+} from '@reeve-iot/workflow-core'
 import { useEditorColors } from '../theme/editorColors.js'
 import { BLOCK_DRAG_MIME } from '../palette/BlockPalette.js'
 import { Connection } from './Connection.js'
@@ -28,6 +35,10 @@ export interface WorkflowCanvasProps {
   readOnly?: boolean
   /** Nodes a host debugger has a breakpoint on. */
   breakpointNodeIds?: string[]
+  /** Called with the id of a right-clicked block, so the host can set or clear a breakpoint on it, also on a `readOnly`
+   * canvas. The canvas keeps no list: it draws `breakpointNodeIds`. The workflow's input and output nodes run no block
+   * and are not reported. */
+  onToggleBreakpoint?: (nodeId: string) => void
   /** Node a host debugger is currently paused at. */
   pausedNodeId?: string | null
   /** The host's wording for a node whose block type is not in the catalogue. Such a node is drawn as a placeholder, kept
@@ -41,6 +52,7 @@ export function WorkflowCanvas({
   diffHighlights,
   readOnly,
   breakpointNodeIds,
+  onToggleBreakpoint,
   pausedNodeId,
   describeUnavailableBlock,
 }: WorkflowCanvasProps) {
@@ -291,6 +303,15 @@ export function WorkflowCanvas({
     if (selectedEdgeId) removeEdge(selectedEdgeId)
   }
 
+  const onContextMenu = (event: ReactMouseEvent) => {
+    event.preventDefault()
+    if (!onToggleBreakpoint) return
+    const nodeId = (event.target as Element).closest('[data-node-id]')?.getAttribute('data-node-id')
+    const node = nodes.find((n) => n.id === nodeId)
+    if (!node || node.blockTypeId === WORKFLOW_INPUT_BLOCK_TYPE_ID || node.blockTypeId === WORKFLOW_OUTPUT_BLOCK_TYPE_ID) return
+    onToggleBreakpoint(node.id)
+  }
+
   return (
     <Box
       ref={containerRef}
@@ -310,7 +331,7 @@ export function WorkflowCanvas({
         event.preventDefault()
         event.dataTransfer.dropEffect = 'move'
       }}
-      onContextMenu={(event) => event.preventDefault()}
+      onContextMenu={onContextMenu}
     >
       {loadedDocumentFault && (
         <Box role="alert" sx={{ position: 'absolute', top: 8, left: 8, right: 8, p: 1, bgcolor: 'error.main', color: 'error.contrastText', borderRadius: 1 }}>

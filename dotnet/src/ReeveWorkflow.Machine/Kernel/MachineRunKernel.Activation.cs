@@ -141,7 +141,7 @@ public sealed partial class MachineRunKernel
         }
 
         var wake = WakeOf(action, target, now, true);
-        await ArmCurrentAsync(target, wake, null, cancellationToken).ConfigureAwait(false);
+        await ArmCurrentAsync(target, wake, null, now, cancellationToken).ConfigureAwait(false);
         lock (gate)
         {
             MoveTo(Phase.Active);

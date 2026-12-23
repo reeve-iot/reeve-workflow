@@ -122,8 +122,8 @@ public sealed partial class MachineRunKernel
         _ => new MachineRunStep.Lost(result.Row, Undelivered(), CancelPending(), promote),
     };
 
-    private async Task<MachineRunStep> AfterWakeCommitAsync(CommitResult result, CancellationToken stop) =>
-        result.Kind == CommitKind.PlaceTaken ? await IdleAsync(null, stop).ConfigureAwait(false) : Concluded(result);
+    private async Task<MachineRunStep> AfterWakeCommitAsync(CommitResult result, DateTimeOffset now, CancellationToken stop) =>
+        result.Kind == CommitKind.PlaceTaken ? await IdleAsync(null, now, stop).ConfigureAwait(false) : Concluded(result);
 
     private async Task<MachineRunStep> DecideAsync(DateTimeOffset now, CancellationToken stop)
     {
@@ -144,7 +144,7 @@ public sealed partial class MachineRunKernel
         if (action is not (InvokeLeaf or ResumeLeaf) && HeadDelivery() is null)
             unavailableSince = null;
         if (retryNotBefore is not null && AsksTheLeafHost(action))
-            return await IdleAsync(null, stop).ConfigureAwait(false);
+            return await IdleAsync(null, now, stop).ConfigureAwait(false);
         if (action is InvokeLeaf or ResumeLeaf)
         {
             var (node, blockTypeId) = action is InvokeLeaf toInvoke ? (toInvoke.Node, toInvoke.BlockTypeId) : (((ResumeLeaf)action).Node, ((ResumeLeaf)action).BlockTypeId);
@@ -155,7 +155,7 @@ public sealed partial class MachineRunKernel
         switch (GateOf(action, now))
         {
             case MachineDebugGate.Paused paused:
-                await ArmCurrentAsync(MachineRunTargets.Of(image!), null, paused.Pause.WakeAt, stop).ConfigureAwait(false);
+                await ArmCurrentAsync(MachineRunTargets.Of(image!), null, paused.Pause.WakeAt, now, stop).ConfigureAwait(false);
                 if (paused.IsNew)
                     lock (gate)
                         debug = debug is { Status: MachineDebugStatus.Running } running
@@ -179,7 +179,7 @@ public sealed partial class MachineRunKernel
             case ResumeLeaf resume:
                 return await ResumeAsync(resume, now, stop).ConfigureAwait(false);
             case Wait wait:
-                return await IdleAsync(wait.WakeAt, stop).ConfigureAwait(false);
+                return await IdleAsync(wait.WakeAt, now, stop).ConfigureAwait(false);
             default:
                 throw new InvalidOperationException($"The core answered a {action.GetType().Name}, which the kernel does not know how to carry out.");
         }
@@ -215,12 +215,12 @@ public sealed partial class MachineRunKernel
         return await CommitStepAsync(step, now, stop).ConfigureAwait(false);
     }
 
-    private async Task<MachineRunStep> IdleAsync(DateTimeOffset? decided, CancellationToken stop)
+    private async Task<MachineRunStep> IdleAsync(DateTimeOffset? decided, DateTimeOffset now, CancellationToken stop)
     {
         var current = image!;
-        var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), Now(), false);
+        var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), now, false);
         var keepAlive = HeadDelivery() is not null || IsPaused() || unavailableSince is not null;
-        await ArmCurrentAsync(MachineRunTargets.Of(current), at, null, stop).ConfigureAwait(false);
+        await ArmCurrentAsync(MachineRunTargets.Of(current), at, null, now, stop).ConfigureAwait(false);
         return new MachineRunStep.Idle(promote, keepAlive);
     }
 
@@ -250,7 +250,7 @@ public sealed partial class MachineRunKernel
                     return Concluded(await EndByNameAsync(MachineRunEndings.Named(MachineRules.BlockNotRegistered,
                         $"The block '{blockTypeId}' has been unavailable on this host since {unavailableSince:O}, longer than the {options.BlockUnavailableGiveUp} the kernel waits. Register the block or restore its pool, and start the run again."), stop).ConfigureAwait(false));
                 retryNotBefore = now + options.RetryInterval;
-                return await IdleAsync(null, stop).ConfigureAwait(false);
+                return await IdleAsync(null, now, stop).ConfigureAwait(false);
             default:
                 throw new InvalidOperationException("The eligibility check answered a verdict the kernel does not know.");
         }

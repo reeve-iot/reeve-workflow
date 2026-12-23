@@ -114,7 +114,7 @@ public sealed partial class MachineRunKernel : IDisposable
         return MachineRunSignal.StartStepping;
     }
 
-    /// <summary>A backstop or a wake fired: the run is decided again. The kernel cannot tell which of the two fired. An armed wake stays armed and fires again every <see cref="MachineKernelOptions.RetryInterval"/>, so the kernel arms nothing afresh: the next step replaces the wake when the run needs another and clears it when it needs none. A firing that comes before the armed wake's instant makes the idle step set that wake again, so it fires at its instant; because the two firings are not told apart, a backstop tick before the instant does that too, which changes nothing.</summary>
+    /// <summary>A backstop or a wake fired: the run is decided again. The kernel cannot tell which of the two fired. An armed wake stays armed and fires again every <see cref="MachineKernelOptions.RetryInterval"/>, so the kernel arms nothing afresh: the next step replaces the wake when the run needs another and clears it when it needs none. A step that decides before the armed wake's instant and ends idle or held sets that wake again, so a firing that came early is repeated at the instant, also when the instant passes while the step runs; because the two firings are not told apart, a backstop tick before the instant does that too, which changes nothing.</summary>
     public MachineRunSignal Wake()
     {
         lock (gate)

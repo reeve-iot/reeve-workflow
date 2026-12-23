@@ -644,6 +644,62 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
+    public async Task A_wake_that_fired_early_is_set_again_when_its_instant_passes_between_the_decision_and_the_arming()
+    {
+        using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        var (kernel, _) = await rig.ActiveAsync();
+        var calls = rig.Scheduler.WakeCalls;
+        PassTheInstantAfterTheNextReading(rig, T.AddMinutes(10));
+        kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+
+        (await kernel.StepAsync(CancellationToken.None)).Should().BeOfType<MachineRunStep.Idle>();
+
+        rig.Scheduler.WakeCalls.Should().Be(calls + 1);
+        rig.Scheduler.Due.Should().Be(T.AddMinutes(10));
+    }
+
+    [Fact]
+    public async Task A_retry_wake_that_fired_early_is_set_again_when_its_instant_passes_between_the_decision_and_the_arming()
+    {
+        using var rig = await KernelRig.GrantedAsync(Trigger());
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.Store.Script = commit => commit.Target is MachineRunTarget.Running ? new MachineRunCommitResult.PlaceTaken(rig.Store.Row(rig.ExecutionId)) : null;
+        kernel.Deliver(rig.Delivery());
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
+        var calls = rig.Scheduler.WakeCalls;
+        PassTheInstantAfterTheNextReading(rig, T.AddMinutes(1));
+        kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+
+        (await kernel.StepAsync(CancellationToken.None)).Should().BeOfType<MachineRunStep.Idle>();
+
+        rig.Scheduler.WakeCalls.Should().Be(calls + 1);
+        rig.Scheduler.Due.Should().Be(T.AddMinutes(1));
+    }
+
+    [Fact]
+    public async Task A_due_wake_whose_place_is_taken_is_not_set_again_and_only_the_retry_is_armed()
+    {
+        using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.Store.Script = commit => commit.Target is MachineRunTarget.Running ? new MachineRunCommitResult.PlaceTaken(rig.Store.Row(rig.ExecutionId)) : null;
+        rig.World.Clock.SetUtcNow(T.AddMinutes(10));
+        var armed = new List<MachineWake?>();
+        rig.Scheduler.OnSetWake = armed.Add;
+        kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
+
+        (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Idle>();
+
+        armed.Should().Equal(new MachineWake(T.AddMinutes(11), true));
+    }
+
+    private static void PassTheInstantAfterTheNextReading(KernelRig rig, DateTimeOffset instant)
+    {
+        var tick = TimeSpan.FromMilliseconds(1);
+        rig.World.Clock.SetUtcNow(instant - tick);
+        rig.World.Clock.AutoAdvanceAmount = tick;
+    }
+
+    [Fact]
     public async Task A_delivery_whose_eligibility_check_throws_once_keeps_the_backstop_and_a_later_firing_delivers_it()
     {
         using var rig = await KernelRig.GrantedAsync(Trigger());

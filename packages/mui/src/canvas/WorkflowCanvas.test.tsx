@@ -409,6 +409,75 @@ describe('WorkflowCanvas — quick-adding a block', () => {
   })
 })
 
+describe('WorkflowCanvas — toggling a breakpoint', () => {
+  const blockA = () => screen.getByTestId('workflow-node-body-a')
+
+  it('calls the host with the id of the right-clicked block', async () => {
+    const onToggleBreakpoint = vi.fn()
+    mount({ onToggleBreakpoint })
+    await userEvent.pointer({ keys: '[MouseRight]', target: blockA() })
+    expect(onToggleBreakpoint.mock.calls).toEqual([['a']])
+  })
+
+  it('reports the block a right-clicked port label belongs to', () => {
+    const onToggleBreakpoint = vi.fn()
+    mount({ onToggleBreakpoint })
+    fireEvent.contextMenu(screen.getByTestId('workflow-port-label-b-input-In'))
+    expect(onToggleBreakpoint.mock.calls).toEqual([['b']])
+  })
+
+  it('reports the block of the sub-canvas that is open', () => {
+    const branch: BlockTypeDescriptor = { blockTypeId: 'Branch', displayName: 'Branch', inputs: [], outputs: [], subCanvasNames: ['Body'] }
+    const onToggleBreakpoint = vi.fn()
+    const view = mount({ onToggleBreakpoint }, {
+      nodes: [{ id: 'loop', blockTypeId: 'Branch', position: { x: 0, y: 0 }, configuration: {}, subCanvases: { Body: {
+        nodes: [{ id: 'inner', blockTypeId: 'Widget', position: { x: 0, y: 0 }, configuration: {} }],
+        edges: [],
+      } } }],
+      edges: [],
+    })
+    view.drive((s) => { s.getState().setBlockTypes([widget, branch]) })
+    view.drive((s) => { s.getState().enterSubCanvas('loop', 'Body') })
+    fireEvent.contextMenu(screen.getByTestId('workflow-node-body-inner'))
+    expect(onToggleBreakpoint.mock.calls).toEqual([['inner']])
+  })
+
+  it('reports nothing for the input and output nodes or for empty canvas', () => {
+    const onToggleBreakpoint = vi.fn()
+    mount({ onToggleBreakpoint }, {
+      nodes: [{ id: 'out', blockTypeId: 'WorkflowOutput', position: { x: 300, y: 0 }, configuration: {} }],
+      edges: [],
+    })
+    fireEvent.contextMenu(screen.getByTestId('workflow-node-body-__workflow_input__'))
+    fireEvent.contextMenu(screen.getByTestId('workflow-node-body-out'))
+    fireEvent.contextMenu(document.querySelector('svg')!)
+    expect(onToggleBreakpoint).not.toHaveBeenCalled()
+  })
+
+  it('starts no drag or connection and keeps the selection on a right button press', () => {
+    const view = mount({ onToggleBreakpoint: () => {} })
+    view.drive((s) => { s.getState().setSelectedNode('b') })
+    fireEvent.mouseDown(blockA(), { button: 2 })
+    fireEvent.mouseDown(screen.getByTestId('workflow-port-a-output-Out'), { button: 2 })
+    fireEvent.contextMenu(blockA())
+    expect(view.editor().getState().selectedNodeId).toBe('b')
+    expect(document.querySelector('line[stroke-dasharray="5,5"]')).toBeNull()
+  })
+
+  it('works on a read-only canvas', () => {
+    const onToggleBreakpoint = vi.fn()
+    mount({ onToggleBreakpoint, readOnly: true })
+    fireEvent.contextMenu(blockA())
+    expect(onToggleBreakpoint.mock.calls).toEqual([['a']])
+  })
+
+  it('only suppresses the browser menu when the host gives no callback', () => {
+    const view = mount()
+    expect(fireEvent.contextMenu(blockA())).toBe(false)
+    expect(view.editor().getState().selectedNodeId).toBeNull()
+  })
+})
+
 describe('WorkflowCanvas — flashing a node', () => {
   it('pulses the node it was asked for, and only that one', () => {
     const view = mount()
