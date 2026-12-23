@@ -12,7 +12,7 @@ public sealed class WaitSleepTests
         { "a durable sleep of zero length", 0, 0 },
     };
 
-    private static MachineScenario ScenarioOf(string name, int milliseconds, int iterations) =>
+    internal static MachineScenario ScenarioOf(string name, int milliseconds, int iterations) =>
         new(name, () => WaitPrograms.Sleep(milliseconds, iterations).World.World);
 
     [Theory]

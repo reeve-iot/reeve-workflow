@@ -9,7 +9,7 @@ namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineHarnessTests
 {
-    private static MachineScenario Chain3(bool idempotent = true) => new("chain of three", () =>
+    internal static MachineScenario Chain3(bool idempotent = true) => new("chain of three", () =>
     {
         var world = Chain(["a", "b", "c"], idempotent: idempotent);
         return world.World.WithStart(world.Begin());
@@ -451,6 +451,24 @@ public sealed class MachineHarnessTests
         resumed.Outcome.Should().BeOfType<MachineOutcome.Completed>();
     }
 
+    internal static MachineScenario HangUnderATimeout()
+    {
+        return WithoutLedger("hang under a timeout", ledger => ledger.Hang("b"), node =>
+        {
+            if (node.Id == "b")
+                Configure(node, ("timeoutSeconds", 4), ("retryEnabled", false));
+        });
+    }
+
+    internal static MachineScenario PollyBackoff()
+    {
+        return WithoutLedger("backoff", ledger => ledger.Throw("b", call => call < 2 ? new HttpRequestException("net") : null), node =>
+        {
+            if (node.Id == "b")
+                Configure(node, ("retryCount", 1), ("retryBackoffSeconds", 2));
+        });
+    }
+
     private static MachineScenario Backoff() => new("retry with a backoff", () =>
     {
         var world = Chain(["a", "b"], node =>
@@ -523,11 +541,7 @@ public sealed class MachineHarnessTests
     [Fact]
     public async Task A_block_that_hangs_on_its_token_under_a_node_timeout_is_ended_by_the_timeout_on_the_machine_and_on_1x_without_a_ledger()
     {
-        var scenario = WithoutLedger("hang under a timeout", ledger => ledger.Hang("b"), node =>
-        {
-            if (node.Id == "b")
-                Configure(node, ("timeoutSeconds", 4), ("retryEnabled", false));
-        });
+        var scenario = HangUnderATimeout();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
         var machine = await new MachineReferenceDriver(scenario.Create()).RunAsync();
@@ -611,11 +625,7 @@ public sealed class MachineHarnessTests
     [Fact]
     public async Task A_polly_backoff_is_waited_out_on_the_clock_on_the_machine_and_on_1x_without_a_ledger()
     {
-        var scenario = WithoutLedger("backoff", ledger => ledger.Throw("b", call => call < 2 ? new HttpRequestException("net") : null), node =>
-        {
-            if (node.Id == "b")
-                Configure(node, ("retryCount", 1), ("retryBackoffSeconds", 2));
-        });
+        var scenario = PollyBackoff();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
         var machine = await new MachineReferenceDriver(scenario.Create()).RunAsync();

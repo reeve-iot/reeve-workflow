@@ -41,14 +41,19 @@ public sealed class MachineHarnessEngineClockTests
 
     private static IReadOnlyList<MachineDelivery> AfterAMinute => [new MachineDelivery(T.AddMinutes(1), "k")];
 
-    [Fact]
-    public async Task A_block_that_waits_on_world_time_before_the_run_parks_agrees_on_the_engine_path()
+    internal static MachineScenario WaitsBeforeItParks()
     {
-        var scenario = Scenario("a block that waits before it parks", () => WaitingAfter(world => async call =>
+        return Scenario("a block that waits before it parks", () => WaitingAfter(world => async call =>
         {
             await WaitOnAsync(world.World.World.Time, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
             return RecordingBlock.Default(call);
         }), AfterAMinute);
+    }
+
+    [Fact]
+    public async Task A_block_that_waits_on_world_time_before_the_run_parks_agrees_on_the_engine_path()
+    {
+        var scenario = WaitsBeforeItParks();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 

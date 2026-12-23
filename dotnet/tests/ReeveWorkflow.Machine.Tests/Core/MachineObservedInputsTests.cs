@@ -8,46 +8,61 @@ namespace ReeveWorkflow.Machine.Tests.Core;
 
 public sealed class MachineObservedInputsTests
 {
-    [Fact]
-    public async Task A_leaf_input_over_the_payload_cap_is_recorded_as_1x_records_it()
+    internal static MachineScenario LeafInputOverTheCap()
     {
-        var scenario = new MachineScenario("a leaf input of 9 KiB", () =>
+        return new MachineScenario("a leaf input of 9 KiB", () =>
         {
             var world = CoreWorld.Chain(["a", "b"]);
             world.State.Behaviours["a"] = _ => Task.FromResult<IReadOnlyDictionary<string, object?>>(
                 new Dictionary<string, object?> { ["Out"] = new string('x', 9000), ["Extra"] = "x" });
             return world.World.WithStart(world.Begin());
         });
+    }
+
+    [Fact]
+    public async Task A_leaf_input_over_the_payload_cap_is_recorded_as_1x_records_it()
+    {
+        var scenario = LeafInputOverTheCap();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
         report.Steps.Should().BeGreaterThan(0);
+    }
+
+    internal static MachineScenario ContainerInputOverTheCap()
+    {
+        var big = ContainerPrograms.Big(8000);
+        return new MachineScenario("an IterateOver collection over four caps", () =>
+        {
+            var world = big.World();
+            return world.World.WithStart(big.Begin(world));
+        });
     }
 
     [Fact]
     public async Task A_container_input_over_the_payload_cap_is_recorded_as_1x_records_it()
     {
-        var big = ContainerPrograms.Big(8000);
-        var scenario = new MachineScenario("an IterateOver collection over four caps", () =>
-        {
-            var world = big.World();
-            return world.World.WithStart(big.Begin(world));
-        });
+        var scenario = ContainerInputOverTheCap();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
         report.Steps.Should().BeGreaterThan(0);
     }
 
-    [Fact]
-    public async Task A_container_that_fails_with_an_input_over_the_payload_cap_is_recorded_as_1x_records_it()
+    internal static MachineScenario RefusedContainerInputOverTheCap()
     {
         var big = ContainerPrograms.BigRefused(8000);
-        var scenario = new MachineScenario("an IterateOver refused with a collection over four caps", () =>
+        return new MachineScenario("an IterateOver refused with a collection over four caps", () =>
         {
             var world = big.World();
             return world.World.WithStart(big.Begin(world));
         });
+    }
+
+    [Fact]
+    public async Task A_container_that_fails_with_an_input_over_the_payload_cap_is_recorded_as_1x_records_it()
+    {
+        var scenario = RefusedContainerInputOverTheCap();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 

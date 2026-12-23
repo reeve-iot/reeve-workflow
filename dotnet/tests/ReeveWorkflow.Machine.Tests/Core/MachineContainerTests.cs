@@ -230,10 +230,9 @@ public sealed class MachineContainerTests
             throw new InvalidOperationException("no call expected");
     }
 
-    [Fact]
-    public async Task A_container_runs_in_awaited_mode_with_frames_open_at_every_cut_and_agrees_with_1x()
+    internal static MachineScenario AwaitedLoop()
     {
-        var scenario = new MachineScenario("an awaited loop", () =>
+        return new MachineScenario("an awaited loop", () =>
         {
             var world = M4Programs.Of("container: ForLoop collecting a declared output").Create();
             world.Ledger!.Behaviours["c"] = async call =>
@@ -243,6 +242,12 @@ public sealed class MachineContainerTests
             };
             return world.WithLeafMode(MachineLeafMode.Awaited);
         });
+    }
+
+    [Fact]
+    public async Task A_container_runs_in_awaited_mode_with_frames_open_at_every_cut_and_agrees_with_1x()
+    {
+        var scenario = AwaitedLoop();
 
         var cuts = await MachineHarness.CutAnywhereAsync(scenario);
         var diff = await MachineHarness.DifferentialAsync(scenario);

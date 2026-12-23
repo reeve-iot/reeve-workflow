@@ -86,11 +86,9 @@ public sealed class MachineHarnessEngineNamespaceTests
         return Started(world);
     }
 
-    [Fact]
-    public async Task A_namespace_of_the_world_is_read_by_the_1x_waker_of_the_engine_path()
+    internal static MachineScenario RecheckOnAWorldNamespace(List<DateTimeOffset> seen)
     {
-        var seen = new List<DateTimeOffset>();
-        var scenario = Scenario("a recheck on a world namespace", () =>
+        return Scenario("a recheck on a world namespace", () =>
         {
             var clock = new FakeTimeProvider(T);
             var space = new WorkflowExpressionNamespace(
@@ -98,6 +96,13 @@ public sealed class MachineHarnessEngineNamespaceTests
                 (_, _) => Task.FromResult<IExpressionNamespaceResolver>(new Answer(clock.GetUtcNow() >= T + TimeSpan.FromSeconds(12))));
             return NamespaceWorld(clock, space, "expr:${ctx.on}", seen);
         });
+    }
+
+    [Fact]
+    public async Task A_namespace_of_the_world_is_read_by_the_1x_waker_of_the_engine_path()
+    {
+        var seen = new List<DateTimeOffset>();
+        var scenario = RecheckOnAWorldNamespace(seen);
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
@@ -105,12 +110,10 @@ public sealed class MachineHarnessEngineNamespaceTests
         seen.Should().HaveCount(2).And.AllSatisfy(at => at.Should().Be(T + TimeSpan.FromSeconds(15)));
     }
 
-    [Fact]
-    public async Task A_graph_that_reads_a_helper_compiles_through_the_public_api_and_agrees_on_the_engine_path()
+    internal static MachineScenario RecheckOnAHelper(List<DateTimeOffset> seen)
     {
-        var seen = new List<DateTimeOffset>();
         var graph = WaitGraph("expr:${helper.k} == \"hv\"");
-        var scenario = Scenario("a recheck on a helper", () =>
+        return Scenario("a recheck on a helper", () =>
         {
             var clock = new FakeTimeProvider(T);
             var state = new RecordingLedger();
@@ -126,6 +129,13 @@ public sealed class MachineHarnessEngineNamespaceTests
                 compiled, blocks, clock, start, time => new WorkflowGraphExecutorOptions { TimeProvider = time }, () => new HelperTrueFrom(clock, TimeSpan.FromSeconds(12)),
                 null, state);
         });
+    }
+
+    [Fact]
+    public async Task A_graph_that_reads_a_helper_compiles_through_the_public_api_and_agrees_on_the_engine_path()
+    {
+        var seen = new List<DateTimeOffset>();
+        var scenario = RecheckOnAHelper(seen);
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
@@ -149,11 +159,9 @@ public sealed class MachineHarnessEngineNamespaceTests
         compiled.Compilation.Should().BeSameAs(options);
     }
 
-    [Fact]
-    public async Task The_scope_the_1x_waker_opens_holds_the_services_of_the_world()
+    internal static MachineScenario RecheckOnAService(List<DateTimeOffset> seen)
     {
-        var seen = new List<DateTimeOffset>();
-        var scenario = Scenario("a recheck on a service of the world", () =>
+        return Scenario("a recheck on a service of the world", () =>
         {
             var clock = new FakeTimeProvider(T);
             var space = new WorkflowExpressionNamespace(
@@ -162,6 +170,13 @@ public sealed class MachineHarnessEngineNamespaceTests
             return NamespaceWorld(
                 clock, space, "expr:${ctx.v} == \"yes\"", seen, () => new ServiceCollection().AddSingleton(new Holder(clock)).BuildServiceProvider());
         });
+    }
+
+    [Fact]
+    public async Task The_scope_the_1x_waker_opens_holds_the_services_of_the_world()
+    {
+        var seen = new List<DateTimeOffset>();
+        var scenario = RecheckOnAService(seen);
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 

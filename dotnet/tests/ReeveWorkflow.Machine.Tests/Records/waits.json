@@ -1,0 +1,500 @@
+[
+  {
+    "Scenario": "a contract until",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(satisfied))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"In\":\"a(n)\"}|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(satisfied)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(satisfied))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a delivery after the timeout is too late",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(timed_out))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"In\":\"a(n)\"}|{\"Data\":\"\",\"Out\":\"w(timed_out)\",\"Outcome\":\"timed_out\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(timed_out)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(timed_out))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a delivery that arrives with the timeout",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(timed_out))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"In\":\"a(n)\"}|{\"Data\":\"\",\"Out\":\"w(timed_out)\",\"Outcome\":\"timed_out\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(timed_out)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(timed_out))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a durable sleep",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b()\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: s|WaitForDuration|Succeeded||-|{\"DurationMs\":5000}|{\"Completed\":true,\"DurationMs\":5000}",
+      "attempt 1: b|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"b()\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "a durable sleep in a loop",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: s|WaitForDuration|Succeeded||-|{\"DurationMs\":2000}|{\"Completed\":true,\"DurationMs\":2000}",
+      "attempt 1: s|WaitForDuration|Succeeded||-|{\"DurationMs\":2000}|{\"Completed\":true,\"DurationMs\":2000}",
+      "attempt 1: s|WaitForDuration|Succeeded||-|{\"DurationMs\":2000}|{\"Completed\":true,\"DurationMs\":2000}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "a durable sleep of zero length",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b()\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: s|WaitForDuration|Succeeded||-|{\"DurationMs\":0}|{\"Completed\":true,\"DurationMs\":0}",
+      "attempt 1: b|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"b()\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "a faulted wake in a loop body",
+    "Attempts": 2,
+    "Outcome": "failed:block-failed|f|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+    "Messages": [
+      "attempt 1: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
+    ],
+    "Steps": [
+      "attempt 1: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|-|-",
+      "attempt 1: f|ForLoop|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":1}|-",
+      "attempt 2: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|-|-",
+      "attempt 2: f|ForLoop|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":1}|-"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
+    ]
+  },
+  {
+    "Scenario": "a faulted wake in a try body with a later failure",
+    "Attempts": 2,
+    "Outcome": "completed:{\"Result\":\"b(k())\"}",
+    "Messages": [
+      "attempt 1: later",
+      "attempt 2: <none>"
+    ],
+    "Steps": [
+      "attempt 1: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":\"TryCatch\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|-|-",
+      "attempt 1: k|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"k()\"}",
+      "attempt 1: z|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"z()\"}",
+      "attempt 1: t|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"v\":\"k()\"}",
+      "attempt 1: b|script|Failed|later|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"later\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"k()\"}|-",
+      "attempt 2: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":\"TryCatch\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|-|-",
+      "attempt 2: k|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"k()\"}",
+      "attempt 2: z|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"z()\"}",
+      "attempt 2: t|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"v\":\"k()\"}",
+      "attempt 2: b|script|Succeeded||-|{\"In\":\"k()\"}|{\"Extra\":\"x\",\"Out\":\"b(k())\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): later",
+      "attempt 2: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
+    ]
+  },
+  {
+    "Scenario": "a faulted wake of a node whose retry count is not used",
+    "Attempts": 2,
+    "Outcome": "failed:block-failed|w|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+    "Messages": [
+      "attempt 1: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 2: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: w|Warning|Retry count 2 is not used: block 'wait' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Warning|Retry count 2 is not used: block 'wait' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: w|Warning|Retry count 2 is not used: block 'wait' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 2: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
+    ]
+  },
+  {
+    "Scenario": "a faulted wake under continue with default with a later failure",
+    "Attempts": 2,
+    "Outcome": "completed:{\"Result\":\"b(dflt)\"}",
+    "Messages": [
+      "attempt 1: later",
+      "attempt 2: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||{\"blockTypeId\":\"wait\",\"caughtBy\":\"errorPolicy\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"ContinueWithDefault\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|{\"Data\":\"\",\"Out\":\"dflt\",\"Outcome\":\"x\"}",
+      "attempt 1: b|script|Failed|later|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"later\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"dflt\"}|-",
+      "attempt 2: w|wait|Succeeded||{\"blockTypeId\":\"wait\",\"caughtBy\":\"errorPolicy\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"ContinueWithDefault\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|{\"Data\":\"\",\"Out\":\"dflt\",\"Outcome\":\"x\"}",
+      "attempt 2: b|script|Succeeded||-|{\"In\":\"dflt\"}|{\"Extra\":\"x\",\"Out\":\"b(dflt)\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Warning|Block 'Wait' failed with error (ContinueWithDefault policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs. Using default output.",
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): later",
+      "attempt 2: w|Warning|Block 'Wait' failed with error (ContinueWithDefault policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs. Using default output."
+    ]
+  },
+  {
+    "Scenario": "a faulted wake under emit error with a later failure",
+    "Attempts": 2,
+    "Outcome": "completed:{\"Result\":\"b()\"}",
+    "Messages": [
+      "attempt 1: later",
+      "attempt 2: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||{\"blockTypeId\":\"wait\",\"caughtBy\":\"errorPolicy\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"EmitError\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|{\"_error\":{\"blockTypeId\":\"wait\",\"code\":\"block-failed\",\"exceptionType\":\"WorkflowResumedFaultException\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\"}}",
+      "attempt 1: b|script|Failed|later|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"later\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 2: w|wait|Succeeded||{\"blockTypeId\":\"wait\",\"caughtBy\":\"errorPolicy\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"EmitError\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|{\"_error\":{\"blockTypeId\":\"wait\",\"code\":\"block-failed\",\"exceptionType\":\"WorkflowResumedFaultException\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\"}}",
+      "attempt 2: b|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"b()\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Warning|Block 'Wait' failed with error (EmitError policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs. Emitting error output.",
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): later",
+      "attempt 2: w|Warning|Block 'Wait' failed with error (EmitError policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "a faulted wake under skip with a later failure",
+    "Attempts": 2,
+    "Outcome": "completed:{\"Result\":\"c(a(n))\"}",
+    "Messages": [
+      "attempt 1: later",
+      "attempt 2: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Skipped|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":\"errorPolicy\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"Skip\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 1: c|script|Failed|later|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"later\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 2: w|wait|Skipped|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":\"errorPolicy\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"Skip\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 2: c|script|Succeeded||-|{\"In\":\"a(n)\"}|{\"Extra\":\"x\",\"Out\":\"c(a(n))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Warning|Block 'Wait' failed with error (Skip policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs. Skipping node and downstream nodes.",
+      "attempt 1: c|Error|Block 'Script' failed with error (FailWorkflow policy): later",
+      "attempt 2: w|Warning|Block 'Wait' failed with error (Skip policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs. Skipping node and downstream nodes.",
+      "attempt 2: b|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "a faulted wake whose inputs are over the payload cap",
+    "Attempts": 2,
+    "Outcome": "failed:block-failed|w|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+    "Messages": [
+      "attempt 1: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...[truncated]\"}",
+      "attempt 1: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...[truncated]\"}|-",
+      "attempt 2: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...[truncated]\"}|-"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
+    ]
+  },
+  {
+    "Scenario": "a predicate wait that times out",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(timed_out))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"In\":\"a(n)\",\"Predicate\":\"expr:${value} \\u003E 5\"}|{\"Data\":\"\",\"Out\":\"w(timed_out)\",\"Outcome\":\"timed_out\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(timed_out)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(timed_out))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a predicate wait with refused variables, a false one and a true one",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(satisfied))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"In\":\"a(n)\",\"Predicate\":\"expr:${value} \\u003E 5\"}|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(satisfied)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(satisfied))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a run retry after a wake restarts at the wake and the wait does not run again",
+    "Attempts": 2,
+    "Outcome": "completed:{\"Result\":\"b(w(satisfied))\"}",
+    "Messages": [
+      "attempt 1: again",
+      "attempt 2: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"In\":\"a(n)\"}|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: b|script|Failed|again|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"again\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"w(satisfied)\"}|-",
+      "attempt 2: b|script|Succeeded||-|{\"In\":\"w(satisfied)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(satisfied))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): again"
+    ]
+  },
+  {
+    "Scenario": "a second wake in a loop body replacing a faulted one, with a later failure",
+    "Attempts": 2,
+    "Outcome": "completed:{\"Count\":2}",
+    "Messages": [
+      "attempt 1: later",
+      "attempt 2: <none>"
+    ],
+    "Steps": [
+      "attempt 1: w|wait|Succeeded||{\"blockTypeId\":\"wait\",\"caughtBy\":\"errorPolicy\",\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"ContinueWithDefault\",\"type\":\"WorkflowResumedFaultException\"}|-|{\"Data\":\"\",\"Out\":\"dflt\",\"Outcome\":\"x\"}",
+      "attempt 1: w|wait|Succeeded||-|-|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2}",
+      "attempt 1: b|script|Failed|later|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"later\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 2: f|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2}",
+      "attempt 2: b|script|Succeeded||-|-|{\"Extra\":\"x\",\"Out\":\"b()\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Warning|Block 'Wait' failed with error (ContinueWithDefault policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs. Using default output.",
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): later"
+    ]
+  },
+  {
+    "Scenario": "a template wait whose condition holds at the first check",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(satisfied))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"Condition\":\"expr:${previous.a.Out} == \\u0022a(n)\\u0022\",\"In\":\"a(n)\"}|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(satisfied)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(satisfied))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a template wait whose condition never holds times out",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(timed_out))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"Condition\":\"expr:${previous.a.Out} == \\u0022never\\u0022\",\"In\":\"a(n)\"}|{\"Data\":\"\",\"Out\":\"w(timed_out)\",\"Outcome\":\"timed_out\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(timed_out)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(timed_out))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a trigger wait delivered by the second of two keys",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(satisfied:\\u0022payload\\u0022))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"In\":\"a(n)\"}|{\"Data\":\"\\u0022payload\\u0022\",\"Out\":\"w(satisfied:\\u0022payload\\u0022)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(satisfied:\\u0022payload\\u0022)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(satisfied:\\u0022payload\\u0022))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a trigger wait in a loop body whose retry count is not used, woken twice",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":2}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: w|wait|Succeeded||-|-|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: w|wait|Succeeded||-|-|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2}"
+    ],
+    "Log": [
+      "attempt 1: w|Warning|Retry count 2 is not used: block 'wait' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Warning|Retry count 2 is not used: block 'wait' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a trigger wait in a loop body, woken twice",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":2}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: w|wait|Succeeded||-|-|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: w|wait|Succeeded||-|-|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a trigger wait that times out",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(timed_out))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"In\":\"a(n)\"}|{\"Data\":\"\",\"Out\":\"w(timed_out)\",\"Outcome\":\"timed_out\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(timed_out)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(timed_out))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a trigger wait whose inputs are over the payload cap",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(satisfied))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...[truncated]\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"In\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...[truncated]\"}|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(satisfied)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(satisfied))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a wake that faults under a run retry",
+    "Attempts": 3,
+    "Outcome": "failed:block-failed|w|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+    "Messages": [
+      "attempt 1: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 3: Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 2: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 3: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block cannot build its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block cannot build its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 2: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs",
+      "attempt 3: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block cannot build its outputs"
+    ]
+  },
+  {
+    "Scenario": "a wake whose block rethrows while it builds its outputs",
+    "Attempts": 2,
+    "Outcome": "failed:block-failed|w|Block 'wait' could not build its resumed outputs: the test block rethrew while it built its outputs",
+    "Messages": [
+      "attempt 1: Block 'wait' could not build its resumed outputs: the test block rethrew while it built its outputs",
+      "attempt 2: Block 'wait' could not build its resumed outputs: the test block rethrew while it built its outputs"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block rethrew while it built its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block rethrew while it built its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 2: w|wait|Failed|Block 'wait' could not build its resumed outputs: the test block rethrew while it built its outputs|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: the test block rethrew while it built its outputs\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block rethrew while it built its outputs",
+      "attempt 2: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: the test block rethrew while it built its outputs"
+    ]
+  },
+  {
+    "Scenario": "a wake whose block suspends while it builds its outputs",
+    "Attempts": 2,
+    "Outcome": "failed:block-failed|w|Block 'wait' could not build its resumed outputs: Workflow suspended at wait block.",
+    "Messages": [
+      "attempt 1: Block 'wait' could not build its resumed outputs: Workflow suspended at wait block.",
+      "attempt 2: Block 'wait' could not build its resumed outputs: Workflow suspended at wait block."
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Failed|Block 'wait' could not build its resumed outputs: Workflow suspended at wait block.|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: Workflow suspended at wait block.\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-",
+      "attempt 2: w|wait|Failed|Block 'wait' could not build its resumed outputs: Workflow suspended at wait block.|{\"blockTypeId\":\"wait\",\"caughtBy\":null,\"message\":\"Block \\u0027wait\\u0027 could not build its resumed outputs: Workflow suspended at wait block.\",\"nodeId\":\"w\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowResumedFaultException\"}|{\"In\":\"a(n)\"}|-"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension.",
+      "attempt 1: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: Workflow suspended at wait block.",
+      "attempt 2: w|Error|Block 'Wait' failed with error (FailWorkflow policy): Block 'wait' could not build its resumed outputs: Workflow suspended at wait block."
+    ]
+  }
+]

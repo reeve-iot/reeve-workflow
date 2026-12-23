@@ -1,0 +1,156 @@
+[
+  {
+    "Scenario": "a trigger wait",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"b(w(satisfied))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: w|wait|Succeeded||-|{\"In\":\"a(n)\"}|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"w(satisfied)\"}|{\"Extra\":\"x\",\"Out\":\"b(w(satisfied))\"}"
+    ],
+    "Log": [
+      "attempt 1: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "a wait inside a callee",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"t(w(satisfied))\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"t(w(satisfied))\"}",
+      "attempt 1, call 0: w|wait|Succeeded||-|{\"In\":\"n\"}|{\"Data\":\"\",\"Out\":\"w(satisfied)\",\"Outcome\":\"satisfied\"}",
+      "attempt 1, call 0: t|script|Succeeded||-|{\"In\":\"w(satisfied)\"}|{\"Extra\":\"x\",\"Out\":\"t(w(satisfied))\"}"
+    ],
+    "Log": [
+      "attempt 1, call 0: w|Info|Block 'Wait' requested suspension."
+    ]
+  },
+  {
+    "Scenario": "an awaited loop",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":4,\"Squares\":[1,2,3,4]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":4,\"Out\":\"c#4\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":4}|{\"Iterations\":4,\"Squares\":[1,2,3,4]}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "armed timeout",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c(b:slow)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a(n)\"}|{\"Extra\":\"x\",\"Out\":\"b:slow\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"b:slow\"}|{\"Extra\":\"x\",\"Out\":\"c(b:slow)\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "attempt wait past the old deadline",
+    "Attempts": 2,
+    "Outcome": "failed:block-failed|a|boom",
+    "Messages": [
+      "attempt 1: boom",
+      "attempt 2: boom"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"a\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-",
+      "attempt 2: a|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"a\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-"
+    ],
+    "Log": [
+      "attempt 1: a|Error|Block 'Script' failed with error (FailWorkflow policy): boom",
+      "attempt 2: a|Error|Block 'Script' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "guard on a service clock",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"budgeted\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|svc|Succeeded||-|-|{\"Out\":\"budgeted\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "io then a retried failure",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c(b:try 3)\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a(n)\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a(n)\"}|{\"Extra\":\"x\",\"Out\":\"b:try 3\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"b:try 3\"}|{\"Extra\":\"x\",\"Out\":\"c(b:try 3)\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 1/2) due to: try 1",
+      "attempt 1: b|Warning|Retrying block 'Script' (attempt 2/2) due to: try 2"
+    ]
+  },
+  {
+    "Scenario": "io, run backoff, io",
+    "Attempts": 2,
+    "Outcome": "completed:{\"Result\":\"b:hi b\"}",
+    "Messages": [
+      "attempt 1: boom",
+      "attempt 2: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a:hi a\"}",
+      "attempt 1: b|script|Failed|boom|{\"blockTypeId\":\"script\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"b\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"a:hi a\"}|-",
+      "attempt 2: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a:hi a\"}",
+      "attempt 2: b|script|Succeeded||-|{\"In\":\"a:hi a\"}|{\"Extra\":\"x\",\"Out\":\"b:hi b\"}"
+    ],
+    "Log": [
+      "attempt 1: b|Error|Block 'Script' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "loopback echo",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c:hello c\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a:hello a\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a:hello a\"}|{\"Extra\":\"x\",\"Out\":\"b:hello b\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"b:hello b\"}|{\"Extra\":\"x\",\"Out\":\"c:hello c\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "task run and yield",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c:5050\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: a|script|Succeeded||-|{\"In\":\"n\"}|{\"Extra\":\"x\",\"Out\":\"a:5050\"}",
+      "attempt 1: b|script|Succeeded||-|{\"In\":\"a:5050\"}|{\"Extra\":\"x\",\"Out\":\"b:5050\"}",
+      "attempt 1: c|script|Succeeded||-|{\"In\":\"b:5050\"}|{\"Extra\":\"x\",\"Out\":\"c:5050\"}"
+    ],
+    "Log": []
+  }
+]

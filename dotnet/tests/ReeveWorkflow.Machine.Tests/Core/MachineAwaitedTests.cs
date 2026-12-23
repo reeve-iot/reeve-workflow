@@ -20,7 +20,7 @@ public sealed class MachineAwaitedTests
 
     private static readonly IReadOnlyDictionary<string, object?> NoOutputs = new Dictionary<string, object?>();
 
-    private sealed class EchoServer : IAsyncDisposable
+    internal sealed class EchoServer : IAsyncDisposable
     {
         private readonly TcpListener listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource stop = new();
@@ -103,20 +103,9 @@ public sealed class MachineAwaitedTests
             Configure(node, config);
     }
 
-    private static async Task PassesBothChecksAsync(MachineScenario scenario)
+    internal static MachineScenario TaskRunAndYield()
     {
-        var cut = await MachineHarness.CutAnywhereAsync(scenario);
-        var differential = await MachineHarness.DifferentialAsync(scenario);
-
-        cut.Cuts.Should().BeGreaterThan(3);
-        cut.CrashCuts.Should().BeGreaterThan(0);
-        differential.Steps.Should().BeGreaterThan(0);
-    }
-
-    [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_block_that_awaits_a_task_run_and_then_yields_passes_cut_anywhere_and_the_differential()
-    {
-        var scenario = Awaited("task run and yield", (core, _) =>
+        return Awaited("task run and yield", (core, _) =>
         {
             foreach (var node in new[] { "a", "b", "c" })
             {
@@ -128,36 +117,20 @@ public sealed class MachineAwaitedTests
                 };
             }
         });
-
-        await PassesBothChecksAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
-
-        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
-        run.Events.OfType<NodeFinished>().Select(finished => finished.Outputs!["Out"].GetString()).Should().Equal("a:5050", "b:5050", "c:5050");
     }
 
-    [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_block_that_does_io_against_a_local_server_passes_cut_anywhere_and_the_differential()
+    internal static MachineScenario LoopbackEcho(EchoServer echo)
     {
-        await using var echo = new EchoServer();
-        var scenario = Awaited("loopback echo", (core, _) =>
+        return Awaited("loopback echo", (core, _) =>
         {
             foreach (var node in new[] { "a", "b", "c" })
                 core.State.Behaviours[node] = async call => Answer(call, await echo.RoundTripAsync($"hello {call.NodeId}"));
         });
-
-        await PassesBothChecksAsync(scenario);
-        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
-
-        run.Events.OfType<NodeFinished>().Select(finished => finished.Outputs!["Out"].GetString()).Should().Equal("a:hello a", "b:hello b", "c:hello c");
     }
 
-    [Fact(Timeout = HangGuardMilliseconds)]
-    public async Task A_wait_between_two_leaves_that_do_io_moves_the_clock_only_between_the_steps_on_both_sides_and_both_checks_pass()
+    internal static MachineScenario IoRunBackoffIo(EchoServer echo, List<(string Node, DateTimeOffset Before, DateTimeOffset After)> observed)
     {
-        await using var echo = new EchoServer();
-        var observed = new List<(string Node, DateTimeOffset Before, DateTimeOffset After)>();
-        var scenario = Awaited("io, run backoff, io", (core, _) =>
+        return Awaited("io, run backoff, io", (core, _) =>
         {
             foreach (var node in new[] { "a", "b" })
             {
@@ -171,6 +144,89 @@ public sealed class MachineAwaitedTests
                 };
             }
         }, ["a", "b"], begin: core => core.Begin(timeoutSeconds: 60, retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 3000 }));
+    }
+
+    internal static MachineScenario IoThenARetriedFailure(EchoServer echo)
+    {
+        return Awaited("io then a retried failure", (core, _) =>
+        {
+            core.State.Behaviours["b"] = async call =>
+            {
+                var echoed = await echo.RoundTripAsync($"try {call.Number}");
+                return call.Number < 3 ? throw new HttpRequestException(echoed) : Answer(call, echoed);
+            };
+        }, tune: node => Configured(node, "b", ("retryCount", 2), ("retryBackoffSeconds", 2)));
+    }
+
+    internal static MachineScenario ArmedTimeout(EchoServer echo)
+    {
+        return Awaited("armed timeout", (core, _) =>
+            core.State.Behaviours["b"] = async call => Answer(call, await echo.RoundTripAsync("slow")),
+            tune: node => Configured(node, "b", ("timeoutSeconds", 1), ("retryEnabled", false)));
+    }
+
+    internal static MachineScenario GuardOnAServiceClock(EchoServer echo)
+    {
+        return new MachineScenario("guard on a service clock", () =>
+        {
+            var core = Custom(
+                Graph(
+                    [StartNode(), Node("a", ServiceBlock.Id), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
+                    [Edge("e0", "start", "a"), Edge("o1", "a", "out", ("Out", "Result"))]),
+                Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Result", PortValueType.String, false)]),
+                extraBlocks: [new ServiceBlock(echo)],
+                services: () => new ServiceCollection().AddSingleton<TimeProvider>(new FakeTimeProvider(Start)).BuildServiceProvider());
+            return core.World.WithLeafMode(MachineLeafMode.Awaited);
+        });
+    }
+
+    internal static MachineScenario AttemptWaitPastTheOldDeadline()
+    {
+        return Awaited("attempt wait past the old deadline", (core, _) =>
+            core.State.Throw("a", _ => new InvalidOperationException("boom")),
+            ["a"], begin: core => core.Begin(timeoutSeconds: 10, retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 20_000 }));
+    }
+
+    private static async Task PassesBothChecksAsync(MachineScenario scenario)
+    {
+        var cut = await MachineHarness.CutAnywhereAsync(scenario);
+        var differential = await MachineHarness.DifferentialAsync(scenario);
+
+        cut.Cuts.Should().BeGreaterThan(3);
+        cut.CrashCuts.Should().BeGreaterThan(0);
+        differential.Steps.Should().BeGreaterThan(0);
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_block_that_awaits_a_task_run_and_then_yields_passes_cut_anywhere_and_the_differential()
+    {
+        var scenario = TaskRunAndYield();
+
+        await PassesBothChecksAsync(scenario);
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+
+        run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
+        run.Events.OfType<NodeFinished>().Select(finished => finished.Outputs!["Out"].GetString()).Should().Equal("a:5050", "b:5050", "c:5050");
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_block_that_does_io_against_a_local_server_passes_cut_anywhere_and_the_differential()
+    {
+        await using var echo = new EchoServer();
+        var scenario = LoopbackEcho(echo);
+
+        await PassesBothChecksAsync(scenario);
+        var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
+
+        run.Events.OfType<NodeFinished>().Select(finished => finished.Outputs!["Out"].GetString()).Should().Equal("a:hello a", "b:hello b", "c:hello c");
+    }
+
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_wait_between_two_leaves_that_do_io_moves_the_clock_only_between_the_steps_on_both_sides_and_both_checks_pass()
+    {
+        await using var echo = new EchoServer();
+        var observed = new List<(string Node, DateTimeOffset Before, DateTimeOffset After)>();
+        var scenario = IoRunBackoffIo(echo, observed);
 
         await PassesBothChecksAsync(scenario);
         observed.Clear();
@@ -188,14 +244,7 @@ public sealed class MachineAwaitedTests
     public async Task A_block_that_fails_after_io_under_a_retry_policy_with_backoff_passes_both_checks_and_waits_out_the_backoff_on_the_clock()
     {
         await using var echo = new EchoServer();
-        var scenario = Awaited("io then a retried failure", (core, _) =>
-        {
-            core.State.Behaviours["b"] = async call =>
-            {
-                var echoed = await echo.RoundTripAsync($"try {call.Number}");
-                return call.Number < 3 ? throw new HttpRequestException(echoed) : Answer(call, echoed);
-            };
-        }, tune: node => Configured(node, "b", ("retryCount", 2), ("retryBackoffSeconds", 2)));
+        var scenario = IoThenARetriedFailure(echo);
 
         await PassesBothChecksAsync(scenario);
         var world = scenario.Create();
@@ -210,9 +259,7 @@ public sealed class MachineAwaitedTests
     public async Task A_node_timeout_that_is_armed_never_fires_while_a_leaf_does_io_and_the_clock_stays_where_it_was_on_both_sides()
     {
         await using var echo = new EchoServer();
-        var scenario = Awaited("armed timeout", (core, _) =>
-            core.State.Behaviours["b"] = async call => Answer(call, await echo.RoundTripAsync("slow")),
-            tune: node => Configured(node, "b", ("timeoutSeconds", 1), ("retryEnabled", false)));
+        var scenario = ArmedTimeout(echo);
 
         await PassesBothChecksAsync(scenario);
         var onTheMachine = scenario.Create();
@@ -305,17 +352,7 @@ public sealed class MachineAwaitedTests
     public async Task The_same_guard_on_a_pinned_time_provider_from_the_services_of_the_world_passes_cut_anywhere_and_the_differential()
     {
         await using var echo = new EchoServer();
-        var scenario = new MachineScenario("guard on a service clock", () =>
-        {
-            var core = Custom(
-                Graph(
-                    [StartNode(), Node("a", ServiceBlock.Id), Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
-                    [Edge("e0", "start", "a"), Edge("o1", "a", "out", ("Out", "Result"))]),
-                Signature(inputs: [("Name", PortValueType.String, false)], outputs: [("Result", PortValueType.String, false)]),
-                extraBlocks: [new ServiceBlock(echo)],
-                services: () => new ServiceCollection().AddSingleton<TimeProvider>(new FakeTimeProvider(Start)).BuildServiceProvider());
-            return core.World.WithLeafMode(MachineLeafMode.Awaited);
-        });
+        var scenario = GuardOnAServiceClock(echo);
 
         await MachineHarness.CutAnywhereAsync(scenario);
         await MachineHarness.DifferentialAsync(scenario);
@@ -952,9 +989,7 @@ public sealed class MachineAwaitedTests
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_run_attempt_backoff_longer_than_the_run_deadline_is_waited_out_because_the_deadline_belongs_to_the_attempt_that_ended()
     {
-        var scenario = Awaited("attempt wait past the old deadline", (core, _) =>
-            core.State.Throw("a", _ => new InvalidOperationException("boom")),
-            ["a"], begin: core => core.Begin(timeoutSeconds: 10, retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 20_000 }));
+        var scenario = AttemptWaitPastTheOldDeadline();
 
         var world = scenario.Create();
         var run = await new MachineReferenceDriver(world).RunAsync();

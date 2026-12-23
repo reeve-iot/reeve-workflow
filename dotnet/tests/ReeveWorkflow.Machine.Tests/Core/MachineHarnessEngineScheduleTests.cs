@@ -98,10 +98,15 @@ public sealed class MachineHarnessEngineScheduleTests
         return world;
     }
 
+    internal static MachineScenario TimeoutAnsweredLate()
+    {
+        return Scenario("a timeout answered late", TimedTrigger, []);
+    }
+
     [Fact]
     public async Task A_core_that_answers_a_timeout_late_is_caught_because_1x_gives_the_instants()
     {
-        var scenario = Scenario("a timeout answered late", TimedTrigger, []);
+        var scenario = TimeoutAnsweredLate();
 
         var control = await MachineHarness.DifferentialAsync(scenario);
         var caught = await FluentActions.Awaiting(() => MachineHarness.DifferentialAsync(scenario, () => new AnswersALateTimeout(), null))
@@ -128,14 +133,19 @@ public sealed class MachineHarnessEngineScheduleTests
             CallPrograms.Root(CallPrograms.Call("call", CallPrograms.A)), CallPrograms.Sig, state, [new WaitBlock(state, plan, clock)], clock: clock, callees: [callee]);
     }
 
-    [Fact]
-    public async Task A_callee_that_parks_again_at_the_instant_of_a_delivery_is_woken_by_further_passes_until_nothing_moves()
+    internal static MachineScenario TwoWaitsInACallee()
     {
-        var scenario = new MachineScenario("two waits in a callee", () =>
+        return new MachineScenario("two waits in a callee", () =>
         {
             var world = NestedWaits();
             return world.World.WithStart(world.Begin() with { UserId = world.Root.OwnerId }).WithDeliveries([new MachineDelivery(T.AddMinutes(1), "k1")]);
         });
+    }
+
+    [Fact]
+    public async Task A_callee_that_parks_again_at_the_instant_of_a_delivery_is_woken_by_further_passes_until_nothing_moves()
+    {
+        var scenario = TwoWaitsInACallee();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
@@ -158,36 +168,45 @@ public sealed class MachineHarnessEngineScheduleTests
         return world;
     }
 
+    internal static MachineScenario HelperTrueBetweenChecks()
+    {
+        return Scenario(
+            "a helper that turns true at 25 s", () => HelperRecheck(TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(60), null, TimeSpan.FromSeconds(10)), [], TimeSpan.FromSeconds(10));
+    }
+
     [Fact]
     public async Task A_template_wait_whose_helper_turns_true_between_two_checks_is_woken_at_the_next_multiple_of_the_interval()
     {
-        var scenario = Scenario(
-            "a helper that turns true at 25 s", () => HelperRecheck(TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(60), null, TimeSpan.FromSeconds(10)), [], TimeSpan.FromSeconds(10));
+        var scenario = HelperTrueBetweenChecks();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
         report.OneXParks.Should().BePositive();
+    }
+
+    internal static MachineScenario KeyedRecheck()
+    {
+        var keys = ExpressionDependencyWalker.Instance.DependenciesFromSource(HelperCondition).ToList();
+        keys.Should().ContainSingle();
+        return Scenario(
+            "a keyed recheck", () => HelperRecheck(TimeSpan.FromSeconds(30), TimeSpan.FromHours(1), keys, TimeSpan.FromMinutes(5)),
+            [new MachineDelivery(T.AddMinutes(1), keys[0])], TimeSpan.FromMinutes(5));
     }
 
     [Fact]
     public async Task A_keyed_recheck_delivery_wakes_the_template_wait_with_the_helper_change_reason_on_both_sides()
     {
-        var keys = ExpressionDependencyWalker.Instance.DependenciesFromSource(HelperCondition).ToList();
-        keys.Should().ContainSingle();
-        var scenario = Scenario(
-            "a keyed recheck", () => HelperRecheck(TimeSpan.FromSeconds(30), TimeSpan.FromHours(1), keys, TimeSpan.FromMinutes(5)),
-            [new MachineDelivery(T.AddMinutes(1), keys[0])], TimeSpan.FromMinutes(5));
+        var scenario = KeyedRecheck();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
         report.OneXParks.Should().BePositive();
     }
 
-    [Fact]
-    public async Task The_wake_reason_of_a_keyed_recheck_delivery_reaches_the_woken_outputs_the_same_way_on_both_sides()
+    internal static MachineScenario KeyedRecheckThatShowsItsReason()
     {
         var keys = ExpressionDependencyWalker.Instance.DependenciesFromSource(HelperCondition).ToList();
-        var scenario = new MachineScenario("a keyed recheck that shows its reason", () =>
+        return new MachineScenario("a keyed recheck that shows its reason", () =>
         {
             var clock = new FakeTimeProvider(T);
             var helpers = new HelperTrueFrom(clock, TimeSpan.FromSeconds(30));
@@ -202,16 +221,21 @@ public sealed class MachineHarnessEngineScheduleTests
             return WithRecheckInterval(
                 core.World.WithStart(core.Begin() with { UserId = core.Root.OwnerId }).WithDeliveries([new MachineDelivery(T.AddMinutes(1), keys[0])]), ReasonWait.Interval);
         });
+    }
+
+    [Fact]
+    public async Task The_wake_reason_of_a_keyed_recheck_delivery_reaches_the_woken_outputs_the_same_way_on_both_sides()
+    {
+        var scenario = KeyedRecheckThatShowsItsReason();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
         report.OneXParks.Should().BePositive();
     }
 
-    [Fact]
-    public async Task A_durable_sleep_before_a_trigger_wait_agrees()
+    internal static MachineScenario SleepThenWait()
     {
-        var scenario = Scenario("a durable sleep then a wait", () =>
+        return Scenario("a durable sleep then a wait", () =>
         {
             var clock = new FakeTimeProvider(T);
             var state = new RecordingLedger();
@@ -229,6 +253,12 @@ public sealed class MachineHarnessEngineScheduleTests
                 graph, Support.MachineFixtures.ChainSignature, state, [new WaitBlock(state, plan, clock)], durableSleeps: ["WaitForDuration"], clock: clock);
             return new WaitWorld(core, plan, clock);
         }, [new MachineDelivery(T.AddMinutes(1), "k")]);
+    }
+
+    [Fact]
+    public async Task A_durable_sleep_before_a_trigger_wait_agrees()
+    {
+        var scenario = SleepThenWait();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 

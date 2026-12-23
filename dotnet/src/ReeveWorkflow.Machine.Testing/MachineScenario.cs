@@ -79,6 +79,18 @@ public sealed class MachineHarnessException(MachineHarnessFailure kind, string s
 [Experimental("RWMACHINE001")]
 public sealed record MachineCutReport(string Scenario, int Cuts, int CrashCuts, int Events, int Resumes, int SkippedLaterResumes);
 
+/// <summary>What the machine showed in one run of a scenario, as text a test can keep and compare (<see cref="MachineHarness.RecordAsync"/>).</summary>
+/// <param name="Scenario">The scenario.</param>
+/// <param name="Attempts">The run attempts that emitted events.</param>
+/// <param name="Outcome">How the run ended, with its result outputs or its failure code, node and message.</param>
+/// <param name="Messages">One line per attempt, <c>attempt N: </c> and the message its ending carries, or <c>&lt;none&gt;</c>.</param>
+/// <param name="Steps">The finished steps: node, block type, status, error message, error JSON, inputs and outputs, separated by <c>|</c>. The lines of the root workflow come first, attempt by attempt, each starting <c>attempt N: </c>;
+/// then those of each call, each starting <c>attempt N, call K: </c>, where K is the zero-based position of the call among the calls of the whole run in the order they were entered.</param>
+/// <param name="Log">The log entries (node, level, message), labelled and ordered as the steps are.</param>
+[Experimental("RWMACHINE001")]
+public sealed record MachineRunRecord(
+    string Scenario, int Attempts, string Outcome, IReadOnlyList<string> Messages, IReadOnlyList<string> Steps, IReadOnlyList<string> Log);
+
 /// <summary>What a passing differential check covered.</summary>
 /// <param name="Scenario">The scenario.</param>
 /// <param name="Attempts">The run attempts compared.</param>

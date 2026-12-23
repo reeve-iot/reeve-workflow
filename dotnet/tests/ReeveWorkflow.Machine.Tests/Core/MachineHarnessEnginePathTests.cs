@@ -17,7 +17,7 @@ public sealed class MachineHarnessEnginePathTests
 {
     private static readonly DateTimeOffset T = CoreWorld.Start;
 
-    private static MachineScenario Waiting(
+    internal static MachineScenario Waiting(
         string name, Func<WaitWorld> create, IReadOnlyList<MachineDelivery> deliveries, Func<MachineRunStart, MachineRunStart>? change = null) =>
         new(name, () =>
         {
@@ -26,9 +26,9 @@ public sealed class MachineHarnessEnginePathTests
             return world.World.World.WithStart(change?.Invoke(begun) ?? begun).WithDeliveries(deliveries);
         });
 
-    private static WaitWorld TriggerWait(TimeSpan? timeout = null) => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], timeout));
+    internal static WaitWorld TriggerWait(TimeSpan? timeout = null) => WaitPrograms.Root((plan, _) => plan.Trigger("w", ["k"], timeout));
 
-    private static MachineScenario Calling(IReadOnlyList<MachineDelivery> deliveries) => new("a wait inside a callee", () =>
+    internal static MachineScenario Calling(IReadOnlyList<MachineDelivery> deliveries) => new("a wait inside a callee", () =>
     {
         var world = MachineWaitCallTests.CallWorld(null);
         return world.World.WithStart(world.Begin() with { UserId = world.Root.OwnerId }).WithDeliveries(deliveries);
@@ -90,16 +90,16 @@ public sealed class MachineHarnessEnginePathTests
         }
     }
 
-    private static MachineScenario RetriedAfterAWake() => WaitDifferentialTests.ScenarioOf("a run retry after a wake restarts at the wake and the wait does not run again");
+    internal static MachineScenario RetriedAfterAWake() => WaitDifferentialTests.ScenarioOf("a run retry after a wake restarts at the wake and the wait does not run again");
 
-    private static MachineScenario RetriedAtOnce() => new("a failure retried at once", () =>
+    internal static MachineScenario RetriedAtOnce() => new("a failure retried at once", () =>
     {
         var core = CoreWorld.Chain(["a", "b"]);
         core.State.Throw("b", _ => new InvalidOperationException("every attempt"));
         return core.World.WithStart(core.Begin(retry: new WorkflowRetryPolicy { MaxAttempts = 2, InitialDelayMs = 0 }) with { UserId = core.Root.OwnerId });
     });
 
-    private static MachineScenario LoopCallingACalleeThatWaits() => new("a loop calling a callee that waits", () =>
+    internal static MachineScenario LoopCallingACalleeThatWaits() => new("a loop calling a callee that waits", () =>
     {
         var clock = new FakeTimeProvider(T);
         var state = new RecordingLedger();
@@ -374,7 +374,7 @@ public sealed class MachineHarnessEnginePathTests
         };
     }
 
-    private static CoreWorld ReadingTheFire()
+    internal static CoreWorld ReadingTheFire()
     {
         IReadOnlyList<ReeveWorkflow.Core.Expressions.WorkflowExpressionNamespace> namespaces =
             [new("trigger", 1, new IdentityCheck(), (scope, _) => Task.FromResult<IExpressionNamespaceResolver>(new IdentityResolver(scope)))];
@@ -388,12 +388,9 @@ public sealed class MachineHarnessEnginePathTests
             compilation: new CompilationOptions { NamespaceRegistrations = namespaces }, namespaces: namespaces);
     }
 
-    [Theory]
-    [InlineData("an empty envelope")]
-    [InlineData("a trigger id with no envelope")]
-    public async Task A_start_whose_envelope_1x_reshapes_agrees_with_the_engine_on_the_id_and_the_instant_it_reads(string shape)
+    internal static MachineScenario ReshapedEnvelope(string shape)
     {
-        var scenario = new MachineScenario(shape, () =>
+        return new MachineScenario(shape, () =>
         {
             var core = ReadingTheFire();
             var begun = core.Begin() with { UserId = core.Root.OwnerId };
@@ -402,6 +399,14 @@ public sealed class MachineHarnessEnginePathTests
                 : begun with { TriggerId = FiringTrigger };
             return core.World.WithStart(start).WithDeliveries([new MachineDelivery(T.AddMinutes(1), "k")]);
         });
+    }
+
+    [Theory]
+    [InlineData("an empty envelope")]
+    [InlineData("a trigger id with no envelope")]
+    public async Task A_start_whose_envelope_1x_reshapes_agrees_with_the_engine_on_the_id_and_the_instant_it_reads(string shape)
+    {
+        var scenario = ReshapedEnvelope(shape);
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
@@ -429,11 +434,27 @@ public sealed class MachineHarnessEnginePathTests
         refused.Should().BeOfType<ArgumentException>();
     }
 
+    internal static MachineScenario DroppedDeliveries()
+    {
+        return Waiting(
+            "dropped deliveries", () => TriggerWait(TimeSpan.FromSeconds(60)), [new MachineDelivery(T, "k"), new MachineDelivery(T.AddHours(2), "k")]);
+    }
+
+    internal static MachineScenario OutputUnderTheCap()
+    {
+        return Waiting("an output under the cap", () =>
+        {
+            var world = TriggerWait();
+            world.State.Behaviours["b"] = _ => Task.FromResult<IReadOnlyDictionary<string, object?>>(
+                new Dictionary<string, object?> { ["Out"] = new string('x', 7000), ["Extra"] = "x" });
+            return world;
+        }, [new MachineDelivery(T.AddMinutes(1), "k")]);
+    }
+
     [Fact]
     public async Task A_delivery_at_the_instant_the_row_was_written_and_one_after_the_run_ended_are_dropped_on_both_sides()
     {
-        var scenario = Waiting(
-            "dropped deliveries", () => TriggerWait(TimeSpan.FromSeconds(60)), [new MachineDelivery(T, "k"), new MachineDelivery(T.AddHours(2), "k")]);
+        var scenario = DroppedDeliveries();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 
@@ -443,13 +464,7 @@ public sealed class MachineHarnessEnginePathTests
     [Fact]
     public async Task A_resumed_output_just_under_the_payload_cap_is_not_cut_on_1x()
     {
-        var scenario = Waiting("an output under the cap", () =>
-        {
-            var world = TriggerWait();
-            world.State.Behaviours["b"] = _ => Task.FromResult<IReadOnlyDictionary<string, object?>>(
-                new Dictionary<string, object?> { ["Out"] = new string('x', 7000), ["Extra"] = "x" });
-            return world;
-        }, [new MachineDelivery(T.AddMinutes(1), "k")]);
+        var scenario = OutputUnderTheCap();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
 

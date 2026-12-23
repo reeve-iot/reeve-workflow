@@ -46,6 +46,49 @@ public static class MachineHarness
     public static Task<MachineCutReport> CutAnywhereAsync(MachineScenario scenario, MachineDriverOptions? options = null) =>
         CutAnywhereAsync(scenario, MachineCoreAdapter.Factory, options);
 
+    /// <summary>Runs the scenario on the machine once, without a break, and answers what it showed, so a test can compare it with a record it keeps.
+    /// The record holds how the run ended, one run-ending message per attempt, and the steps and log entries of every attempt in the order of <see cref="MachineRunRecord"/>.
+    /// It depends only on the world the scenario builds: time stamps inside an <c>_error</c> value are left out, and every other instant comes from the world's clock.</summary>
+    /// <exception cref="MachineDriverException">The reference driver refuses the run, see <see cref="MachineDriverRules"/>.</exception>
+    public static async Task<MachineRunRecord> RecordAsync(MachineScenario scenario)
+    {
+        ArgumentNullException.ThrowIfNull(scenario);
+        var world = scenario.Create();
+        var run = Begin(world, new MachineDriverOptions(), MachineCoreAdapter.Factory, null, 0);
+        run.Start(world.Start);
+        var machine = await run.ContinueAsync(null, CancellationToken.None).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The machine run was not asked to stop.");
+        return Record(scenario.Name, machine, world.Options.MaxPayloadValueBytes);
+    }
+
+    private static MachineRunRecord Record(string scenario, MachineDriveResult machine, int maxPayloadValueBytes)
+    {
+        var attempts = machine.Events.Select(machineEvent => machineEvent.Attempt).Distinct().Order().ToList();
+        var messages = new List<string>();
+        var steps = new List<string>();
+        var log = new List<string>();
+        var callSteps = new List<string>();
+        var callLog = new List<string>();
+        var calls = 0;
+        foreach (var number in attempts)
+        {
+            var finished = machine.Events.OfType<RunFinished>().FirstOrDefault(ending => ending.Attempt == number);
+            messages.Add($"attempt {number}: {finished?.Message ?? NoMessage}");
+            var (root, entered) = MachineCallHistory.Project(machine.Events, number);
+            var label = $"attempt {number}: ";
+            steps.AddRange(MachineHistory.StepLines(root, number, maxPayloadValueBytes).Select(line => label + line.Text));
+            log.AddRange(MachineHistory.LogLines(root, number).Select(line => label + line.Text));
+            foreach (var call in entered)
+            {
+                var callee = $"attempt {number}, call {calls++}: ";
+                callSteps.AddRange(MachineHistory.StepLines(call.Events, number, maxPayloadValueBytes).Select(line => callee + line.Text));
+                callLog.AddRange(MachineHistory.LogLines(call.Events, number).Select(line => callee + line.Text));
+            }
+        }
+
+        return new MachineRunRecord(scenario, attempts.Count, MachineCanonical.Outcome(machine.Outcome), messages, [.. steps, .. callSteps], [.. log, .. callLog]);
+    }
+
     /// <summary>Runs the scenario on the machine and on 1.x and compares how the run ended, its result outputs, and its node-level history: the steps
     /// (node, block type, status, inputs, outputs, error message, error JSON) and the log entries, in order. A difference the caller knows to be intended is named in
     /// <paramref name="intended"/> with what each side must show; one the machine does not show, one 1.x does not show, and one that shows no difference are all refused.

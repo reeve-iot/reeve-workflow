@@ -1,0 +1,655 @@
+[
+  {
+    "Scenario": "call: a ForLoop inside a callee",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Count\":3}",
+      "attempt 1, call 0: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1, call 0: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"k#2\"}",
+      "attempt 1, call 0: k|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"k#3\"}",
+      "attempt 1, call 0: lp|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: a ForLoop inside a callee when the call region times out inside the loop",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Count\":3}",
+      "attempt 1, call 1: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"k#2\"}",
+      "attempt 1, call 1: k|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"k#3\"}",
+      "attempt 1, call 1: k|count|Succeeded||-|-|{\"Continue\":false,\"N\":4,\"Out\":\"k#4\"}",
+      "attempt 1, call 1: lp|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3}"
+    ],
+    "Log": [
+      "attempt 1: call|Warning|Retrying block 'Run Sub-Workflow' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:04'."
+    ]
+  },
+  {
+    "Scenario": "call: a Rethrow in a callee reaches the Catch of the caller",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"from the callee\",\"V\":\"ff#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: cc|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"cc#1\"}",
+      "attempt 1: ff|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"ff#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"from the callee\",\"v\":\"ff#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: a Try around a call to a callee with a Try of its own",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":false,\"Msg\":\"\",\"V\":\"ff#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"f2#1\"}",
+      "attempt 1: ff|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"ff#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"ff#1\"}",
+      "attempt 1, call 0: t2|count|Failed|inner boom|{\"blockTypeId\":\"count\",\"caughtBy\":\"TryCatch\",\"message\":\"inner boom\",\"nodeId\":\"t2\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1, call 0: c2|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c2#1\"}",
+      "attempt 1, call 0: f2|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f2#1\"}",
+      "attempt 1, call 0: tc2|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"inner boom\",\"v\":\"f2#1\"}"
+    ],
+    "Log": [
+      "attempt 1, call 0: t2|Error|Block 'Count' failed with error (FailWorkflow policy): inner boom"
+    ]
+  },
+  {
+    "Scenario": "call: a WhileLoop inside a callee",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Count\":3}",
+      "attempt 1, call 0: k|count|Succeeded||-|{\"Limit\":3}|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1, call 0: k|count|Succeeded||-|{\"Limit\":3}|{\"Continue\":true,\"N\":2,\"Out\":\"k#2\"}",
+      "attempt 1, call 0: k|count|Succeeded||-|{\"Limit\":3}|{\"Continue\":false,\"N\":3,\"Out\":\"k#3\"}",
+      "attempt 1, call 0: lp|WhileLoop|Succeeded||-|-|{\"Iterations\":3}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: a call that is both a cycle and past the depth fails with the cycle text",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000001\"}|-",
+      "attempt 1, call 0: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000002\"}|-",
+      "attempt 1, call 1: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000003\"}|-",
+      "attempt 1, call 2: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000004\"}|-",
+      "attempt 1, call 3: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000005\"}|-",
+      "attempt 1, call 4: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000006\"}|-",
+      "attempt 1, call 5: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000007\"}|-",
+      "attempt 1, call 6: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000008\"}|-",
+      "attempt 1, call 7: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000009\"}|-",
+      "attempt 1, call 8: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000010\"}|-",
+      "attempt 1, call 9: c|SubWorkflow|Succeeded||{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"Sub-workflow cycle detected: workflow \\u0027dddddddd-0000-0000-0000-000000000001\\u0027 is already running on this execution chain.\",\"nodeId\":\"c\",\"policy\":\"EmitError\",\"type\":\"InvalidOperationException\"}|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000001\"}|{\"_error\":{\"blockTypeId\":\"SubWorkflow\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"Sub-workflow cycle detected: workflow \\u0027dddddddd-0000-0000-0000-000000000001\\u0027 is already running on this execution chain.\",\"nodeId\":\"c\"}}"
+    ],
+    "Log": [
+      "attempt 1, call 9: c|Warning|Block 'Run Sub-Workflow' failed with error (EmitError policy): Sub-workflow cycle detected: workflow 'dddddddd-0000-0000-0000-000000000001' is already running on this execution chain.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "call: a call whose argument is over the payload cap",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...[truncated]\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 0: c|count|Succeeded||-|{\"In\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...[truncated]\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: a callee called in each iteration of a ForLoop",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#2\"}",
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3}",
+      "attempt 1, call 0: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1, call 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1, call 2: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: a callee leaf fails under ContinueWithDefault on the call node",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"fallback\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"call\",\"policy\":\"ContinueWithDefault\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"fallback\"}",
+      "attempt 1, call 0: c|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-"
+    ],
+    "Log": [
+      "attempt 1: call|Warning|Block 'Run Sub-Workflow' failed with error (ContinueWithDefault policy): boom. Using default output.",
+      "attempt 1, call 0: c|Error|Block 'Count' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "call: a callee leaf fails under EmitError on the call node",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"call\",\"policy\":\"EmitError\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"_error\":{\"blockTypeId\":\"SubWorkflow\",\"code\":\"block-failed\",\"exceptionType\":\"WorkflowNodeExecutionException\",\"message\":\"boom\",\"nodeId\":\"call\"}}",
+      "attempt 1, call 0: c|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-"
+    ],
+    "Log": [
+      "attempt 1: call|Warning|Block 'Run Sub-Workflow' failed with error (EmitError policy): boom. Emitting error output.",
+      "attempt 1, call 0: c|Error|Block 'Count' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "call: a callee leaf fails under FailWorkflow on the call node",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|call|boom",
+    "Messages": [
+      "attempt 1: boom"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Failed|boom|{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"call\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|-",
+      "attempt 1, call 0: c|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-"
+    ],
+    "Log": [
+      "attempt 1: call|Error|Block 'Run Sub-Workflow' failed with error (FailWorkflow policy): boom",
+      "attempt 1, call 0: c|Error|Block 'Count' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "call: a callee leaf fails under Skip on the call node",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Skipped|boom|{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"boom\",\"nodeId\":\"call\",\"policy\":\"Skip\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|-",
+      "attempt 1, call 0: c|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|{\"In\":\"n\"}|-"
+    ],
+    "Log": [
+      "attempt 1: call|Warning|Block 'Run Sub-Workflow' failed with error (Skip policy): boom. Skipping node and downstream nodes.",
+      "attempt 1, call 0: c|Error|Block 'Count' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "call: a callee of one leaf",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 0: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: a callee of two leaves",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"d#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"d#1\"}",
+      "attempt 1, call 0: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1, call 0: d|count|Succeeded||-|{\"In\":\"c#1\"}|{\"Continue\":true,\"N\":1,\"Out\":\"d#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: a callee that calls itself fails the call node under EmitError and goes on",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"t#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"t#1\"}",
+      "attempt 1, call 0: pre|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"pre#1\"}",
+      "attempt 1, call 0: s|SubWorkflow|Succeeded||{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"Sub-workflow cycle detected: workflow \\u0027aaaaaaaa-0000-0000-0000-00000000000a\\u0027 is already running on this execution chain.\",\"nodeId\":\"s\",\"policy\":\"EmitError\",\"type\":\"InvalidOperationException\"}|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"_error\":{\"blockTypeId\":\"SubWorkflow\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"Sub-workflow cycle detected: workflow \\u0027aaaaaaaa-0000-0000-0000-00000000000a\\u0027 is already running on this execution chain.\",\"nodeId\":\"s\"}}",
+      "attempt 1, call 0: t|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}"
+    ],
+    "Log": [
+      "attempt 1, call 0: s|Warning|Block 'Run Sub-Workflow' failed with error (EmitError policy): Sub-workflow cycle detected: workflow 'aaaaaaaa-0000-0000-0000-00000000000a' is already running on this execution chain.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "call: a callee that calls itself fails the call node under Skip",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|-",
+      "attempt 1, call 0: s|SubWorkflow|Skipped|Sub-workflow cycle detected: workflow 'aaaaaaaa-0000-0000-0000-00000000000a' is already running on this execution chain.|{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"Sub-workflow cycle detected: workflow \\u0027aaaaaaaa-0000-0000-0000-00000000000a\\u0027 is already running on this execution chain.\",\"nodeId\":\"s\",\"policy\":\"Skip\",\"type\":\"InvalidOperationException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|-"
+    ],
+    "Log": [
+      "attempt 1, call 0: s|Warning|Block 'Run Sub-Workflow' failed with error (Skip policy): Sub-workflow cycle detected: workflow 'aaaaaaaa-0000-0000-0000-00000000000a' is already running on this execution chain.. Skipping node and downstream nodes.",
+      "attempt 1, call 0: t|Warning|Node skipped due to upstream error policy."
+    ]
+  },
+  {
+    "Scenario": "call: a callee that reads its parameter by expression",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 0: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: a callee under a Try, failing into Catch",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Caught\":true,\"Msg\":\"boom\",\"V\":\"ff#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: k|SubWorkflow|Failed|boom|{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"TryCatch\",\"message\":\"boom\",\"nodeId\":\"k\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowNodeExecutionException\"}|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|-",
+      "attempt 1: cc|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"cc#1\"}",
+      "attempt 1: ff|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"ff#1\"}",
+      "attempt 1: tc|TryCatch|Succeeded||-|-|{\"CaughtError\":true,\"ErrorMessage\":\"boom\",\"v\":\"ff#1\"}",
+      "attempt 1, call 0: c|count|Failed|boom|{\"blockTypeId\":\"count\",\"caughtBy\":null,\"message\":\"boom\",\"nodeId\":\"c\",\"policy\":\"FailWorkflow\",\"type\":\"InvalidOperationException\"}|-|-"
+    ],
+    "Log": [
+      "attempt 1: k|Error|Block 'Run Sub-Workflow' failed with error (FailWorkflow policy): boom",
+      "attempt 1, call 0: c|Error|Block 'Count' failed with error (FailWorkflow policy): boom"
+    ]
+  },
+  {
+    "Scenario": "call: a chain of eleven callees fails at the eleventh level under EmitError",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000001\"}|-",
+      "attempt 1, call 0: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000002\"}|-",
+      "attempt 1, call 1: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000003\"}|-",
+      "attempt 1, call 2: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000004\"}|-",
+      "attempt 1, call 3: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000005\"}|-",
+      "attempt 1, call 4: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000006\"}|-",
+      "attempt 1, call 5: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000007\"}|-",
+      "attempt 1, call 6: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000008\"}|-",
+      "attempt 1, call 7: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000009\"}|-",
+      "attempt 1, call 8: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000010\"}|-",
+      "attempt 1, call 9: c|SubWorkflow|Succeeded||{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"Sub-workflow call chain exceeded the maximum depth of 10. Possible runaway recursion.\",\"nodeId\":\"c\",\"policy\":\"EmitError\",\"type\":\"InvalidOperationException\"}|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000011\"}|{\"_error\":{\"blockTypeId\":\"SubWorkflow\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"Sub-workflow call chain exceeded the maximum depth of 10. Possible runaway recursion.\",\"nodeId\":\"c\"}}"
+    ],
+    "Log": [
+      "attempt 1, call 9: c|Warning|Block 'Run Sub-Workflow' failed with error (EmitError policy): Sub-workflow call chain exceeded the maximum depth of 10. Possible runaway recursion.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "call: a chain of ten callees completes",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000001\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 0: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000002\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 1: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000003\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 2: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000004\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 3: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000005\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 4: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000006\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 5: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000007\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 6: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000008\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 7: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000009\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 8: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"dddddddd-0000-0000-0000-000000000010\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 9: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: a container of the caller times out while a call inside it waits out its backoff, inside a container with a later deadline",
+    "Attempts": 1,
+    "Outcome": "failed:block-failed|g|The operation didn't complete within the allowed timeout of '00:00:06'.",
+    "Messages": [
+      "attempt 1: The operation didn't complete within the allowed timeout of '00:00:06'."
+    ],
+    "Steps": [
+      "attempt 1: f|ForLoop|Failed|The operation didn't complete within the allowed timeout of '00:00:06'.|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":null,\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:06\\u0027.\",\"nodeId\":\"f\",\"policy\":\"FailWorkflow\",\"type\":\"TimeoutRejectedException\"}|{\"To\":1}|-",
+      "attempt 1: g|ForLoop|Failed|The operation didn't complete within the allowed timeout of '00:00:06'.|{\"blockTypeId\":\"ForLoop\",\"caughtBy\":null,\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:06\\u0027.\",\"nodeId\":\"g\",\"policy\":\"FailWorkflow\",\"type\":\"WorkflowNodeExecutionException\"}|{\"To\":1}|-"
+    ],
+    "Log": [
+      "attempt 1: k|Warning|Retrying block 'Run Sub-Workflow' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:04'.",
+      "attempt 1: f|Error|Block 'For Loop' failed with error (FailWorkflow policy): The operation didn't complete within the allowed timeout of '00:00:06'.",
+      "attempt 1: g|Error|Block 'For Loop' failed with error (FailWorkflow policy): The operation didn't complete within the allowed timeout of '00:00:06'."
+    ]
+  },
+  {
+    "Scenario": "call: a container of the caller times out while the run is inside the callee",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":2}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#2\"}",
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":2}|{\"Iterations\":2}",
+      "attempt 1, call 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1, call 2: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}"
+    ],
+    "Log": [
+      "attempt 1: f|Warning|Retrying block 'For Loop' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:04'."
+    ]
+  },
+  {
+    "Scenario": "call: a cycle through another callee fails the call node under EmitError",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|-",
+      "attempt 1, call 0: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"bbbbbbbb-0000-0000-0000-00000000000b\"}|-",
+      "attempt 1, call 1: c|SubWorkflow|Succeeded||{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"Sub-workflow cycle detected: workflow \\u0027aaaaaaaa-0000-0000-0000-00000000000a\\u0027 is already running on this execution chain.\",\"nodeId\":\"c\",\"policy\":\"EmitError\",\"type\":\"InvalidOperationException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"_error\":{\"blockTypeId\":\"SubWorkflow\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"Sub-workflow cycle detected: workflow \\u0027aaaaaaaa-0000-0000-0000-00000000000a\\u0027 is already running on this execution chain.\",\"nodeId\":\"c\"}}"
+    ],
+    "Log": [
+      "attempt 1, call 1: c|Warning|Block 'Run Sub-Workflow' failed with error (EmitError policy): Sub-workflow cycle detected: workflow 'aaaaaaaa-0000-0000-0000-00000000000a' is already running on this execution chain.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "call: a leaf of a loop inside a callee fails in its second iteration under ContinueWithDefault",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Count\":3}",
+      "attempt 1, call 0: k|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"k#1\"}",
+      "attempt 1, call 0: k|count|Succeeded||{\"blockTypeId\":\"count\",\"caughtBy\":\"errorPolicy\",\"message\":\"second\",\"nodeId\":\"k\",\"policy\":\"ContinueWithDefault\",\"type\":\"InvalidOperationException\"}|-|-",
+      "attempt 1, call 0: k|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"k#3\"}",
+      "attempt 1, call 0: lp|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3}"
+    ],
+    "Log": [
+      "attempt 1, call 0: k|Warning|Block 'Count' failed with error (ContinueWithDefault policy): second. Using default output."
+    ]
+  },
+  {
+    "Scenario": "call: an IterateOver collects the outputs of a call",
+    "Attempts": 1,
+    "Outcome": "completed:{\"R\":[\"c#1\",\"c#2\",\"c#3\",\"c#4\",\"c#5\"]}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#2\"}",
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#3\"}",
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#4\"}",
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#5\"}",
+      "attempt 1: it|IterateOver|Succeeded||-|{\"Collection\":[1,3,2,5,4]}|{\"Results\":[\"c#1\",\"c#2\",\"c#3\",\"c#4\",\"c#5\"]}",
+      "attempt 1, call 0: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1, call 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1, call 2: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}",
+      "attempt 1, call 3: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":4,\"Out\":\"c#4\"}",
+      "attempt 1, call 4: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":5,\"Out\":\"c#5\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: an output of the callee cannot be built",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"json-projection-failed (value-absent): Input \\u0027Missing\\u0027 of \\u0027out\\u0027 from \\u0027pj\\u0027: the path \\u0027$.a[5]\\u0027 found nothing, and String is not nullable.\",\"nodeId\":\"call\",\"policy\":\"EmitError\",\"type\":\"WorkflowNodeExecutionException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"_error\":{\"blockTypeId\":\"SubWorkflow\",\"code\":\"block-failed\",\"exceptionType\":\"WorkflowNodeExecutionException\",\"message\":\"json-projection-failed (value-absent): Input \\u0027Missing\\u0027 of \\u0027out\\u0027 from \\u0027pj\\u0027: the path \\u0027$.a[5]\\u0027 found nothing, and String is not nullable.\",\"nodeId\":\"call\"}}",
+      "attempt 1, call 0: src|src|Succeeded||-|-|{\"BoolText\":\"true\",\"Doc\":\"{\\u0022a\\u0022:[1,2]}\",\"Flag\":true,\"Items\":[1,3,2,5,4],\"Num\":2.5,\"Text\":\"42\",\"Whole\":7}",
+      "attempt 1, call 0: pj|ParseJson|Succeeded||-|{\"Json\":\"{\\u0022a\\u0022:[1,2]}\"}|{\"Success\":true,\"Value\":{\"a\":[1,2]}}"
+    ],
+    "Log": [
+      "attempt 1: call|Warning|Block 'Run Sub-Workflow' failed with error (EmitError policy): json-projection-failed (value-absent): Input 'Missing' of 'out' from 'pj': the path '$.a[5]' found nothing, and String is not nullable.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "call: nested calls three deep with the same node ids",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 0: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"bbbbbbbb-0000-0000-0000-00000000000b\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 1: c|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"cccccccc-0000-0000-0000-00000000000c\"}|{\"Result\":\"c#1\"}",
+      "attempt 1, call 2: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: passthrough of an input the callee does not return",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"n\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Name\":\"n\",\"Result\":\"c#1\"}",
+      "attempt 1, call 0: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: passthrough on the call node",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"n\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Name\":\"n\",\"Result\":\"c#1\"}",
+      "attempt 1, call 0: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: the call node times out and is retried",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c#2\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#2\"}",
+      "attempt 1, call 1: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}"
+    ],
+    "Log": [
+      "attempt 1: call|Warning|Retrying block 'Run Sub-Workflow' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:04'."
+    ]
+  },
+  {
+    "Scenario": "call: the call node times out while the run is inside a Try of the callee",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"f2#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"f2#1\"}",
+      "attempt 1, call 1: t2|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"t2#2\"}",
+      "attempt 1, call 1: f2|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"f2#1\"}",
+      "attempt 1, call 1: tc2|TryCatch|Succeeded||-|-|{\"CaughtError\":false,\"ErrorMessage\":\"\",\"v\":\"f2#1\"}"
+    ],
+    "Log": [
+      "attempt 1: call|Warning|Retrying block 'Run Sub-Workflow' (attempt 1/1) due to: The operation didn't complete within the allowed timeout of '00:00:04'."
+    ]
+  },
+  {
+    "Scenario": "call: the call node times out without a retry",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"call\",\"policy\":\"EmitError\",\"type\":\"TimeoutRejectedException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"_error\":{\"blockTypeId\":\"SubWorkflow\",\"code\":\"block-failed\",\"exceptionType\":\"TimeoutRejectedException\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:04\\u0027.\",\"nodeId\":\"call\"}}"
+    ],
+    "Log": [
+      "attempt 1: call|Warning|Block 'Run Sub-Workflow' failed with error (EmitError policy): The operation didn't complete within the allowed timeout of '00:00:04'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "call: the default timeout of the call node is 30 seconds",
+    "Attempts": 1,
+    "Outcome": "completed:{}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:30\\u0027.\",\"nodeId\":\"call\",\"policy\":\"EmitError\",\"type\":\"TimeoutRejectedException\"}|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"_error\":{\"blockTypeId\":\"SubWorkflow\",\"code\":\"block-failed\",\"exceptionType\":\"TimeoutRejectedException\",\"message\":\"The operation didn\\u0027t complete within the allowed timeout of \\u002700:00:30\\u0027.\",\"nodeId\":\"call\"}}"
+    ],
+    "Log": [
+      "attempt 1: call|Warning|Block 'Run Sub-Workflow' failed with error (EmitError policy): The operation didn't complete within the allowed timeout of '00:00:30'.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "call: the root calls itself once under EmitError",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"t#2\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"11111111-1111-1111-1111-111111111111\"}|{\"Result\":\"t#1\"}",
+      "attempt 1: t|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":2,\"Out\":\"t#2\"}",
+      "attempt 1, call 0: call|SubWorkflow|Succeeded||{\"blockTypeId\":\"SubWorkflow\",\"caughtBy\":\"errorPolicy\",\"message\":\"Sub-workflow cycle detected: workflow \\u002711111111-1111-1111-1111-111111111111\\u0027 is already running on this execution chain.\",\"nodeId\":\"call\",\"policy\":\"EmitError\",\"type\":\"InvalidOperationException\"}|{\"Name\":\"n\",\"WorkflowId\":\"11111111-1111-1111-1111-111111111111\"}|{\"_error\":{\"blockTypeId\":\"SubWorkflow\",\"code\":\"block-failed\",\"exceptionType\":\"InvalidOperationException\",\"message\":\"Sub-workflow cycle detected: workflow \\u002711111111-1111-1111-1111-111111111111\\u0027 is already running on this execution chain.\",\"nodeId\":\"call\"}}",
+      "attempt 1, call 0: t|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"t#1\"}"
+    ],
+    "Log": [
+      "attempt 1, call 0: call|Warning|Block 'Run Sub-Workflow' failed with error (EmitError policy): Sub-workflow cycle detected: workflow '11111111-1111-1111-1111-111111111111' is already running on this execution chain.. Emitting error output."
+    ]
+  },
+  {
+    "Scenario": "call: the same callee called from two sites",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c#2\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: one|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1: two|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#2\"}",
+      "attempt 1, call 0: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1, call 1: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: the same callee called from two sites with different arguments",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c#2\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: one|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1: pre|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"pre#1\"}",
+      "attempt 1: two|SubWorkflow|Succeeded||-|{\"Name\":\"pre#1\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#2\"}",
+      "attempt 1, call 0: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1, call 1: c|count|Succeeded||-|{\"In\":\"pre#1\"}|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}"
+    ],
+    "Log": []
+  },
+  {
+    "Scenario": "call: the unused-retry warning repeats for each call of a callee",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"c#2\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: one|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1: two|SubWorkflow|Succeeded||-|{\"Name\":\"n\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#2\"}",
+      "attempt 1, call 0: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1, call 1: c|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}"
+    ],
+    "Log": [
+      "attempt 1, call 0: c|Warning|Retry count 2 is not used: block 'count' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1, call 1: c|Warning|Retry count 2 is not used: block 'count' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries."
+    ]
+  },
+  {
+    "Scenario": "call: the unused-retry warning repeats for each iteration of a loop that calls a callee",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Count\":3}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#2\"}",
+      "attempt 1: k|SubWorkflow|Succeeded||-|{\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#3\"}",
+      "attempt 1: f|ForLoop|Succeeded||-|{\"To\":3}|{\"Iterations\":3}",
+      "attempt 1, call 0: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}",
+      "attempt 1, call 1: c|count|Succeeded||-|-|{\"Continue\":true,\"N\":2,\"Out\":\"c#2\"}",
+      "attempt 1, call 2: c|count|Succeeded||-|-|{\"Continue\":false,\"N\":3,\"Out\":\"c#3\"}"
+    ],
+    "Log": [
+      "attempt 1, call 0: c|Warning|Retry count 2 is not used: block 'count' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1, call 1: c|Warning|Retry count 2 is not used: block 'count' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries.",
+      "attempt 1, call 2: c|Warning|Retry count 2 is not used: block 'count' does not declare itself idempotent and this node does not set 'retryEnabled'. Set it to ask for those retries."
+    ]
+  },
+  {
+    "Scenario": "call: values the caller reads after the call stay alive inside the callee",
+    "Attempts": 1,
+    "Outcome": "completed:{\"Result\":\"post#1\"}",
+    "Messages": [
+      "attempt 1: <none>"
+    ],
+    "Steps": [
+      "attempt 1: pre|count|Succeeded||-|{\"In\":\"n\"}|{\"Continue\":true,\"N\":1,\"Out\":\"pre#1\"}",
+      "attempt 1: call|SubWorkflow|Succeeded||-|{\"Name\":\"pre#1\",\"WorkflowId\":\"aaaaaaaa-0000-0000-0000-00000000000a\"}|{\"Result\":\"c#1\"}",
+      "attempt 1: post|count|Succeeded||-|{\"In\":\"pre#1\"}|{\"Continue\":true,\"N\":1,\"Out\":\"post#1\"}",
+      "attempt 1, call 0: c|count|Succeeded||-|{\"In\":\"pre#1\"}|{\"Continue\":true,\"N\":1,\"Out\":\"c#1\"}"
+    ],
+    "Log": []
+  }
+]

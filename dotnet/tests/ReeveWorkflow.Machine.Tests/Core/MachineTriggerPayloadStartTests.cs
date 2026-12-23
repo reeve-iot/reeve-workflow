@@ -57,14 +57,19 @@ public sealed class MachineTriggerPayloadStartTests
     private static MachineRunStart Fire(CoreWorld world, Guid? triggerId, params (string Key, object? Value)[] payload) =>
         world.BeginWith(Params, triggerId, new TriggerEnvelope(Start.AddMinutes(-5), payload.ToDictionary(field => field.Key, field => field.Value)));
 
-    [Fact]
-    public async Task A_machine_started_with_a_payload_key_the_trigger_namespace_types_reads_it_as_1x_does()
+    internal static MachineScenario TriggerPayloadRead()
     {
-        var scenario = new MachineScenario("trigger payload read through the compiled options", () =>
+        return new MachineScenario("trigger payload read through the compiled options", () =>
         {
             var world = Reading();
             return world.World.WithStart(Fire(world, TriggerId, ("k", "door")));
         });
+    }
+
+    [Fact]
+    public async Task A_machine_started_with_a_payload_key_the_trigger_namespace_types_reads_it_as_1x_does()
+    {
+        var scenario = TriggerPayloadRead();
 
         var report = await MachineHarness.DifferentialAsync(scenario);
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync();
