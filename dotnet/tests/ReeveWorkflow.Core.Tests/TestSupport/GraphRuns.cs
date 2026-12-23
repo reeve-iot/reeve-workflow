@@ -18,8 +18,8 @@ internal static class GraphRuns
         MachineCompiledWorkflow compiled, IWorkflowBlocks blocks, Func<TimeProvider, WorkflowGraphExecutorOptions>? options = null,
         IHelperResolver? helpers = null, IServiceProvider? services = null, FakeTimeProvider? clock = null,
         IReadOnlyDictionary<string, object?>? parameters = null, Guid? executionId = null, Guid? triggerId = null,
-        TriggerEnvelope? envelope = null, CancellationToken cancellationToken = default,
-        IWorkflowBlockSandbox? sandbox = null, IReadOnlyList<MachineDelivery>? deliveries = null)
+        TriggerEnvelope? envelope = null, IWorkflowBlockSandbox? sandbox = null,
+        IReadOnlyList<MachineDelivery>? deliveries = null, CancellationToken cancellationToken = default)
     {
         var world = new MachineWorld(
             compiled, () => blocks, clock ?? new FakeTimeProvider(MachineRuns.Start),

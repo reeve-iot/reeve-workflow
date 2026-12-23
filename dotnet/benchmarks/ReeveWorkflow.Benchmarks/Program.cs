@@ -1,4 +1,4 @@
 using BenchmarkDotNet.Running;
 using ReeveWorkflow.Benchmarks;
 
-BenchmarkSwitcher.FromTypes([typeof(ExpressionBenchmarks)]).Run(args);
+await BenchmarkSwitcher.FromTypes([typeof(ExpressionBenchmarks)]).RunAsync(args);

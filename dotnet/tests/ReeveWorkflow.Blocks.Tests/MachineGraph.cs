@@ -54,7 +54,7 @@ internal static class MachineGraph
         var world = new MachineWorld(
             compiled, () => blocks, new FakeTimeProvider(), start, services: services is null ? null : () => services,
             cancellation: cancellation, leafMode: MachineLeafMode.Awaited);
-        var result = await new MachineReferenceDriver(world).RunAsync();
+        var result = await new MachineReferenceDriver(world).RunAsync(cancellationToken: CancellationToken.None);
         return new MachineRun(result.Outcome, result.Events);
     }
 }

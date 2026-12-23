@@ -70,7 +70,7 @@ public sealed class RecordingLedger
         Behaviours[node] = async call => await HangUntilCancelledAsync(call.Token).ConfigureAwait(false);
     }
 
-    internal async Task<IReadOnlyDictionary<string, object?>> HangUntilCancelledAsync(CancellationToken token)
+    internal static async Task<IReadOnlyDictionary<string, object?>> HangUntilCancelledAsync(CancellationToken token)
     {
         var cancelled = new TaskCompletionSource();
         using var registration = token.Register(() => cancelled.TrySetResult());

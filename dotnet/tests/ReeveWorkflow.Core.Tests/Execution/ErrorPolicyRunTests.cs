@@ -49,13 +49,13 @@ public sealed class ErrorPolicyRunTests
             return new OperationCanceledException(cancelled.Token);
         });
 
-        var run = () => RunAsync(blocks, new NodeErrorConfig(NodeErrorPolicy.EmitError), cancelled.Token);
+        var run = () => RunAsync(blocks, new NodeErrorConfig(NodeErrorPolicy.EmitError), cancellationToken: cancelled.Token);
 
         (await run()).Outcome.Should().BeOfType<MachineOutcome.Cancelled>();
     }
 
     private static Task<MachineDriveResult> RunAsync(
-        FailingBlocks blocks, NodeErrorConfig policy, CancellationToken cancellationToken = default, string? divisor = null)
+        FailingBlocks blocks, NodeErrorConfig policy, string? divisor = null, CancellationToken cancellationToken = default)
     {
         var config = divisor is null ? [] : new Dictionary<string, JsonElement> { ["N"] = JsonSerializer.SerializeToElement(divisor) };
         var graph = new WorkflowDefinition

@@ -220,7 +220,7 @@ public class WorkflowHostSeamSlotTests
 
         var answered = first.ServiceProvider.GetRequiredService(seam);
 
-        answered.GetType().DeclaringType.Should().Be(typeof(WorkflowHostSeamSlotTests));
+        answered.GetType().DeclaringType.Should().Be<WorkflowHostSeamSlotTests>();
         ReferenceEquals(answered, second.ServiceProvider.GetRequiredService(seam)).Should().Be(lifetime == ServiceLifetime.Singleton);
     }
 

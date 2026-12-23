@@ -27,10 +27,10 @@ public sealed class RecordedHistoryTests
         var stored = Path.Combine(AppContext.BaseDirectory, "Records", family + ".json");
         var actual = JsonSerializer.Serialize(records.Values, Readable).ReplaceLineEndings("\n") + "\n";
 
-        var expected = File.Exists(stored) ? await File.ReadAllTextAsync(stored) : "[]";
+        var expected = File.Exists(stored) ? await File.ReadAllTextAsync(stored, TestContext.Current.CancellationToken) : "[]";
         Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
         if (actual != expected)
-            await File.WriteAllTextAsync(stored + ".actual", actual);
+            await File.WriteAllTextAsync(stored + ".actual", actual, TestContext.Current.CancellationToken);
 
         Differing(expected, records).Should().BeEmpty($"the records of the machine are written to {stored}.actual");
         actual.Should().Be(expected, $"the records of the machine are written to {stored}.actual");

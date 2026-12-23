@@ -366,7 +366,7 @@ internal static class CallPrograms
         {
             if (Interlocked.Increment(ref started) != 1)
                 return CountBlock.Default(call, call.Inputs);
-            return await world.State.HangUntilCancelledAsync(call.Token).ConfigureAwait(false);
+            return await RecordingLedger.HangUntilCancelledAsync(call.Token).ConfigureAwait(false);
         };
     }
 
