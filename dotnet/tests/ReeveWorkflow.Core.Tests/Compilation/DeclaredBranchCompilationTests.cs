@@ -122,6 +122,7 @@ public class DeclaredBranchCompilationTests
 
     private static WorkflowNodeDefinition Every(WorkflowNodeDefinition node, string id)
     {
+        node.DisplayName = id;
         node.Position = new() { X = 3, Y = 4 };
         node.Config = new() { ["k"] = JsonSerializer.SerializeToElement(id) };
         node.Passthrough = [id];
