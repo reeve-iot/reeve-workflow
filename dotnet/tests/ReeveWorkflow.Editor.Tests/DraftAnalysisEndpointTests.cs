@@ -43,6 +43,7 @@ public sealed class DraftAnalysisEndpointTests : IAsyncLifetime
         builder.Services.AddSingleton<IWorkflowBlockFactory>(new FilterBlockFactory());
         builder.Services.AddSingleton<IWorkflowBlockFactory>(new IterateOverBlockFactory());
         builder.Services.AddSingleton<IWorkflowBlockFactory>(new ForLoopBlockFactory());
+        builder.Services.AddSingleton<IWorkflowBlockFactory>(new IfElseBlockFactory());
         builder.Services.AddSingleton<IWorkflowBlockFactory>(new TextToJsonBlockFactory());
         builder.Services.AddSingleton<IWorkflowBlockFactory>(new ExpressionBlockFactory());
         builder.Services.AddWorkflows(options =>
@@ -144,13 +145,22 @@ public sealed class DraftAnalysisEndpointTests : IAsyncLifetime
                     if (port.GetProperty("declared").ValueKind != JsonValueKind.Null)
                         continue;
                     nullDeclared++;
-                    names[Key(node)].Should().Contain(port.GetProperty("name").GetString(),
+                    names.GetValueOrDefault(Key(node), AbsentBranchNames(node, names)).Should().Contain(port.GetProperty("name").GetString(),
                         $"{row.GetProperty("name")} {Key(node)}: a declared term is null only for a passthrough name");
                 }
             }
         }
 
         nullDeclared.Should().BeGreaterThan(0, "the contract holds passthrough names");
+    }
+
+    private static HashSet<string> AbsentBranchNames(JsonElement node, Dictionary<string, HashSet<string>> names)
+    {
+        var path = node.GetProperty("canvasPath").EnumerateArray().ToList();
+        if (path.Count == 0 || node.GetProperty("nodeId").GetString() != "__workflow_input__")
+            return [];
+        var above = string.Join("/", path.SkipLast(1).Select(s => $"{s.GetProperty("nodeId").GetString()}>{s.GetProperty("branchName").GetString()}"));
+        return names.GetValueOrDefault($"[{above}]{path[^1].GetProperty("nodeId").GetString()}", []);
     }
 
     private static void PassthroughNames(JsonElement canvas, string path, HashSet<string>? owner, Dictionary<string, HashSet<string>> into)
