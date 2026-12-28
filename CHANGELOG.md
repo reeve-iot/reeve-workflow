@@ -7,6 +7,8 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-28
+
 ### Fixed
 
 - `readDraftAnalysis` reads the answer for a block that forwards a passthrough variable while one of its branches has
@@ -1005,7 +1007,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.1.1
 [2.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.1.0
 [2.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.0.0
 [1.10.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.10.0
