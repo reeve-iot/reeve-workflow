@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -177,16 +176,16 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
     public async Task A_1x_run_inserted_while_the_upgrade_runs_waits_for_it_and_is_refused()
     {
         var world = await WorldAsync("remove_one_x_concurrent");
-        await using var gate = new NpgsqlConnection(world.ConnectionString);
+        await using var gate = new NpgsqlConnection(Named(world.ConnectionString, "gate"));
         await gate.OpenAsync();
         await using var held = await gate.BeginTransactionAsync();
         await using (var hold = new NpgsqlCommand("LOCK TABLE automation.workflow_debug_blobs IN ACCESS SHARE MODE", gate, held))
             await hold.ExecuteNonQueryAsync();
 
-        var migration = MigrateAsync(world.ConnectionString, null);
-        await UntilWaitingAsync(world.ConnectionString, 1, migration);
-        var insert = LogAsync(world, 0);
-        await UntilWaitingAsync(world.ConnectionString, 2, insert);
+        var migration = MigrateAsync(Named(world.ConnectionString, "upgrade"), null);
+        await UntilBlockedAsync(world.ConnectionString, "upgrade", "gate", migration);
+        var insert = LogAsync(new World(Named(world.ConnectionString, "insert"), world.WorkflowId, world.VersionId), 0);
+        await UntilBlockedAsync(world.ConnectionString, "insert", "upgrade", insert);
         await held.CommitAsync();
         await migration;
 
@@ -198,12 +197,17 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
             """)).Should().Be("0");
     }
 
-    private static async Task UntilWaitingAsync(string connectionString, int backends, Task done)
+    private static string Named(string connectionString, string session) =>
+        new NpgsqlConnectionStringBuilder(connectionString) { ApplicationName = session }.ConnectionString;
+
+    private static async Task UntilBlockedAsync(string connectionString, string blocked, string blocker, Task done)
     {
-        while (!done.IsCompleted && int.Parse((await TextAsync(
-                   connectionString,
-                   "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"))!,
-                   CultureInfo.InvariantCulture) < backends)
+        while (!done.IsCompleted && await TextAsync(connectionString, $"""
+                   SELECT count(*)
+                   FROM pg_stat_activity AS waiting
+                   JOIN pg_stat_activity AS holding ON holding.pid = ANY (pg_blocking_pids(waiting.pid))
+                   WHERE waiting.datname = current_database() AND waiting.application_name = '{blocked}' AND holding.application_name = '{blocker}'
+                   """) == "0")
         {
         }
     }
