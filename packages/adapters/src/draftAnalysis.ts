@@ -2,7 +2,7 @@ import type { DraftAnalysisResponse, WorkflowEditorClient } from '@reeve-iot/wor
 import type {
   CanvasPathSegment, DraftAnalysis, DraftAnalysisDocument, DraftAnalysisSource, DraftPortAnalysis, DraftPortState, SavedWorkflowDefinition,
 } from '@reeve-iot/workflow-core'
-import { WORKFLOW_INPUT_BLOCK_TYPE_ID } from '@reeve-iot/workflow-core'
+import { WORKFLOW_INPUT_BLOCK_TYPE_ID, WORKFLOW_INPUT_NODE_ID } from '@reeve-iot/workflow-core'
 
 const STATES: readonly DraftPortState[] = ['bound', 'unbound', 'refused']
 
@@ -34,6 +34,15 @@ function passthroughNames(canvas: SavedWorkflowDefinition, path: string, owner: 
   }
 }
 
+function namesGivenAt(
+  names: ReadonlyMap<string, ReadonlySet<string>>, path: ReadonlyArray<{ readonly nodeId: string; readonly branchName: string }>, nodeId: string,
+): ReadonlySet<string> | undefined {
+  const stored = names.get(`${pathKey(path)}\u0000${nodeId}`)
+  const owner = path.at(-1)
+  if (stored !== undefined || owner === undefined || nodeId !== WORKFLOW_INPUT_NODE_ID) return stored
+  return names.get(`${pathKey(path.slice(0, -1))}\u0000${owner.nodeId}`)
+}
+
 function readPort(port: WirePort, where: string, given: ReadonlySet<string> | undefined): DraftPortAnalysis {
   if (port.declared === null && given?.has(port.name) !== true) {
     throw new Error(`The server answered a draft analysis with no declared term for ${where}.${port.name}, which no passthrough entry names.`)
@@ -57,7 +66,8 @@ function readPort(port: WirePort, where: string, given: ReadonlySet<string> | un
 }
 
 /** Reads the server's draft analysis as the editor holds it, against the `definition` it was asked for. Throws, naming the
- * place, for an unknown state, a bound port with no term, or a null `declared` that no `passthrough` entry of the definition names. */
+ * place, for an unknown state, a bound port with no term, or a null `declared` that no `passthrough` entry of the definition names.
+ * The answer holds the entry node of a declared branch the definition lacks; its names are its owner's. */
 export function readDraftAnalysis(response: DraftAnalysisResponse, definition: SavedWorkflowDefinition): DraftAnalysis {
   const names = new Map<string, ReadonlySet<string>>()
   passthroughNames(definition, '', undefined, names)
@@ -73,7 +83,7 @@ export function readDraftAnalysis(response: DraftAnalysisResponse, definition: S
     })),
     nodes: response.nodes.map((node) => {
       const where = `node '${node.nodeId}'`
-      const given = names.get(`${pathKey(node.canvasPath)}\u0000${node.nodeId}`)
+      const given = namesGivenAt(names, node.canvasPath, node.nodeId)
       return {
         canvasPath: readPath(node.canvasPath),
         nodeId: node.nodeId,

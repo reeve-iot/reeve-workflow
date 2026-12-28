@@ -1,10 +1,10 @@
 {
   "$note": [
     "Written by hand, never generated. DraftAnalysisEndpointTests (Editor.Tests) posts each request and compares the answer to `response`; the adapters test reads each response with readDraftAnalysis.",
-    "request: `definition` is the stored document object, stringified into definitionJson; `inputParameters` and `outputParameters` are stringified into inputParametersJson and outputParametersJson when present; `revision` is posted as it stands. The test host registers Filter, IterateOver, ForLoop, TextToJson and Expression from ReeveWorkflow.Blocks over a fresh type registry, so registryGeneration is 0.",
+    "request: `definition` is the stored document object, stringified into definitionJson; `inputParameters` and `outputParameters` are stringified into inputParametersJson and outputParametersJson when present; `revision` is posted as it stands. The test host registers Filter, IterateOver, ForLoop, IfElse, TextToJson and Expression from ReeveWorkflow.Blocks over a fresh type registry, so registryGeneration is 0.",
     "response: `revision` and `registryGeneration` are compared. `diagnostics` are compared as a set by ruleId, nodeId, portName and canvasPath (null where the diagnostic names none); message and blockSource are shown as the host answered them and are not compared. `nodes` are keyed by canvasPath and nodeId; each node's typeArguments and each port, by name within inputs and outputs, are compared in full, a key that is absent in `response` being absent in the answer.",
     "canvasPath is an array of { nodeId, branchName }, empty on the root canvas, as it is on a diagnostic. A port's `effective` is null unless its state is `bound`; `unbound` lists the type parameters a port's declared term names that nothing binds, without the `$`. `declared` may name a type parameter; the effective term of an Expression<T> input is T.",
-    "A name a `passthrough` entry gives and a wire, a literal, a configuration value or an expr: value feeds is listed as an input and an output of its node, and as an output of the entry node of each sub-canvas the node owns, with `declared` null and the `effective` term of its feed (a wire's source term, the type a projection states, the term of a literal, a configuration value or an expr: value); `refused` and null where the feed has none. A name nothing feeds is no port and is not listed. `declared` is null for no other port."
+    "A name a `passthrough` entry gives and a wire, a literal, a configuration value or an expr: value feeds is listed as an input and an output of its node, and as an output of the entry node of each sub-canvas the node owns, a declared branch the document lacks included (its entry node is `__workflow_input__`), with `declared` null and the `effective` term of its feed (a wire's source term, the type a projection states, the term of a literal, a configuration value or an expr: value); `refused` and null where the feed has none. A name nothing feeds is no port and is not listed. `declared` is null for no other port."
   ],
   "cases": [
     {
@@ -495,6 +495,46 @@
             "outputs": [{"name": "Index", "declared": "Int", "effective": "Int", "state": "bound", "unbound": []}, {"name": "Item", "declared": "$T", "effective": "String", "state": "bound", "unbound": []}, {"name": "Title", "declared": null, "effective": "String", "state": "bound", "unbound": []}]
           },
           {"canvasPath": [{"nodeId": "it", "branchName": "Body"}], "nodeId": "exit", "typeArguments": {}, "inputs": [{"name": "Result", "declared": "$R", "effective": "String", "state": "bound", "unbound": []}], "outputs": []}
+        ]
+      }
+    },
+    {
+      "name": "a passthrough name reaches the entry node of a declared branch the document lacks",
+      "request": {
+        "revision": 3,
+        "definition": {
+          "nodes": [
+            {"id": "start", "blockTypeId": "WorkflowInput", "position": {"x": 0, "y": 0}, "configuration": {}},
+            {
+              "id": "if",
+              "blockTypeId": "IfElse",
+              "position": {"x": 0, "y": 0},
+              "configuration": {},
+              "passthrough": ["Title"],
+              "subCanvases": {
+                "Then": {"nodes": [{"id": "entry", "blockTypeId": "WorkflowInput", "position": {"x": 0, "y": 0}, "configuration": {}}], "edges": []}
+              }
+            }
+          ],
+          "edges": [{"id": "e0", "sourceNodeId": "start", "targetNodeId": "if", "mappings": {"Condition": {"type": "direct", "sourceOutputName": "On"}, "Title": {"type": "direct", "sourceOutputName": "Title"}}}]
+        },
+        "inputParameters": [{"name": "On", "type": "Boolean", "isRequired": true}, {"name": "Title", "type": "String", "isRequired": true}]
+      },
+      "response": {
+        "revision": 3,
+        "registryGeneration": 0,
+        "diagnostics": [],
+        "nodes": [
+          {"canvasPath": [], "nodeId": "start", "typeArguments": {}, "inputs": [], "outputs": [{"name": "On", "declared": "Boolean", "effective": "Boolean", "state": "bound", "unbound": []}, {"name": "Title", "declared": "String", "effective": "String", "state": "bound", "unbound": []}]},
+          {
+            "canvasPath": [],
+            "nodeId": "if",
+            "typeArguments": {},
+            "inputs": [{"name": "Condition", "declared": "Boolean", "effective": "Boolean", "state": "bound", "unbound": []}, {"name": "Title", "declared": null, "effective": "String", "state": "bound", "unbound": []}],
+            "outputs": [{"name": "Title", "declared": null, "effective": "String", "state": "bound", "unbound": []}]
+          },
+          {"canvasPath": [{"nodeId": "if", "branchName": "Then"}], "nodeId": "entry", "typeArguments": {}, "inputs": [], "outputs": [{"name": "Title", "declared": null, "effective": "String", "state": "bound", "unbound": []}]},
+          {"canvasPath": [{"nodeId": "if", "branchName": "Else"}], "nodeId": "__workflow_input__", "typeArguments": {}, "inputs": [], "outputs": [{"name": "Title", "declared": null, "effective": "String", "state": "bound", "unbound": []}]}
         ]
       }
     },

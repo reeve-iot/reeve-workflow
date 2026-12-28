@@ -7,6 +7,11 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Fixed
+
+- `readDraftAnalysis` reads the answer for a block that forwards a passthrough variable while one of its branches has
+  never been opened. It refused the whole answer, so the editor reported no findings and no types for the draft.
+
 ## [2.1.0] - 2026-12-28
 
 ### Added

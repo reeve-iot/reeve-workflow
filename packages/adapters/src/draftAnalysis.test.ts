@@ -81,6 +81,18 @@ describe('readDraftAnalysis — a port with no declared term', () => {
     expect(() => readDraftAnalysis(answer('gone', [], nameless('Title', 'bound', 'String')), passing(['Title']))).toThrow(/node 'gone' input\.Title/)
   })
 
+  it('keeps null on the entry node of a branch the definition lacks for a name its owner lists, at any depth', () => {
+    const untouched = (id: string): SavedWorkflowDefinition => ({ nodes: [{ id, blockTypeId: 'IfElse', position: at, passthrough: ['Title'] }] })
+    const nested: SavedWorkflowDefinition = { nodes: [{ id: 'outer', blockTypeId: 'IfElse', position: at, subCanvases: { Then: untouched('inner') } }] }
+    const elseOf = (nodeId: string) => ({ nodeId, branchName: 'Else' })
+    const entry = (path: DraftAnalysisResponse['nodes'][number]['canvasPath'], name: string) => answer('__workflow_input__', path, nameless(name, 'bound', 'String'))
+
+    expect(readDraftAnalysis(entry([elseOf('if')], 'Title'), untouched('if')).nodes[0]?.outputs[0]?.effective).toBe('String')
+    expect(readDraftAnalysis(entry([{ nodeId: 'outer', branchName: 'Then' }, elseOf('inner')], 'Title'), nested).nodes[0]?.outputs[0]?.effective).toBe('String')
+    expect(() => readDraftAnalysis(entry([elseOf('if')], 'Other'), untouched('if'))).toThrow(/node '__workflow_input__' input\.Other/)
+    expect(() => readDraftAnalysis(answer('other', [elseOf('if')], nameless('Title', 'bound', 'String')), untouched('if'))).toThrow(/node 'other' input\.Title/)
+  })
+
   it('refuses an unbound port with no declared term, which names no parameter', () => {
     expect(() => readDraftAnalysis(answer('it', [], nameless('Title', 'unbound', null)), passing(['Title'])))
       .toThrow(/unbound port with no declared term at node 'it' input\.Title/)
