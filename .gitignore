@@ -21,6 +21,7 @@ port-type-vocabulary.wire.json.actual
 bin/
 obj/
 artifacts/
+TestResults/
 *.user
 
 BenchmarkDotNet.Artifacts/
