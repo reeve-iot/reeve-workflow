@@ -176,8 +176,9 @@ public sealed record WorkflowVersionSummaryResponse(
     DateTimeOffset? PublishedAtUtc);
 /// <summary>What changed between two versions as a run reads them: the engine, and the compiler that admits the run.
 /// Every field of a stored definition and of both parameter lists is compared as a run reads it, and every list in
-/// the order a run reads it. No reader of a run reads a node's position, a declared output's display name, an error
-/// policy's routeToErrorPort, an edge's id or output mappings below the root, so none of those is compared.</summary>
+/// the order a run reads it. No reader of a run reads a node's position or display name, a declared output's or a
+/// parameter's display name, an error policy's routeToErrorPort, an edge's id or output mappings below the root, so
+/// none of those is compared.</summary>
 /// <param name="AddedNodes">Nodes on the second version only, and those whose block changed.</param>
 /// <param name="RemovedNodes">Nodes on the first version only, and those whose block changed.</param>
 /// <param name="ModifiedNodes">Nodes on both, under one id and one block, whose fields differ.</param>
@@ -202,7 +203,8 @@ public sealed record WorkflowDiffResponse(
 /// <c>WorkflowInput</c> and <c>WorkflowOutput</c>, which the engine matches exactly.</summary>
 /// <param name="Id">The node's id, unique on its canvas.</param>
 /// <param name="BlockTypeId">The node's block.</param>
-/// <param name="Name">Always empty: a stored node has no name. Kept so a client that reads it still finds it.</param>
+/// <param name="Name">The node's <c>displayName</c> in the version that holds it, or an empty string when it has
+/// none.</param>
 /// <param name="CanvasPath">The steps from the root canvas down to the node's canvas; empty at the root.</param>
 public sealed record WorkflowDiffNode(string Id, string BlockTypeId, string Name, IReadOnlyList<WorkflowDiffCanvasStep> CanvasPath);
 /// <summary>A node on both versions, under one id and one block, whose fields differ as a run reads them.</summary>

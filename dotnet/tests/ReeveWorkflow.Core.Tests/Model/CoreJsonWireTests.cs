@@ -17,7 +17,7 @@ public sealed class CoreJsonWireTests
           "nodes": [
             { "id": "in", "blockTypeId": "WorkflowInput", "position": { "x": 12.5, "y": -7.25 }, "configuration": { "Seed": 41 } },
             {
-              "id": "branch", "blockTypeId": "IfElse", "position": { "x": 120, "y": 0 },
+              "id": "branch", "blockTypeId": "IfElse", "displayName": "Is it dark", "position": { "x": 120, "y": 0 },
               "configuration": { "Condition": "${parameter.on}" }, "typeArguments": { "T": "Int" }, "passthrough": ["RoomId"],
               "errorPolicy": { "policy": "ContinueWithDefault", "defaultOutputJson": "{\"v\":1}", "routeToErrorPort": true },
               "outputPorts": [ { "name": "setpoint", "displayName": "Setpoint", "type": "Number", "sources": { "then": "Out" } } ],

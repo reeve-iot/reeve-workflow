@@ -147,6 +147,16 @@ export async function createWorkflowRequest(page: Page, name: string): Promise<v
   }
 }
 
+export async function openWorkflowRequest(page: Page, id: string): Promise<void> {
+  const log = logRequests(page)
+  try {
+    await page.getByTestId(`workflow-${id}`).click()
+    await settleRow(log, `/api/workflows/${id}`, { documents: 2, versions: 1 })
+  } finally {
+    log.stop()
+  }
+}
+
 export async function saveWorkflowRequest(page: Page, outcome: Outcome = 'accepted'): Promise<Response> {
   const log = logRequests(page, refusable(outcome, 'PUT', ROW))
   try {

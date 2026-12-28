@@ -41,7 +41,8 @@ export function storedDocumentFaultFinding(
     const duplicateId = fault.nodeId ?? ''
     const location = (fault.canvasPath ?? []).reduce((where, segment, i) => {
       const type = fault.canvasBlockTypeIds?.[i] ?? segment.nodeId
-      return ` in branch '${segment.branchName}' of '${options.labelOf?.(type) ?? type}'${where}`
+      const name = fault.canvasNodeNames?.[i] || (options.labelOf?.(type) ?? type)
+      return ` in branch '${segment.branchName}' of '${name}'${where}`
     }, '')
     return {
       code: 'duplicate-node-id', ruleId: 'duplicate-node-id', params: { duplicateId, location }, nodeId: duplicateId,

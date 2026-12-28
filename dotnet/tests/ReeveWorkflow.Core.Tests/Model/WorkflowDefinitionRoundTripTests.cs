@@ -114,6 +114,7 @@ public sealed class WorkflowDefinitionRoundTripTests
         {
           "id": "branch",
           "blockTypeId": "IfElse",
+          "displayName": "Is it dark",
           "position": { "x": 120, "y": 0 },
           "configuration": { "Condition": "${parameter.on}" },
           "typeArguments": { "T": "Int" },

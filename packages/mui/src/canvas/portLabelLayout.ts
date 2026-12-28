@@ -68,7 +68,22 @@ export interface FittedPortLabelRow extends PortLabelRowLayout {
   output: string | undefined
 }
 
-const fits = (text: string, room: number) => estimatePortLabelWidth(text) * ESTIMATE_MARGIN <= room + ROUNDING_TOLERANCE
+const fits = (text: string, room: number, fontSize = PORT_LABEL_FONT_SIZE) =>
+  estimatePortLabelWidth(text, fontSize) * ESTIMATE_MARGIN <= room + ROUNDING_TOLERANCE
+
+/** The longest head of `glyphs` that fits `room` with an ellipsis and `mark` after it, never less than one glyph. */
+function shortened(glyphs: readonly string[], mark: string, room: number, fontSize: number): string {
+  for (let keep = glyphs.length - 1; keep > 1; keep--) {
+    const candidate = glyphs.slice(0, keep).join('').trimEnd() + ELLIPSIS + mark
+    if (fits(candidate, room, fontSize)) return candidate
+  }
+  return glyphs.slice(0, 1).join('') + ELLIPSIS + mark
+}
+
+/** `title` whole when it fits `room` at `fontSize`, else shortened to an ellipsis. */
+export function fitTitle(title: string, room: number, fontSize: number): string {
+  return fits(title, room, fontSize) ? title : shortened([...title], '', room, fontSize)
+}
 
 /** The longest form of a label that fits `room`: the whole label, else the name alone, else the name
  * shortened to an ellipsis, keeping a required input's mark. A label is never cut mid-glyph by the node edge. */
@@ -78,11 +93,7 @@ export function fitPortLabel(label: PortLabelText, room: number): string {
   const mark = label.name.endsWith(REQUIRED_MARK) ? REQUIRED_MARK : ''
   const glyphs = [...label.name]
   if (mark !== '') glyphs.pop()
-  for (let keep = glyphs.length - 1; keep > 1; keep--) {
-    const shortened = glyphs.slice(0, keep).join('').trimEnd() + ELLIPSIS + mark
-    if (fits(shortened, room)) return shortened
-  }
-  return glyphs.slice(0, 1).join('') + ELLIPSIS + mark
+  return shortened(glyphs, mark, room, PORT_LABEL_FONT_SIZE)
 }
 
 /** Lays out one port row and chooses the text each side draws. A side whose whole label does not fit

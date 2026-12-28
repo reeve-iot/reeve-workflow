@@ -1,6 +1,7 @@
 import type { BlockTypeDescriptor } from '../model/blockType.js'
 import type { CanvasPathSegment, WorkflowDefinition, WorkflowNode } from '../model/workflow.js'
 import { withDeclaredBranches } from './declaredBranches.js'
+import { visibleNodeName } from './nodeLabels.js'
 
 /** One canvas of a document as the compiler walks it: root first, then each branch below its container in order. */
 export interface DocumentCanvas {
@@ -87,8 +88,6 @@ export function documentCanvases(stored: WorkflowDefinition, blockTypes: readonl
   allPaths(definition, [], keys)
   const counts = new Map<string, number>()
   for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1)
-  const label = (id: string) => blockTypes.find((b) => b.blockTypeId === id)?.displayName ?? id
-
   const out: DocumentCanvas[] = []
   const visit = (frame: DocumentCanvas) => {
     if ((counts.get(pathKey(frame.path)) ?? 0) > 1) return
@@ -100,7 +99,7 @@ export function documentCanvases(stored: WorkflowDefinition, blockTypes: readonl
         visit({
           canvas: sub,
           path: [...frame.path, { nodeId: node.id, branchName }],
-          where: ` in branch '${branchName}' of '${label(node.blockTypeId)}'${frame.where}`,
+          where: ` in branch '${branchName}' of '${visibleNodeName(node, blockTypes)}'${frame.where}`,
           parent: frame,
           signatureKnown: frame.signatureKnown && (blockType?.subCanvasNames ?? []).includes(branchName),
           container: { node, blockType, branchName },

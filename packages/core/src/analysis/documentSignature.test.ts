@@ -21,6 +21,12 @@ describe('documentSignature', () => {
     expect(sign(definition(10, { position: 1 }))).not.toBe(sign(definition(10, { position: 2 })))
   })
 
+  it('differs when a node is renamed, since a diagnostic names it', () => {
+    const renamed = definition(10)
+    renamed.nodes = renamed.nodes?.map((node) => ({ ...node, displayName: 'Every row' })) ?? []
+    expect(sign(renamed)).not.toBe(sign(definition(10)))
+  })
+
   it('differs when the parameters change', () => {
     const a = documentSignature({ definition: definition(1), inputParameters: [], outputParameters: [] })
     const b = documentSignature({

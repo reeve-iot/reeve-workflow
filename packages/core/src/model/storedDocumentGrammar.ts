@@ -89,6 +89,7 @@ export const DEFINITION: ObjectKind = (() => {
   const node = object('node', [
     field('id', text(true), { required: true }),
     field('blockTypeId', text()),
+    field('displayName', text(true)),
     field('position', position, { required: true }),
     field('configuration', { of: 'config' }, { required: true }),
     field('subCanvases', { ...mapOf(canvas), role: 'subCanvases' }),

@@ -2113,6 +2113,43 @@
       }
     },
     {
+      "name": "node.displayName is read",
+      "reads": "definition",
+      "text": "{\"nodes\":[{\"id\":\"a\",\"displayName\":\"Cool down\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}",
+      "sites": []
+    },
+    {
+      "name": "node.displayName empty is refused",
+      "reads": "definition",
+      "text": "{\"nodes\":[{\"id\":\"a\",\"displayName\":\"\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}",
+      "fault": {
+        "rule": "L7",
+        "location": "/nodes/0/displayName",
+        "nodeId": "a",
+        "detail": "an empty string where a name is required"
+      }
+    },
+    {
+      "name": "node.displayName null is refused",
+      "reads": "definition",
+      "text": "{\"nodes\":[{\"id\":\"a\",\"displayName\":null,\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}",
+      "fault": {
+        "rule": "L7",
+        "location": "/nodes/0/displayName",
+        "nodeId": "a"
+      }
+    },
+    {
+      "name": "node.displayName number is refused",
+      "reads": "definition",
+      "text": "{\"nodes\":[{\"id\":\"a\",\"displayName\":1,\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}",
+      "fault": {
+        "rule": "L7",
+        "location": "/nodes/0/displayName",
+        "nodeId": "a"
+      }
+    },
+    {
       "name": "node.passthrough null is refused",
       "reads": "definition",
       "text": "{\"nodes\":[{\"id\":\"a\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{},\"passthrough\":null}]}",
