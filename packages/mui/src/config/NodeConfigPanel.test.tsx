@@ -156,6 +156,27 @@ describe('NodeConfigPanel', () => {
     expect(configOf(view)).toEqual({ Label: 'kept' })
   })
 
+  it('names the node from a field whose placeholder is the type name, and keeps the header on the type', async () => {
+    const user = userEvent.setup()
+    const view = show()
+    const field = screen.getByRole('textbox', { name: 'Block name' })
+    expect(field).toHaveAttribute('placeholder', 'Widget')
+    expect(field).toHaveValue('')
+
+    await user.type(field, 'Hall sensor')
+    expect(view.editor().getState().nodes[0]?.displayName).toBe('Hall sensor')
+    expect(within(screen.getByTestId('node-config-panel')).getByText('Widget')).toBeInTheDocument()
+
+    await user.clear(field)
+    expect(view.editor().getState().nodes[0]).not.toHaveProperty('displayName')
+  })
+
+  it('shows the stored name of a node whose block type is unavailable as text', () => {
+    show({ nodes: [at('w', 'Ghost', { displayName: 'Old step' })], edges: [] })
+    expect(screen.getByTestId('unavailable-block-name')).toHaveTextContent('Block name: Old step')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
   it('renders nothing until a node is selected', () => {
     show(oneWidget(), {}, null)
     expect(screen.queryByTestId('node-config-panel')).not.toBeInTheDocument()

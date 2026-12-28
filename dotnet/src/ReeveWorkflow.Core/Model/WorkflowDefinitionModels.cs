@@ -65,6 +65,12 @@ public sealed class WorkflowNodeDefinition
     [JsonPropertyName("blockTypeId")]
     public string BlockTypeId { get; set; } = "";
 
+    /// <summary>The author's name for this node, shown in place of its block's display name; never empty in a stored
+    /// document, null for none. A run does not read it.</summary>
+    [JsonPropertyName("displayName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DisplayName { get; set; }
+
     [JsonPropertyName("position")]
     public WorkflowNodePosition Position { get; set; } = new();
 

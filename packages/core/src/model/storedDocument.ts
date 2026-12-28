@@ -16,6 +16,9 @@ export interface StoredDocumentFault {
   canvasPath?: readonly CanvasPathSegment[]
   /** Container block type ids aligned with canvasPath; use catalogue labels when describing a refused canvas. */
   canvasBlockTypeIds?: readonly string[]
+  /** Container `displayName`s aligned with canvasPath, an empty string for a container with none; absent when no
+   * container on the path has one. */
+  canvasNodeNames?: readonly string[]
 }
 
 export type StoredPortTypeSiteKind = 'DeclaredOutput' | 'DynamicInputPort' | 'DynamicOutputPort' | 'InputParameter' | 'OutputParameter' | 'TypeArgument' | 'ProjectionType'
@@ -378,6 +381,8 @@ class Walk {
   private readonly canvasPath: CanvasPathSegment[] = []
   private readonly canvasBlockTypeIds: string[] = []
   private nodeBlockTypeId = ''
+  private readonly canvasNodeNames: string[] = []
+  private nodeName = ''
   private connectionTarget: string | null = null
   private mapKey = ''
   private readonly canvasProjectionCounts: number[] = []
@@ -466,6 +471,7 @@ class Walk {
       if (kind.role === 'subCanvases') {
         this.canvasPath.push({ nodeId: this.nodeId ?? '', branchName: key })
         this.canvasBlockTypeIds.push(this.nodeBlockTypeId)
+        this.canvasNodeNames.push(this.nodeName)
       }
       const outerKey = this.mapKey
       this.mapKey = key
@@ -476,6 +482,7 @@ class Walk {
         if (kind.role === 'subCanvases') {
           this.canvasPath.pop()
           this.canvasBlockTypeIds.pop()
+          this.canvasNodeNames.pop()
         }
       }
     }
@@ -504,6 +511,7 @@ class Walk {
     const entryIndex = this.index
     const outerNodeId = this.nodeId
     const outerBlockTypeId = this.nodeBlockTypeId
+    const outerName = this.nodeName
     const outerTarget = this.connectionTarget
     this.enterObject(value, kind)
     try {
@@ -514,6 +522,7 @@ class Walk {
     } finally {
       this.nodeId = outerNodeId
       this.nodeBlockTypeId = outerBlockTypeId
+      this.nodeName = outerName
       this.connectionTarget = outerTarget
       this.leaveObject(kind)
     }
@@ -534,6 +543,8 @@ class Walk {
       this.nodeId = id?.is === 'string' ? id.value : null
       const blockType = member(value, 'blockTypeId')
       this.nodeBlockTypeId = blockType?.is === 'string' ? blockType.value : ''
+      const name = member(value, 'displayName')
+      this.nodeName = name?.is === 'string' ? name.value : ''
     }
   }
 
@@ -646,7 +657,11 @@ class Walk {
     throw new Fault({
       rule, location: this.prefix + at, detail, nodeId: this.nodeId,
       ...(rule === STORED_DOCUMENT_RULES.DuplicateNodeId || rule === STORED_DOCUMENT_RULES.DuplicateEdgeId || rule === STORED_DOCUMENT_RULES.ErrorPolicyRouteUnread
-        ? { canvasPath: [...this.canvasPath], ...(this.canvasBlockTypeIds.length > 0 ? { canvasBlockTypeIds: [...this.canvasBlockTypeIds] } : {}) }
+        ? {
+            canvasPath: [...this.canvasPath],
+            ...(this.canvasBlockTypeIds.length > 0 ? { canvasBlockTypeIds: [...this.canvasBlockTypeIds] } : {}),
+            ...(this.canvasNodeNames.some((name) => name !== '') ? { canvasNodeNames: [...this.canvasNodeNames] } : {}),
+          }
         : {}),
     })
   }

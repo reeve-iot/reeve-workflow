@@ -87,6 +87,8 @@ export interface WorkflowEditorState {
 
   addNode: (blockTypeId: string, position: { x: number; y: number }) => void
   updateNodePosition: (id: string, position: { x: number; y: number }) => void
+  /** Names the node. A blank `displayName` removes the name; any other text is stored as given. */
+  updateNodeDisplayName: (nodeId: string, displayName: string) => void
   /** Replaces the node's configuration; throws a TypeError, writing nothing, when a value is null. */
   updateNodeConfig: (nodeId: string, config: WorkflowNode['configuration']) => void
   /** Writes some keys and leaves the rest, throwing as updateNodeConfig does. For the panel that owns a hidden
@@ -321,6 +323,18 @@ export function createWorkflowEditorStore(options: WorkflowEditorStoreOptions) {
 
     updateNodePosition: (id, position) =>
       set((state) => ({ nodes: state.nodes.map((n) => (n.id === id ? { ...n, position } : n)), isDirty: true })),
+
+    updateNodeDisplayName: (nodeId, displayName) =>
+      set((state) => ({
+        nodes: state.nodes.map((n) => {
+          if (n.id !== nodeId) return n
+          if (displayName.trim() !== '') return { ...n, displayName }
+          const rest = { ...n }
+          delete rest.displayName
+          return rest
+        }),
+        isDirty: true,
+      })),
 
     updateNodeConfig: (nodeId, configuration) => {
       refuseNullValues(configuration)

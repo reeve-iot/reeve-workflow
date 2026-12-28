@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
-import { Alert, Box, Divider, Paper, Typography } from '@mui/material'
+import { Alert, Box, Divider, Paper, TextField, Typography } from '@mui/material'
 import {
   WORKFLOW_INPUT_BLOCK_TYPE_ID, WORKFLOW_OUTPUT_BLOCK_TYPE_ID,
   buildPortTypeScopes, computeIncomingVariables, createPortTypeResolver, draftAnalysisFreshness, feedsInput, indexDraftAnalysis, isMapTerm, literalFormOfType, nullConfigurationKeys, openTermLiteralType, readMapping, usePortTypes, useWorkflowEditorStore,
@@ -62,6 +62,9 @@ function UnavailableBlockPanel({ node, edges, describe }: { node: WorkflowNode; 
       </Box>
       <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
         <Alert severity="warning" data-testid="unavailable-block-reason">{text.reason}</Alert>
+        {node.displayName !== undefined && (
+          <Typography variant="body2" data-testid="unavailable-block-name">Block name: {node.displayName}</Typography>
+        )}
         <Typography variant="caption" color="text.secondary">Stored configuration</Typography>
         <Box
           component="pre" data-testid="unavailable-block-configuration"
@@ -122,6 +125,7 @@ export function NodeConfigPanel({
   const canvasStack = useWorkflowEditorStore((s) => s.canvasStack)
   const workflowInputParams = useWorkflowEditorStore((s) => s.workflowInputParams)
   const isPaletteDragActive = useWorkflowEditorStore((s) => s.isPaletteDragActive)
+  const updateNodeDisplayName = useWorkflowEditorStore((s) => s.updateNodeDisplayName)
   const updateNodeConfig = useWorkflowEditorStore((s) => s.updateNodeConfig)
   const patchNodeConfig = useWorkflowEditorStore((s) => s.patchNodeConfig)
   const updateNodePassthrough = useWorkflowEditorStore((s) => s.updateNodePassthrough)
@@ -389,6 +393,13 @@ export function NodeConfigPanel({
       </Box>
 
       <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <TextField
+          size="small" label="Block name" placeholder={blockType.displayName}
+          value={node.displayName ?? ''}
+          onChange={(event) => { updateNodeDisplayName(node.id, event.target.value) }}
+          slotProps={{ inputLabel: { shrink: true } }}
+        />
+
         {blockType.hasDynamicPorts && (
           <>
             <PortDeclarationTable

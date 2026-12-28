@@ -687,3 +687,45 @@ describe('BlockNode — port labels', () => {
     expect(onConnectionEnd).toHaveBeenCalledWith('l')
   })
 })
+
+describe('BlockNode with a name', () => {
+  const titleOf = (container: HTMLElement, id = 'w') => container.querySelector(`g[data-node-id="${id}"] > text`)?.textContent
+  const hover = (container: HTMLElement, id = 'w') => container.querySelector(`g[data-node-id="${id}"] > title`)?.textContent
+
+  const drawn = (target: WorkflowNode, catalogue = [widget, branching]) => draw(target, { nodes: [target], edges: [] }, {}, catalogue).container
+
+  it('heads the node with the name and names the type in the tooltip', () => {
+    const container = drawn(node({ displayName: 'Cool down' }))
+    expect(titleOf(container)).toBe('Cool down')
+    expect(hover(container)).toBe('Cool down\nWidget')
+  })
+
+  it('leaves an unnamed node headed by its type with no tooltip of its own', () => {
+    const container = drawn(node())
+    expect(titleOf(container)).toBe('Widget')
+    expect(hover(container)).toBeUndefined()
+  })
+
+  it('shortens a name that does not fit the header, sooner beside the sub-canvas badge, and keeps it whole in the tooltip', () => {
+    const name = 'Wait until the whole greenhouse has cooled down again'
+    const plain = titleOf(drawn(node({ displayName: name }))) ?? ''
+    const badged = drawn(node({ id: 'b', blockTypeId: 'IfElse', displayName: name }))
+    const beside = titleOf(badged, 'b') ?? ''
+
+    expect(plain.endsWith('…') && name.startsWith(plain.slice(0, -1))).toBe(true)
+    expect(beside.length).toBeLessThan(plain.length)
+    expect(estimatePortLabelWidth(beside, 13)).toBeLessThanOrEqual(NODE_WIDTH - 12 - 24)
+    expect(hover(badged, 'b')).toBe(`${name}\nIf / Else`)
+  })
+
+  it('heads a block the catalogue does not carry with its name', () => {
+    const container = drawn(node({ blockTypeId: 'Unknown', displayName: 'Old step' }))
+    expect(titleOf(container)).toBe('⚠ Old step')
+  })
+
+  it('ignores a name on an entry node', () => {
+    const entry = node({ id: WORKFLOW_INPUT_NODE_ID, blockTypeId: WORKFLOW_INPUT_BLOCK_TYPE_ID, displayName: 'Kick off' })
+    const container = drawn(entry)
+    expect(titleOf(container, WORKFLOW_INPUT_NODE_ID)).toBe('Workflow Input')
+  })
+})

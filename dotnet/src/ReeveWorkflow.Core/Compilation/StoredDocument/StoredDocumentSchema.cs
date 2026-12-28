@@ -147,6 +147,7 @@ internal static class StoredDocumentSchema
         [
             new("id", new StringKind(NonEmpty: true), Required: true),
             new("blockTypeId", new StringKind()),
+            new("displayName", new StringKind(NonEmpty: true), OmitNull: true),
             new("position", position, Required: true),
             new("configuration", new ConfigKind(new StoredOrder.Unread(
                 "each key looked up by name, as a node input or a resilience setting (NodeConfig, NodeResilience)")), Required: true),

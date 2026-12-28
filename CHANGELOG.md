@@ -7,6 +7,29 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-28
+
+### Added
+
+- A node may carry a name of the author's own: `displayName` in a stored node, `WorkflowNodeDefinition.DisplayName` and
+  `WorkflowNode.displayName`. It is optional and never empty. Node ids, expressions and runs are unchanged.
+- The editor store action `updateNodeDisplayName`, where a blank name removes it, and the core helper
+  `visibleNodeName`.
+- A **Block name** field in `NodeConfigPanel`. A named block shows its name on the canvas, in the sub-canvas breadcrumb
+  and in the mapping dialog, and its tooltip also names the block type.
+- `StoredDocumentFault.canvasNodeNames`, the container names on the path to a duplicate node id.
+
+### Changed
+
+- Findings and compiler diagnostics name a node by its own name where it has one.
+- `WorkflowDiffNode.Name` holds an added or removed node's `displayName`, or an empty string when it has none. A rename
+  alone is no difference between versions.
+
+### Upgrading
+
+An earlier version refuses a stored document that holds `displayName` on a node as an unknown key. Upgrade every
+reader of the stored documents before anyone names a block.
+
 ## [2.0.0] - 2026-12-23
 
 The 1.x executor is gone, and the machine core with its driver kernel is the one way to run a workflow. A host that
@@ -977,7 +1000,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.1.0
 [2.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.0.0
 [1.10.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.10.0
 [1.9.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v1.9.0

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BlockTypeDescriptor } from '../model/blockType.js'
 import type { WorkflowNode } from '../model/workflow.js'
-import { documentNodeLabels } from './nodeLabels.js'
+import { documentNodeLabels, visibleNodeName } from './nodeLabels.js'
 
 const at = (id: string, blockTypeId: string, extra: Partial<WorkflowNode> = {}): WorkflowNode =>
   ({ id, blockTypeId, position: { x: 0, y: 0 }, configuration: {}, ...extra })
@@ -30,5 +30,28 @@ describe('documentNodeLabels', () => {
 
     expect([root, inner(first, 'Body'), inner(inner(second, 'Then'), 'Body')].map(label))
       .toEqual(['Compare (c)', 'Compare (c in box1→Body)', 'Compare (c in box2→Then/x→Body)'])
+  })
+})
+
+describe('a node with its own name', () => {
+  it('is shown by it, else by its block type, else by the block type id, and an entry node ignores it', () => {
+    expect([
+      visibleNodeName(at('a', 'compare', { displayName: 'Gate' }), [compare]),
+      visibleNodeName(at('b', 'compare'), [compare]),
+      visibleNodeName(at('c', 'notify'), [compare]),
+      visibleNodeName(at('d', 'notify', { displayName: 'Ping' }), [compare]),
+      visibleNodeName(at('__workflow_input__', 'WorkflowInput', { displayName: 'Kick off' }), [compare]),
+    ]).toEqual(['Gate', 'Compare', 'notify', 'Ping', 'WorkflowInput'])
+  })
+
+  it('is told apart from another of the same visible name at any depth, and no longer collides with its type', () => {
+    const inner = at('inner', 'compare', { displayName: 'Gate' })
+    const outer = at('outer', 'compare', { displayName: 'Gate' })
+    const lone = at('lone', 'compare', { displayName: 'Is it late' })
+    const plain = at('plain', 'compare')
+    const box = at('box', 'box', { subCanvases: { Body: { nodes: [inner], edges: [] } } })
+    const label = documentNodeLabels({ nodes: [outer, lone, plain, box] }, [compare])
+
+    expect([outer, inner, lone, plain].map(label)).toEqual(['Gate (outer)', 'Gate (inner)', 'Is it late', 'Compare'])
   })
 })

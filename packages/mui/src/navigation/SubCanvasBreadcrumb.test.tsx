@@ -42,6 +42,14 @@ describe('SubCanvasBreadcrumb', () => {
     expect(screen.getByText('Recipe')).toBeInTheDocument()
   })
 
+  it('names a named block by its own name', () => {
+    const view = mount()
+    view.drive((store) => store.getState().updateNodeDisplayName('if1', 'Night or day'))
+    view.drive((store) => store.getState().enterSubCanvas('if1', 'Then'))
+    expect(screen.getByText('Night or day')).toBeInTheDocument()
+    expect(screen.queryByText('If / Else')).not.toBeInTheDocument()
+  })
+
   it('names the descended block by its display name, not by its id', () => {
     const view = mount()
     view.drive((store) => store.getState().enterSubCanvas('if1', 'Then'))

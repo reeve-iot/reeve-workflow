@@ -39,6 +39,7 @@ const dto = (definitionJson: string, overrides: {
 const storedShapeRows = [
   ['canvas.nodes#null', 'canvas.nodes null is refused'], ['canvas.nodes#absent', 'canvas.nodes absent is refused'],
   ['node.id#absent', 'node.id absent is refused'], ['node.id#empty', 'node.id empty is refused'],
+  ['node.displayName#empty', 'node.displayName empty is refused'], ['node.displayName#null', 'node.displayName null is refused'],
   ['node.position#absent', 'node.position absent is refused'], ['position.x#absent', 'position.x absent is refused'],
   ['position.y#absent', 'position.y absent is refused'], ['node.configuration#null', 'node.configuration null is refused'],
   ['node.configuration#absent', 'node.configuration absent is refused'], ['node.configuration#value-null', 'configuration null value is refused'],

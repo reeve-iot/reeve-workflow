@@ -1,6 +1,6 @@
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { memo, useId, useMemo } from 'react'
-import type { PortTermDisplay, WorkflowNode } from '@reeve-iot/workflow-core'
+import type { BlockTypeDescriptor, PortTermDisplay, WorkflowNode } from '@reeve-iot/workflow-core'
 import {
   ERROR_OUTPUT_NAME,
   WORKFLOW_INPUT_BLOCK_TYPE_ID,
@@ -9,12 +9,13 @@ import {
   draftAnalysisFreshness,
   indexDraftAnalysis,
   useWorkflowEditorStore,
+  visibleNodeName,
 } from '@reeve-iot/workflow-core'
 import type { EditorColors } from '../theme/editorColors.js'
 import { useEditorColors } from '../theme/editorColors.js'
 import { NODE_HEADER_HEIGHT, NODE_ITEM_HEIGHT, NODE_WIDTH } from './geometry.js'
 import { PORT_RADIUS, PORT_STROKE_WIDTH } from './portGeometry.js'
-import { PORT_LABEL_FONT_SIZE, PORT_LABEL_INSET, layoutFittedPortLabelRow } from './portLabelLayout.js'
+import { PORT_LABEL_FONT_SIZE, PORT_LABEL_INSET, fitTitle, layoutFittedPortLabelRow } from './portLabelLayout.js'
 import type { NodeDiffKind, NodeHighlight, NodeRunStatus } from './highlights.js'
 import type { DrawnPort } from './drawnPorts.js'
 import { drawnPortsOf } from './drawnPorts.js'
@@ -26,6 +27,14 @@ import { unavailableBlockText } from './unavailableBlock.js'
 const BUTTON_HEIGHT = 28
 const BUTTON_GAP = 4
 const BUTTONS_PADDING_TOP = 8
+const TITLE_X = 12
+const TITLE_FONT_SIZE = 13
+const BADGE_CENTER_INSET = 14
+const BADGE_RADIUS = 10
+const BADGE_GAP = 4
+
+const titleRoomOf = (hasBadge: boolean) =>
+  NODE_WIDTH - TITLE_X - (hasBadge ? BADGE_CENTER_INSET + BADGE_RADIUS + BADGE_GAP : TITLE_X)
 
 const typeSuffix = (display: PortTermDisplay | undefined): string => (display === undefined ? '' : ` (${display.text})`)
 
@@ -101,12 +110,17 @@ const outlineStrokeOf = (c: EditorColors, o: OutlineInput): string =>
 const nodeTitleOf = (
   o: { isEntry: boolean; isExit: boolean; entryNodeLabel: string; exitNodeLabel: string },
   unavailable: UnavailableBlockText | undefined,
-  blockTypeDisplayName: string | undefined,
+  node: WorkflowNode,
+  blockTypes: readonly BlockTypeDescriptor[],
 ): string => {
   if (o.isEntry) return o.entryNodeLabel
   if (o.isExit) return o.exitNodeLabel
-  return unavailable?.title ?? blockTypeDisplayName ?? ''
+  if (unavailable !== undefined && node.displayName === undefined) return unavailable.title
+  return visibleNodeName(node, blockTypes)
 }
+
+const nodeTooltipOf = (name: string | undefined, typeName: string, tooltip: string): string =>
+  name === undefined ? tooltip : [`${name}\n${typeName}`, tooltip].filter(Boolean).join('\n\n')
 
 const tooltipOf = (unavailable: UnavailableBlockText | undefined, highlight: NodeHighlight | undefined): string =>
   [
@@ -304,12 +318,15 @@ function FlashRing({ colors: c, nodeHeight }: { colors: EditorColors; nodeHeight
   )
 }
 
-function NodeHeader({ color, textColor, title }: { color: string; textColor: string; title: string }) {
+function NodeHeader({ color, textColor, title, clipId }: { color: string; textColor: string; title: string; clipId: string | undefined }) {
   return (
     <>
       <rect width={NODE_WIDTH} height={NODE_HEADER_HEIGHT} rx={8} ry={8} fill={color} style={{ pointerEvents: 'none' }} />
       <rect y={NODE_HEADER_HEIGHT - 8} width={NODE_WIDTH} height={8} fill={color} style={{ pointerEvents: 'none' }} />
-      <text x={12} y={26} fill={textColor} style={{ fontSize: 13, fontWeight: 'bold', pointerEvents: 'none' }}>
+      <text
+        x={TITLE_X} y={26} fill={textColor} clipPath={clipId === undefined ? undefined : `url(#${clipId})`}
+        style={{ fontSize: TITLE_FONT_SIZE, fontWeight: 'bold', pointerEvents: 'none' }}
+      >
         {title}
       </text>
     </>
@@ -319,8 +336,8 @@ function NodeHeader({ color, textColor, title }: { color: string; textColor: str
 function SubCanvasBadge({ colors: c }: { colors: EditorColors }) {
   return (
     <g style={{ pointerEvents: 'none' }}>
-      <circle cx={NODE_WIDTH - 14} cy={14} r={10} fill={c.warn} />
-      <text x={NODE_WIDTH - 14} y={18} textAnchor="middle" fill={c.nodeFill} style={{ fontSize: 10, fontWeight: 'bold' }}>⊡</text>
+      <circle cx={NODE_WIDTH - BADGE_CENTER_INSET} cy={14} r={BADGE_RADIUS} fill={c.warn} />
+      <text x={NODE_WIDTH - BADGE_CENTER_INSET} y={18} textAnchor="middle" fill={c.nodeFill} style={{ fontSize: 10, fontWeight: 'bold' }}>⊡</text>
     </g>
   )
 }
@@ -452,7 +469,8 @@ export const BlockNode = memo(function BlockNode({
   const labelRows = Array.from({ length: Math.max(inputs.length, outputs.length) }, (_, index) =>
     layoutFittedPortLabelRow(labelText(inputLabels, inputNames, index), labelText(outputLabels, outputNames, index), NODE_WIDTH))
 
-  const nodeTitle = nodeTitleOf({ isEntry, isExit, entryNodeLabel, exitNodeLabel }, unavailable, blockType?.displayName)
+  const nodeTitle = nodeTitleOf({ isEntry, isExit, entryNodeLabel, exitNodeLabel }, unavailable, node, blockTypes)
+  const ownName = isSynthetic ? undefined : node.displayName
   const subCanvasNames = isSynthetic ? [] : (blockType?.subCanvasNames ?? [])
   const hasSubCanvases = subCanvasNames.length > 0
   const { buttonsHeight, nodeHeight, portsEndY } = nodeHeightOf(Math.max(inputs.length, outputs.length), subCanvasNames.length, isUnavailable)
@@ -463,6 +481,10 @@ export const BlockNode = memo(function BlockNode({
   const outlineStrokeWidth = isSelected || highlight?.status || diffHighlight || isSynthetic || isUnavailable ? 2 : 1
 
   const tooltip = tooltipOf(unavailable, highlight)
+  const nodeTooltip = nodeTooltipOf(ownName, blockType?.displayName ?? node.blockTypeId, tooltip)
+  const titleText = unavailable ? `⚠ ${nodeTitle}` : nodeTitle
+  const titleRoom = titleRoomOf(hasSubCanvases)
+  const titleClipId = ownName === undefined ? undefined : `title-clip-${clipId}`
   const bodyPointer = bodyPointerOf({ nodeId: node.id, isConnecting, isUnavailable, onDragStart, onConnectionEnd, onSelect })
   const inputRowTexts = labelRows.map((row) => row.input)
   const outputRowTexts = labelRows.map((row) => row.output)
@@ -485,7 +507,7 @@ export const BlockNode = memo(function BlockNode({
       transform={`translate(${node.position.x}, ${node.position.y})`} data-testid={`workflow-node-${node.blockTypeId}`} data-node-id={node.id}
       data-unavailable={unavailable ? 'true' : undefined}
     >
-      {tooltip && <title>{tooltip}</title>}
+      {nodeTooltip && <title>{nodeTooltip}</title>}
       <PortClipPaths labelRows={labelRows} inputs={inputs} outputs={outputs} clipId={clipId} nodeHeight={nodeHeight} />
 
       <rect
@@ -504,7 +526,15 @@ export const BlockNode = memo(function BlockNode({
 
       {isFlashing && <FlashRing key={flashKey} colors={c} nodeHeight={nodeHeight} />}
 
-      <NodeHeader color={headerColor} textColor={headerTextColor} title={unavailable ? `⚠ ${nodeTitle}` : nodeTitle} />
+      {titleClipId !== undefined && (
+        <clipPath id={titleClipId}>
+          <rect x={TITLE_X} y={0} width={titleRoom} height={NODE_HEADER_HEIGHT} />
+        </clipPath>
+      )}
+      <NodeHeader
+        color={headerColor} textColor={headerTextColor} clipId={titleClipId}
+        title={ownName === undefined ? titleText : fitTitle(titleText, titleRoom, TITLE_FONT_SIZE)}
+      />
 
       {unavailable && (
         <UnavailableReason

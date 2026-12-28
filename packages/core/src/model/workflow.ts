@@ -24,6 +24,9 @@ export interface WorkflowDefinition {
 export interface WorkflowNode {
   id: string
   blockTypeId: string
+  /** The author's name for this node, shown in place of its block's display name; never empty in a stored document.
+   * A run does not read it. */
+  displayName?: string
   position: { x: number; y: number }
   /** No value is null: clearing a value is removing its key, and the reader refuses a null. */
   configuration: Record<string, string | number | boolean | Record<string, unknown> | unknown[]>

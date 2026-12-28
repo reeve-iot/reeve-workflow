@@ -10,6 +10,7 @@ import {
   WORKFLOW_INPUT_BLOCK_TYPE_ID,
   WORKFLOW_OUTPUT_BLOCK_TYPE_ID,
   describeRepeatedMember,
+  visibleNodeName,
   findRepeatedMember,
   indexDraftAnalysis,
   literalFormOfType,
@@ -471,8 +472,9 @@ export function MappingDialog({ edgeId, onClose, entryNodeLabel = 'Workflow Inpu
     )
   }
 
-  const sourceDisplayName = isSourceEntry ? entryNodeLabel : (sourceBlockType?.displayName ?? '')
-  const targetDisplayName = isTargetExit ? exitNodeLabel : (targetBlockType?.displayName ?? '')
+  const nameOf = (node: typeof sourceNode) => (node === undefined ? '' : visibleNodeName(node, blockTypes))
+  const sourceDisplayName = isSourceEntry ? entryNodeLabel : nameOf(sourceNode)
+  const targetDisplayName = isTargetExit ? exitNodeLabel : nameOf(targetNode)
 
   const written = (inputName: string) => {
     setWrittenAs((prev) => ({ ...prev, [inputName]: targetInputs.find((input) => input.name === inputName)?.type }))

@@ -1096,3 +1096,15 @@ describe('MappingDialog on a wire of a block this host does not offer', () => {
     }
   })
 })
+
+describe('MappingDialog with named nodes', () => {
+  it('names both ends by their own names in its title and text', () => {
+    open({
+      nodes: [at('s', 'Source', { displayName: 'Read sensor' }), at('t', 'Target', { displayName: 'Warn me' })],
+      edges: [{ id: 'e1', sourceNodeId: 's', targetNodeId: 't', mappings: {} }],
+    })
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('Map Variables: Read sensor → Warn me')
+    expect(dialog).toHaveTextContent("Map the outputs from 'Read sensor' to the inputs of 'Warn me'.")
+  })
+})

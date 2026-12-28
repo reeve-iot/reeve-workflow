@@ -2,8 +2,17 @@ import type { BlockTypeDescriptor } from '../model/blockType.js'
 import type { WorkflowDefinition, WorkflowNode } from '../model/workflow.js'
 import { WORKFLOW_INPUT_BLOCK_TYPE_ID, WORKFLOW_OUTPUT_BLOCK_TYPE_ID } from '../model/workflow.js'
 
-const isBoundary = (node: WorkflowNode): boolean =>
+const isBoundary = (node: Pick<WorkflowNode, 'blockTypeId'>): boolean =>
   node.blockTypeId === WORKFLOW_INPUT_BLOCK_TYPE_ID || node.blockTypeId === WORKFLOW_OUTPUT_BLOCK_TYPE_ID
+
+/** The name `node` is shown by: its `displayName`, else its block type's display name in `blockTypes`, else its block
+ * type id. An entry or exit node's `displayName` is ignored. */
+export function visibleNodeName(
+  node: Pick<WorkflowNode, 'blockTypeId' | 'displayName'>, blockTypes: readonly BlockTypeDescriptor[],
+): string {
+  const own = isBoundary(node) ? undefined : node.displayName
+  return own ?? blockTypes.find((b) => b.blockTypeId === node.blockTypeId)?.displayName ?? node.blockTypeId
+}
 
 interface PlacedNode {
   node: WorkflowNode
@@ -49,8 +58,7 @@ function labelOfPlaced({ node, name, path }: PlacedNode, counts: NameCounts): st
   return `${name} (${node.id} in ${path})`
 }
 
-/** How a finding names a node of `definition`: its block's display name, or its block type id where the catalogue has
- * none. When another node anywhere in the document has the same name, the node id follows in parentheses,
+/** How a finding names a node of `definition`: its `visibleNodeName`. When another node anywhere in the document has the same name, the node id follows in parentheses,
  * `Compare (n2)`; when a node of that name on another canvas also has that id, a node off the root canvas adds its
  * canvas, `Compare (n2 in box→Body)`. An entry or exit node is never suffixed. The compiler's diagnostics use the same
  * text, in quotes. Pass the result as `validateNodes`' `nodeLabel` when calling it directly. A node is placed by identity:
@@ -58,7 +66,7 @@ function labelOfPlaced({ node, name, path }: PlacedNode, counts: NameCounts): st
 export function documentNodeLabels(
   definition: Pick<WorkflowDefinition, 'nodes'>, blockTypes: readonly BlockTypeDescriptor[],
 ): (node: WorkflowNode) => string {
-  const nameOf = (node: WorkflowNode) => blockTypes.find((b) => b.blockTypeId === node.blockTypeId)?.displayName ?? node.blockTypeId
+  const nameOf = (node: WorkflowNode) => visibleNodeName(node, blockTypes)
   const placed = placeNodes(definition, nameOf)
   const counts = countNames(placed)
   const labels = new Map<WorkflowNode, string>()

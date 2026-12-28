@@ -21,7 +21,7 @@ public sealed class StoredVersionComparisonTests
 
     private static readonly string[] NotCompared =
     [
-        "node.position", "position.x", "position.y", "declared output.displayName",
+        "node.displayName", "node.position", "position.x", "position.y", "declared output.displayName",
         "error policy.routeToErrorPort", "connection.id", "parameter.displayName",
         "canvas.outputMappings", "output mapping.sourceNodeId", "output mapping.sourceOutput", "output mapping.workflowOutput",
     ];
@@ -37,6 +37,24 @@ public sealed class StoredVersionComparisonTests
         StoredVersionComparison.Fields.Select(f => f.Label).Should().BeEquivalentTo(table);
         StoredVersionComparison.Fields.Should().NotBeEmpty().And.OnlyContain(f => f.Says.Length > 0);
         StoredVersionComparison.Fields.Where(f => !f.Compared).Select(f => f.Label).Should().BeEquivalentTo(NotCompared);
+    }
+
+    [Fact]
+    public void An_added_or_removed_node_carries_its_name_and_an_unnamed_one_an_empty_string()
+    {
+        var before = Base();
+        var after = Base();
+        Node(before.Definition, "a")["displayName"] = "Old";
+        Node(after.Definition, "a")["displayName"] = "New";
+        Node(after.Definition, "a")["blockTypeId"] = "Fail";
+        Node(after.Definition, "b")["blockTypeId"] = "Fail";
+
+        var diff = Diff(before, after);
+
+        diff.RemovedNodes.ToDictionary(n => n.Id, n => n.Name)
+            .Should().BeEquivalentTo(new Dictionary<string, string> { ["a"] = "Old", ["b"] = "" });
+        diff.AddedNodes.ToDictionary(n => n.Id, n => n.Name)
+            .Should().BeEquivalentTo(new Dictionary<string, string> { ["a"] = "New", ["b"] = "" });
     }
 
     [Theory]
@@ -1132,6 +1150,7 @@ public sealed class StoredVersionComparisonTests
 
     private static readonly Dictionary<string, Action<Version>> Unread = new()
     {
+        ["node.displayName"] = v => Node(v.Canvas, "a")["displayName"] = "Another",
         ["node.position"] = v => Node(v.Canvas, "a").Remove("position"),
         ["position.x"] = v => Node(v.Canvas, "a")["position"]!["x"] = 50,
         ["position.y"] = v => Node(v.Canvas, "a")["position"]!["y"] = 50,

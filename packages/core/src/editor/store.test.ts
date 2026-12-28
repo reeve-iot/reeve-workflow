@@ -112,6 +112,55 @@ describe('workflowEditorStore', () => {
     )
   })
 
+  describe('a node name', () => {
+    beforeEach(resetStore)
+
+    const named: WorkflowDefinition = {
+      nodes: [{
+        id: 'box', blockTypeId: 'TestBlock', position: { x: 0, y: 0 }, configuration: {},
+        subCanvases: { Body: { nodes: [{ id: 'inner', blockTypeId: 'TestBlock', displayName: 'Inner step', position: { x: 0, y: 0 }, configuration: {} }], edges: [] } },
+      }],
+      edges: [],
+    }
+
+    it('is stored as typed, marks the document changed, and is removed by a blank one', () => {
+      store.getState().loadWorkflow(named)
+      expect(store.getState().isDirty).toBe(false)
+
+      store.getState().updateNodeDisplayName('box', 'Cool ')
+      expect(store.getState().isDirty).toBe(true)
+      expect(store.getState().getWorkflowDefinition().nodes?.[0]?.displayName).toBe('Cool ')
+
+      store.getState().updateNodeDisplayName('box', '  ')
+      expect(store.getState().getWorkflowDefinition().nodes?.[0]).not.toHaveProperty('displayName')
+    })
+
+    it('survives a load and a save on every canvas', () => {
+      store.getState().loadStoredWorkflow(readStoredDefinitionText(JSON.stringify(named)))
+      store.getState().updateNodeDisplayName('box', 'Night shift')
+
+      const saved = store.getState().getWorkflowDefinition()
+      const reread = readStoredDefinitionText(JSON.stringify(saved))
+
+      expect(reread.ok && reread.definition.nodes[0]?.displayName).toBe('Night shift')
+      expect(reread.ok && reread.definition.nodes[0]?.subCanvases?.['Body']?.nodes[0]?.displayName).toBe('Inner step')
+    })
+
+    it('names a container in the finding for a duplicate id below it, on a refused load and on an open one', () => {
+      const twins = [0, 1].map(() => ({ id: 'twin', blockTypeId: 'TestBlock', position: { x: 0, y: 0 }, configuration: {} }))
+      const definition: WorkflowDefinition = {
+        nodes: [{ id: 'outer', blockTypeId: 'TestBlock', displayName: 'Night shift', position: { x: 0, y: 0 }, configuration: {}, subCanvases: { Body: { nodes: twins, edges: [] } } }],
+        edges: [],
+      }
+      store.getState().setBlockTypes([makeBlockType()])
+
+      for (const load of [() => store.getState().loadWorkflow(definition), () => store.getState().loadStoredWorkflow(readStoredDefinitionText(JSON.stringify(definition)))]) {
+        load()
+        expect(store.getState().validateWorkflowFindings()[0]?.params).toEqual({ duplicateId: 'twin', location: " in branch 'Body' of 'Night shift'" })
+      }
+    })
+  })
+
   describe('duplicate reader findings', () => {
     it.each([['root', ''], ['body', " in branch 'Body/~' of 'Outer label'"], ['nested', " in branch 'Then' of 'Inner label' in branch 'Body/~' of 'Outer label'"]] as const)(
       '%s uses the same canvas phrase for a refused load and a model finding', (depth, location) => {

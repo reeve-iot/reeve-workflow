@@ -87,6 +87,33 @@
       ]
     },
     {
+      "path": "node.displayName",
+      "values": [
+        {
+          "value": "string",
+          "state": "clicked",
+          "test": "a named block keeps its name through Publish and reopening, and clearing it removes the key"
+        },
+        {
+          "value": "absent",
+          "state": "clicked",
+          "test": "a named block keeps its name through Publish and reopening, and clearing it removes the key"
+        },
+        {
+          "value": "empty",
+          "state": "opened",
+          "why": "a node name is non-empty",
+          "test": "Open file refuses node.displayName empty is refused"
+        },
+        {
+          "value": "null",
+          "state": "opened",
+          "why": "no name is the key absent, never null",
+          "test": "Open file refuses node.displayName null is refused"
+        }
+      ]
+    },
+    {
       "path": "node.position",
       "values": [
         {

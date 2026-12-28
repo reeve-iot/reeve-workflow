@@ -124,6 +124,57 @@ public sealed class DiagnosticNodeNameTests
             .Which.Message.Should().Be("Literal for input 'Value' of 'bare' cannot be read as Boolean.");
     }
 
+    [Fact]
+    public void A_named_node_is_named_by_its_own_name_and_nodes_named_alike_are_told_apart_at_any_depth()
+    {
+        WorkflowNodeDefinition Named(string id, string name)
+        {
+            var node = Node(id, "compare");
+            node.DisplayName = name;
+            return node;
+        }
+
+        var body = Graph(
+            [StartNode("inner-start"), Named("inner", "Gate")],
+            [LiteralEdge("b1", "inner-start", "inner", "Value", "maybe")]);
+        var box = Node("box", "box");
+        box.DisplayName = "Night shift";
+        box.SubCanvases = new Dictionary<string, WorkflowDefinition> { ["Body"] = body };
+        var graph = Graph(
+            [StartNode(), Named("outer", "Gate"), Named("lone", "Is it late"), Node("plain", "compare"), box],
+            [
+                LiteralEdge("e1", "start", "outer", "Value", "maybe"),
+                LiteralEdge("e2", "start", "lone", "Value", "maybe"),
+                LiteralEdge("e3", "start", "plain", "Value", "maybe"),
+                Edge("e4", "start", "box"),
+            ]);
+
+        var result = WorkflowCompiler.Compile(
+            graph, Catalogue(Compare(), Shape("box", subCanvasNames: ["Body"], displayName: "Box")), CanvasSignature.Empty);
+
+        result.Diagnostics.Where(d => d.RuleId == CompilationRules.LiteralPortValueInvalid)
+            .ToDictionary(d => d.NodeId!, d => d.Message).Should().BeEquivalentTo(new Dictionary<string, string>
+            {
+                ["outer"] = "Literal for input 'Value' of 'Gate (outer)' cannot be read as Boolean.",
+                ["inner"] = "Literal for input 'Value' of 'Gate (inner)' cannot be read as Boolean.",
+                ["lone"] = "Literal for input 'Value' of 'Is it late' cannot be read as Boolean.",
+                ["plain"] = "Literal for input 'Value' of 'Compare' cannot be read as Boolean.",
+            });
+    }
+
+    [Fact]
+    public void A_name_on_an_entry_node_is_ignored()
+    {
+        var start = StartNode();
+        start.DisplayName = "Kick off";
+        var graph = Graph([start, Node("c", "compare")], [Edge("e1", "start", "c", ("Flag", "Value"))]);
+
+        var result = WorkflowCompiler.Compile(
+            graph, Catalogue(Compare()), Signature(inputs: [("Flag", PortValueType.String, true)]));
+
+        result.Diagnostics.Should().ContainSingle().Which.Message.Should().StartWith("Output 'Flag' of 'Workflow Input' carries");
+    }
+
     private sealed class NotifyFactory : IWorkflowBlockFactory
     {
         public string BlockTypeId => "notify";

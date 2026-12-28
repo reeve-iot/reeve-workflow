@@ -3,7 +3,7 @@ import { Fragment } from 'react'
 import { Box, Chip, Tab, Tabs, Typography } from '@mui/material'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import HomeIcon from '@mui/icons-material/Home'
-import { useWorkflowEditorStore } from '@reeve-iot/workflow-core'
+import { useWorkflowEditorStore, visibleNodeName } from '@reeve-iot/workflow-core'
 
 export interface SubCanvasBreadcrumbProps {
   /** Label for the outermost canvas. */
@@ -45,8 +45,7 @@ export function SubCanvasBreadcrumb({ rootLabel = 'Main Workflow' }: SubCanvasBr
         {canvasStack.map((frame, index) => {
           const isLast = index === canvasStack.length - 1
           const frameParent = frame.nodes.find((n) => n.id === frame.parentNodeId)
-          const nodeLabel =
-            blockTypes.find((bt) => bt.blockTypeId === frameParent?.blockTypeId)?.displayName ?? frame.parentNodeId
+          const nodeLabel = frameParent === undefined ? frame.parentNodeId : visibleNodeName(frameParent, blockTypes)
           return (
             <Fragment key={`${frame.parentNodeId}:${frame.subCanvasName}:${index}`}>
               <ChevronRightIcon sx={{ fontSize: 16, color: 'text.disabled' }} />

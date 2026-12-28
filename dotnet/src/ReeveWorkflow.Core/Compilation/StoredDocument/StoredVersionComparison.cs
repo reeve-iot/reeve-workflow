@@ -16,6 +16,7 @@ internal sealed record StoredCollection(string Label, StoredOrder Order);
 internal static class StoredVersionComparison
 {
     private const string NodesKey = "nodes";
+    private const string NodeDisplayNameKey = "displayName";
     private const string EdgesKey = "edges";
     private const string IdKey = "id";
     private const string BlockKey = "blockTypeId";
@@ -51,6 +52,8 @@ internal static class StoredVersionComparison
         [("node", BlockKey)] = new("matched ignoring case, as block lookup matches, but WorkflowInput and WorkflowOutput, "
             + "which the engine matches exactly; a node whose block differs is removed and added, and one respelled in case "
             + "alone is modified, since the run's log and error data carry the stored spelling"),
+        [("node", NodeDisplayNameKey)] = new("the author's label: a run does not read it, and only findings and diagnostics show it",
+            NotRead: true, Beneath: []),
         [("node", "position")] = new("the editor's layout: neither the engine nor the compiler reads it", NotRead: true, Beneath: []),
         [("node", ConfigurationKey)] = new("per key, each value as the engine hands it to the block (JsonToValue), but for a "
             + "key beginning __, which only the editor reads, and the resilience keys, read as the pipeline ReadResilience "
@@ -128,7 +131,7 @@ internal static class StoredVersionComparison
         {
             if (canvasB?.ById.GetValueOrDefault(node.Id) is not { } other || !SameBlock(node.BlockTypeId, other.BlockTypeId))
             {
-                diff.RemovedNodes.Add(new(node.Id, node.BlockTypeId, "", steps));
+                diff.RemovedNodes.Add(new(node.Id, node.BlockTypeId, NameOf(node.Element), steps));
                 continue;
             }
 
@@ -138,7 +141,7 @@ internal static class StoredVersionComparison
         }
 
         foreach (var node in (canvasB?.Nodes ?? []).Where(n => !matched.Contains(n.Id)))
-            diff.AddedNodes.Add(new(node.Id, node.BlockTypeId, "", steps));
+            diff.AddedNodes.Add(new(node.Id, node.BlockTypeId, NameOf(node.Element), steps));
 
         return matched;
     }
@@ -165,6 +168,8 @@ internal static class StoredVersionComparison
         diff.AddedEdges.AddRange(Enumerable.Range(0, taken.Length).Where(j => !taken[j]).Select(j => canvasB!.Edges[j].Response(steps)));
         return pairs;
     }
+
+    private static string NameOf(JsonElement node) => Property(node, NodeDisplayNameKey)?.GetString() ?? "";
 
     public static bool SameBlock(string a, string b) =>
         string.Equals(a, b, StringComparison.Ordinal)

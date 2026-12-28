@@ -7,12 +7,20 @@ publish carry the compiler's rule id and its message, and no params.
 
 ## How nodes are named
 
-A compiler message names a node by its block's display name (`Workflow Input` and `Workflow Output` for the
-boundary nodes), or by the block type id for a block the catalogue does not hold or that declares no display
-name. When another node anywhere in the document, on any canvas, has the same name, the node id follows in
-parentheses: `'Compare (n2)'`. When a node of that name on another canvas has that id too, a node off the root
-canvas adds its canvas: `'Compare (n2 in box→Body)'`. A boundary node never takes a suffix. The editor's own
-findings name a node the same way (`Node 'Compare (n2)' …`, and the `nodeLabel` param).
+A node may carry a name of the author's own, the stored `displayName`: optional, never empty, and absent for a node
+with none. A run does not read it, expressions still address the node by its id, and a version diff does not compare
+it. An entry or exit node's `displayName` is ignored.
+
+A compiler message names a node by its `displayName`, else by its block's display name (`Workflow Input` and
+`Workflow Output` for the boundary nodes), else by the block type id for a block the catalogue does not hold or that
+declares no display name. When another node anywhere in the document, on any canvas, is named alike, the node id
+follows in parentheses: `'Compare (n2)'`. When a node of that name on another canvas has that id too, a node off the
+root canvas adds its canvas: `'Compare (n2 in box→Body)'`. A boundary node never takes a suffix. The editor's own
+findings name a node the same way (`Node 'Compare (n2)' …`, and the `nodeLabel` param), and so does the container in
+` in branch 'Body' of 'For Loop'`. `visibleNodeName` of `@reeve-iot/workflow-core` gives the name before any suffix.
+
+Renaming a node changes compiler messages and editor findings. It does not change the block name a run's history
+records, which is the block's display name.
 
 The diagnostic's `nodeId` always carries the id, so an editor focuses the node from it, not from the text. In the
 compiler's messages, three kinds name the id instead of the label: messages about the id itself (a duplicate or

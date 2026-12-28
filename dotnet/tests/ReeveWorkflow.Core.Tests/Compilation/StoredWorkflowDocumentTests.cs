@@ -10,6 +10,21 @@ namespace ReeveWorkflow.Core.Tests.Compilation;
 
 public class StoredWorkflowDocumentTests
 {
+    [Fact]
+    public void A_node_name_survives_a_write_and_a_read_and_an_unnamed_node_writes_no_key()
+    {
+        var named = Node("a", "Act");
+        named.DisplayName = "Cool down";
+
+        var text = Stored(Graph([named, Node("b", "Act")]));
+
+        var read = StoredWorkflowDocument.Read(text, out var fault)!.Definition;
+        fault.Should().BeNull();
+        read.Nodes.Select(n => n.DisplayName).Should().Equal("Cool down", null);
+        using var written = JsonDocument.Parse(text);
+        written.RootElement.GetProperty("nodes")[1].TryGetProperty("displayName", out _).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("{\"nodes\":[{\"id\":\"a.b\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", "/nodes/0/id")]
     [InlineData("{\"nodes\":[{\"id\":\"n\",\"outputPorts\":[{\"name\":\"out.one\"}],\"position\":{\"x\":0,\"y\":0},\"configuration\":{}}],\"edges\":[]}", "/nodes/0/outputPorts/0/name")]

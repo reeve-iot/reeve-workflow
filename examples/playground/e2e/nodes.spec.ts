@@ -1,5 +1,7 @@
 import { expect, test } from './support/fixtures'
-import { openFileRequest } from './support/canvas'
+import { NODE_HEADER_POINT, openFileRequest, openPlayground, openWorkflowRequest, publishWorkflowRequest, saveWorkflowRequest } from './support/canvas'
+import { readStoredVersion } from './support/outputs-mappings'
+import { closeMapping, drawWire } from './support/rules'
 import { clearNodeSelection, createWorkflow, dropBlock, DROP_POINT, saveNodes } from './support/nodes'
 
 const BLOCK = 'WaitForDuration'
@@ -166,4 +168,36 @@ test('a custom passthrough value can be added and unticked @row:node.passthrough
   nodes = await saveNodes(page, name, harness)
   saved = nodes.find((node) => node.blockTypeId === 'WaitForDuration')
   expect(saved).not.toHaveProperty('passthrough')
+})
+
+test(`a named block keeps its name through Publish and reopening, and clearing it removes the key @row:node.displayName#string @row:node.displayName#absent`, async ({ page, harness }) => {
+  const name = `Named block ${String(Date.now())}`
+  await createWorkflow(page, name, harness)
+  await dropBlock(page, BLOCK, 'Control Flow')
+  const node = page.getByTestId(`workflow-node-${BLOCK}`)
+  const nodeId = await node.getAttribute('data-node-id')
+  if (nodeId === null) throw new Error(`The dropped '${BLOCK}' node carries no data-node-id.`)
+  await page.getByTestId('port-value-input-DurationMs').fill('1500')
+  await page.getByLabel('Block name').fill('Cool down')
+  await expect(node).toContainText('Cool down')
+  await drawWire(page, page.getByTestId('workflow-port-__workflow_input__-output-__start__'), page.getByTestId(`workflow-port-${nodeId}-input-DurationMs`))
+  await closeMapping(page, 'Cancel')
+  await publishWorkflowRequest(page)
+  const published = (await readStoredVersion(harness, name)).nodes.find((entry) => entry.id === nodeId)
+  expect(published?.displayName).toBe('Cool down')
+
+  const workflow = (await harness.api.getWorkflows()).find((entry) => entry.name === name)
+  if (workflow === undefined) throw new Error(`No workflow named '${name}'.`)
+  await openPlayground(page, harness.pageUrl)
+  await openWorkflowRequest(page, workflow.id)
+  await expect(node).toContainText('Cool down')
+
+  await node.click({ position: NODE_HEADER_POINT })
+  await expect(page.getByLabel('Block name')).toHaveValue('Cool down')
+  await page.getByLabel('Block name').fill('')
+  await expect(node).not.toContainText('Cool down')
+  await saveWorkflowRequest(page)
+  const cleared = (await readStoredVersion(harness, name)).nodes.find((entry) => entry.id === nodeId)
+  expect(cleared).toBeDefined()
+  expect(cleared).not.toHaveProperty('displayName')
 })
