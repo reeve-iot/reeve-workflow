@@ -123,16 +123,19 @@ describe('workflowEditorStore', () => {
       edges: [],
     }
 
+    const savedBox = () => store.getState().getWorkflowDefinition().nodes?.find((n) => n.id === 'box')
+
     it('is stored as typed, marks the document changed, and is removed by a blank one', () => {
       store.getState().loadWorkflow(named)
       expect(store.getState().isDirty).toBe(false)
 
       store.getState().updateNodeDisplayName('box', 'Cool ')
       expect(store.getState().isDirty).toBe(true)
-      expect(store.getState().getWorkflowDefinition().nodes?.[0]?.displayName).toBe('Cool ')
+      expect(savedBox()?.displayName).toBe('Cool ')
 
       store.getState().updateNodeDisplayName('box', '  ')
-      expect(store.getState().getWorkflowDefinition().nodes?.[0]).not.toHaveProperty('displayName')
+      expect(savedBox()).toBeDefined()
+      expect(savedBox()).not.toHaveProperty('displayName')
     })
 
     it('survives a load and a save on every canvas', () => {
@@ -142,8 +145,9 @@ describe('workflowEditorStore', () => {
       const saved = store.getState().getWorkflowDefinition()
       const reread = readStoredDefinitionText(JSON.stringify(saved))
 
-      expect(reread.ok && reread.definition.nodes[0]?.displayName).toBe('Night shift')
-      expect(reread.ok && reread.definition.nodes[0]?.subCanvases?.['Body']?.nodes[0]?.displayName).toBe('Inner step')
+      const box = reread.ok ? reread.definition.nodes.find((n) => n.id === 'box') : undefined
+      expect(box?.displayName).toBe('Night shift')
+      expect(box?.subCanvases?.['Body']?.nodes.find((n) => n.id === 'inner')?.displayName).toBe('Inner step')
     })
 
     it('names a container in the finding for a duplicate id below it, on a refused load and on an open one', () => {

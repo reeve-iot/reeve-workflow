@@ -58,11 +58,12 @@ function labelOfPlaced({ node, name, path }: PlacedNode, counts: NameCounts): st
   return `${name} (${node.id} in ${path})`
 }
 
-/** How a finding names a node of `definition`: its `visibleNodeName`. When another node anywhere in the document has the same name, the node id follows in parentheses,
- * `Compare (n2)`; when a node of that name on another canvas also has that id, a node off the root canvas adds its
- * canvas, `Compare (n2 in box→Body)`. An entry or exit node is never suffixed. The compiler's diagnostics use the same
- * text, in quotes. Pass the result as `validateNodes`' `nodeLabel` when calling it directly. A node is placed by identity:
- * ask for the node objects of `definition` itself; any other node is named without its canvas. */
+/** How a finding names a node of `definition`: its `visibleNodeName`. When another node anywhere in the document has
+ * the same name, the node id follows in parentheses, `Compare (n2)`; when a node of that name on another canvas also
+ * has that id, a node off the root canvas adds its canvas, `Compare (n2 in box→Body)`. An entry or exit node is never
+ * suffixed. The compiler's diagnostics use the same text, in quotes. Pass the result as `validateNodes`' `nodeLabel`
+ * when calling it directly. A node is placed by identity: ask for the node objects of `definition` itself; any other
+ * node is named without its canvas. */
 export function documentNodeLabels(
   definition: Pick<WorkflowDefinition, 'nodes'>, blockTypes: readonly BlockTypeDescriptor[],
 ): (node: WorkflowNode) => string {
