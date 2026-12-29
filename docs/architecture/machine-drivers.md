@@ -167,14 +167,14 @@ applies `LeafStarted` and commits it before the leaf runs, then applies the leaf
 action is another `InvokeLeaf` at once, its `LeafStarted` goes into the same commit as that result and the step goes on
 with that leaf, so one step runs a chain of leaves; the history, the steps and their times are those of two commits, and
 the observer is told of both sets of events in one call. The result is committed alone when the run has a debugger, a
-cancel or a delivery is pending, the host is stopping, or the eligibility check does not answer `Eligible` (the next step
-then handles that answer). The check for a cancel stays between the commit and the leaf, and a crash there looks like any
+cancel or a delivery is pending, a failure of a host seam was collected (so that a long loop hands its failures to the
+host), or the eligibility check does not answer `Eligible` (the next step then handles that answer). The check for a cancel stays between the commit and the leaf, and a crash there looks like any
 crash after `LeafStarted`. A `ResumeLeaf` goes
 to `ResumeAsync`; a `Wait` arms the schedule and answers `Idle`. A leaf's result is applied as the reference driver applies
 it: a leaf result that arrived is applied; a cancel turns an `OperationCanceledException`, and a timeout or failure that
 would end or restart the run, into `Cancel`. After the gate proceeds, which consumes the debugger's release of a node, what is awaited before the leaf runs is the arming before the commit, the commit of `LeafStarted` and the duties after it, and none of their failures stops the leaf, so a node the user released with Resume or Step is not paused again by an unavailable block; a store exception from that commit may pause the node again at the next try. A leaf in flight when the host stops is left started, which the pending-leaf rule meets at the next activation.
 
-**After a throw.** `StepAsync` and `ActivateAsync` throw only for their own failure before a result exists: a store exception, an eligibility or leaf-host exception before a commit, or a defect. A region deadline whose outer region also comes due while the host is asked is refused as `machine_region_deadline_not_due`, nothing is committed, and the next firing asks again and applies the outer one. After a throw from a step the kernel stays usable and keeps its signals and the failures it had collected, so the host keeps the activation and steps again on the next firing of the wake, of the run's backstop or of the workflow's. A throw after `LeafStarted` was committed (from `RunAsync`, from the commit of the leaf's result, or from the arming before it) discards the leaf's answer, and the next step applies the pending-leaf rule: an idempotent leaf runs again as recovered, any other ends the run as `block_not_idempotent_during_recovery`. A throw from `ActivateAsync` leaves nothing to keep: the kernel turns active only once the schedule is armed, so the host discards it, and a signal that arrived during the activation was dropped. A result that closes the kernel (`Ended`, `Migrate`, `Lost`, `Stopped`, and an activation that answers `Missing`, `Ended`, `NotGranted` or `Lost`) is followed by the host discarding the kernel: a signal that answers `Dropped` after one means the kernel is closed. `Lost` and `Stopped` carry `CancelPending` (an acknowledged cancel that was not applied) as well as `Undelivered`, and the host forwards both again; `Migrate` never carries a cancel, because a pending cancel is applied here. One exception ends a step early: an `OperationCanceledException` from a post-commit duty (the observer, the release or the disarm) while the host is stopping skips the remaining duties and answers `Stopped`, also after a commit that finished the run, and the next activation answers `Ended`. A `HostIneligible` answer is judged together with the cancel under one lock: it either continues, so that the cancel is applied here, or closes the kernel, and a cancel that arrives after that answers `Dropped`.
+**After a throw.** `StepAsync` and `ActivateAsync` throw only for their own failure before a result exists: a store exception, an eligibility or leaf-host exception before a commit, or a defect. A region deadline whose outer region also comes due while the host is asked is refused as `machine_region_deadline_not_due`, nothing is committed, and the next firing asks again and applies the outer one. After a throw from a step the kernel stays usable and keeps its signals and the failures it had collected, so the host keeps the activation, and after `RetryInterval`, by a timer of its own, calls `Wake` and steps again; the kernel arms nothing for a step that threw. A throw after `LeafStarted` was committed (from `RunAsync`, from the commit of the leaf's result, or from the arming before it) discards the leaf's answer, and the next step applies the pending-leaf rule: an idempotent leaf runs again as recovered, any other ends the run as `block_not_idempotent_during_recovery`. A throw from `ActivateAsync` leaves nothing to keep: the kernel turns active only once the schedule is armed, so the host discards it, and a signal that arrived during the activation was dropped. A result that closes the kernel (`Ended`, `Migrate`, `Lost`, `Stopped`, and an activation that answers `Missing`, `Ended`, `NotGranted` or `Lost`) is followed by the host discarding the kernel: a signal that answers `Dropped` after one means the kernel is closed. `Lost` and `Stopped` carry `CancelPending` (an acknowledged cancel that was not applied) as well as `Undelivered`, and the host forwards both again; `Migrate` never carries a cancel, because a pending cancel is applied here. One exception ends a step early: an `OperationCanceledException` from a post-commit duty (the observer, the release or the disarm) while the host is stopping skips the remaining duties and answers `Stopped`, also after a commit that finished the run, and the next activation answers `Ended`. A `HostIneligible` answer is judged together with the cancel under one lock: it either continues, so that the cancel is applied here, or closes the kernel, and a cancel that arrives after that answers `Dropped`.
 
 **Signals.** `Wake`, `Deliver`, `Cancel`, `BeginDebug`, `SetBreakpoints` and `Command` await nothing and may be called at
 any time, also while a step awaits. Each answers `MachineRunSignal`: `Dropped` (nothing to do), `Noted` (a step chain is
@@ -205,18 +205,15 @@ makes the step answer `Stopped`, with the failures collected so far. A
 `PlaceTaken` answer leaves the run parked and arms a retry at `RetryInterval`; a `Conflict` or a `Missing` answer ends the
 kernel with `Lost`.
 
-**The schedule.** The kernel arms before the commit that needs a reminder and disarms after the commit that no longer does,
-so a crash between the two leaves a reminder rather than none. A run that never parked holds no backstop of its own: the
-workflow's backstop covers it, so the host must keep that one armed for as long as `ReconcileAsync` answers `Backstop`,
-from before a run is stored, and at each tick send Run to every row in `Run`. Sending Run activates a run that has no
-activation, and calls `Wake` on one that has, which changes nothing while a step runs and repeats a step that threw. From
-its first park on, a run's backstop is armed while it is running or parked on a sleep or a recheck. It is not armed
-while the run is parked on a trigger with nothing pending, nor when finished. A run cancel that is pending arms it at the
-start of the step that applies it, whatever the run is. A queued delivery arms nothing by itself, so a delivery whose
-predicate stays false makes no scheduler call: the kernel arms the backstop once the leaf host has answered an input for
-it, before the commit, and when a step throws while a delivery is queued. A delivery held back by a retry (a lookup that
-failed, a place that is taken, a block that is unavailable) has the retry wake, which is durable on a trigger park. An
-activation of a run that never parked takes it that nothing is armed; one that answers `Missing`, `Ended` or
+**The schedule.** The reminders protect the stored state only: they bring back a run whose activation was lost. A signal
+lives in the kernel's memory and arms nothing, and a step that threw is the host's to repeat. The kernel arms before the
+commit that needs a reminder and disarms after the commit that no longer does, so a crash between the two leaves a
+reminder rather than none. A run that never parked holds no backstop of its own: the workflow's backstop covers it, so
+the host must keep that one armed for as long as `ReconcileAsync` answers `Backstop`, from before a run is stored, and at
+each tick send Run to every row in `Run`. From its first park on, a run's backstop is armed while it is running or parked
+on a sleep or a recheck. It is not armed while the run is parked on a trigger, nor when finished, except that the kernel
+does not disarm it while a retry is pending: a wake that may not take a place would otherwise arm and disarm it at every
+retry. An activation of a run that never parked takes it that nothing is armed; one that answers `Missing`, `Ended` or
 `NotGranted` still disarms both.
 
 **What a lost process takes with it.** Signals live in the kernel's memory. A queued delivery is lost, a missed event;
@@ -231,7 +228,7 @@ The wake is the earliest of the decided `Wait`'s
 durable exactly when the run is parked on a trigger, whose timeout must survive the host, and none when the run is finished.
 A wake is level-triggered, so the kernel keeps nothing for a firing it could not act on: after a step that threw, a stop
 or an activation that failed, the armed wake fires again one `RetryInterval` later, and a backstop, the run's own or the
-workflow's, does the same for a running run. A timer may fire early, by up to a millisecond or by as far as the host's clock runs ahead. After a firing, a step
+workflow's, activates a running run whose activation is gone. A timer may fire early, by up to a millisecond or by as far as the host's clock runs ahead. After a firing, a step
 that decides before the wake's instant and ends idle or held sets the same wake again, also when the instant passes while the step runs,
 so that it fires at its instant rather than one `RetryInterval` later. A wake that was already due at the decision is not set
 again. A firing changes nothing else in the kernel's own record of the schedule; the step that follows replaces the wake
@@ -259,7 +256,7 @@ only the run's own deadline or a cancel, neither of which asks, ends the sleep m
 a wake is built, or while `BeforeSleepEndsAsync` runs, applies nothing from it: the run stays parked and the delivery
 stays queued, and the next step applies a cancel; the run never ends cancelled from the wake itself. A
 `MachineRunStoreException` or a history writer exception from a commit is not repaired: it leaves the step, the host
-logs it, and the armed wake, the run's backstop or the workflow's brings the run back. A `PromoteWorkflow` that such an exception loses,
+logs it, calls `Wake` and steps again after `RetryInterval`. A `PromoteWorkflow` that such an exception loses,
 because the commit that gave the place back had succeeded, is recovered by the workflow backstop, which stays armed
 while a row is running or waiting.
 
@@ -289,8 +286,8 @@ rows to run, the runs to cancel, the audit (`Granted`, `Refused`, `StoodAside`, 
 the decisions already committed are not reported again. A granted run is still listed in `Run` by the next reconcile, but
 never again as `Granted`, so a host decides what to activate from `Run` and not from `Granted`.
 `Run` lists every running row of the workflow at each reconcile: the rows granted by this call first, then the others in
-admission order. The host sends Run to each, as described under the schedule, which is what brings back a granted run whose
-activation was lost and a run that never parked whose step threw. While any restart waits, `Cancel` lists at every reconcile every run that holds a place (running, or parked on a sleep) and was
+admission order. The host's activation of a run that is active already may do nothing, which is what lets the reconcile
+bring back a granted run whose activation was lost. While any restart waits, `Cancel` lists at every reconcile every run that holds a place (running, or parked on a sleep) and was
 admitted before the newest waiting restart, so a cancel that was lost is sent again at the next tick. The host forwards each
 to the run's kernel and activates the run first when it has none, because `Cancel` before an activation answers `Dropped`. The rows `StoodAside` names were deleted; they are audit only and
 nothing is cancelled for them. `Backstop` is true while any row of the workflow is admitted, queued, restart-pending or

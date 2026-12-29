@@ -31,7 +31,7 @@ public abstract record MachineWorkflowAudit
 }
 
 /// <summary>What one <see cref="MachineWorkflowKernel.ReconcileAsync"/> decided, and what the host does about it.</summary>
-/// <param name="Run">Every row of the workflow that is running now: those granted a place by this call first, then the others in admission order. The host sends Run to every one of them at each reconcile: it activates a run that has no activation, and calls <see cref="MachineRunKernel.Wake"/> on the kernel of one that has, which changes nothing while a step runs and repeats a step that threw. This is what brings back a run that never parked, which holds no backstop of its own.</param>
+/// <param name="Run">Every row of the workflow that is running now: those granted a place by this call first, then the others in admission order. The host sends Run to every one of them at each reconcile; sending Run to a run that is active already may be a no-op. This is what brings back a run that was lost before its first park, which holds no backstop of its own.</param>
 /// <param name="Cancel">Runs that hold a place (running, or parked on a sleep) and were admitted before the newest restart that waits. Every reconcile lists them again while that restart waits, so a cancel that was lost is sent at the next tick. The host forwards each to the run's kernel, activating the run first when it has no kernel, because <see cref="MachineRunKernel.Cancel"/> before an activation answers <see cref="MachineRunSignal.Dropped"/>; the kernels apply the cancel, finish the runs and give the places back. Deleted rows are never here; they are <see cref="MachineWorkflowAudit.StoodAside"/>.</param>
 /// <param name="Audit">The grants, refusals, waits and deleted starts to record.</param>
 /// <param name="Backstop">Some row of the workflow is admitted, queued, restart-pending or running. The host keeps a periodic reconcile armed from before a run of the workflow is stored and for as long as this is true; false lets it disarm. It is what covers a run before its first park.</param>
@@ -110,9 +110,6 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
 
     private MachineRunHistory Opening(MachineRunSnapshot snapshot) =>
         MachineRunOpenings.Open(snapshot);
-
-    private static MachineWorkflowAudit.StoodAside StoodAside(MachineRunRow row) =>
-        new(row, WorkflowSupersessionReasons.NewerTrigger);
 
     private static bool Waits(MachineRunRow row) => row.State is MachineRunState.Queued or MachineRunState.RestartPending;
 

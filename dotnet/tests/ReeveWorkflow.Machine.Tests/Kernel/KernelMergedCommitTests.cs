@@ -62,6 +62,25 @@ public sealed class KernelMergedCommitTests
         rig.Leaves.Runs.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(1, new[] { true, false })]
+    [InlineData(2, new[] { true, true, false })]
+    public async Task A_failure_of_a_host_seam_ends_the_chain_so_that_the_host_gets_it(int failingCommit, bool[] starts)
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        var kernel = rig.NewKernel();
+        await kernel.ActivateAsync(CancellationToken.None);
+        var failure = new InvalidOperationException("the observer failed");
+        rig.Observer.FailAtCommit = failingCommit;
+        rig.Observer.Failure = failure;
+
+        var step = await kernel.StepAsync(CancellationToken.None);
+
+        step.Should().BeOfType<MachineRunStep.Continue>();
+        step.Failures.Should().Equal([failure]);
+        rig.Store.Commits.Select(StartsALeaf).Should().Equal(starts);
+    }
+
     [Fact]
     public async Task A_crash_after_the_merged_commit_leaves_the_next_leaf_started_and_the_result_before_it_recorded()
     {

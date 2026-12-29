@@ -8,7 +8,7 @@ namespace ReeveWorkflow.Machine.Kernel;
 /// <para>The host calls <see cref="StepAsync"/> from one logical thread at a time and goes on while it answers <see cref="MachineRunStep.Continue"/>. The signals (<see cref="Wake"/>, <see cref="Deliver"/>, <see cref="Cancel"/>, <see cref="BeginDebug"/>, <see cref="SetBreakpoints"/>, <see cref="Command"/>) may be
 /// called at any time, also while a step awaits; they await nothing, change the kernel's state under a lock and answer whether a step must be started. A step chain is active from a signal that answered <see cref="MachineRunSignal.StartStepping"/>, or an activation that answered
 /// <see cref="MachineRunActivation.Step"/>, until a step answers anything but <see cref="MachineRunStep.Continue"/>; a step that would end the chain answers <see cref="MachineRunStep.Continue"/> instead when a signal arrived while it ran.</para>
-/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs the exception, and the armed wake, which stays armed and fires again, the run's backstop, or before the run's first park the workflow's backstop (<see cref="MachineWorkflowActions.Backstop"/>) brings the run back. A run holds a backstop of its own from its first park on, and while a run cancel is pending, for which the kernel arms it at the start of the step, before anything awaits. A queued delivery arms nothing by itself: the kernel arms the backstop once the leaf host has answered an input for it, before the commit, and when a step throws while a delivery is queued. A duty that follows a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the disarm) never stops the run's progress: its failures, of any type, are collected in <see cref="MachineRunStep.Failures"/> of the result for the host to log, except an <see cref="OperationCanceledException"/> while the host's stop token is cancelled, which makes the step answer <see cref="MachineRunStep.Stopped"/>. <see cref="StepAsync"/> and <see cref="ActivateAsync"/> throw only for their own failure before a result exists; after a throw from a step the kernel stays usable with its signals kept, and the host keeps the activation and steps again on the next firing. A signal that answers <see cref="MachineRunSignal.Dropped"/> after a closing result means the kernel is closed, and the host discards it.</para></summary>
+/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs the exception, and the host calls <see cref="Wake"/> and steps again after <see cref="MachineKernelOptions.RetryInterval"/>, by a timer of its own: the kernel arms nothing for a step that threw. The reminders protect the stored state only, so that a lost activation is brought back: a signal that is queued lives in the kernel and arms nothing. A run holds a backstop of its own from its first park on, and before that the workflow's backstop (<see cref="MachineWorkflowActions.Backstop"/>) covers it. A duty that follows a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the disarm) never stops the run's progress: its failures, of any type, are collected in <see cref="MachineRunStep.Failures"/> of the result for the host to log, except an <see cref="OperationCanceledException"/> while the host's stop token is cancelled, which makes the step answer <see cref="MachineRunStep.Stopped"/>. <see cref="StepAsync"/> and <see cref="ActivateAsync"/> throw only for their own failure before a result exists; after a throw from a step the kernel stays usable with its signals kept, and the host keeps the activation and steps again on the next firing. A signal that answers <see cref="MachineRunSignal.Dropped"/> after a closing result means the kernel is closed, and the host discards it.</para></summary>
 public sealed partial class MachineRunKernel : IDisposable
 {
     internal const int WakeLookupRetries = 3;
@@ -114,7 +114,7 @@ public sealed partial class MachineRunKernel : IDisposable
         return MachineRunSignal.StartStepping;
     }
 
-    /// <summary>A backstop or a wake fired, or the workflow's reconcile named the run again in <see cref="MachineWorkflowActions.Run"/>: the run is decided again. The kernel cannot tell which fired. An armed wake stays armed and fires again every <see cref="MachineKernelOptions.RetryInterval"/>, so the kernel arms nothing afresh: the next step replaces the wake when the run needs another and clears it when it needs none. A step that decides before the armed wake's instant and ends idle or held sets that wake again, so a firing that came early is repeated at the instant, also when the instant passes while the step runs; because the two firings are not told apart, a backstop tick before the instant does that too, which changes nothing.</summary>
+    /// <summary>A backstop or a wake fired, or the host repeats a step that threw: the run is decided again. The kernel cannot tell which fired. An armed wake stays armed and fires again every <see cref="MachineKernelOptions.RetryInterval"/>, so the kernel arms nothing afresh: the next step replaces the wake when the run needs another and clears it when it needs none. A step that decides before the armed wake's instant and ends idle or held sets that wake again, so a firing that came early is repeated at the instant, also when the instant passes while the step runs; because the two firings are not told apart, a backstop tick before the instant does that too, which changes nothing.</summary>
     public MachineRunSignal Wake()
     {
         lock (gate)
@@ -284,18 +284,7 @@ public sealed partial class MachineRunKernel : IDisposable
         }
     }
 
-    private bool DeliveryQueued()
-    {
-        lock (gate)
-            return deliveries.Count > 0;
-    }
-
-    private bool SignalsPending() => CancelRequested || DeliveryQueued();
-
-    private bool NeedsBackstop(MachineRunTarget target) =>
-        target is not MachineRunTarget.Finished && (CancelRequested || MachineRunTargets.HoldsBackstop(target, row!.WaitSequence > 0));
-
-    private ValueTask ArmBackstopAsync(CancellationToken stop) => schedule.ArmAsync(true, null, stop);
+    private bool NeedsBackstop(MachineRunTarget target) => MachineRunTargets.HoldsBackstop(target, row!.WaitSequence > 0);
 
     private bool TakeWakeFired()
     {

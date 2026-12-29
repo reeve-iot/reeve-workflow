@@ -153,7 +153,7 @@ public sealed partial class MachineRunKernel
         var backstop = NeedsBackstop(target);
         var early = TakeWakeFired() && wake is { } armed && armed.At > now;
         await schedule.ArmAsync(backstop, wake, stop, early).ConfigureAwait(false);
-        await schedule.DisarmAsync(backstop, wake, stop).ConfigureAwait(false);
+        await schedule.DisarmAsync(backstop || retryNotBefore is not null, wake, stop).ConfigureAwait(false);
     }
 
     private static DateTimeOffset? Earliest(DateTimeOffset? first, DateTimeOffset? second) =>

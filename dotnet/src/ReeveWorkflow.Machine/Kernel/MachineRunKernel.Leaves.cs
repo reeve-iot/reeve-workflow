@@ -40,12 +40,12 @@ public sealed partial class MachineRunKernel
 
     private async Task<InvokeLeaf?> FollowingLeafAsync(RunImage settled, CancellationToken stop)
     {
-        if (IsDebugged() || SignalsPending() || stop.IsCancellationRequested || DecidedLeaf(settled) is not { } following)
+        if (!MayChain() || DecidedLeaf(settled) is not { } following)
             return null;
         var eligible = false;
         await HoldAsync(async () => eligible = await services.Eligibility.CheckAsync(following.BlockTypeId, stop).ConfigureAwait(false) is MachineEligibility.Eligible, stop)
             .ConfigureAwait(false);
-        if (!eligible || IsDebugged() || SignalsPending())
+        if (!eligible || !MayChain())
             return null;
         unavailableSince = null;
         return following;
@@ -63,10 +63,10 @@ public sealed partial class MachineRunKernel
         }
     }
 
-    private bool IsDebugged()
+    private bool MayChain()
     {
         lock (gate)
-            return debug is not null;
+            return debug is null && !cancelAcknowledged && deliveries.Count == 0 && failures.Count == 0;
     }
 
     private async Task<MachineInput> RunLeafAsync(InvokeLeaf invoke, CancellationToken stop)
@@ -166,7 +166,6 @@ public sealed partial class MachineRunKernel
             return Continue();
         }
 
-        await ArmBackstopAsync(stop).ConfigureAwait(false);
         var committed = await CommitInputAsync(input, stop).ConfigureAwait(false);
         if (committed.Kind == CommitKind.Committed)
             DequeueDelivery();

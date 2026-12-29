@@ -702,10 +702,11 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
-    public async Task A_delivery_whose_eligibility_check_throws_once_keeps_the_backstop_and_a_later_firing_delivers_it()
+    public async Task A_delivery_whose_eligibility_check_throws_once_arms_nothing_and_the_next_step_delivers_it()
     {
         using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
+        var calls = rig.Scheduler.BackstopCalls;
         rig.Scheduler.Backstop.Should().BeFalse("a trigger park without a timeout holds nothing");
         var failing = true;
         rig.Eligibility.Answer = _ => failing ? throw new InvalidOperationException("the pool is unreachable") : new MachineEligibility.Eligible();
@@ -713,7 +714,7 @@ public sealed class KernelFailureTests
 
         await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
 
-        rig.Scheduler.Backstop.Should().BeTrue("a delivery is queued");
+        rig.Scheduler.BackstopCalls.Should().Be(calls);
         failing = false;
         kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
         (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>();
@@ -721,34 +722,36 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
-    public async Task A_delivery_that_the_leaf_host_fails_on_once_keeps_the_backstop_and_a_later_firing_delivers_it()
+    public async Task A_delivery_that_the_leaf_host_fails_on_once_arms_nothing_and_the_next_step_delivers_it()
     {
         using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
+        var calls = rig.Scheduler.BackstopCalls;
         var failing = true;
         rig.Leaves!.BeforeDeliver = (_, _) => failing ? throw new InvalidOperationException("the pool dropped the call") : Task.CompletedTask;
         kernel.Deliver(rig.Delivery());
 
         await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
 
-        rig.Scheduler.Backstop.Should().BeTrue();
+        rig.Scheduler.BackstopCalls.Should().Be(calls);
         failing = false;
         kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
         (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>();
     }
 
     [Fact]
-    public async Task A_cancel_whose_commit_throws_keeps_the_backstop_of_a_trigger_park_and_a_later_firing_applies_it()
+    public async Task A_cancel_whose_commit_throws_in_a_trigger_park_arms_nothing_and_the_next_step_applies_it()
     {
         using var rig = await KernelRig.GrantedAsync(Trigger());
         var (kernel, _) = await rig.ActiveAsync();
+        var calls = rig.Scheduler.BackstopCalls;
         var failing = true;
         rig.Store.Script = _ => failing ? throw new InvalidOperationException("the store is down") : null;
         kernel.Cancel().Should().Be(MachineRunSignal.StartStepping);
 
         await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
 
-        rig.Scheduler.Backstop.Should().BeTrue("a cancel is pending");
+        rig.Scheduler.BackstopCalls.Should().Be(calls);
         failing = false;
         kernel.Wake().Should().Be(MachineRunSignal.StartStepping);
         (await kernel.SettleAsync()).Last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Cancelled);
