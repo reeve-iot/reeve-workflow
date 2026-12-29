@@ -77,7 +77,8 @@ public sealed partial class MachineRunKernel
     {
         var wake = WakeFor(target, next, now);
         await schedule.ArmAsync(NeedsBackstop(target), wake, stop).ConfigureAwait(false);
-        var result = await services.Store.CommitAsync(new MachineRunCommit(executionId, row!.Revision, bytes, target, history, now), stop).ConfigureAwait(false);
+        var commit = new MachineRunCommit(executionId, row!.Revision, bytes, target, history, now) { MayWake = row.State != MachineRunState.Running };
+        var result = await services.Store.CommitAsync(commit, stop).ConfigureAwait(false);
         switch (result)
         {
             case MachineRunCommitResult.Committed committed:

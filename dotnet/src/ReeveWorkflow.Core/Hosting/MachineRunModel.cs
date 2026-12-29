@@ -206,7 +206,11 @@ public abstract record MachineRunTarget
 /// <param name="History">What the commit adds to the history, or null.</param>
 /// <param name="Now">The instant of the change.</param>
 public sealed record MachineRunCommit(
-    Guid ExecutionId, long ExpectedRevision, byte[] Image, MachineRunTarget Target, MachineRunHistory? History, DateTimeOffset Now);
+    Guid ExecutionId, long ExpectedRevision, byte[] Image, MachineRunTarget Target, MachineRunHistory? History, DateTimeOffset Now)
+{
+    /// <summary>Whether the commit may wake a run parked on a trigger or a recheck, which takes the workflow's budget lock before the run's. True unless set. A writer that read the run as running sets false, and the store then reads nothing ahead of the run's lock; such a commit that turns out to be a wake is refused with <see cref="MachineRunStoreRules.TransitionInvalid"/>.</summary>
+    public bool MayWake { get; init; } = true;
+}
 
 /// <summary>One delivery target found in the wait index.</summary>
 /// <param name="ExecutionId">The parked run.</param>
