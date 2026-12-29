@@ -7,7 +7,9 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
-The next version is a major one: a host has to act on the changes under Upgrading.
+## [3.0.0] - 2026-12-29
+
+This version is a major one: a host has to act on the changes under Upgrading.
 
 ### Changed
 
@@ -1034,7 +1036,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v2.1.1...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.0.0
 [2.1.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.1.1
 [2.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.1.0
 [2.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.0.0
