@@ -30,7 +30,8 @@ deadline is enforced; at the wake the run's deadline and every open region's dea
 ## What the host has to do
 
 - Arm the one wake each parked run asks for, and keep it across a restart. The driver kernel says which wakes must be
-  durable and arms a periodic backstop for the others.
+  durable and arms a periodic backstop for the others. A run that never parked is covered by the periodic reconcile of
+  its workflow, which the host keeps.
 - Find the runs a change concerns with `IMachineRunStore.FindWaitersAsync`, by the keys the waits name, and deliver the
   event to each. An event nobody delivers is a missed event: the wait ends at its timeout.
 - Keep the block types a parked run waits at registered, with the same shapes. A program that changed while a run was

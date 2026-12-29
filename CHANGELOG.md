@@ -7,6 +7,29 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- The machine driver sends fewer statements and commits for the start and the run of a workflow. The PostgreSQL store
+  takes no savepoints, locks the budget row before it inserts one, and reads a run ahead of its lock only for a commit
+  that may be a wake. `ReconcileAsync` promotes and lists the runs again only when a run waits for a place or another
+  activation acted. The result of a leaf and the start of the next one are committed together, so one `StepAsync` can
+  run a chain of leaves.
+- A run holds its own backstop from its first park on. A queued delivery no longer arms it: a delivery that stays
+  without effect makes no scheduler call.
+- `ReconcileAsync` no longer throws for a run it cannot decide or a promotion that fails.
+
+### Added
+
+- `MachineRunCommit.MayWake`, true unless set. A store of a host's own may ignore it.
+- `MachineWorkflowActions.Failures`, what deciding or promoting threw during a reconcile.
+
+### Upgrading
+
+- The workflow backstop now covers a run before its first park. Keep it armed from before a run is stored and while
+  `MachineWorkflowActions.Backstop` is true, and at each tick send Run to every row in `Run`. For a run that is active
+  already, Run must call `MachineRunKernel.Wake`; a host that ignores it does not repeat a step that threw.
+- Log `MachineWorkflowActions.Failures`. An exception that left `ReconcileAsync` for one run is answered there.
+
 ## [2.1.1] - 2026-12-28
 
 ### Fixed

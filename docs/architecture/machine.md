@@ -220,7 +220,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   place or is `Admitted` or `RestartPending`, so a resume is held back while a newer start is pending; in Parallel and
   Queued it takes a place without waiting and may exceed the capacity. A `PlaceTaken` writes nothing and the run stays parked.
 - **Lock order.** Each operation is one transaction at the default isolation. A transaction that changes the places of a
-  workflow first ensures and locks the workflow's budget row, then locks the run rows, and counts places in a statement
+  workflow first locks the workflow's budget row, creating it first when there is none, then locks the run rows, and counts places in a statement
   issued after the lock returned, so it sees what earlier holders committed. Two processes that both believe they own a
   run, or a wake and a start, are therefore serialised by the database. A transaction that holds a run row never waits for
   a budget row, so no two wait for each other. A commit locks the budget only for a wake in Single or Restart.
@@ -228,9 +228,11 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   `finished_at` is older than its `RetentionDays`, oldest first, in batches, and their waits and pins with them. An
   unfinished run is never deleted, however old. A partial index on `finished_at` over finished rows serves the sweep.
 - **The ETag.** `revision` moves by one at every change. `CommitAsync` refuses wait keys and a history batch of another run
-  before it reads anything. It then reads the row without a lock and answers `Conflict` at once when the stored revision is
-  not the expected one; after the budget lock (a wake only) it locks the row and checks the revision again, so a matching
-  revision there guarantees that the state the wake decision used is the state the commit writes. Among the remaining checks
+  before it reads anything. For a commit that may be a wake (`MachineRunCommit.MayWake`) it then reads the row without a
+  lock and answers `Conflict` at once when the stored revision is not the expected one; after the budget lock (a wake
+  only) it locks the row and checks the revision again, so a matching revision there guarantees that the state the wake
+  decision used is the state the commit writes. A commit that says it is no wake goes straight to the row lock, and is
+  refused as `run_store_transition_invalid` when the row shows a wake. Among the remaining checks
   a stale writer always gets `Conflict` before a transition refusal, and none of its image, history rows or index rows is
   written.
 - **Settings.** A wake reads the workflow's mode before the budget lock, only to decide whether to lock at all, and reads the
