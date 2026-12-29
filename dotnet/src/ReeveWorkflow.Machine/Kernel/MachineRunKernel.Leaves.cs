@@ -42,13 +42,23 @@ public sealed partial class MachineRunKernel
     {
         if (!MayChain() || DecidedLeaf(settled) is not { } following)
             return null;
-        var eligible = false;
-        await HoldAsync(async () => eligible = await services.Eligibility.CheckAsync(following.BlockTypeId, stop).ConfigureAwait(false) is MachineEligibility.Eligible, stop)
-            .ConfigureAwait(false);
-        if (!eligible || !MayChain())
+        if (!await IsEligibleNowAsync(following.BlockTypeId, stop).ConfigureAwait(false) || !MayChain())
             return null;
         unavailableSince = null;
         return following;
+    }
+
+    private async Task<bool> IsEligibleNowAsync(string blockTypeId, CancellationToken stop)
+    {
+        try
+        {
+            return await services.Eligibility.CheckAsync(blockTypeId, stop).ConfigureAwait(false) is MachineEligibility.Eligible;
+        }
+        catch (Exception ex) when (IsHeld(ex, stop))
+        {
+            CollectFailure(ex);
+            return false;
+        }
     }
 
     private InvokeLeaf? DecidedLeaf(RunImage settled)

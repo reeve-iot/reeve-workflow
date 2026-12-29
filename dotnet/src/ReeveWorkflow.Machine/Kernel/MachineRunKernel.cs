@@ -317,11 +317,19 @@ public sealed partial class MachineRunKernel : IDisposable
         {
             await duty().ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !stop.IsCancellationRequested)
+        catch (Exception ex) when (IsHeld(ex, stop))
         {
-            lock (gate)
-                failures.Add(ex);
+            CollectFailure(ex);
         }
+    }
+
+    private static bool IsHeld(Exception failure, CancellationToken stop) =>
+        failure is not OperationCanceledException || !stop.IsCancellationRequested;
+
+    private void CollectFailure(Exception failure)
+    {
+        lock (gate)
+            failures.Add(failure);
     }
 
     private IReadOnlyList<Exception> TakeFailures()

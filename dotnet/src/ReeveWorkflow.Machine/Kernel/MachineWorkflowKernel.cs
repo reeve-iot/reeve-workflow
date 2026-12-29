@@ -113,9 +113,6 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
 
     private static bool Waits(MachineRunRow row) => row.State is MachineRunState.Queued or MachineRunState.RestartPending;
 
-    private static bool HoldsPlace(MachineRunRow row) =>
-        row.State == MachineRunState.Running || row is { State: MachineRunState.Parked, ParkedKind: MachineRunParkedKind.Sleep };
-
     private sealed class Reconciliation
     {
         private readonly List<MachineRunRow> run = [];
@@ -193,6 +190,9 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
             var backstop = remaining.Any(row => row.State is MachineRunState.Admitted or MachineRunState.Queued or MachineRunState.RestartPending or MachineRunState.Running);
             return new MachineWorkflowActions(run, cancel.Distinct().ToList(), audit, backstop) { Failures = failures };
         }
+
+        private static bool HoldsPlace(MachineRunRow row) =>
+            row.State == MachineRunState.Running || row is { State: MachineRunState.Parked, ParkedKind: MachineRunParkedKind.Sleep };
 
         private static MachineWorkflowAudit.StoodAside StoodAside(MachineRunRow row) =>
             new(row, WorkflowSupersessionReasons.NewerTrigger);
