@@ -393,6 +393,31 @@ public sealed class MachineRunStoreOnPostgresTests(PostgresServer server)
     }
 
     [Fact]
+    public async Task A_commit_that_says_it_is_no_wake_is_refused_when_it_wakes_and_still_gets_a_conflict_or_missing_first()
+    {
+        var world = await WorldAsync("store_no_wake", WorkflowMode.Single);
+        var parked = await ParkedOnTriggerAsync(world, "k");
+        var claim = new MachineRunCommit(parked.ExecutionId, parked.Revision, [7], Walking, null, Now) { MayWake = false };
+
+        var woken = async () => await world.Store.CommitAsync(claim);
+
+        (await woken.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.TransitionInvalid);
+        (await world.Store.FindAsync(parked.ExecutionId))!.Row.Should().Be(parked);
+        (await world.Store.CommitAsync(claim with { ExpectedRevision = parked.Revision - 1 })).Should().BeOfType<MachineRunCommitResult.Conflict>();
+        (await world.Store.CommitAsync(claim with { ExecutionId = Guid.NewGuid() })).Should().BeOfType<MachineRunCommitResult.Missing>();
+    }
+
+    [Fact]
+    public async Task A_decision_about_a_run_that_is_not_stored_answers_missing_and_leaves_no_budget_row()
+    {
+        var world = await WorldAsync("store_decide_missing", WorkflowMode.Single, budgetRow: false);
+
+        (await world.Store.DecideAsync(Guid.NewGuid(), Now, world.Opening)).Should().BeOfType<MachineRunDecision.Missing>();
+
+        (await world.CountAsync("SELECT count(*) FROM automation.machine_run_budgets")).Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_stale_writer_gets_a_conflict_before_a_transition_refusal_and_an_unknown_run_is_missing()
     {
         var world = await WorldAsync("store_conflict_first", WorkflowMode.Parallel, concurrent: 3);

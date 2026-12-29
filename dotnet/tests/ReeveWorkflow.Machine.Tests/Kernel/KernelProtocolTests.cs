@@ -241,7 +241,7 @@ public sealed class KernelProtocolTests
         var reached = new TaskCompletionSource();
         rig.Leaves!.BeforeLeaf = async (_, _) =>
         {
-            reached.SetResult();
+            reached.TrySetResult();
             await gate.Task;
         };
         await kernel.ActivateAsync(CancellationToken.None);
@@ -252,7 +252,7 @@ public sealed class KernelProtocolTests
 
         await second.Should().ThrowAsync<InvalidOperationException>();
         gate.SetResult();
-        (await first).Should().BeOfType<MachineRunStep.Continue>();
+        (await first).Should().BeOfType<MachineRunStep.Ended>();
     }
 
     [Fact]

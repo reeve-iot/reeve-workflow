@@ -22,7 +22,7 @@ namespace ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests;
 
 [Collection(PostgresCollection.Name), DropTestDatabases]
 [Trait("Category", "Docker")]
-public sealed class MachineKernelOnPostgresTests(PostgresServer server)
+public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
 {
     private static readonly DateTimeOffset Start = new(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
 
@@ -116,9 +116,8 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
         var winner = await first.StepAsync(CancellationToken.None);
         var loser = await second.StepAsync(CancellationToken.None);
 
-        winner.Should().BeOfType<MachineRunStep.Continue>();
+        winner.Should().BeOfType<MachineRunStep.Ended>();
         loser.Should().BeOfType<MachineRunStep.Lost>().Which.Current!.Revision.Should().Be((await world.Store.FindAsync(id))!.Row.Revision);
-        (await SettleAsync(first)).Should().BeOfType<MachineRunStep.Ended>();
         (await world.StepNodesAsync(id)).Should().Equal("a", "b", "c");
     }
 
@@ -156,13 +155,18 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
         throw new InvalidOperationException("The kernel kept answering Continue.");
     }
 
-    private async Task<KernelWorld> WorldAsync(string database, WorkflowMode mode, bool waits)
+    private async Task<KernelWorld> WorldAsync(string database, WorkflowMode mode, bool waits, SentSql? sql = null, Shape? shape = null)
     {
         var connectionString = await server.CreateDatabaseAsync(database);
         var workflowId = Guid.NewGuid();
         var versionId = Guid.NewGuid();
         var services = new ServiceCollection()
-            .AddDbContext<WorkflowDbContext>(options => options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema())
+            .AddDbContext<WorkflowDbContext>(options =>
+            {
+                options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema();
+                if (sql is not null)
+                    options.AddInterceptors(sql);
+            })
             .BuildServiceProvider();
         await using (var scope = services.CreateAsyncScope())
         {
@@ -177,7 +181,7 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
         await ExecuteAsync(connectionString, $"UPDATE automation.workflows SET mode = {(int)mode}, max_concurrent_runs = 1, max_queued_runs = 10 WHERE id = '{workflowId}'");
         await ExecuteAsync(connectionString, $"INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{workflowId}')");
         var store = new EfMachineRunStore(services.GetRequiredService<IServiceScopeFactory>(), new NoMetrics());
-        return new KernelWorld(connectionString, services, workflowId, versionId, store, waits);
+        return new KernelWorld(connectionString, services, workflowId, versionId, store, shape ?? Shape.Chain(waits ? ["a", "w", "b"] : ["a", "b", "c"]));
     }
 
     private static async Task ExecuteAsync(string connectionString, string sql)
@@ -220,9 +224,12 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
         public void Advance(TimeSpan by) => now += by;
     }
 
-    private sealed class NoCallees : IMachineCalleeSource
+    private sealed class Callees(MachineCompiledWorkflow caller) : IMachineCalleeSource
     {
-        public ValueTask<MachineCallee?> LoadAsync(Guid workflowId, Guid versionId, CancellationToken cancellationToken) => ValueTask.FromResult<MachineCallee?>(null);
+        public ValueTask<MachineCallee?> LoadAsync(Guid workflowId, Guid versionId, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(caller.Callees.TryGetValue(workflowId, out var callee)
+                ? new MachineCallee(callee.Program, callee.Verdict, callee.OwnerId, callee.RunPolicy)
+                : null);
     }
 
     private sealed class Observer : IMachineRunObserver
@@ -242,9 +249,19 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
 
     private sealed class Scheduler : IMachineWakeScheduler
     {
-        public ValueTask SetBackstopAsync(bool armed, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public List<string> Calls { get; } = [];
 
-        public ValueTask SetWakeAsync(MachineWake? wake, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask SetBackstopAsync(bool armed, CancellationToken cancellationToken)
+        {
+            Calls.Add($"backstop:{armed}");
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask SetWakeAsync(MachineWake? wake, CancellationToken cancellationToken)
+        {
+            Calls.Add($"wake:{wake?.At}");
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class Eligible : IMachineRunEligibility
@@ -258,7 +275,7 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
         public Task<MachineLinkRoot> RootForResumeAsync(RunImage image, CancellationToken cancellationToken) =>
             Task.FromResult(new MachineLinkRoot(
                 compiled.Program, compiled.Verdict, compiled.WorkflowId, compiled.OwnerId, compiled.RunPolicy,
-                new Dictionary<Guid, Guid> { [compiled.WorkflowId] = compiled.Verdict.WorkflowVersionId }, new NoCallees()));
+                compiled.Callees.Values.Append(compiled).ToDictionary(entry => entry.WorkflowId, entry => entry.Verdict.WorkflowVersionId), new Callees(compiled)));
     }
 
     private sealed class Leaves(MachineLeafRunner runner, IServiceProvider services, Observer observer, Exception? deliveryFault) : IMachineLeafHost
@@ -285,7 +302,7 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
         private readonly RegisteredWorkflowBlocks blocks;
         private readonly WorkflowGraphExecutorOptions options;
 
-        public KernelWorld(string connectionString, ServiceProvider services, Guid workflowId, Guid versionId, EfMachineRunStore store, bool waits)
+        public KernelWorld(string connectionString, ServiceProvider services, Guid workflowId, Guid versionId, EfMachineRunStore store, Shape shape)
         {
             this.connectionString = connectionString;
             this.services = services;
@@ -296,17 +313,8 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
             var wait = new WaitBlock(ledger, plan);
             plan.Trigger("w", ["k"]);
             blocks = new RegisteredWorkflowBlocks(standard.Append(new RecordingBlock(ledger, true, false, "script", "Script")).Append(wait));
-            var nodes = waits ? new[] { "a", "w", "b" } : ["a", "b", "c"];
-            var definitions = nodes.Select(id => Node(id, id == "w" ? WaitBlock.DefaultTypeId : "script")).ToList();
-            var graph = Graph(
-                [StartNode(), .. definitions, Node("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)],
-                [
-                    Edge("e0", "start", nodes[0], ("Name", "In")),
-                    .. nodes.Skip(1).Select((id, index) => Edge($"e{index + 1}", nodes[index], id, ("Out", "In"))),
-                    Edge("eo", nodes[^1], "out", ("Out", "Result")),
-                ]);
-            var signature = Signature();
-            compiled = MachineCompiledWorkflow.Compile(graph, new CatalogueBlockShapeSource(blocks), signature, null, null, workflowId, versionId);
+            var shapes = new CatalogueBlockShapeSource(blocks);
+            compiled = shape.Compile(shapes, workflowId, versionId);
             WorkflowId = workflowId;
             Workflow = new MachineWorkflowKernel(workflowId, new MachineWorkflowKernelServices(store, Clock));
         }
@@ -320,6 +328,8 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
         public MachineWorkflowKernel Workflow { get; }
 
         public Observer Observer { get; } = new();
+
+        public Scheduler Scheduler { get; } = new();
 
         public Exception? DeliveryFault { get; set; }
 
@@ -340,7 +350,7 @@ public sealed class MachineKernelOnPostgresTests(PostgresServer server)
             var runner = NewRunner();
             return new MachineRunKernel(
                 id, new MachineRunKernelServices(
-                    Store, runner, new Leaves(runner, new ServiceCollection().BuildServiceProvider(), Observer, DeliveryFault), new Scheduler(), new Eligible(), new Programs(compiled), Observer));
+                    Store, runner, new Leaves(runner, new ServiceCollection().BuildServiceProvider(), Observer, DeliveryFault), Scheduler, new Eligible(), new Programs(compiled), Observer));
         }
 
         public async Task<WorkflowExecutionLog> LogAsync(Guid id)

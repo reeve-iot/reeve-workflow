@@ -7,6 +7,16 @@ internal sealed class MachineKernelSchedule(IMachineWakeScheduler scheduler)
     private bool wakeKnown;
     private MachineWake? wake;
 
+    public void AssumeNothingArmed()
+    {
+        lock (sync)
+        {
+            backstop = false;
+            wake = null;
+            wakeKnown = true;
+        }
+    }
+
     public async ValueTask ArmAsync(bool wantBackstop, MachineWake? wantWake, CancellationToken cancellationToken, bool resetWake = false)
     {
         if (wantBackstop && Backstop() != true)

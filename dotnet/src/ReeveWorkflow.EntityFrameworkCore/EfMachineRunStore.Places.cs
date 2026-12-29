@@ -24,20 +24,14 @@ public sealed partial class EfMachineRunStore
     private static async Task<MachineRunDecision> DecideInAsync(
         WorkflowDbContext db, Guid executionId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken)
     {
-        var workflowId = await db.Set<MachineRunEntity>().AsNoTracking()
-            .Where(run => run.ExecutionId == executionId).Select(run => (Guid?)run.WorkflowId)
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (workflowId is not { } workflow)
-            return new MachineRunDecision.Missing();
-
-        await MachineRunLocks.LockBudgetAsync(db, workflow, cancellationToken).ConfigureAwait(false);
+        await MachineRunLocks.LockBudgetOfRunAsync(db, executionId, cancellationToken).ConfigureAwait(false);
         if (await MachineRunLocks.LockRunAsync(db, executionId, cancellationToken).ConfigureAwait(false) is not { } run)
             return new MachineRunDecision.Missing();
         if (run.State != MachineRunState.Admitted)
             return new MachineRunDecision.AlreadyDecided(run.ToRow());
 
-        var settings = await SettingsAsync(db, workflow, cancellationToken).ConfigureAwait(false);
-        var others = await OthersAsync(db, workflow, executionId, cancellationToken).ConfigureAwait(false);
+        var settings = await SettingsAsync(db, run.WorkflowId, cancellationToken).ConfigureAwait(false);
+        var others = await OthersAsync(db, run.WorkflowId, executionId, cancellationToken).ConfigureAwait(false);
         var decision = MachineRunBudget.Decide(settings, run.ToBudgetRow(), others);
         var result = await ApplyAsync(db, run, decision, now, opening, cancellationToken).ConfigureAwait(false);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

@@ -5,25 +5,78 @@ namespace ReeveWorkflow.Machine.Kernel;
 
 public sealed partial class MachineRunKernel
 {
-    private async Task<MachineRunStep> InvokeAsync(InvokeLeaf invoke, DateTimeOffset now, CancellationToken stop)
+    private async Task<MachineRunStep> InvokeAsync(InvokeLeaf invoke, CancellationToken stop)
     {
-        var started = await CommitInputAsync(new LeafStarted(invoke.Node), stop).ConfigureAwait(false);
-        if (started.Kind != CommitKind.Committed || started.Row is { State: MachineRunState.Finished })
-            return Concluded(started);
-        if (CancelRequested)
-            return Continue();
+        var commit = await CommitInputAsync(new LeafStarted(invoke.Node), stop).ConfigureAwait(false);
+        while (commit.Kind == CommitKind.Committed && commit.Row is not { State: MachineRunState.Finished })
+        {
+            if (CancelRequested)
+                return Continue();
 
+            var (settled, answeredAt) = await SettleLeafAsync(invoke, stop).ConfigureAwait(false);
+            if (await FollowingLeafAsync(settled.Image, stop).ConfigureAwait(false) is not { } following)
+                return Concluded(await CommitStepAsync(settled, answeredAt, stop).ConfigureAwait(false));
+
+            var startedAt = Now();
+            var started = MachineCore.Apply(program, policy, settled.Image, new LeafStarted(following.Node), startedAt);
+            var both = new MachineStep(started.Image, [.. settled.Events, .. started.Events]);
+            commit = await CommitStepAsync(both, startedAt, stop).ConfigureAwait(false);
+            invoke = following;
+        }
+
+        return Concluded(commit);
+    }
+
+    private async Task<(MachineStep Settled, DateTimeOffset AnsweredAt)> SettleLeafAsync(InvokeLeaf invoke, CancellationToken stop)
+    {
         var answer = await RunLeafAsync(invoke, stop).ConfigureAwait(false);
         stop.ThrowIfCancellationRequested();
         var answered = Now();
         var applied = MachineCore.Apply(program, policy, image!, answer, answered);
         if (CancelRequested && (answer is LeafTimedOut || answer is LeafFailed && EndsOrRestartsTheRun(applied.Image)))
-        {
-            answer = new MachineCancel();
-            applied = MachineCore.Apply(program, policy, image!, answer, answered);
-        }
+            applied = MachineCore.Apply(program, policy, image!, new MachineCancel(), answered);
+        return (applied, answered);
+    }
 
-        return Concluded(await CommitStepAsync(applied, answered, stop).ConfigureAwait(false));
+    private async Task<InvokeLeaf?> FollowingLeafAsync(RunImage settled, CancellationToken stop)
+    {
+        if (!MayChain() || DecidedLeaf(settled) is not { } following)
+            return null;
+        if (!await IsEligibleNowAsync(following.BlockTypeId, stop).ConfigureAwait(false) || !MayChain())
+            return null;
+        unavailableSince = null;
+        return following;
+    }
+
+    private async Task<bool> IsEligibleNowAsync(string blockTypeId, CancellationToken stop)
+    {
+        try
+        {
+            return await services.Eligibility.CheckAsync(blockTypeId, stop).ConfigureAwait(false) is MachineEligibility.Eligible;
+        }
+        catch (Exception ex) when (IsHeld(ex, stop))
+        {
+            CollectFailure(ex);
+            return false;
+        }
+    }
+
+    private InvokeLeaf? DecidedLeaf(RunImage settled)
+    {
+        try
+        {
+            return MachineCore.Decide(program, policy, settled, Now()) as InvokeLeaf;
+        }
+        catch (Exception ex) when (ex is MachineStepException or RunImageException)
+        {
+            return null;
+        }
+    }
+
+    private bool MayChain()
+    {
+        lock (gate)
+            return debug is null && !cancelAcknowledged && deliveries.Count == 0 && failures.Count == 0;
     }
 
     private async Task<MachineInput> RunLeafAsync(InvokeLeaf invoke, CancellationToken stop)

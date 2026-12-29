@@ -26,18 +26,21 @@ public sealed partial class EfMachineRunStore
 
     private static async Task<MachineRunCommitResult> CommitInAsync(WorkflowDbContext db, MachineRunCommit commit, CancellationToken cancellationToken)
     {
-        var head = await db.Set<MachineRunEntity>().AsNoTracking()
-            .Where(run => run.ExecutionId == commit.ExecutionId)
-            .Select(ToRow)
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (head is null)
-            return new MachineRunCommitResult.Missing();
-        if (head.Revision != commit.ExpectedRevision)
-            return new MachineRunCommitResult.Conflict(head);
+        MachineRunBudgetSettings? wake = null;
+        if (commit.MayWake)
+        {
+            var head = await db.Set<MachineRunEntity>().AsNoTracking()
+                .Where(run => run.ExecutionId == commit.ExecutionId)
+                .Select(ToRow)
+                .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (head is null)
+                return new MachineRunCommitResult.Missing();
+            if (head.Revision != commit.ExpectedRevision)
+                return new MachineRunCommitResult.Conflict(head);
+            if (MachineRunTransitions.IsWake(head.State, head.ParkedKind, commit.Target))
+                wake = await WakeBudgetAsync(db, head.WorkflowId, cancellationToken).ConfigureAwait(false);
+        }
 
-        var wake = MachineRunTransitions.IsWake(head.State, head.ParkedKind, commit.Target)
-            ? await WakeBudgetAsync(db, head.WorkflowId, cancellationToken).ConfigureAwait(false)
-            : null;
         if (await MachineRunLocks.LockRunAsync(db, commit.ExecutionId, cancellationToken).ConfigureAwait(false) is not { } run)
             return new MachineRunCommitResult.Missing();
         if (run.Revision != commit.ExpectedRevision)
@@ -46,6 +49,10 @@ public sealed partial class EfMachineRunStore
             throw new MachineRunStoreException(MachineRunStoreRules.TransitionInvalid,
                 $"Run {commit.ExecutionId} is {Describe(run)} and the commit moves it to {commit.Target.GetType().Name}, which a run in that state never does. "
                 + "The driver committed from a state it has not read: read the run again with FindAsync and decide from what is stored.");
+        if (!commit.MayWake && MachineRunTransitions.IsWake(run.State, run.ParkedKind, commit.Target))
+            throw new MachineRunStoreException(MachineRunStoreRules.TransitionInvalid,
+                $"Run {commit.ExecutionId} is {Describe(run)} and the commit, which says it is no wake, moves it to {commit.Target.GetType().Name}. "
+                + "Leave MachineRunCommit.MayWake true unless the run you read is running.");
         if (wake is { } budget && !await WakeMayTakeAPlaceAsync(db, budget, run, cancellationToken).ConfigureAwait(false))
             return new MachineRunCommitResult.PlaceTaken(run.ToRow());
 

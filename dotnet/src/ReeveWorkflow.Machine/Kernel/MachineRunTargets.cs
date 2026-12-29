@@ -11,9 +11,9 @@ internal static class MachineRunTargets
         _ => new MachineRunTarget.Running(),
     };
 
-    public static bool HoldsBackstop(MachineRunTarget target) => target switch
+    public static bool HoldsBackstop(MachineRunTarget target, bool hasParked) => target switch
     {
-        MachineRunTarget.Running => true,
+        MachineRunTarget.Running => hasParked,
         MachineRunTarget.Parked { Kind: MachineRunParkedKind.Trigger } => false,
         MachineRunTarget.Parked => true,
         _ => false,

@@ -4,7 +4,7 @@ namespace ReeveWorkflow.Machine.Kernel;
 
 public sealed partial class MachineRunKernel
 {
-    /// <summary>Reads the run's row and rebuilds the kernel's memory from it: the image, the history cursor and options, and the program linked again from the versions the image pins. It arms the schedule the stored state needs, because every run ensures its own reminders when it is activated.
+    /// <summary>Reads the run's row and rebuilds the kernel's memory from it: the image, the history cursor and options, and the program linked again from the versions the image pins. It arms the schedule the stored state needs, because every run ensures its own reminders when it is activated; a run that never parked needs none but a wake it decides, and the kernel takes it that nothing is armed for it.
     /// An image that does not read, a program that is not the one the image was written for (<see cref="RunImageRules.ProgramMismatch"/>), a callee that is no longer available or a lowering refusal ends the run by name, <see cref="MachineRunActivation.Ended"/>, failed with that refusal's code.</summary>
     /// <exception cref="InvalidOperationException">The kernel was activated already.</exception>
     /// <exception cref="ObjectDisposedException">The kernel was disposed.</exception>
@@ -73,6 +73,8 @@ public sealed partial class MachineRunKernel
 
     private async Task<MachineRunActivation> LoadAsync(MachineRunSnapshot snapshot, CancellationToken cancellationToken)
     {
+        if (snapshot.Row.WaitSequence == 0)
+            schedule.AssumeNothingArmed();
         historyOptions = MachineRunOpenings.OptionsOf(snapshot.Row, services.Runner.Options.MaxRecordedSteps, services.Runner.Options.MaxPayloadValueBytes);
         cursor = CursorOf(snapshot.HistoryCursorJson, out var cursorRefusal);
         var refusal = await TryLoadImageAsync(snapshot, cancellationToken).ConfigureAwait(false) ?? cursorRefusal;
