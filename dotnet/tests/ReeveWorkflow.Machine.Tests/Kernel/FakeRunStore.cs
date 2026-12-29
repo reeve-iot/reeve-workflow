@@ -174,9 +174,12 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
             ? throw fault
             : Task.FromResult(runs.TryGetValue(executionId, out var stored) ? new MachineRunSnapshot(stored.Row, stored.Image, stored.Cursor) : null);
 
-    public Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<MachineRunRow>>(
+    public Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default)
+    {
+        Calls.Add("list");
+        return Task.FromResult<IReadOnlyList<MachineRunRow>>(
             [.. runs.Values.Select(stored => stored.Row).Where(row => row.State != MachineRunState.Finished && (workflowId is null || row.WorkflowId == workflowId)).OrderBy(row => row.AdmissionOrder)]);
+    }
 
     public IReadOnlyList<MachineRunPin> PinsOf(Guid executionId) => runs[executionId].Pins;
 

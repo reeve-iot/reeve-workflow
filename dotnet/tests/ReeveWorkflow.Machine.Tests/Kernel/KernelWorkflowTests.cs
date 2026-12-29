@@ -111,7 +111,7 @@ public sealed class KernelWorkflowTests
     }
 
     [Fact]
-    public async Task Reconciling_decides_the_admitted_runs_in_admission_order_and_then_promotes()
+    public async Task Reconciling_decides_the_admitted_runs_in_admission_order_and_reads_once_when_nothing_waits()
     {
         using var rig = await KernelRig.AdmittedAsync(Chain());
         var second = await AdmitAnotherAsync(rig);
@@ -119,7 +119,7 @@ public sealed class KernelWorkflowTests
 
         var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
 
-        rig.Store.Calls.Should().Equal([$"decide:{rig.ExecutionId}", $"decide:{second}", $"decide:{third}", "promote"]);
+        rig.Store.Calls.Should().Equal(["list", $"decide:{rig.ExecutionId}", $"decide:{second}", $"decide:{third}"]);
         actions.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId, second, third);
         actions.Cancel.Should().BeEmpty();
         actions.Audit.Select(Describe).Should().Equal(
@@ -213,6 +213,7 @@ public sealed class KernelWorkflowTests
         var granted = rig.Store.Row(rig.ExecutionId) with { ExecutionId = Guid.NewGuid() };
         var restarted = granted with { ExecutionId = Guid.NewGuid() };
         var aside = granted with { ExecutionId = Guid.NewGuid() };
+        rig.Store.Replace(await AdmitAnotherAsync(rig), row => row with { State = MachineRunState.Queued });
         rig.Store.PromoteScript = () => new MachineRunPromotion(
             [new MachineRunGranted(granted, MachineRunState.Queued), new MachineRunGranted(restarted, MachineRunState.RestartPending)], [aside]);
 
@@ -224,6 +225,114 @@ public sealed class KernelWorkflowTests
             $"stood-aside:{aside.ExecutionId}:restart_mode_superseded_by_a_newer_trigger",
             $"granted:{granted.ExecutionId}:Queued",
             $"granted:{restarted.ExecutionId}:RestartPending");
+    }
+
+    [Fact]
+    public async Task A_workflow_with_no_waiting_run_is_listed_once_and_not_promoted()
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        rig.Store.Calls.Clear();
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        rig.Store.Calls.Should().Equal(["list"]);
+        actions.Run.Select(row => row.ExecutionId).Should().Equal([rig.ExecutionId]);
+        actions.Backstop.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(MachineRunState.Queued)]
+    [InlineData(MachineRunState.RestartPending)]
+    public async Task A_run_that_waits_for_a_place_has_the_reconcile_promote_and_list_again(MachineRunState waiting)
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        rig.Store.Replace(await AdmitAnotherAsync(rig), row => row with { State = waiting });
+        rig.Store.Calls.Clear();
+
+        await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        rig.Store.Calls.Should().Equal(["list", "promote", "list"]);
+    }
+
+    [Theory]
+    [InlineData("queued")]
+    [InlineData("restart")]
+    [InlineData("already")]
+    [InlineData("missing")]
+    public async Task A_decision_that_leaves_a_run_waiting_or_that_another_activation_made_has_the_reconcile_promote_and_list_again(string answer)
+    {
+        using var rig = await KernelRig.AdmittedAsync(Chain());
+        var row = rig.Store.Row(rig.ExecutionId);
+        rig.Store.DecideScript = _ => answer switch
+        {
+            "queued" => new MachineRunDecision.Queued(row with { State = MachineRunState.Queued }),
+            "restart" => new MachineRunDecision.RestartPending(row with { State = MachineRunState.RestartPending }, [], []),
+            "already" => new MachineRunDecision.AlreadyDecided(row),
+            _ => new MachineRunDecision.Missing(),
+        };
+        rig.Store.Calls.Clear();
+
+        await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        rig.Store.Calls.Should().Equal(["list", $"decide:{rig.ExecutionId}", "promote", "list"]);
+    }
+
+    [Fact]
+    public async Task A_refused_run_is_taken_out_of_the_list_without_reading_it_again()
+    {
+        using var rig = await KernelRig.AdmittedAsync(Chain());
+        rig.Store.DecideScript = id => new MachineRunDecision.Refused(rig.Store.Row(id), MachineRunRefusal.Skipped, "busy");
+        rig.Store.Calls.Clear();
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        rig.Store.Calls.Should().Equal(["list", $"decide:{rig.ExecutionId}"]);
+        actions.Backstop.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_run_that_cannot_be_decided_does_not_keep_the_running_runs_from_being_run_and_is_named_in_the_failures()
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        var broken = await AdmitAnotherAsync(rig);
+        var fine = await AdmitAnotherAsync(rig);
+        var fault = new InvalidOperationException("the version is gone");
+        rig.Store.DecideScript = id => id == broken ? throw fault : null;
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        actions.Failures.Should().Equal([fault]);
+        actions.Run.Select(row => row.ExecutionId).Should().Equal(fine, rig.ExecutionId);
+        actions.Backstop.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_promotion_that_fails_does_not_keep_the_running_runs_from_being_run()
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        rig.Store.Replace(await AdmitAnotherAsync(rig), row => row with { State = MachineRunState.Queued });
+        var fault = new InvalidOperationException("the version is gone");
+        rig.Store.PromoteScript = () => throw fault;
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        actions.Failures.Should().Equal([fault]);
+        actions.Run.Select(row => row.ExecutionId).Should().Equal([rig.ExecutionId]);
+    }
+
+    [Fact]
+    public async Task A_run_whose_activation_was_lost_before_it_ever_parked_is_run_again_by_the_next_reconcile()
+    {
+        using var rig = await KernelRig.GrantedAsync(Chain());
+        rig.Observer.CrashAfterCommits = 2;
+        (await rig.RunToEndAsync()).End.Should().Be(KernelEnd.Crashed);
+        rig.Observer.CrashAfterCommits = null;
+
+        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+
+        rig.Scheduler.Backstop.Should().BeFalse();
+        actions.Run.Select(row => row.ExecutionId).Should().Equal([rig.ExecutionId]);
+        actions.Backstop.Should().BeTrue();
     }
 
     [Fact]
