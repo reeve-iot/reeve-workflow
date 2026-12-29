@@ -44,7 +44,7 @@ public sealed class KernelRecoveryTests
             (await rig.RunToEndAsync()).End.Should().Be(KernelEnd.Crashed, $"cut {cut}");
             rig.Observer.CrashAfterCommits = null;
             var atCut = rig.Store.ImageOf(rig.ExecutionId);
-            AssertScheduled(rig, atCut, cut);
+            await AssertScheduledAsync(rig, atCut, cut);
             var cumulative = rig.Started.Events.Count + rig.Observer.Events.Count();
             var cutAt = rig.World.Clock.GetUtcNow();
 
@@ -63,10 +63,19 @@ public sealed class KernelRecoveryTests
         }
     }
 
-    private static void AssertScheduled(KernelRig rig, RunImage atCut, int cut)
+    private static async Task AssertScheduledAsync(KernelRig rig, RunImage atCut, int cut)
     {
-        if (rig.Store.Row(rig.ExecutionId).State == MachineRunState.Finished)
+        var row = rig.Store.Row(rig.ExecutionId);
+        if (row.State == MachineRunState.Finished)
             return;
+        if (row is { State: MachineRunState.Running, WaitSequence: 0 })
+        {
+            var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+            actions.Run.Should().Contain(run => run.ExecutionId == rig.ExecutionId, $"cut {cut}: the workflow's backstop brings back a run that never parked");
+            actions.Backstop.Should().BeTrue();
+            return;
+        }
+
         var parkedWithoutTimeout = atCut.Pending is RunImageWaiting { Spec: RunImageWaitTrigger { Timeout: null } };
         if (parkedWithoutTimeout)
             return;

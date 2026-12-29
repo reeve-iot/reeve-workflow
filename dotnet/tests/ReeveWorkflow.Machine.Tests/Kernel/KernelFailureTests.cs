@@ -60,7 +60,8 @@ public sealed class KernelFailureTests
         {
             var (last, _) = await kernel.SettleAsync();
             last.Should().BeOfType<MachineRunStep.Idle>().Which.KeepAlive.Should().BeTrue("a delivery is queued, so the host keeps the activation");
-            rig.Scheduler.Backstop.Should().BeTrue("a queued delivery is held by the backstop, which a trigger park does not otherwise keep");
+            rig.Scheduler.Wake!.Durable.Should().BeTrue("the retry is a durable wake, so a queued delivery needs no backstop");
+            rig.Scheduler.Backstop.Should().BeFalse();
             rig.Store.Row(rig.ExecutionId).State.Should().Be(MachineRunState.Parked);
             AdvanceToTheWake(rig, kernel);
         }
@@ -551,17 +552,18 @@ public sealed class KernelFailureTests
     }
 
     [Fact]
-    public async Task A_step_that_throws_leaves_the_backstop_of_a_running_run_armed_and_sets_no_wake_of_its_own()
+    public async Task A_step_that_throws_leaves_the_backstop_of_a_run_that_has_parked_armed_and_sets_no_wake_of_its_own()
     {
-        using var rig = await KernelRig.GrantedAsync(Chain());
-        var kernel = rig.NewKernel();
-        await kernel.ActivateAsync(CancellationToken.None);
+        using var rig = await KernelRig.GrantedAsync(Sleep(60_000));
+        var (kernel, _) = await rig.ActiveAsync();
+        rig.World.Clock.SetUtcNow(T.AddSeconds(60));
+        kernel.Wake();
         rig.Store.Script = _ => throw new InvalidOperationException("the store is down");
 
         await kernel.Invoking(k => k.StepAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
 
         rig.Scheduler.Backstop.Should().BeTrue();
-        rig.Scheduler.Wake.Should().BeNull();
+        rig.Scheduler.Wake.Should().Be(new MachineWake(T.AddSeconds(60), false), "the wake of the sleep stays as it was");
     }
 
     [Fact]
@@ -837,6 +839,7 @@ public sealed class KernelFailureTests
     public async Task A_signal_that_arrives_while_the_activation_arms_the_schedule_is_dropped()
     {
         using var rig = await KernelRig.GrantedAsync(Trigger(TimeSpan.FromMinutes(10)));
+        await rig.ActiveAsync();
         var kernel = rig.NewKernel();
         MachineRunSignal? cancel = null;
         MachineRunSignal? wake = null;
@@ -956,17 +959,18 @@ public sealed class KernelFailureTests
     [Fact]
     public async Task A_post_commit_disarm_that_throws_on_the_commit_that_ends_the_run_still_answers_ended_with_the_failure()
     {
-        using var rig = await KernelRig.GrantedAsync(Chain());
+        using var rig = await KernelRig.GrantedAsync(Sleep(60_000));
         var fault = new InvalidOperationException("the reminder service is down");
+        var (kernel, _) = await rig.ActiveAsync();
         rig.Scheduler.BackstopFault = armed => armed ? null : fault;
-        var kernel = rig.NewKernel();
-        await kernel.ActivateAsync(CancellationToken.None);
+        rig.World.Clock.SetUtcNow(T.AddSeconds(60));
+        kernel.Wake();
 
         var (last, failures) = await kernel.SettleAllAsync();
 
         last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
         failures.Should().Equal([fault]);
-        rig.Leaves!.Released.Should().Be(1);
+        rig.Leaves!.Released.Should().Be(2);
     }
 
     [Fact]

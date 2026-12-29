@@ -6,11 +6,11 @@ namespace ReeveWorkflow.Machine.Kernel;
 public sealed partial class MachineRunKernel
 {
     /// <summary>Does one unit of work for the run and says what the host does next. The unit is one of: applying the run-level cancel, evaluating the delivery at the head of the queue, or deciding and acting on what <see cref="MachineCore.Decide"/> answers. Every change is committed before the step goes on;
-    /// a leaf is started and committed before it runs, and a leaf's result is applied and committed after.</summary>
+    /// a leaf is started and committed before it runs, and a leaf's result is applied and committed after. When the next leaf may start at once, its start is committed together with that result and the step goes on with it, so one step can run a chain of leaves; a debugger, a pending cancel, a queued delivery, a stopping host or an eligibility answer other than <see cref="MachineEligibility.Eligible"/> ends the step after the result.</summary>
     /// <param name="hostStop">Cancelled when the host stops. Nothing more is applied then, and the step answers <see cref="MachineRunStep.Stopped"/>.</param>
     /// <exception cref="InvalidOperationException">The kernel is not active, or another step is running: the host calls <see cref="StepAsync"/> from one logical thread at a time.</exception>
     /// <exception cref="ObjectDisposedException">The kernel was disposed.</exception>
-    /// <exception cref="MachineRunStoreException">A commit was refused; the host logs it, and the armed wake or the backstop brings the run back.</exception>
+    /// <exception cref="MachineRunStoreException">A commit was refused; the host logs it, and the armed wake, the run's backstop or the workflow's brings the run back.</exception>
     public async Task<MachineRunStep> StepAsync(CancellationToken hostStop)
     {
         lock (gate)
@@ -37,6 +37,8 @@ public sealed partial class MachineRunKernel
         }
         catch
         {
+            if (DeliveryQueued())
+                await HoldAsync(async () => await ArmBackstopAsync(hostStop).ConfigureAwait(false), hostStop).ConfigureAwait(false);
             lock (gate)
             {
                 stepRunning = false;
@@ -75,8 +77,8 @@ public sealed partial class MachineRunKernel
     private async Task<MachineRunStep> StepCoreAsync(CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        if (SignalsPending())
-            await schedule.ArmAsync(true, null, stop).ConfigureAwait(false);
+        if (CancelRequested)
+            await ArmBackstopAsync(stop).ConfigureAwait(false);
         var now = Now();
         if (retryNotBefore is { } due && now >= due)
             retryNotBefore = null;
@@ -175,7 +177,7 @@ public sealed partial class MachineRunKernel
             case Advance advance:
                 return Concluded(await CommitInputAsync(advance.Input, stop).ConfigureAwait(false));
             case InvokeLeaf invoke:
-                return await InvokeAsync(invoke, now, stop).ConfigureAwait(false);
+                return await InvokeAsync(invoke, stop).ConfigureAwait(false);
             case ResumeLeaf resume:
                 return await ResumeAsync(resume, now, stop).ConfigureAwait(false);
             case Wait wait:

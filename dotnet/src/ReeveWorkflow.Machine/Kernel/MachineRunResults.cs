@@ -65,7 +65,7 @@ public abstract record MachineRunStep
     /// <summary>A commit of the step answered that the run gave a place back: the host reports it to the workflow kernel, which reconciles. When an exception leaves the step after such a commit the result is lost with it; the workflow backstop, which stays armed while a row is running or waiting, reconciles at its next tick.</summary>
     public abstract bool PromoteWorkflow { get; init; }
 
-    /// <summary>The failures of the host seams that the kernel called after a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the schedule): they never stop the run's progress, so the kernel collects them here and the host logs them; empty when there were none.</summary>
+    /// <summary>The failures of the host seams that the kernel called after a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the schedule), and of the eligibility check and the arming that the kernel may skip: they never stop the run's progress, so the kernel collects them here and the host logs them; empty when there were none.</summary>
     public IReadOnlyList<Exception> Failures { get; init; } = [];
 
     /// <summary>A pause the debug gate answered as new in this step, which the host announces; null otherwise. A step that would answer <see cref="Held"/> but finds that a signal arrived answers <see cref="Continue"/> and carries the pause here, so a pause is announced exactly once, by the step that found it.</summary>
