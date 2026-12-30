@@ -243,7 +243,7 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.WorkflowVersionId).HasColumnName("workflow_version_id");
 
             builder.Property(entity => entity.TriggerId).HasColumnName("trigger_id");
-            builder.HasIndex(entity => entity.TriggerId);
+            builder.HasIndex(entity => new { entity.WorkflowId, entity.StartedAtUtc }).IsDescending(false, true);
             builder.HasIndex(entity => new { entity.AutomationId, entity.StartedAtUtc });
         });
 
