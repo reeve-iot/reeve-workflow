@@ -8,7 +8,24 @@ public sealed partial class MachineRunKernel
     /// An image that does not read, a program that is not the one the image was written for (<see cref="RunImageRules.ProgramMismatch"/>), a callee that is no longer available or a lowering refusal ends the run by name, <see cref="MachineRunActivation.Ended"/>, failed with that refusal's code.</summary>
     /// <exception cref="InvalidOperationException">The kernel was activated already.</exception>
     /// <exception cref="ObjectDisposedException">The kernel was disposed.</exception>
-    public async Task<MachineRunActivation> ActivateAsync(CancellationToken cancellationToken)
+    public Task<MachineRunActivation> ActivateAsync(CancellationToken cancellationToken) => ActivateFromAsync(null, cancellationToken);
+
+    /// <summary>Activates the kernel of a run that was just given a place from <paramref name="granted"/>, as <see cref="MachineWorkflowActions.Snapshots"/> answered it, instead of reading the row. When the start stored the first leaf as started (<see cref="MachineRunAdmissions.Of(MachineStep, MachineProgram, MachineBlockPolicy, MachineRunColumns)"/>), the first step runs that leaf without a commit before it.
+    /// The snapshot may be out of date, because another activation drove the run meanwhile: the first commit is conditional on its revision and answers <see cref="MachineRunStep.Lost"/>, and the host activates the run again with <see cref="ActivateAsync(CancellationToken)"/>, which reads the row. Until that commit at most one leaf ran, one that may run again. An activation for any other reason reads the row.</summary>
+    /// <exception cref="ArgumentException">The snapshot is of another run or of one that is not running.</exception>
+    /// <exception cref="InvalidOperationException">The kernel was activated already.</exception>
+    /// <exception cref="ObjectDisposedException">The kernel was disposed.</exception>
+    public Task<MachineRunActivation> ActivateAsync(MachineRunSnapshot granted, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(granted);
+        if (granted.Row.ExecutionId != executionId || granted.Row.State != MachineRunState.Running)
+            throw new ArgumentException(
+                $"The kernel of run {executionId} was handed run {granted.Row.ExecutionId} in state {granted.Row.State}. Hand it the snapshot of its own run as the grant answered it, or activate it without one.",
+                nameof(granted));
+        return ActivateFromAsync(granted, cancellationToken);
+    }
+
+    private async Task<MachineRunActivation> ActivateFromAsync(MachineRunSnapshot? granted, CancellationToken cancellationToken)
     {
         lock (gate)
         {
@@ -21,8 +38,8 @@ public sealed partial class MachineRunKernel
 
         try
         {
-            var activation = await ActivateCoreAsync(cancellationToken).ConfigureAwait(false);
-            return activation with { Failures = TakeFailures() };
+            var activation = await ActivateCoreAsync(granted, cancellationToken).ConfigureAwait(false);
+            return activation with { Failures = TakeFailures(), ReleasedRevision = releasedRevision };
         }
         finally
         {
@@ -37,9 +54,9 @@ public sealed partial class MachineRunKernel
         }
     }
 
-    private async Task<MachineRunActivation> ActivateCoreAsync(CancellationToken cancellationToken)
+    private async Task<MachineRunActivation> ActivateCoreAsync(MachineRunSnapshot? granted, CancellationToken cancellationToken)
     {
-        var snapshot = await services.Store.FindAsync(executionId, cancellationToken).ConfigureAwait(false);
+        var snapshot = granted ?? await services.Store.FindAsync(executionId, cancellationToken).ConfigureAwait(false);
         if (snapshot is null)
         {
             Close();
@@ -60,7 +77,7 @@ public sealed partial class MachineRunKernel
                 await DisarmAsync(cancellationToken).ConfigureAwait(false);
                 return new MachineRunActivation.Ended(snapshot.Row, false);
             case MachineRunState.Running or MachineRunState.Parked:
-                return await LoadAsync(snapshot, cancellationToken).ConfigureAwait(false);
+                return await LoadAsync(snapshot, granted is not null, cancellationToken).ConfigureAwait(false);
             default:
                 Close();
                 await DisarmAsync(cancellationToken).ConfigureAwait(false);
@@ -71,7 +88,7 @@ public sealed partial class MachineRunKernel
     private async Task DisarmAsync(CancellationToken cancellationToken) =>
         await schedule.DisarmAsync(false, null, cancellationToken).ConfigureAwait(false);
 
-    private async Task<MachineRunActivation> LoadAsync(MachineRunSnapshot snapshot, CancellationToken cancellationToken)
+    private async Task<MachineRunActivation> LoadAsync(MachineRunSnapshot snapshot, bool granted, CancellationToken cancellationToken)
     {
         if (snapshot.Row.WaitSequence == 0)
             schedule.AssumeNothingArmed();
@@ -80,6 +97,11 @@ public sealed partial class MachineRunKernel
         var refusal = await TryLoadImageAsync(snapshot, cancellationToken).ConfigureAwait(false) ?? cursorRefusal;
         if (refusal is not null)
             return await EndedByNameAsync(refusal, cancellationToken).ConfigureAwait(false);
+        if (granted && MachineFirstLeaf.Withdrawn(program, policy, image!) is { } withdrawn)
+        {
+            image = withdrawn;
+            firstLeafIsStored = true;
+        }
 
         return await ArmActivatedAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -161,8 +183,8 @@ public sealed partial class MachineRunKernel
         var committed = await EndByNameAsync(failure, cancellationToken).ConfigureAwait(false);
         return committed.Kind switch
         {
-            CommitKind.Committed => new MachineRunActivation.Ended(committed.Row!, promote),
-            _ => new MachineRunActivation.Lost(committed.Row, promote),
+            CommitKind.Committed => new MachineRunActivation.Ended(committed.Row!, Released),
+            _ => new MachineRunActivation.Lost(committed.Row, Released),
         };
     }
 }

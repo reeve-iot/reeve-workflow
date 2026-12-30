@@ -84,6 +84,8 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.FinishedAt).HasColumnName("finished_at");
             builder.Property(entity => entity.UpdatedAt).HasColumnName("updated_at").IsRequired();
             builder.Property(entity => entity.RootVersionId).HasColumnName("root_version_id");
+            builder.PrimitiveCollection(entity => entity.PinnedWorkflowIds).HasColumnName("pinned_workflow_ids").IsRequired();
+            builder.PrimitiveCollection(entity => entity.PinnedVersionIds).HasColumnName("pinned_version_ids").IsRequired();
             builder.HasOne<Workflow>().WithMany().HasForeignKey(entity => entity.WorkflowId).OnDelete(DeleteBehavior.Cascade);
             builder.HasIndex(entity => entity.AdmissionOrder).IsUnique();
             builder.HasIndex(entity => new { entity.WorkflowId, entity.AdmissionOrder })
@@ -99,6 +101,7 @@ public class WorkflowDbContext : DbContext
             builder.ToTable("machine_run_budgets", "automation");
             builder.HasKey(entity => entity.WorkflowId);
             builder.Property(entity => entity.WorkflowId).HasColumnName("workflow_id").ValueGeneratedNever();
+            builder.Property(entity => entity.Book).HasColumnName("book").IsRequired();
             builder.HasOne<Workflow>().WithMany().HasForeignKey(entity => entity.WorkflowId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -111,18 +114,6 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.Key).HasColumnName("key").HasColumnType("text");
             builder.HasOne<MachineRunEntity>().WithMany().HasForeignKey(entity => entity.ExecutionId).OnDelete(DeleteBehavior.Cascade);
             builder.HasIndex(entity => entity.Key);
-        });
-
-        modelBuilder.Entity<MachineRunPinEntity>(builder =>
-        {
-            builder.ToTable("machine_run_pins", "automation");
-            builder.HasKey(entity => new { entity.ExecutionId, entity.WorkflowId, entity.VersionId });
-            builder.Property(entity => entity.ExecutionId).HasColumnName("execution_id");
-            builder.Property(entity => entity.WorkflowId).HasColumnName("workflow_id");
-            builder.Property(entity => entity.VersionId).HasColumnName("version_id");
-            builder.HasOne<MachineRunEntity>().WithMany().HasForeignKey(entity => entity.ExecutionId).OnDelete(DeleteBehavior.Cascade);
-            builder.HasIndex(entity => entity.VersionId);
-            builder.HasIndex(entity => entity.WorkflowId);
         });
     }
 

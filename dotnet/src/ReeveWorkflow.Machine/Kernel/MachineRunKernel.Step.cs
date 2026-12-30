@@ -22,7 +22,7 @@ public sealed partial class MachineRunKernel
                 throw new InvalidOperationException("A step is running. Call StepAsync from one logical thread at a time, and again only after the last call returned.");
             stepRunning = true;
             passNeeded = false;
-            promote = false;
+            releasedRevision = null;
         }
 
         MachineRunStep result;
@@ -33,7 +33,7 @@ public sealed partial class MachineRunKernel
         catch (OperationCanceledException) when (hostStop.IsCancellationRequested)
         {
             Close();
-            result = new MachineRunStep.Stopped(Undelivered(), CancelPending(), promote);
+            result = new MachineRunStep.Stopped(Undelivered(), CancelPending(), Released);
         }
         catch
         {
@@ -53,7 +53,7 @@ public sealed partial class MachineRunKernel
             chained = Chained(result);
         }
 
-        return chained with { Failures = TakeFailures() };
+        return chained with { Failures = TakeFailures(), ReleasedRevision = releasedRevision };
     }
 
     private MachineRunStep Chained(MachineRunStep result)
@@ -63,14 +63,14 @@ public sealed partial class MachineRunKernel
             case MachineRunStep.Continue:
                 return result;
             case MachineRunStep.Idle or MachineRunStep.Held when passNeeded:
-                return new MachineRunStep.Continue(promote, result.Announce);
+                return new MachineRunStep.Continue(Released, result.Announce);
             default:
                 chainActive = false;
                 return result;
         }
     }
 
-    private MachineRunStep Continue() => new MachineRunStep.Continue(promote);
+    private MachineRunStep Continue() => new MachineRunStep.Continue(Released);
 
     private async Task<MachineRunStep> StepCoreAsync(CancellationToken stop)
     {
@@ -91,7 +91,7 @@ public sealed partial class MachineRunKernel
     {
         var snapshot = await services.Store.FindAsync(executionId, stop).ConfigureAwait(false);
         Close();
-        return new MachineRunStep.Lost(snapshot?.Row, Undelivered(), CancelPending(), promote);
+        return new MachineRunStep.Lost(snapshot?.Row, Undelivered(), CancelPending(), Released);
     }
 
     private bool IsPaused()
@@ -114,10 +114,10 @@ public sealed partial class MachineRunKernel
 
     private MachineRunStep Concluded(CommitResult result) => result.Kind switch
     {
-        CommitKind.Committed when result.Row is { State: MachineRunState.Finished } finished => new MachineRunStep.Ended(finished, promote),
+        CommitKind.Committed when result.Row is { State: MachineRunState.Finished } finished => new MachineRunStep.Ended(finished, Released),
         CommitKind.Committed => Continue(),
         CommitKind.PlaceTaken => throw new InvalidOperationException("A place-taken answer is handled where the wake is committed."),
-        _ => new MachineRunStep.Lost(result.Row, Undelivered(), CancelPending(), promote),
+        _ => new MachineRunStep.Lost(result.Row, Undelivered(), CancelPending(), Released),
     };
 
     private async Task<MachineRunStep> AfterWakeCommitAsync(CommitResult result, DateTimeOffset now, CancellationToken stop) =>
@@ -159,7 +159,7 @@ public sealed partial class MachineRunKernel
                         debug = debug is { Status: MachineDebugStatus.Running } running
                             ? running with { Status = MachineDebugStatus.Paused, SingleStep = false, Pause = paused.Pause }
                             : debug;
-                return new MachineRunStep.Held(paused.Pause, promote, paused.IsNew ? paused.Pause : null);
+                return new MachineRunStep.Held(paused.Pause, Released, paused.IsNew ? paused.Pause : null);
             case MachineDebugGate.Abandoned:
                 return Continue();
         }
@@ -219,7 +219,7 @@ public sealed partial class MachineRunKernel
         var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), now, false);
         var keepAlive = HeadDelivery() is not null || IsPaused() || unavailableSince is not null;
         await ArmCurrentAsync(MachineRunTargets.Of(current), at, null, now, stop).ConfigureAwait(false);
-        return new MachineRunStep.Idle(promote, keepAlive);
+        return new MachineRunStep.Idle(Released, keepAlive);
     }
 
     private async Task<MachineRunStep?> EligibleAsync(MachineNodePath? node, string blockTypeId, DateTimeOffset now, CancellationToken stop)
@@ -237,7 +237,7 @@ public sealed partial class MachineRunKernel
                         return Continue();
                     MoveTo(Phase.Closed);
                     chainActive = false;
-                    return new MachineRunStep.Migrate(Undelivered(), promote);
+                    return new MachineRunStep.Migrate(Undelivered(), Released);
                 }
             case MachineEligibility.BlockUnavailable:
                 if (unavailableNode != node)

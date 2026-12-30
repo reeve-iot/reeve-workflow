@@ -286,16 +286,6 @@ public sealed class MachineRunBudgetTests
         MachineRunBudget.WakeMayTakeAPlace(Settings(mode, concurrent: 1), [Running(), Running(), Queued()]).Should().BeTrue();
     }
 
-    [Theory]
-    [InlineData(WorkflowMode.Single, true)]
-    [InlineData(WorkflowMode.Restart, true)]
-    [InlineData(WorkflowMode.Parallel, false)]
-    [InlineData(WorkflowMode.Queued, false)]
-    public void Only_single_and_restart_wakes_take_the_budget_lock(WorkflowMode mode, bool locks)
-    {
-        MachineRunBudget.WakeTakesTheBudgetLock(mode).Should().Be(locks);
-    }
-
     [Fact]
     public void A_mode_the_budget_does_not_know_is_refused()
     {

@@ -111,7 +111,7 @@ public sealed class KernelWorkflowTests
     }
 
     [Fact]
-    public async Task Reconciling_decides_the_admitted_runs_in_admission_order_and_reads_once_when_nothing_waits()
+    public async Task Reconciling_promotes_and_then_decides_the_admitted_runs_in_admission_order_and_reads_once_when_nothing_waits()
     {
         using var rig = await KernelRig.AdmittedAsync(Chain());
         var second = await AdmitAnotherAsync(rig);
@@ -119,7 +119,7 @@ public sealed class KernelWorkflowTests
 
         var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
 
-        rig.Store.Calls.Should().Equal(["list", $"decide:{rig.ExecutionId}", $"decide:{second}", $"decide:{third}"]);
+        rig.Store.Calls.Should().Equal(["promote", "list", $"decide:{rig.ExecutionId}", $"decide:{second}", $"decide:{third}"]);
         actions.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId, second, third);
         actions.Cancel.Should().BeEmpty();
         actions.Audit.Select(Describe).Should().Equal(
@@ -148,7 +148,7 @@ public sealed class KernelWorkflowTests
         using var rig = await KernelRig.GrantedAsync(Chain());
         await rig.RunToEndAsync();
 
-        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+        var actions = await rig.Workflow.TickAsync(CancellationToken.None);
 
         actions.Run.Should().BeEmpty();
         actions.Backstop.Should().BeFalse();
@@ -197,8 +197,9 @@ public sealed class KernelWorkflowTests
         using var rig = await KernelRig.AdmittedAsync(Chain());
         var row = rig.Store.Row(rig.ExecutionId);
         rig.Store.DecideScript = _ => new MachineRunDecision.Queued(row with { State = MachineRunState.Queued });
-        rig.Store.PromoteScript = () => new MachineRunPromotion(
-            [new MachineRunGranted(row with { State = MachineRunState.Running }, MachineRunState.Queued)], []);
+        rig.Store.PromoteScript = () => rig.Store.Calls.Contains($"decide:{rig.ExecutionId}")
+            ? new MachineRunPromotion([new MachineRunGranted(row with { State = MachineRunState.Running }, MachineRunState.Queued)], [])
+            : new MachineRunPromotion([], []);
 
         var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
 
@@ -228,12 +229,12 @@ public sealed class KernelWorkflowTests
     }
 
     [Fact]
-    public async Task A_workflow_with_no_waiting_run_is_listed_once_and_not_promoted()
+    public async Task A_tick_of_a_workflow_with_no_waiting_run_lists_once_and_promotes_nothing()
     {
         using var rig = await KernelRig.GrantedAsync(Chain());
         rig.Store.Calls.Clear();
 
-        var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
+        var actions = await rig.Workflow.TickAsync(CancellationToken.None);
 
         rig.Store.Calls.Should().Equal(["list"]);
         actions.Run.Select(row => row.ExecutionId).Should().Equal([rig.ExecutionId]);
@@ -243,13 +244,13 @@ public sealed class KernelWorkflowTests
     [Theory]
     [InlineData(MachineRunState.Queued)]
     [InlineData(MachineRunState.RestartPending)]
-    public async Task A_run_that_waits_for_a_place_has_the_reconcile_promote_and_list_again(MachineRunState waiting)
+    public async Task A_run_that_waits_for_a_place_has_the_tick_promote(MachineRunState waiting)
     {
         using var rig = await KernelRig.GrantedAsync(Chain());
         rig.Store.Replace(await AdmitAnotherAsync(rig), row => row with { State = waiting });
         rig.Store.Calls.Clear();
 
-        await rig.Workflow.ReconcileAsync(CancellationToken.None);
+        await rig.Workflow.TickAsync(CancellationToken.None);
 
         rig.Store.Calls.Should().Equal(["list", "promote", "list"]);
     }
@@ -274,7 +275,7 @@ public sealed class KernelWorkflowTests
 
         await rig.Workflow.ReconcileAsync(CancellationToken.None);
 
-        rig.Store.Calls.Should().Equal(["list", $"decide:{rig.ExecutionId}", "promote", "list"]);
+        rig.Store.Calls.Should().Equal(["promote", "list", $"decide:{rig.ExecutionId}", "promote", "list"]);
     }
 
     [Fact]
@@ -286,7 +287,7 @@ public sealed class KernelWorkflowTests
 
         var actions = await rig.Workflow.ReconcileAsync(CancellationToken.None);
 
-        rig.Store.Calls.Should().Equal(["list", $"decide:{rig.ExecutionId}"]);
+        rig.Store.Calls.Should().Equal(["promote", "list", $"decide:{rig.ExecutionId}"]);
         actions.Backstop.Should().BeFalse();
     }
 

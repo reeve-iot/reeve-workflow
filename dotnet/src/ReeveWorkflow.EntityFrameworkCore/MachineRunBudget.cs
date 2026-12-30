@@ -3,11 +3,11 @@ using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.EntityFrameworkCore;
 
-internal sealed record MachineRunBudgetSettings(WorkflowMode Mode, int MaxConcurrentRuns, int MaxQueuedRuns, WorkflowOverflowBehavior OverflowBehavior);
-
 internal sealed record MachineRunBudgetRow(Guid ExecutionId, MachineRunState State, MachineRunParkedKind? ParkedKind, long AdmissionOrder)
 {
     public bool HoldsPlace => State == MachineRunState.Running || (State == MachineRunState.Parked && ParkedKind == MachineRunParkedKind.Sleep);
+
+    public static MachineRunBudgetRow Of(MachineRunRow run) => new(run.ExecutionId, run.State, run.ParkedKind, run.AdmissionOrder);
 
     public bool IsPending => State is MachineRunState.Queued or MachineRunState.RestartPending;
 }
@@ -75,8 +75,6 @@ internal static class MachineRunBudget
         WorkflowMode.Parallel or WorkflowMode.Queued => true,
         _ => throw new ArgumentOutOfRangeException(nameof(settings), settings.Mode, "The workflow's mode is not one the budget knows."),
     };
-
-    public static bool WakeTakesTheBudgetLock(WorkflowMode mode) => mode is WorkflowMode.Single or WorkflowMode.Restart;
 
     private static MachineRunBudgetDecision DecideSingle(IReadOnlyCollection<MachineRunBudgetRow> others)
     {

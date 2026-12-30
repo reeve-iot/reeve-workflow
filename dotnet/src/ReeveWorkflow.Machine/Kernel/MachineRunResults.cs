@@ -23,7 +23,7 @@ public enum MachineRunSignal
 public sealed record MachineRunDelivery(
     string Key, long WaitSequence, IReadOnlyDictionary<string, object?>? Data = null, IReadOnlyDictionary<string, object?>? Variables = null);
 
-/// <summary>What <see cref="MachineRunKernel.ActivateAsync"/> found, and what the host does about it.</summary>
+/// <summary>What <see cref="MachineRunKernel.ActivateAsync(CancellationToken)"/> found, and what the host does about it.</summary>
 public abstract record MachineRunActivation
 {
     private MachineRunActivation()
@@ -32,6 +32,9 @@ public abstract record MachineRunActivation
 
     /// <summary>A commit of the activation gave a place back; the host reports it to the workflow kernel.</summary>
     public abstract bool PromoteWorkflow { get; init; }
+
+    /// <summary>The revision of the commit that gave the place back; null while <see cref="PromoteWorkflow"/> is false. The host passes it to <see cref="MachineWorkflowKernel.ReleasedAsync"/>.</summary>
+    public long? ReleasedRevision { get; init; }
 
     /// <summary>The failures of the host seams that the kernel called after a commit of the activation; see <see cref="MachineRunStep.Failures"/>.</summary>
     public IReadOnlyList<Exception> Failures { get; init; } = [];
@@ -64,6 +67,9 @@ public abstract record MachineRunStep
 
     /// <summary>A commit of the step answered that the run gave a place back: the host reports it to the workflow kernel, which reconciles. When an exception leaves the step after such a commit the result is lost with it; the workflow backstop, which stays armed while a row is running or waiting, reconciles at its next tick.</summary>
     public abstract bool PromoteWorkflow { get; init; }
+
+    /// <summary>The revision of the last commit of the step that gave a place back; null while <see cref="PromoteWorkflow"/> is false. The host passes it to <see cref="MachineWorkflowKernel.ReleasedAsync"/>.</summary>
+    public long? ReleasedRevision { get; init; }
 
     /// <summary>The failures of the host seams that the kernel called after a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the schedule), and of the eligibility check for a leaf that would follow at once: they never stop the run's progress, so the kernel collects them here and the host logs them; empty when there were none.</summary>
     public IReadOnlyList<Exception> Failures { get; init; } = [];

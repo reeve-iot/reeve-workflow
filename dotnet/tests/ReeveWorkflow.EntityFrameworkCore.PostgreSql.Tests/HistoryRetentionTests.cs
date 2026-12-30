@@ -108,8 +108,6 @@ public sealed class HistoryRetentionTests(PostgresServer server)
         var parked = await MachineRunAsync(postgres, workflowId, "Parked", 200);
         await TestDatabase.ExecuteSqlAsync(postgres, $"""
             INSERT INTO automation.machine_run_waits (execution_id, wait_sequence, key) VALUES ('{parked}', 1, 'k');
-            INSERT INTO automation.machine_run_pins (execution_id, workflow_id, version_id)
-            VALUES ('{parked}', '{workflowId}', gen_random_uuid()), ('{admitted}', '{workflowId}', gen_random_uuid());
             """);
         await using var container = TestDatabase.Container(postgres);
 
@@ -118,7 +116,6 @@ public sealed class HistoryRetentionTests(PostgresServer server)
 
         (await IdsAsync(postgres, "machine_runs")).Should().BeEquivalentTo([recent, admitted, parked]).And.NotContain(aged);
         (await IdsAsync(postgres, "machine_run_waits")).Should().Equal(parked);
-        (await IdsAsync(postgres, "machine_run_pins")).Should().BeEquivalentTo([parked, admitted]);
     }
 
     private static async Task<Guid> MachineRunAsync(string postgres, Guid workflowId, string state, int daysAgo)

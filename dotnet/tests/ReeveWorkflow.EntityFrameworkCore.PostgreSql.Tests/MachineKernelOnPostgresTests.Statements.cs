@@ -14,32 +14,87 @@ public sealed partial class MachineKernelOnPostgresTests
     [Fact]
     public async Task A_run_of_one_block_sends_these_statements_and_write_transactions_at_each_stage_and_never_a_savepoint() =>
         await AssertSentAsync("statements_one", Shape.Chain(["a"]), new Stages(
-            Start: new(5, 1), Activate: new(1, 0), Run: new(5, 2), Release: new(1, 0)));
+            Start: new(2, 0, 1), Activate: new(0, 0, 0), Run: new(3, 0, 1), Release: new(0, 0, 0)));
 
     [Fact]
     public async Task Each_further_block_adds_the_statements_and_the_one_write_transaction_of_one_commit() =>
         await AssertSentAsync("statements_three", Shape.Chain(["a", "b", "c"]), new Stages(
-            Start: new(5, 1), Activate: new(1, 0), Run: new(9, 4), Release: new(1, 0)));
+            Start: new(2, 0, 1), Activate: new(0, 0, 0), Run: new(7, 0, 3), Release: new(0, 0, 0)));
 
     [Fact]
     public async Task A_call_of_a_sub_workflow_adds_the_commit_that_enters_it_and_returns_with_the_last_result() =>
         await AssertSentAsync("statements_call", Shape.Call(), new Stages(
-            Start: new(6, 1), Activate: new(1, 0), Run: new(7, 3), Release: new(1, 0)));
+            Start: new(3, 0, 1), Activate: new(0, 0, 0), Run: new(5, 0, 2), Release: new(0, 0, 0)));
+
+    [Fact]
+    public async Task A_start_without_a_book_a_start_that_does_not_fit_and_a_wake_each_claim_the_places_once()
+    {
+        var sql = new SentSql();
+        var world = await WorldAsync("statements_claims", WorkflowMode.Single, waits: true, sql);
+        sql.Take();
+
+        var granted = (await world.StartAsync()).Snapshots.Should().ContainSingle().Subject;
+        var first = sql.Take();
+        (await world.StartAsync()).Audit.Should().ContainSingle().Which.Should().BeOfType<MachineWorkflowAudit.Refused>();
+        var refused = sql.Take();
+        using var kernel = world.NewKernel(granted.Row.ExecutionId);
+        await kernel.ActivateAsync(granted, CancellationToken.None);
+        await SettleAsync(kernel);
+        sql.Take();
+        kernel.Deliver(new MachineRunDelivery("k", 1));
+        await kernel.StepAsync(CancellationToken.None);
+        var wake = sql.Take();
+
+        first.Should().Be(new Sent(4, 1, 1));
+        refused.Should().Be(new Sent(3, 2, 1));
+        wake.Should().Be(new Sent(5, 1, 1));
+    }
+
+    [Fact]
+    public async Task The_late_release_of_an_earlier_park_does_not_give_away_the_place_the_woken_run_holds()
+    {
+        var world = await WorldAsync("kernel_late_release", WorkflowMode.Single, waits: true);
+        var granted = (await world.StartAsync()).Snapshots.Should().ContainSingle().Subject;
+        using var kernel = world.NewKernel(granted.Row.ExecutionId);
+        await kernel.ActivateAsync(granted, CancellationToken.None);
+        var parked = await SettleReleasingAsync(kernel);
+        kernel.Deliver(new MachineRunDelivery("k", 1));
+        await kernel.StepAsync(CancellationToken.None);
+        (await world.StartAsync()).Audit.Should().ContainSingle().Which.Should().BeOfType<MachineWorkflowAudit.Refused>();
+
+        await world.Workflow.ReleasedAsync(granted.Row.ExecutionId, parked, CancellationToken.None);
+
+        (await world.StartAsync()).Audit.Should().ContainSingle().Which.Should().BeOfType<MachineWorkflowAudit.Refused>();
+        (await world.Store.ListUnfinishedAsync(world.WorkflowId)).Should().ContainSingle().Which.State.Should().Be(MachineRunState.Running);
+    }
+
+    private static async Task<long> SettleReleasingAsync(MachineRunKernel kernel)
+    {
+        while (true)
+        {
+            var step = await kernel.StepAsync(CancellationToken.None);
+            if (step.ReleasedRevision is { } released)
+                return released;
+            step.Should().BeOfType<MachineRunStep.Continue>();
+        }
+    }
 
     private async Task AssertSentAsync(string database, Shape shape, Stages expected)
     {
         var sql = new SentSql();
         var world = await WorldAsync(database, WorkflowMode.Parallel, waits: false, sql, shape);
+        await world.Workflow.ReconcileAsync(CancellationToken.None);
         sql.Take();
 
-        var id = (await world.StartAsync()).Run.Should().ContainSingle().Subject.ExecutionId;
+        var granted = (await world.StartAsync()).Snapshots.Should().ContainSingle().Subject;
+        var id = granted.Row.ExecutionId;
         var start = sql.Take();
         using var kernel = world.NewKernel(id);
-        await kernel.ActivateAsync(CancellationToken.None);
+        await kernel.ActivateAsync(granted, CancellationToken.None);
         var activate = sql.Take();
         var last = await SettleAsync(kernel);
         var run = sql.Take();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
+        await world.Workflow.ReleasedAsync(id, last.ReleasedRevision!.Value, CancellationToken.None);
         var release = sql.Take();
 
         var ended = last.Should().BeOfType<MachineRunStep.Ended>().Which;
@@ -50,7 +105,7 @@ public sealed partial class MachineKernelOnPostgresTests
         world.Scheduler.Calls.Should().BeEmpty();
     }
 
-    private sealed record Sent(int Statements, int WriteTransactions);
+    private sealed record Sent(int Statements, int Reads, int WriteTransactions);
 
     private sealed record Stages(Sent Start, Sent Activate, Sent Run, Sent Release);
 
@@ -58,14 +113,16 @@ public sealed partial class MachineKernelOnPostgresTests
     {
         private bool writing;
         private int statements;
+        private int reads;
         private int writeTransactions;
 
         public int Savepoints { get; private set; }
 
         public Sent Take()
         {
-            var taken = new Sent(statements, writeTransactions);
+            var taken = new Sent(statements, reads, writeTransactions);
             statements = 0;
+            reads = 0;
             writeTransactions = 0;
             return taken;
         }
@@ -110,6 +167,7 @@ public sealed partial class MachineKernelOnPostgresTests
         {
             var sent = command.CommandText.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             statements += sent.Length;
+            reads += sent.Count(statement => !Writes(statement));
             if (!sent.Any(Writes))
                 return;
             if (command.Transaction is null)

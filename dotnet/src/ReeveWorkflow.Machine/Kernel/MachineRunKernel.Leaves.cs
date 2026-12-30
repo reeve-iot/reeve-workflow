@@ -7,7 +7,9 @@ public sealed partial class MachineRunKernel
 {
     private async Task<MachineRunStep> InvokeAsync(InvokeLeaf invoke, CancellationToken stop)
     {
-        var commit = await CommitInputAsync(new LeafStarted(invoke.Node), stop).ConfigureAwait(false);
+        var commit = firstLeafIsStored
+            ? await BeginStoredLeafAsync(invoke, stop).ConfigureAwait(false)
+            : await CommitInputAsync(new LeafStarted(invoke.Node), stop).ConfigureAwait(false);
         while (commit.Kind == CommitKind.Committed && commit.Row is not { State: MachineRunState.Finished })
         {
             if (CancelRequested)
@@ -25,6 +27,23 @@ public sealed partial class MachineRunKernel
         }
 
         return Concluded(commit);
+    }
+
+    private async Task<CommitResult> BeginStoredLeafAsync(InvokeLeaf invoke, CancellationToken stop)
+    {
+        var step = MachineCore.Apply(program, policy, image!, new LeafStarted(invoke.Node), Now());
+        MachineRunRow stored;
+        lock (gate)
+        {
+            firstLeafIsStored = false;
+            image = step.Image;
+            stored = row!;
+            Observe(step.Events);
+        }
+
+        await HoldAsync(async () => await services.Observer.CommittedAsync(
+            new MachineRunCommitted(stored, step.Events, imageBytes.Length, false), stop).ConfigureAwait(false), stop).ConfigureAwait(false);
+        return new CommitResult(CommitKind.Committed, stored);
     }
 
     private async Task<(MachineStep Settled, DateTimeOffset AnsweredAt)> SettleLeafAsync(InvokeLeaf invoke, CancellationToken stop)

@@ -454,7 +454,7 @@ public sealed class VersionRetentionOnPostgresTests(PostgresServer server)
         sql.StartsWith("SELECT DISTINCT", StringComparison.Ordinal) && sql.Contains("workflow_execution_logs", StringComparison.Ordinal);
 
     private static bool ReadsPins(string sql) =>
-        sql.StartsWith("SELECT", StringComparison.Ordinal) && sql.Contains("FROM automation.machine_run_pins", StringComparison.Ordinal);
+        sql.StartsWith("SELECT", StringComparison.Ordinal) && sql.Contains("pinned_version_ids", StringComparison.Ordinal);
 
     private static bool LocksWorkflow(string sql) => sql.EndsWith("FOR NO KEY UPDATE", StringComparison.Ordinal);
 
