@@ -7,6 +7,37 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Added
+
+- `MachineWorkflowBook`, what a store last knew about a workflow's places, on `MachineRunDecision.Book` and
+  `MachineRunPromotion.Book`, and an overload of `IMachineRunStore.StartAsync` that takes it: a start that finds a place
+  free reads nothing. The overload has a default that ignores the book; a store that wraps another forwards it.
+- `MachineWorkflowKernel.ReleasedAsync` for a place that was given back and `TickAsync` for the workflow's backstop, and
+  `ReleasedRevision` on `MachineRunStep` and `MachineRunActivation`.
+- `MachineWorkflowActions.Snapshots` and an overload of `MachineRunKernel.ActivateAsync` that takes one, so that the
+  activation after a grant does not read the run.
+- An overload of `MachineRunAdmissions.Of` that takes the program and the policy. The start then stores a first block that
+  may run again after a crash as started, and the kernel runs it without a commit before it.
+
+### Changed
+
+- A run of one block sends 5 statements in 2 commits, and none of them reads, when the host does what Upgrading says.
+- The versions a run pins are in its row and the table `automation.machine_run_pins` is gone.
+- `MachineWorkflowKernel.ReconcileAsync` promotes first and lists the runs only when one of them is not
+  decided, so every call of it writes; `ReleasedAsync` and `TickAsync` do not unless a run waits. A start that has to
+  wait no longer promotes; a release or a tick does.
+- A wake that takes a place back locks the workflow's budget row in every mode.
+
+### Upgrading
+
+- The release holds a database migration, `WorkflowMachineRunBook`, which moves the pins of unfinished
+  runs: stop every replica, run it, start the new version. SQL of your own that reads `machine_run_pins` reads
+  `pinned_workflow_ids` and `pinned_version_ids` of `machine_runs` instead, for runs whose state is not `Finished`.
+- The rest is optional and brings the counts above. Keep one `MachineWorkflowKernel` for the life of a workflow's
+  activation. Call `ReleasedAsync` with the run's id and `ReleasedRevision` for a result that says `PromoteWorkflow`, and
+  `TickAsync` from the backstop. Hand each of `Snapshots` to the activation of its run, and only then build admissions with
+  the program and the policy. Forward the new `StartAsync` from a store that wraps another.
+
 ## [3.1.0] - 2026-12-30
 
 ### Added

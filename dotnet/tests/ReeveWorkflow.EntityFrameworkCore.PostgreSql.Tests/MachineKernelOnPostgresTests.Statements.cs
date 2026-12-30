@@ -24,7 +24,7 @@ public sealed partial class MachineKernelOnPostgresTests
     [Fact]
     public async Task A_call_of_a_sub_workflow_adds_the_commit_that_enters_it_and_returns_with_the_last_result() =>
         await AssertSentAsync("statements_call", Shape.Call(), new Stages(
-            Start: new(3, 0, 1), Activate: new(0, 0, 0), Run: new(5, 0, 2), Release: new(0, 0, 0)));
+            Start: new(2, 0, 1), Activate: new(0, 0, 0), Run: new(5, 0, 2), Release: new(0, 0, 0)));
 
     [Fact]
     public async Task A_start_without_a_book_a_start_that_does_not_fit_and_a_wake_each_claim_the_places_once()

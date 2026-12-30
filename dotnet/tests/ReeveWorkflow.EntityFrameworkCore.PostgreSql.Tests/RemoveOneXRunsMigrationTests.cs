@@ -19,6 +19,8 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
 {
     private const string Previous = "20261222210048_WorkflowMachineRunHistoryReads";
 
+    private const string Upgrade = "20261223121912_WorkflowRemoveOneXRuns";
+
     private const string Definition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""";
 
     private const string Changed = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":1,"y":1},"configuration":{}}],"edges":[]}""";
@@ -65,7 +67,7 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
         var world = await WorldAsync("remove_one_x_untouched");
         var before = await KeptAsync(world);
 
-        await MigrateAsync(world.ConnectionString, null);
+        await MigrateAsync(world.ConnectionString, Upgrade);
 
         (await KeptAsync(world)).Should().Be(before);
         (await TextAsync(world.ConnectionString, $"""
@@ -111,10 +113,10 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
     public async Task A_second_migration_changes_nothing_and_going_back_is_refused()
     {
         var world = await WorldAsync("remove_one_x_again");
-        await MigrateAsync(world.ConnectionString, null);
+        await MigrateAsync(world.ConnectionString, Upgrade);
         var migrated = await EverythingAsync(world.ConnectionString);
 
-        await MigrateAsync(world.ConnectionString, null);
+        await MigrateAsync(world.ConnectionString, Upgrade);
         var back = () => MigrateAsync(world.ConnectionString, Previous);
 
         (await back.Should().ThrowAsync<NotSupportedException>())
