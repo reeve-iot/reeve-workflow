@@ -24,7 +24,7 @@ public sealed class WorkflowExecutionNodeLogPlainTableMigrationTests(PostgresSer
         await using (var db = Context(world.ConnectionString))
             (await db.WorkflowExecutionSteps.Select(step => step.NodeId).ToListAsync()).Should().BeEquivalentTo("before", "also before");
 
-        await MigrateAsync(world.ConnectionString, null);
+        await MigrateAsync(world.ConnectionString, Upgrade);
 
         (await HypertablesAsync(world.ConnectionString)).Should().Be("0");
         await using (var db = Context(world.ConnectionString))
@@ -34,6 +34,7 @@ public sealed class WorkflowExecutionNodeLogPlainTableMigrationTests(PostgresSer
             (await db.WorkflowExecutionLogEntries.Select(entry => entry.ExecutionLogId).ToListAsync()).Should().Equal(world.RunId);
         }
 
+        await MigrateAsync(world.ConnectionString, null);
         var newRun = Guid.NewGuid();
         await using (var db = Context(world.ConnectionString))
         {
@@ -61,7 +62,7 @@ public sealed class WorkflowExecutionNodeLogPlainTableMigrationTests(PostgresSer
         await using var held = await writer.BeginTransactionAsync();
         await ExecuteAsync(writer, held, $"SELECT 1 FROM automation.workflow_execution_logs WHERE id = '{world.RunId}'");
 
-        var migration = MigrateAsync(Named(world.ConnectionString, "upgrade"), null);
+        var migration = MigrateAsync(Named(world.ConnectionString, "upgrade"), Upgrade);
         await TestDatabase.EventuallyAsync(
             () => BlockedAsync(world.ConnectionString), blocked => blocked, deadline, "the upgrade to wait for the writer");
         migration.IsFaulted.Should().BeFalse();
@@ -74,7 +75,7 @@ public sealed class WorkflowExecutionNodeLogPlainTableMigrationTests(PostgresSer
 
         written.Should().Be(1);
         await using var db = Context(world.ConnectionString);
-        (await db.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+        (await db.Database.GetAppliedMigrationsAsync()).Last().Should().Be(Upgrade);
     }
 
     [Fact]
