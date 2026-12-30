@@ -19,7 +19,7 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
 {
     private const string Previous = "20261222210048_WorkflowMachineRunHistoryReads";
 
-    private const string Upgrade = "20261223121912_WorkflowRemoveOneXRuns";
+    private const string Removal = "20261223121912_WorkflowRemoveOneXRuns";
 
     private const string Definition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""";
 
@@ -67,7 +67,7 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
         var world = await WorldAsync("remove_one_x_untouched");
         var before = await KeptAsync(world);
 
-        await MigrateAsync(world.ConnectionString, Upgrade);
+        await MigrateAsync(world.ConnectionString, Removal);
 
         (await KeptAsync(world)).Should().Be(before);
         (await TextAsync(world.ConnectionString, $"""
@@ -113,14 +113,18 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
     public async Task A_second_migration_changes_nothing_and_going_back_is_refused()
     {
         var world = await WorldAsync("remove_one_x_again");
-        await MigrateAsync(world.ConnectionString, Upgrade);
-        var migrated = await EverythingAsync(world.ConnectionString);
-
-        await MigrateAsync(world.ConnectionString, Upgrade);
+        await MigrateAsync(world.ConnectionString, Removal);
+        var removed = await EverythingAsync(world.ConnectionString);
         var back = () => MigrateAsync(world.ConnectionString, Previous);
 
         (await back.Should().ThrowAsync<NotSupportedException>())
             .WithMessage("WorkflowRemoveOneXRuns cannot be reverted*restore the database backup taken before the upgrade.");
+        (await EverythingAsync(world.ConnectionString)).Should().Be(removed);
+
+        await MigrateAsync(world.ConnectionString, null);
+        var migrated = await EverythingAsync(world.ConnectionString);
+        await MigrateAsync(world.ConnectionString, null);
+
         (await EverythingAsync(world.ConnectionString)).Should().Be(migrated);
     }
 

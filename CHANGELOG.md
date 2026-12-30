@@ -31,13 +31,25 @@ version number. Removing or renaming a public member is a major change.
 - `IMachineRunObserver.CommittedAsync` is also called for a first block that the start stored as started, with the row of
   the grant. It happens only for a run whose snapshot was handed over.
 - A wake that takes a place back locks the workflow's budget row in every mode.
+- `automation.workflow_execution_logs` is indexed on `workflow_id` and `started_at_utc` descending, so a page of one
+  workflow's runs is read in start order from the index. The index replaces the one on `workflow_id` alone. The index on
+  `trigger_id`, which nothing in the library reads by, is removed.
 
 ### Upgrading
 
-- The release holds a database migration, `WorkflowMachineRunBook`, which moves the pins of unfinished
-  runs: stop every replica, run it, start the new version. SQL of your own that reads `machine_run_pins` reads
+- Stop every replica, apply the two migrations, `WorkflowExecutionLogIndexes` and `WorkflowMachineRunBook`, and start the
+  new version. A replica on 3.1.0 does not work against the migrated schema.
+- `WorkflowMachineRunBook` moves the pins of unfinished runs into their rows. SQL of your own that reads `machine_run_pins` reads
   `pinned_workflow_ids` and `pinned_version_ids` of `machine_runs` instead, for runs whose state is not `Finished`.
-- The rest is optional and brings the counts above. Keep one `MachineWorkflowKernel` for the life of a workflow's
+- `WorkflowExecutionLogIndexes` locks `automation.workflow_execution_logs`. It first builds the new index, not concurrently, under a
+  `SHARE` lock: reads go on and writes wait, for a time that grows with the number of rows. It then drops the two old
+  indexes, which takes an `ACCESS EXCLUSIVE` lock: the drop waits for the transactions already using the table, and
+  reads wait as well until the migration commits.
+- A host on a provider other than PostgreSQL scaffolds a migration for these changes from its own provider; see
+  [Schema ownership](docs/operations/upgrading.md#schema-ownership).
+- A query of your own that filters `WorkflowExecutionLogs` by `TriggerId` no longer has an index. If you need one,
+  create it in your own migrations.
+- What follows is optional and brings the counts under Changed. Keep one `MachineWorkflowKernel` for the life of a workflow's
   activation. Call `ReleasedAsync` with the run's id and `ReleasedRevision` for a result that says `PromoteWorkflow`, and
   `TickAsync` from the backstop. Hand each of `Snapshots` to the activation of its run, and only then build admissions with
   the program and the policy. Forward the new `StartAsync` from a store that wraps another.

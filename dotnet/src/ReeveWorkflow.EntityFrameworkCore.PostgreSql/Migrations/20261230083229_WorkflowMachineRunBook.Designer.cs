@@ -243,13 +243,12 @@ partial class WorkflowMachineRunBook
 
                 b.HasKey("Id");
 
-                b.HasIndex("TriggerId");
-
-                b.HasIndex("WorkflowId");
-
                 b.HasIndex("WorkflowVersionId");
 
                 b.HasIndex("AutomationId", "StartedAtUtc");
+
+                b.HasIndex("WorkflowId", "StartedAtUtc")
+                    .IsDescending(false, true);
 
                 b.ToTable("workflow_execution_logs", "automation");
             });
