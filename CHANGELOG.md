@@ -7,6 +7,25 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Changed
+
+- `automation.workflow_execution_logs` is indexed on `workflow_id` and `started_at_utc` descending, so a page of one
+  workflow's runs is read in start order from the index. The index replaces the one on `workflow_id` alone. The index on
+  `trigger_id`, which nothing in the library reads by, is removed.
+
+### Upgrading
+
+- Apply the migration `WorkflowExecutionLogIndexes` before a replica on this version serves. It changes indexes only,
+  and a replica on 3.1.0 keeps working against the migrated schema.
+- The migration locks `automation.workflow_execution_logs`. It first builds the new index, not concurrently, under a
+  `SHARE` lock: reads go on and writes wait, for a time that grows with the number of rows. It then drops the two old
+  indexes, which takes an `ACCESS EXCLUSIVE` lock: the drop waits for the transactions already using the table, and
+  reads wait as well until the migration commits.
+- A host on a provider other than PostgreSQL scaffolds a migration for these indexes from its own provider; see
+  [Schema ownership](docs/operations/upgrading.md#schema-ownership).
+- A query of your own that filters `WorkflowExecutionLogs` by `TriggerId` no longer has an index. If you need one,
+  create it in your own migrations.
+
 ## [3.1.0] - 2026-12-30
 
 ### Added
