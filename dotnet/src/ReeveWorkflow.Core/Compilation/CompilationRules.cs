@@ -183,10 +183,8 @@ public static class CompilationRules
 
     /// <summary>A node's id is longer than the node log's <c>NodeId</c> column holds
     /// (<see cref="Model.WorkflowGraphHelpers.NodeLogTextLimit"/>). The run writes every node it enters into that
-    /// table, and the column is not widened: it is the one the Timescale add-on converts, where an older
-    /// TimescaleDB refused the <c>ALTER COLUMN … TYPE</c> a widening is (a newer one takes it — the refusal is
-    /// the server's, and the library rests on neither answer). The bound is therefore a contract the graph is
-    /// refused against before any write, rather than a step write that fails on the day it is outgrown.</summary>
+    /// table. The bound is therefore a contract the graph is refused against before any write, rather than a
+    /// step write that fails on the day it is outgrown.</summary>
     public const string NodeIdTooLong = "node-id-too-long";
 
     /// <summary>A node's block type id is longer than the node log's <c>NodeType</c> column holds — the same

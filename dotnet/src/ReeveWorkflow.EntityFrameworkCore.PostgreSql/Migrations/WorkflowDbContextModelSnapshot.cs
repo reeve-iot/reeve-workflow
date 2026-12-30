@@ -16,7 +16,7 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230072622_WorkflowExecutionLogIndexes";
+    public override string LastMigrationId => "20261230082703_WorkflowExecutionNodeLogPlainTable";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -306,10 +306,8 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowExecutionStep", b =>
             {
-                b.Property<DateTimeOffset>("StartedAt")
-                    .HasColumnType("timestamp with time zone");
-
                 b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
                 b.Property<int>("AttemptNumber")
@@ -359,19 +357,17 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("SortOrder")
                     .HasColumnType("integer");
 
+                b.Property<DateTimeOffset>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<int>("Status")
                     .HasColumnType("integer");
 
-                b.HasKey("StartedAt", "Id");
+                b.HasKey("Id");
 
                 b.HasIndex("ExecutionLogId", "SortOrder");
 
                 b.ToTable("execution_node_log", "automation");
-
-                b
-                    .HasAnnotation("TimescaleDB:IsHypertable", true)
-                    .HasAnnotation("TimescaleDB:MigrateData", true)
-                    .HasAnnotation("TimescaleDB:TimeColumnName", "StartedAt");
             });
 
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowVersion", b =>

@@ -12,6 +12,9 @@ version number. Removing or renaming a public member is a major change.
 - `automation.workflow_execution_logs` is indexed on `workflow_id` and `started_at_utc` descending, so a page of one
   workflow's runs is read in start order from the index. The index replaces the one on `workflow_id` alone. The index on
   `trigger_id`, which nothing in the library reads by, is removed.
+- `automation.execution_node_log` is a plain table with the primary key `Id`, no longer a TimescaleDB hypertable keyed
+  on `StartedAt` and `Id`. The old primary key and the index on `StartedAt` are gone, so no index of the table starts
+  with `StartedAt`. The PostgreSQL package still requires TimescaleDB.
 
 ### Upgrading
 
@@ -25,6 +28,27 @@ version number. Removing or renaming a public member is a major change.
   [Schema ownership](docs/operations/upgrading.md#schema-ownership).
 - A query of your own that filters `WorkflowExecutionLogs` by `TriggerId` no longer has an index. If you need one,
   create it in your own migrations.
+- **The migration `WorkflowExecutionNodeLogPlainTable` deletes the recorded steps of all earlier runs.** It drops
+  `automation.execution_node_log` and creates it empty. The runs and their log entries stay; an earlier run shows no
+  steps, and a run still in progress shows only those recorded afterwards. Back up the database, or copy the table
+  aside, if you need the old steps.
+- `WorkflowExecutionNodeLogPlainTable` takes an `ACCESS EXCLUSIVE` lock on `automation.workflow_execution_logs`, then
+  drops and creates `automation.execution_node_log`. From the moment it asks for the lock until it commits, new reads
+  and writes of the run table wait (run lists and details, starts, history commits, deletes of runs); the step table is
+  blocked from the drop on. It copies no rows: it takes as long as the longest transaction already open on those
+  tables, then a moment. A statement that waits past its command timeout fails, the migration's own included.
+- A step write that races this migration can deadlock (`40P01`) with it: one that inserts a step in a transaction that
+  has not yet read or written the run table, as `IWorkflowRunJournal.SaveRunDetailsAsync` or a write of your own can.
+  Either the write or the migration fails. The library does not retry the write: it is rolled back and the exception
+  reaches the caller. A failed migration changes nothing; run it again. Machine run commits read the run table first.
+- A query of your own that filters the step table by `StartedAt` no longer has an index. If you need one, create it in
+  your own migrations.
+- Indexes, grants and TimescaleDB policies you added to the step table are dropped with it; grant your application
+  role access to the new table if your default privileges do not. A view or foreign key of your own that depends on
+  the table makes the migration fail: drop it first and create it again.
+- A replica on 3.1.0 keeps working against the new table: the columns are the same, it reads steps by run, and the
+  database still deletes them with their run.
+- The migration cannot be reverted. Going back to 3.1.0 needs no revert: it runs against the plain table.
 
 ## [3.1.0] - 2026-12-30
 
