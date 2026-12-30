@@ -47,7 +47,8 @@ The .NET packages:
 
 Dependencies point one way, from the packages that do the work toward the ones that only describe it. `Abstractions`
 depends on logging abstractions only, `DependencyInjection` on the dependency-injection abstractions only, `Core` on
-`Abstractions`, and everything else on `Core` or the EF Core package. The build rejects a reference a project is not
+`Abstractions`, and everything else on `Core` or the EF Core package. `History` also depends on `Machine`, which owns
+the run image it rewrites. The build rejects a reference a project is not
 allowed to have.
 
 Both halves live in one repository because the server's published endpoints are the generator input for

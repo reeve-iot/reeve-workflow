@@ -16,7 +16,7 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230082703_WorkflowExecutionNodeLogPlainTable";
+    public override string LastMigrationId => "20261230084913_WorkflowMachineRunImageScrub";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -479,6 +479,12 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bytea")
                     .HasColumnName("image");
 
+                b.Property<bool>("ImageScrubbed")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("image_scrubbed");
+
                 b.Property<string>("Outcome")
                     .HasColumnType("text")
                     .HasColumnName("outcome");
@@ -544,6 +550,9 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("state <> 'Finished'");
 
                 b.HasIndex("WorkflowId", "AdmittedAt", "ExecutionId");
+
+                b.HasIndex(new[] { "FinishedAt" }, "ix_machine_runs_unscrubbed")
+                    .HasFilter("state = 'Finished' AND NOT image_scrubbed");
 
                 b.ToTable("machine_runs", "automation", t =>
                     {

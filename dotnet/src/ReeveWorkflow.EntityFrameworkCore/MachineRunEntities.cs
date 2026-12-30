@@ -45,6 +45,8 @@ internal sealed class MachineRunEntity
 
     public Guid? RootVersionId { get; set; }
 
+    public bool ImageScrubbed { get; set; }
+
     public MachineRunRow ToRow() => new(
         ExecutionId, WorkflowId, State, ParkedKind, Outcome, Revision, WaitSequence, AdmissionOrder,
         OwnerUserId, AutomationId, StartKind, TraceMode, RecordLogEntries, AdmittedAt, GrantedAt, FinishedAt)

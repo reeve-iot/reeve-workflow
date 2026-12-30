@@ -36,11 +36,20 @@ public sealed class WorkflowExecutionHistoryRetentionOptions
     [Range(1, 3650)]
     public int RetentionDays { get; init; } = 90;
 
-    /// <summary>Rows deleted per statement. Bounds the lock footprint of one delete.</summary>
+    /// <summary>Days a finished run keeps the values in its image, at least: the first sweep after them removes the parameters, the trigger,
+    /// the values the nodes wrote and the rest of the run state, so they stay up to <see cref="SweepIntervalHours"/> longer, and longer
+    /// still while a backlog is worked off. The ids, pinned versions, times and ending, failure message included, stay. Clamped to
+    /// at least 1 and at most <see cref="RetentionDays"/>. A run's outputs, parameters and trigger cannot be read from its image once it
+    /// was cleared; read them from its history.</summary>
+    [Range(1, 3650)]
+    public int ValueRetentionDays { get; init; } = 1;
+
+    /// <summary>Rows one batch takes: deleted in one statement, which bounds the lock footprint of one delete, or
+    /// scrubbed one statement each.</summary>
     [Range(50, 50_000)]
     public int DeleteBatchSize { get; init; } = 1_000;
 
-    /// <summary>Ceiling per table per sweep. What bounds a sweep by default is
+    /// <summary>Ceiling per table per sweep, and on the images one sweep scrubs. What bounds a sweep by default is
     /// <see cref="MaxSweepSeconds"/>, and this is the range's top.</summary>
     [Range(50, 5_000_000)]
     public int MaxDeletesPerSweep { get; init; } = 5_000_000;
@@ -48,8 +57,8 @@ public sealed class WorkflowExecutionHistoryRetentionOptions
     [Range(1, 168)]
     public int SweepIntervalHours { get; init; } = 6;
 
-    /// <summary>Seconds one sweep deletes from each table before it lets the database go. A sweep that stops
-    /// here, or at <see cref="MaxDeletesPerSweep"/>, with rows still expired comes back after a pause as long
+    /// <summary>Seconds one sweep deletes from each table, or scrubs images, before it lets the database go. A sweep that
+    /// stops here, or at <see cref="MaxDeletesPerSweep"/>, with rows still due comes back after a pause as long
     /// rather than after <see cref="SweepIntervalHours"/>.</summary>
     [Range(1, 3_600)]
     public int MaxSweepSeconds { get; init; } = 60;

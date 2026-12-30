@@ -13,6 +13,8 @@ public sealed class WorkflowExecutionNodeLogPlainTableMigrationTests(PostgresSer
 {
     private const string Previous = "20261230072622_WorkflowExecutionLogIndexes";
 
+    private const string Upgrade = "20261230082703_WorkflowExecutionNodeLogPlainTable";
+
     private static readonly DateTimeOffset Start = new(2026, 12, 17, 10, 30, 0, TimeSpan.Zero);
 
     [Fact]
@@ -79,7 +81,7 @@ public sealed class WorkflowExecutionNodeLogPlainTableMigrationTests(PostgresSer
     public async Task Going_back_past_the_upgrade_is_refused_and_leaves_the_database_as_it_was()
     {
         var connectionString = await server.CreateDatabaseAsync("plain_step_table_back");
-        await MigrateAsync(connectionString, null);
+        await MigrateAsync(connectionString, Upgrade);
         var migrated = await MigrationScriptTests.SchemaAsync(connectionString);
 
         var back = () => MigrateAsync(connectionString, Previous);
@@ -88,7 +90,7 @@ public sealed class WorkflowExecutionNodeLogPlainTableMigrationTests(PostgresSer
             .WithMessage("WorkflowExecutionNodeLogPlainTable cannot be reverted: the recorded steps it deleted cannot be brought back*");
         (await MigrationScriptTests.SchemaAsync(connectionString)).Should().Be(migrated);
         await using var db = Context(connectionString);
-        (await db.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+        (await db.Database.GetAppliedMigrationsAsync()).Last().Should().Be(Upgrade);
     }
 
     private async Task<World> WorldAsync(string name)

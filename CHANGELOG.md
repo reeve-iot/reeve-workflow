@@ -7,8 +7,19 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Added
+
+- `WorkflowExecutionHistoryRetentionOptions.ValueRetentionDays` (default 1) is how many days a finished run keeps the
+  values in its image. It is clamped to at least 1 and at most `RetentionDays`.
+
 ### Changed
 
+- The execution-history sweep removes the values from a finished run's image at the first sweep after
+  `ValueRetentionDays` have passed since it ended, so up to `SweepIntervalHours` later, and later still while a backlog
+  is worked off. It removes the parameters, the trigger, the values the nodes wrote and the rest of the run state. The ids, pinned versions,
+  fingerprint, times and ending stay, and a failure message longer than 2000 characters is cut to 2000. The revision
+  and `updated_at` of the run do not change. The history tables are not touched.
+- `ReeveWorkflow.History` depends on `ReeveWorkflow.Machine`.
 - `automation.workflow_execution_logs` is indexed on `workflow_id` and `started_at_utc` descending, so a page of one
   workflow's runs is read in start order from the index. The index replaces the one on `workflow_id` alone. The index on
   `trigger_id`, which nothing in the library reads by, is removed.
@@ -18,6 +29,23 @@ version number. Removing or renaming a public member is a major change.
 
 ### Upgrading
 
+- **Where `AddWorkflowRetention` is registered, the first sweep removes the values of every run that finished more
+  than `ValueRetentionDays` ago, within the sweep's limits, and this cannot be undone.** Once an image is cleared, the
+  run's
+  outputs, parameters and trigger cannot be read from its image, nor from `MachineCore.Decide` over it, which for a
+  completed run answers outputs that are empty or partial, or fails; read them from the history, which holds what it
+  recorded. To keep them longer, set `ValueRetentionDays` before the upgraded replica starts; there is no switch that
+  turns the removal off, though `ValueRetentionDays` equal to `RetentionDays` keeps the values until the run is
+  deleted.
+- A finished image that does not read is left as it is and marked, so no later sweep tries it again, and a warning
+  names the run.
+- Apply the migration `WorkflowMachineRunImageScrub` before a replica on this version serves. It adds the column
+  `image_scrubbed` to `automation.machine_runs` and the partial index `ix_machine_runs_unscrubbed`. Adding the column
+  rewrites no rows but takes an `ACCESS EXCLUSIVE` lock, which is held while the index is built, not concurrently:
+  from the moment the migration asks for the lock until it commits, reads and writes of the table wait, for a time
+  that grows with the number of rows. A replica on 3.1.0 keeps working against the migrated schema: its runs get the
+  column's default, and it removes no values.
+- A host on a provider other than PostgreSQL scaffolds a migration for the column and the index.
 - Apply the migration `WorkflowExecutionLogIndexes` before a replica on this version serves. It changes indexes only,
   and a replica on 3.1.0 keeps working against the migrated schema.
 - The migration locks `automation.workflow_execution_logs`. It first builds the new index, not concurrently, under a

@@ -346,6 +346,14 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
 
         public Guid WorkflowId { get; }
 
+        public string ConnectionString => connectionString;
+
+        public ServiceProvider Services => services;
+
+        public string RunName { get; set; } = "n";
+
+        public TriggerEnvelope? Envelope { get; set; }
+
         public MachineWorkflowKernel Workflow { get; }
 
         public Observer Observer { get; } = new();
@@ -369,7 +377,7 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
         {
             var linked = await compiled.LinkStartAsync(MachineLinkGates.AllowAll, new MachineLinkStartChecks(blocks, options, Clock.GetUtcNow()), CancellationToken.None);
             var runner = NewRunner();
-            var begin = new MachineRunStart(Guid.NewGuid(), Owner, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, [], null, null);
+            var begin = new MachineRunStart(Guid.NewGuid(), Owner, new Dictionary<string, object?> { ["Name"] = RunName }, Envelope is null ? null : Guid.NewGuid(), Envelope, [], null, null);
             return MachineCore.Start(linked, runner.PolicyFor(linked.Program), begin, Clock.GetUtcNow());
         }
 

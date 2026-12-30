@@ -181,7 +181,7 @@ public sealed class HistoryRetentionTests(PostgresServer server)
         return (long)(await command.ExecuteScalarAsync())!;
     }
 
-    private static WorkflowExecutionHistoryRetentionService Sweeper(
+    internal static WorkflowExecutionHistoryRetentionService Sweeper(
         ServiceProvider container, WorkflowExecutionHistoryRetentionOptions history, TimeProvider clock) =>
         new(
             container.GetRequiredService<IServiceScopeFactory>(),
