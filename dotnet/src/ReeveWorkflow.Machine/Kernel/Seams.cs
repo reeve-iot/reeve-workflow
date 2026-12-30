@@ -73,8 +73,8 @@ public interface IMachineProgramSource
     Task<MachineLinkRoot> RootForResumeAsync(RunImage image, CancellationToken cancellationToken);
 }
 
-/// <summary>What one commit changed, handed to <see cref="IMachineRunObserver"/> after the commit succeeded.</summary>
-/// <param name="Row">The run's row after the commit.</param>
+/// <summary>What one commit changed, handed to <see cref="IMachineRunObserver"/> after the commit succeeded. For a first leaf that the start stored as started it is what the start's transaction holds.</summary>
+/// <param name="Row">The run's row after the commit; the row of the grant for a first leaf that the start stored as started.</param>
 /// <param name="Events">The events of the commit; none for a run that is ended by name.</param>
 /// <param name="ImageSizeBytes">The size of the image the commit wrote, for the host's size warning.</param>
 /// <param name="PlaceReleased">The run gave a place back.</param>
@@ -83,7 +83,7 @@ public sealed record MachineRunCommitted(MachineRunRow Row, IReadOnlyList<Machin
 /// <summary>What hangs off the commits of a run: the live view, metrics, audit and the image-size warning.</summary>
 public interface IMachineRunObserver
 {
-    /// <summary>Called after a commit succeeded, never for one that did not.</summary>
+    /// <summary>Called after a commit succeeded, never for one that did not. A first leaf that the start stored as started is told when the kernel begins it, without a commit of its own: when the snapshot handed to the kernel was out of date, the run may have moved on, and the <see cref="MachineRunRow.Revision"/> of the row is then lower than the stored one.</summary>
     ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken);
 }
 

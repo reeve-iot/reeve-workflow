@@ -66,11 +66,14 @@ public abstract record MachineWorkflowCancel
 }
 
 /// <summary>The decisions that belong to one workflow rather than to one run: which starts and waiting runs get a place, and which refuse. The store decides every one of them, in a transaction, which is what makes two callers agree.
-/// <para>The kernel remembers the <see cref="MachineWorkflowBook"/> of the store's last answer, so that a start that finds a place free reads nothing. A host keeps one kernel for as long as it keeps the workflow's activation. One that creates a kernel for each call gets the same decisions, each from what is stored. The book is a cache the store verifies: another kernel of the same workflow, in this process or in another, makes it out of date and never wrong.
-/// Of two calls at once, one has the book and the other is decided from what is stored.</para></summary>
+/// <para>The kernel remembers the <see cref="MachineWorkflowBook"/> of the store's last answer, so that a start that finds a place free reads nothing. A host keeps one kernel for as long as it keeps the workflow's activation. One that creates a kernel for each call gets the same decisions, each from what is stored. The store verifies the book at every start, so another kernel of the same workflow, in this process or in another, never makes a start exceed a limit. A release is not verified: while two kernels serve one workflow, a run that waits may be promoted only by the next <see cref="TickAsync"/>.
+/// Of two calls at once, at most one has the book, and the kernel keeps none after them.</para></summary>
 public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernelServices services)
 {
+    private readonly Lock gate = new();
     private MachineWorkflowBook? book;
+    private int calls;
+    private bool overlapped;
 
     /// <summary>Starts a run that <see cref="MachineRunAdmissions.Of(MachineStep, MachineRunColumns)"/> built: stores it and decides its place in one transaction. When it has to wait for a place, <see cref="MachineWorkflowActions.Run"/> names every running run, as after <see cref="ReconcileAsync"/>.
     /// The host arms the workflow's backstop before the call. The audit names the run as granted, queued, restart-pending or refused; a refused start is stored nowhere. An exception means that nothing was stored, except <see cref="MachineRunStoreRules.StartUnconfirmed"/>; what fails after the run was stored, a cancellation included, is answered in <see cref="MachineWorkflowActions.Failures"/>. <see cref="MachineWorkflowActions.Backstop"/> is true: only <see cref="TickAsync"/> finds out that nothing is left to cover.</summary>
@@ -82,8 +85,19 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
         if (admission.WorkflowId != workflowId)
             throw new ArgumentException($"Run {admission.ExecutionId} belongs to workflow {admission.WorkflowId}, and this kernel decides workflow {workflowId}.", nameof(admission));
         var reconciliation = new Reconciliation();
-        var decision = await services.Store.StartAsync(admission, services.Clock.GetUtcNow(), reconciliation.Open, TakeBook(), cancellationToken).ConfigureAwait(false);
-        Keep(decision.Book);
+        var known = Begin();
+        MachineWorkflowBook? answered = null;
+        MachineRunDecision decision;
+        try
+        {
+            decision = await services.Store.StartAsync(admission, services.Clock.GetUtcNow(), reconciliation.Open, known, cancellationToken).ConfigureAwait(false);
+            answered = decision.Book;
+        }
+        finally
+        {
+            End(answered);
+        }
+
         reconciliation.Collect(admission.ExecutionId, decision);
         IReadOnlyList<MachineRunRow> remaining = [];
         if (reconciliation.ReadAgain && decision.Book is { } after)
@@ -93,19 +107,15 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
         return reconciliation.Actions(remaining) with { Backstop = true };
     }
 
-    /// <summary>A run of the workflow gave its place back. When a run waits for one, or the kernel does not know the run, this is <see cref="ReconcileAsync"/>; otherwise it reads and writes nothing. <see cref="MachineWorkflowActions.Backstop"/> is true: only <see cref="TickAsync"/> finds out that nothing is left to cover.</summary>
+    /// <summary>A run of the workflow gave its place back. When a run waits for one in the book the kernel keeps, or that book does not name the run, this is <see cref="ReconcileAsync"/>; otherwise it reads and writes nothing. <see cref="MachineWorkflowActions.Backstop"/> is true: only <see cref="TickAsync"/> finds out that nothing is left to cover.</summary>
     /// <param name="executionId">The run.</param>
     /// <param name="releasedRevision">The revision of the commit that gave the place back, <see cref="MachineRunStep.ReleasedRevision"/> or <see cref="MachineRunActivation.ReleasedRevision"/>. A run that took a place again later keeps it, however late the call comes.</param>
     /// <param name="cancellationToken">Cancels the reconcile.</param>
     public async Task<MachineWorkflowActions> ReleasedAsync(Guid executionId, long releasedRevision, CancellationToken cancellationToken)
     {
-        if (TakeBook() is { } known && known.Runs.Any(run => run.ExecutionId == executionId) && known.Without(executionId, releasedRevision) is { AnyWaiting: false } left)
-        {
-            Keep(left);
-            return new MachineWorkflowActions([], [], [], true);
-        }
-
-        return await ReconcileAsync(cancellationToken).ConfigureAwait(false) with { Backstop = true };
+        return Forgets(executionId, releasedRevision)
+            ? new MachineWorkflowActions([], [], [], true)
+            : await ReconcileAsync(cancellationToken).ConfigureAwait(false) with { Backstop = true };
     }
 
     /// <summary>What the workflow's backstop does at each of its ticks: lists the unfinished runs, and reconciles only when one waits for a place or is not decided. The answer never comes from memory, so the host disarms the backstop when <see cref="MachineWorkflowActions.Backstop"/> is false. A failure to list the runs throws.</summary>
@@ -120,24 +130,62 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
     /// <summary>Promotes the waiting runs into the places that are free, decides every run that <see cref="IMachineRunStore.AdmitAsync"/> stored, in admission order, and answers from what is stored then. A failure to decide or promote is answered in <see cref="MachineWorkflowActions.Failures"/>; a failure to list the runs throws.</summary>
     public async Task<MachineWorkflowActions> ReconcileAsync(CancellationToken cancellationToken)
     {
-        var reconciliation = new Reconciliation();
-        TakeBook();
-        var promotion = await PromoteAsync(reconciliation, cancellationToken).ConfigureAwait(false);
-        if (promotion?.Book is { } promoted && !promoted.Runs.Any(IsUndecided))
+        Begin();
+        MachineWorkflowBook? answered = null;
+        try
         {
-            Keep(promoted);
+            var reconciliation = new Reconciliation();
+            var promotion = await PromoteAsync(reconciliation, cancellationToken).ConfigureAwait(false);
+            if (promotion?.Book is not { } promoted || promoted.Runs.Any(IsUndecided))
+                return await ReconcileListedAsync(reconciliation, cancellationToken).ConfigureAwait(false);
+            answered = promoted;
             return reconciliation.Actions(promoted.Runs);
         }
+        finally
+        {
+            End(answered);
+        }
+    }
 
+    private async Task<MachineWorkflowActions> ReconcileListedAsync(Reconciliation reconciliation, CancellationToken cancellationToken)
+    {
         var listed = await ListAsync(cancellationToken).ConfigureAwait(false);
         return await DecideAsync(listed, reconciliation, cancellationToken).ConfigureAwait(false)
             ? reconciliation.Actions(await PromotedAsync(reconciliation, cancellationToken).ConfigureAwait(false))
             : reconciliation.Actions(reconciliation.Applied(listed));
     }
 
-    private MachineWorkflowBook? TakeBook() => Interlocked.Exchange(ref book, null);
+    private MachineWorkflowBook? Begin()
+    {
+        lock (gate)
+        {
+            overlapped |= calls++ > 0;
+            var known = book;
+            book = null;
+            return known;
+        }
+    }
 
-    private void Keep(MachineWorkflowBook? answered) => Volatile.Write(ref book, answered);
+    private void End(MachineWorkflowBook? answered)
+    {
+        lock (gate)
+        {
+            book = overlapped ? null : answered;
+            if (--calls == 0)
+                overlapped = false;
+        }
+    }
+
+    private bool Forgets(Guid executionId, long releasedRevision)
+    {
+        lock (gate)
+        {
+            if (book is not { AnyWaiting: false } known || known.Runs.All(run => run.ExecutionId != executionId))
+                return false;
+            book = known.Without(executionId, releasedRevision);
+            return true;
+        }
+    }
 
     private async Task<IReadOnlyList<MachineRunRow>> PromotedAsync(Reconciliation reconciliation, CancellationToken cancellationToken)
     {

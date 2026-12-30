@@ -58,7 +58,7 @@ does only what their results say. The host disposes a `MachineRunKernel` it disc
 | `IMachineWakeScheduler` | `SetBackstopAsync`: whether the run's own periodic wake is armed. `SetWakeAsync`: the one wake of the run, `MachineWake(At, Durable)`, or none. A wake is level-triggered: it stays armed, fires at `At` and again every `RetryInterval` until the kernel replaces or clears it. A host maps a durable wake to a reminder due at `At` with that period, and a volatile one to a periodic timer. |
 | `IMachineRunEligibility` | Answers `Eligible`, `HostIneligible` or `BlockUnavailable` for a block type, before a leaf or a wake runs; it is not asked for the end of a durable sleep. |
 | `IMachineProgramSource` | The `MachineLinkRoot` a run is linked from again when it is activated, built from the versions the image pins; see [building a program and starting a run](#building-a-program-and-starting-a-run). |
-| `IMachineRunObserver` | Is told about every commit: the row, the events, the image size and whether the commit gave a place back. |
+| `IMachineRunObserver` | Is told about every commit: the row, the events, the image size and whether the commit gave a place back. A first leaf that the start stored as started is told with the row of the grant, before the leaf runs; when the handed snapshot was out of date, that row is older than what is stored, and its `Revision` says so. |
 
 The clock is the leaf runner's `TimeProvider`. `MachineKernelOptions` holds the two intervals: `RetryInterval` (one
 minute) and `BlockUnavailableGiveUp` (3600 seconds).
@@ -293,8 +293,9 @@ the commit and the activation leaves a run the next tick finds.
 
 The kernel remembers the [book](machine.md#the-book) of the store's last answer and hands it to the next start, which reads
 nothing when a place is free. Keep one kernel for as long as the workflow's activation lives; a kernel per call gives the same
-decisions, each from what is stored. Of two calls at once one has the book and the other is decided from what is stored.
-A second activation of the workflow, in this process or in another, costs both of them that read and nothing else.
+decisions, each from what is stored. Of two calls at once at most one has the book, and none is kept after them. While a second activation of the workflow
+lives, no limit is exceeded, because the store verifies the book at every start, but a release is not verified: a run that the other
+activation queued may wait for the next tick.
 
 `MachineWorkflowKernel.ReleasedAsync(executionId, releasedRevision)` is told of every place that was given back. When the run is in the book and nobody
 waits, it takes the run out and asks the store nothing. Otherwise it reconciles. A run that was woken since holds its place under a higher

@@ -285,7 +285,7 @@ the same id is also `run_store_run_exists`.
 
 Whoever gives out places can remember what the last answer about them said, so that a start that finds one free reads
 nothing. `MachineWorkflowBook` is that memory: a stamp, the settings, and the runs that hold a place, wait for one or are not
-decided. Every `MachineRunDecision` and `MachineRunPromotion` of `EfMachineRunStore` carries the book after it, and the
+decided. The decisions that grant, queue or refuse a run and the promotions of `EfMachineRunStore` carry the book after them, and the
 overload of `StartAsync` that takes one uses it. One rule keeps it true:
 
 **Whoever gives out a place does it under the current stamp or replaces the stamp.** Code that gives out a place in any other

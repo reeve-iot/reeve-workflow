@@ -9,7 +9,7 @@ version number. Removing or renaming a public member is a major change.
 
 ### Added
 
-- `MachineWorkflowBook`, what a store last knew about a workflow's places, on `MachineRunDecision.Book` and
+- `MachineWorkflowBook` and its `MachineRunBudgetSettings`, what a store last knew about a workflow's places, on `MachineRunDecision.Book` and
   `MachineRunPromotion.Book`, and an overload of `IMachineRunStore.StartAsync` that takes it: a start that finds a place
   free reads nothing. The overload has a default that ignores the book; a store that wraps another forwards it.
 - `MachineWorkflowKernel.ReleasedAsync` for a place that was given back and `TickAsync` for the workflow's backstop, and
@@ -25,7 +25,10 @@ version number. Removing or renaming a public member is a major change.
 - The versions a run pins are in its row and the table `automation.machine_run_pins` is gone.
 - `MachineWorkflowKernel.ReconcileAsync` promotes first and lists the runs only when one of them is not
   decided, so every call of it writes; `ReleasedAsync` and `TickAsync` do not unless a run waits. A start that has to
-  wait no longer promotes; a release or a tick does.
+  wait no longer promotes; a release or a tick does. In `Restart`, a run that waited may now start and be cancelled when
+  a newer one was stored by `AdmitAsync` and not decided yet; it used to stand aside.
+- `IMachineRunObserver.CommittedAsync` is also called for a first block that the start stored as started, with the row of
+  the grant. It happens only for a run whose snapshot was handed over.
 - A wake that takes a place back locks the workflow's budget row in every mode.
 
 ### Upgrading

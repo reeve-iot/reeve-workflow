@@ -105,22 +105,37 @@ public sealed class KernelBookTests
         rig.Store.Books[^1].Should().BeNull();
     }
 
-    [Fact]
-    public async Task Of_two_starts_at_once_only_one_has_the_book()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_two_starts_at_once_one_has_the_book_and_none_is_kept_whichever_answers_last(bool firstAnswersFirst)
     {
         using var rig = Rig();
         var kernel = rig.Workflow;
-        await StartAsync(rig, kernel);
-        var answer = new TaskCompletionSource<MachineWorkflowBook?>();
-        rig.Store.BookScript = (_, _) => answer.Task;
+        var holder = (await StartAsync(rig, kernel)).Run.Single();
+        var answered = rig.Store.BookScript!;
+        var held = new List<TaskCompletionSource>();
+        rig.Store.BookScript = async (book, decision) =>
+        {
+            var gate = new TaskCompletionSource();
+            held.Add(gate);
+            await gate.Task;
+            return await answered(book, decision);
+        };
 
-        var first = StartAsync(rig, kernel);
-        var second = StartAsync(rig, kernel);
-        answer.SetResult(null);
-        await Task.WhenAll(first, second);
+        var starts = new[] { StartAsync(rig, kernel), StartAsync(rig, kernel) };
+        foreach (var at in firstAnswersFirst ? new[] { 0, 1 } : [1, 0])
+        {
+            held[at].SetResult();
+            await starts[at];
+        }
+
+        rig.Store.Calls.Clear();
+        await kernel.ReleasedAsync(holder.ExecutionId, holder.Revision + 1, CancellationToken.None);
 
         rig.Store.Books[1].Should().NotBeNull();
         rig.Store.Books[2].Should().BeNull();
+        rig.Store.Calls.Should().StartWith("promote", "either answer may miss what the other start stored");
     }
 
     [Fact]
