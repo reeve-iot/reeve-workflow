@@ -87,8 +87,10 @@ To start a run, the host does these in this order:
 5. Admit the arguments with `MachineStartAdmission.AdmitArgumentsAsync`.
 6. Ask its `IWorkflowNodeValidator` with `WorkflowNodeValidationRequest.For(version, program,
    WorkflowValidationPhase.Admission)`, once for each version the run reaches.
-7. Link with `LinkStartAsync`, call `MachineCore.Start`, arm the workflow's backstop and call
-   `MachineWorkflowKernel.StartAsync`, then do what its `MachineWorkflowActions` say.
+7. Link with `LinkStartAsync`, call `MachineCore.Start`, turn the result into a `MachineRunAdmission` with
+   `MachineRunAdmissions.Of`, arm the workflow's backstop and call `MachineWorkflowKernel.StartAsync`, then do what its
+   `MachineWorkflowActions` say. The admission is plain data, so a host may send it to the process that decides the
+   workflow's places.
 
 **Suspending execution.** The library has no switch that suspends execution. A host that has one, such as a safe mode,
 refuses new starts before step 1 and activates and steps no run while it is on, so a parked run stays parked. A
@@ -277,7 +279,7 @@ refuses a leaf host that answers nothing for a due wake.
 transaction. A start that is granted or refused ends there, and `Run` names only the granted run. One that has to wait
 promotes the waiting runs once and lists the runs, because a place may have been given back before the run was there to
 take it. An exception means that nothing was stored and is the start's own answer, except
-`run_store_start_unconfirmed`, after which the run may be there; what fails once the run is stored is in `Failures`.
+`run_store_start_unconfirmed`, after which the run may be there; what fails once the run is stored, a cancellation included, is in `Failures`.
 `Backstop` is always true after a start: the backstop has to be armed before the call, so that a process that dies between
 the commit and the activation leaves a run the next tick finds.
 
@@ -302,7 +304,7 @@ nothing is cancelled for them. `Backstop` is true while any row of the workflow 
 running, so the workflow backstop covers every run before its first park. `CancelAsync` finishes a
 run that holds no place in the store (`Cancelled`) and leaves one that holds a place to its kernel (`ForwardToRun`), `Finished`
 or `Missing`. The history of a run opens when it is granted: the kernel rebuilds `RunStarted` from the image, so the row that
-opens is the one the start's events describe. `StartAsync` refuses,
+opens is the one the start's events describe. `MachineRunAdmissions.Of` refuses,
 with `machine_run_ends_at_start`, a start whose events are not exactly that one `RunStarted` (a workflow that ends or fails
 while it starts): its outputs cannot be rebuilt without the program, so the front door answers such a start itself, and it must make the refusal visible: a manual or API start returns the
 error to its caller, and a trigger start writes an admission audit entry carrying the code. It

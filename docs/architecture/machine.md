@@ -244,7 +244,8 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   decision applies come from the statement that takes the lock. A change of the settings saved while a decision waits for
   the lock may count from the next decision on.
 - **An unknown outcome.** An exception of `StartAsync` means that nothing was stored, except `run_store_start_unconfirmed`:
-  the commit was sent and its answer lost, so the run is stored and decided or not there at all.
+  the commit was sent and its answer lost, so the run is stored and decided or not there at all. The default on
+  `IMachineRunStore` answers the same code when the run was admitted and its decision threw.
 - **Pins.** `StartAsync` and `AdmitAsync` write the run's pins, from `MachineRunAdmission.PinnedVersions`, in the transaction
   that stores the run; an admission whose pins are empty or repeated is refused as `run_store_pins_invalid` before anything is written. The pins
   are deleted when the run's row is: a refusal or a stand-aside at a decision deletes the row and the foreign key cascades.
@@ -279,7 +280,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
 | `run_store_opening_not_opened` | An `opening` returned a batch with no `Opened` row for a run it was granting. A defect of the opening function. A grant rolls back. |
 | `run_store_pins_invalid` | An admission with no pinned version, or the same workflow version twice. A defect of the caller; `MachineWorkflowKernel.StartAsync` fills the pins from the image. Nothing was written. |
 | `run_store_workflow_missing` | `StartAsync` or `AdmitAsync` for a workflow that does not exist. Nothing was written. |
-| `run_store_start_unconfirmed` | The commit of `StartAsync` was sent and its answer lost. Look the run up with `FindAsync` before starting it again; when it is there, the next reconcile drives it. |
+| `run_store_start_unconfirmed` | The commit of `StartAsync` was sent and its answer lost, or a store that decides in a second transaction failed there. Look the run up with `FindAsync` before starting it again; when it is there, the next reconcile decides and drives it. |
 
 `MachineRunStoreException` holds the code. The refusals are not repaired: fix the driver. An admission that loses a race on
 the same id is also `run_store_run_exists`.

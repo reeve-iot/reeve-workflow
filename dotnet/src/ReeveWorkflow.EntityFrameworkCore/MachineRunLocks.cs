@@ -54,7 +54,7 @@ internal static class MachineRunLocks
 
     private static string EnsureBudgetStatement(PostgresStatements.MappedTable workflows, PostgresStatements.MappedTable budgets) =>
         $"INSERT INTO {budgets.Name} ({budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId))}) "
-        + $"SELECT {workflows.Column(nameof(Workflow.Id))} FROM {workflows.Name} WHERE {workflows.Column(nameof(Workflow.Id))} = {{0}} ON CONFLICT DO NOTHING";
+        + $"SELECT {workflows.Column(nameof(Workflow.Id))} FROM {workflows.Name} WHERE {workflows.Column(nameof(Workflow.Id))} = {{0}} FOR KEY SHARE ON CONFLICT DO NOTHING";
 
     private static string LockBudgetStatement(PostgresStatements.MappedTable workflows, PostgresStatements.MappedTable budgets) =>
         $"SELECT w.* FROM {workflows.Name} AS w JOIN {budgets.Name} AS b ON b.{budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId))} = w.{workflows.Column(nameof(Workflow.Id))} "

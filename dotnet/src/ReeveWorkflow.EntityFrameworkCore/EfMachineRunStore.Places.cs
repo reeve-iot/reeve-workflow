@@ -42,7 +42,9 @@ public sealed partial class EfMachineRunStore
         var run = Undecided(admission);
         var decision = MachineRunBudget.Decide(settings, run.ToBudgetRow() with { AdmissionOrder = long.MaxValue }, others);
         if (decision is MachineRunBudgetDecision.Refuse refuse)
-            return new MachineRunDecision.Refused(run.ToRow(), refuse.Refusal, refuse.Reason);
+            return await IsStoredAsync(db, admission.ExecutionId, cancellationToken).ConfigureAwait(false)
+                ? throw RunExists(admission)
+                : new MachineRunDecision.Refused(run.ToRow(), refuse.Refusal, refuse.Reason);
         AddWithPins(db, run, admission);
         return await ApplyAsync(db, run, decision, now, opening, cancellationToken).ConfigureAwait(false);
     }
@@ -131,7 +133,7 @@ public sealed partial class EfMachineRunStore
         WorkflowDbContext db, MachineRunEntity run, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken)
     {
         run.State = MachineRunState.Running;
-        run.GrantedAt = now.ToUniversalTime();
+        run.GrantedAt = Stored(now);
         Touch(run, now);
         var history = opening(run.ToSnapshot());
         RefuseOpening(run.ExecutionId, history);

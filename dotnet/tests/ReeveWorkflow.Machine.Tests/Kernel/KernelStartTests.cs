@@ -73,7 +73,38 @@ public sealed class KernelStartTests
     }
 
     [Fact]
+    public async Task A_start_that_was_stored_and_is_cancelled_while_it_promotes_answers_the_run_and_the_cancellation()
+    {
+        using var rig = KernelRig.Began(Chain());
+        QueueTheStart(rig);
+        using var cancellation = new CancellationTokenSource();
+        rig.Store.PromoteScript = () =>
+        {
+            cancellation.Cancel();
+            throw new OperationCanceledException(cancellation.Token);
+        };
+
+        var actions = await rig.Workflow.StartAsync(MachineRunAdmissions.Of(rig.Started, rig.Columns), cancellation.Token);
+
+        actions.Audit.Should().ContainSingle().Which.Should().BeOfType<MachineWorkflowAudit.Queued>();
+        actions.Failures.Should().ContainSingle().Which.Should().BeOfType<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task A_start_the_store_fails_to_store_throws_what_the_store_threw()
+    {
+        using var rig = KernelRig.Began(Chain());
+        var fault = new InvalidOperationException("no connection");
+        rig.Store.AdmitFault = fault;
+
+        var start = () => rig.StartAsync();
+
+        (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(fault);
+        (await rig.Store.ListUnfinishedAsync(null)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_store_that_admits_a_start_and_fails_to_decide_it_says_the_run_may_be_stored_and_a_reconcile_decides_it()
     {
         using var rig = KernelRig.Began(Chain());
         var fault = new InvalidOperationException("no connection");
@@ -81,18 +112,33 @@ public sealed class KernelStartTests
 
         var start = () => rig.StartAsync();
 
-        (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(fault);
+        var unconfirmed = (await start.Should().ThrowAsync<MachineRunStoreException>()).Which;
+        unconfirmed.Code.Should().Be(MachineRunStoreRules.StartUnconfirmed);
+        unconfirmed.InnerException.Should().BeSameAs(fault);
+        rig.Store.DecideScript = null;
+        (await rig.Workflow.ReconcileAsync(CancellationToken.None)).Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId);
     }
 
     [Fact]
-    public async Task A_start_whose_events_are_not_the_single_run_started_event_is_refused_by_name_and_reaches_no_store()
+    public async Task A_start_of_another_workflows_run_is_refused_and_reaches_no_store()
+    {
+        using var rig = KernelRig.Began(Chain());
+        var other = MachineRunAdmissions.Of(rig.Started, rig.Columns) with { WorkflowId = Guid.NewGuid() };
+
+        var start = () => rig.Workflow.StartAsync(other, CancellationToken.None);
+
+        await start.Should().ThrowAsync<ArgumentException>();
+        (await rig.Store.ListUnfinishedAsync(null)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_start_whose_events_are_not_the_single_run_started_event_is_refused_by_name()
     {
         using var rig = KernelRig.Began(Chain());
 
-        var start = () => rig.Workflow.StartAsync(new MachineStep(rig.Started.Image, []), rig.Columns, CancellationToken.None);
+        var admission = () => MachineRunAdmissions.Of(new MachineStep(rig.Started.Image, []), rig.Columns);
 
-        (await start.Should().ThrowAsync<MachineKernelException>()).Which.Code.Should().Be(MachineKernelRules.RunEndsAtStart);
-        (await rig.Store.ListUnfinishedAsync(null)).Should().BeEmpty();
+        admission.Should().Throw<MachineKernelException>().Which.Code.Should().Be(MachineKernelRules.RunEndsAtStart);
     }
 
     private static void QueueTheStart(KernelRig rig) => rig.Store.DecideScript = id =>

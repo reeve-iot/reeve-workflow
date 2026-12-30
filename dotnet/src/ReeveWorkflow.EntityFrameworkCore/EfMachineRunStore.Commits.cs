@@ -131,7 +131,7 @@ public sealed partial class EfMachineRunStore
 
     private static MachineRunRow Moved(MachineRunRow current, MachineRunCommit commit)
     {
-        var now = commit.Now.ToUniversalTime();
+        var now = Stored(commit.Now);
         var touched = current with { Revision = current.Revision + 1, UpdatedAt = now };
         return commit.Target switch
         {

@@ -13,6 +13,7 @@ version number. Removing or renaming a public member is a major change.
   transaction. The member of the interface has a default that calls `AdmitAsync` and `DecideAsync`, so a store of a
   host's own keeps working; a store that wraps another forwards it. `MachineRunAdmissions.AdmitAsync` followed by
   `ReconcileAsync` works as before.
+- `MachineRunAdmissions.Of` builds the plain data that `StartAsync` takes from a started run.
 - `MachineRunStoreRules.StartUnconfirmed` (`run_store_start_unconfirmed`), the one failure of a start after which the run
   may be stored.
 - `MachineRunCommit.Current` and a constructor that takes the row the writer holds.

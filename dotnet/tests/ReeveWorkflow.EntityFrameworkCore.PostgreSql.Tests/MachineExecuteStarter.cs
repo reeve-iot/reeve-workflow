@@ -76,8 +76,7 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
         var store = services.GetRequiredService<IMachineRunStore>();
         var workflows = new MachineWorkflowKernel(root.WorkflowId, new MachineWorkflowKernelServices(store, clock));
         var actions = await workflows.StartAsync(
-            started,
-            new MachineRunColumns(root.OwnerId, null, WorkflowStartKind.Manual, services.GetRequiredService<WorkflowEngineOptions>().TraceMode, start.RecordLogEntries),
+            MachineRunAdmissions.Of(started, new MachineRunColumns(root.OwnerId, null, WorkflowStartKind.Manual, services.GetRequiredService<WorkflowEngineOptions>().TraceMode, start.RecordLogEntries)),
             hostStop);
         if (actions.Run.Any(row => row.ExecutionId == executionId))
             return;

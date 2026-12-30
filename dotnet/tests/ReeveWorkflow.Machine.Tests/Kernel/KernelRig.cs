@@ -252,7 +252,7 @@ internal sealed class KernelRig : IDisposable
 
     public MachineRunColumns Columns => new(World.Start.UserId, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true);
 
-    public Task<MachineWorkflowActions> StartAsync() => Workflow.StartAsync(Started, Columns, CancellationToken.None);
+    public Task<MachineWorkflowActions> StartAsync() => Workflow.StartAsync(MachineRunAdmissions.Of(Started, Columns), CancellationToken.None);
 
     public static async Task<KernelRig> GrantedAsync(MachineWorld world)
     {

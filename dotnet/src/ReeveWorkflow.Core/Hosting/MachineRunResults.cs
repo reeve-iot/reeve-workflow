@@ -19,10 +19,10 @@ public abstract record MachineRunDecision
     /// <summary>The start was refused and has no row; <paramref name="Row"/> is what it would have been, for the caller's audit.</summary>
     public sealed record Refused(MachineRunRow Row, MachineRunRefusal Refusal, string Reason) : MachineRunDecision;
 
-    /// <summary>The run was not <see cref="MachineRunState.Admitted"/>; nothing changed. Only <see cref="IMachineRunStore.DecideAsync"/> answers it.</summary>
+    /// <summary>The run was not <see cref="MachineRunState.Admitted"/>; nothing changed. A store that decides a start in the transaction that stores it never answers it to a start.</summary>
     public sealed record AlreadyDecided(MachineRunRow Row) : MachineRunDecision;
 
-    /// <summary>There is no such run. Only <see cref="IMachineRunStore.DecideAsync"/> answers it.</summary>
+    /// <summary>There is no such run. A store that decides a start in the transaction that stores it never answers it to a start.</summary>
     public sealed record Missing : MachineRunDecision;
 }
 

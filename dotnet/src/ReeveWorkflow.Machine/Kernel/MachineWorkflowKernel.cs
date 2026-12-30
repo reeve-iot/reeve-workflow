@@ -65,19 +65,21 @@ public abstract record MachineWorkflowCancel
 /// <summary>The decisions that belong to one workflow rather than to one run: which starts and waiting runs get a place, and which refuse. It holds no state of its own; every call reads the store, so a host may create it for each call, and the store's transaction is what makes two callers agree.</summary>
 public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernelServices services)
 {
-    /// <summary>Starts the run <paramref name="started"/> began: stores it and decides its place in one transaction. When it has to wait for a place, the call promotes the waiting runs once and lists the runs, as <see cref="ReconcileAsync"/> does, because a place may have been given back meanwhile.
-    /// The host arms the workflow's backstop before the call. The audit names the run as granted, queued, restart-pending or refused; a refused start is stored nowhere. An exception means that nothing was stored, except <see cref="MachineRunStoreRules.StartUnconfirmed"/>; what fails after the run was stored is answered in <see cref="MachineWorkflowActions.Failures"/>. <see cref="MachineWorkflowActions.Backstop"/> is true: only a reconcile finds out that nothing is left to cover.</summary>
-    /// <exception cref="MachineKernelException"><see cref="MachineKernelRules.RunEndsAtStart"/>: the start's events are not the single run-started event the opening rebuilds.</exception>
+    /// <summary>Starts a run that <see cref="MachineRunAdmissions.Of"/> built: stores it and decides its place in one transaction. When it has to wait for a place, the call promotes the waiting runs once and lists the runs, as <see cref="ReconcileAsync"/> does, because a place may have been given back meanwhile.
+    /// The host arms the workflow's backstop before the call. The audit names the run as granted, queued, restart-pending or refused; a refused start is stored nowhere. An exception means that nothing was stored, except <see cref="MachineRunStoreRules.StartUnconfirmed"/>; what fails after the run was stored, a cancellation included, is answered in <see cref="MachineWorkflowActions.Failures"/>. <see cref="MachineWorkflowActions.Backstop"/> is true: only a reconcile finds out that nothing is left to cover.</summary>
+    /// <exception cref="ArgumentException">The run belongs to another workflow.</exception>
     /// <exception cref="MachineRunStoreException">See <see cref="IMachineRunStore.StartAsync"/>.</exception>
-    public async Task<MachineWorkflowActions> StartAsync(MachineStep started, MachineRunColumns columns, CancellationToken cancellationToken)
+    public async Task<MachineWorkflowActions> StartAsync(MachineRunAdmission admission, CancellationToken cancellationToken)
     {
-        var admission = MachineRunAdmissions.Of(started, columns);
+        ArgumentNullException.ThrowIfNull(admission);
+        if (admission.WorkflowId != workflowId)
+            throw new ArgumentException($"Run {admission.ExecutionId} belongs to workflow {admission.WorkflowId}, and this kernel decides workflow {workflowId}.", nameof(admission));
         var reconciliation = new Reconciliation();
         reconciliation.Collect(admission.ExecutionId,
             await services.Store.StartAsync(admission, services.Clock.GetUtcNow(), Opening, cancellationToken).ConfigureAwait(false));
         IReadOnlyList<MachineRunRow> remaining = [];
         if (reconciliation.ReadAgain)
-            await reconciliation.AttemptAsync(async () => remaining = await PromotedAsync(reconciliation, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            await reconciliation.AttemptAsync(async () => remaining = await PromotedAsync(reconciliation, cancellationToken).ConfigureAwait(false), CancellationToken.None).ConfigureAwait(false);
         return reconciliation.Actions(remaining) with { Backstop = true };
     }
 

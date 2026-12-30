@@ -361,7 +361,7 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
             return started.Image.ExecutionId;
         }
 
-        public async Task<MachineWorkflowActions> StartAsync() => await Workflow.StartAsync(await BeginAsync(), Columns, CancellationToken.None);
+        public async Task<MachineWorkflowActions> StartAsync() => await Workflow.StartAsync(MachineRunAdmissions.Of(await BeginAsync(), Columns), CancellationToken.None);
 
         private static MachineRunColumns Columns => new(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true);
 

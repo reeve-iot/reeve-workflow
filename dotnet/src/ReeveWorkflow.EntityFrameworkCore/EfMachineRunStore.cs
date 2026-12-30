@@ -163,13 +163,19 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
-        if (await db.Set<MachineRunEntity>().AnyAsync(run => run.ExecutionId == admission.ExecutionId, cancellationToken).ConfigureAwait(false))
-            return new MachineRunStoreException(MachineRunStoreRules.RunExists,
-                $"Run {admission.ExecutionId} is stored already, and a run is admitted once. Look the run up with FindAsync instead of admitting it again.");
+        if (await IsStoredAsync(db, admission.ExecutionId, cancellationToken).ConfigureAwait(false))
+            return RunExists(admission);
         return await db.Workflows.AnyAsync(workflow => workflow.Id == admission.WorkflowId, cancellationToken).ConfigureAwait(false)
             ? null
             : WorkflowMissing(admission);
     }
+
+    private static Task<bool> IsStoredAsync(WorkflowDbContext db, Guid executionId, CancellationToken cancellationToken) =>
+        db.Set<MachineRunEntity>().AnyAsync(run => run.ExecutionId == executionId, cancellationToken);
+
+    private static MachineRunStoreException RunExists(MachineRunAdmission admission) =>
+        new(MachineRunStoreRules.RunExists,
+            $"Run {admission.ExecutionId} is stored already, and a run is admitted once. Look the run up with FindAsync instead of admitting it again.");
 
     private static MachineRunStoreException WorkflowMissing(MachineRunAdmission admission) =>
         new(MachineRunStoreRules.WorkflowMissing,
@@ -189,8 +195,8 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
         StartKind = admission.StartKind,
         TraceMode = admission.TraceMode,
         RecordLogEntries = admission.RecordLogEntries,
-        AdmittedAt = admission.AdmittedAt.ToUniversalTime(),
-        UpdatedAt = admission.AdmittedAt.ToUniversalTime(),
+        AdmittedAt = Stored(admission.AdmittedAt),
+        UpdatedAt = Stored(admission.AdmittedAt),
         RootVersionId = admission.PinnedVersions.Where(pin => pin.WorkflowId == admission.WorkflowId).Select(pin => (Guid?)pin.VersionId).FirstOrDefault(),
     };
 
@@ -202,15 +208,18 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
         run.State = MachineRunState.Finished;
         run.ParkedKind = null;
         run.Outcome = outcome;
-        run.FinishedAt = now.ToUniversalTime();
+        run.FinishedAt = Stored(now);
         Touch(run, now);
     }
 
     private static void Touch(MachineRunEntity run, DateTimeOffset now)
     {
         run.Revision++;
-        run.UpdatedAt = now.ToUniversalTime();
+        run.UpdatedAt = Stored(now);
     }
+
+    private static DateTimeOffset Stored(DateTimeOffset instant) =>
+        instant.ToUniversalTime().AddTicks(-(instant.Ticks % TimeSpan.TicksPerMicrosecond));
 
     private static async Task<List<MachineRunBudgetRow>> OthersAsync(WorkflowDbContext db, Guid workflowId, Guid except, CancellationToken cancellationToken) =>
         await db.Set<MachineRunEntity>().AsNoTracking()

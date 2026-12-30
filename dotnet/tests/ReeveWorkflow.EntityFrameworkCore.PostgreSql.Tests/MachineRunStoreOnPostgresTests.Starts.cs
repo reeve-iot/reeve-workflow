@@ -108,9 +108,39 @@ public sealed partial class MachineRunStoreOnPostgresTests
     }
 
     [Fact]
-    public async Task A_start_that_meets_the_deletion_of_its_workflow_waits_for_it_and_finds_the_workflow_missing()
+    public async Task A_second_start_of_a_stored_run_is_refused_by_name_also_when_the_places_are_taken()
     {
-        var world = await WorldAsync("start_delete", WorkflowMode.Single);
+        var world = await WorldAsync("start_twice_full", WorkflowMode.Single);
+        var parked = await ParkedOnTriggerAsync(world, "k");
+        var holder = (await StartAsync(world, Admission(world))).Should().BeOfType<MachineRunDecision.Granted>().Subject.Row;
+
+        var again = () => StartAsync(world, Admission(world) with { ExecutionId = parked.ExecutionId });
+
+        (await again.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.RunExists);
+        (await world.Store.ListUnfinishedAsync(null)).Should().Equal(parked, holder);
+    }
+
+    [Fact]
+    public async Task The_rows_a_start_and_a_commit_answer_carry_the_instants_as_the_database_keeps_them()
+    {
+        var world = await WorldAsync("start_instants", WorkflowMode.Single);
+        var instant = Now.AddTicks(12_345_678).ToOffset(TimeSpan.FromHours(2));
+        var admission = Admission(world) with { AdmittedAt = instant };
+
+        var granted = (await world.Store.StartAsync(admission, instant, world.Opening)).Should().BeOfType<MachineRunDecision.Granted>().Subject.Row;
+        var stored = (await world.Store.FindAsync(admission.ExecutionId))!.Row;
+        var finished = (await world.Store.CommitAsync(new MachineRunCommit(granted, [2], Completed, null, instant.AddTicks(1_111)))).Should().BeOfType<MachineRunCommitResult.Committed>().Subject.Row;
+
+        granted.Should().Be(stored);
+        finished.Should().Be((await world.Store.FindAsync(admission.ExecutionId))!.Row);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_start_that_meets_the_deletion_of_its_workflow_waits_for_it_and_finds_the_workflow_missing(bool budgetRow)
+    {
+        var world = await WorldAsync($"start_delete_{budgetRow}".ToLowerInvariant(), WorkflowMode.Single, budgetRow: budgetRow);
         await using var deletion = await HeldLock.TakeAsync(world.ConnectionString, $"DELETE FROM automation.workflows WHERE id = '{world.WorkflowId}'");
 
         var start = Task.Run(() => StartAsync(world, Admission(world)));

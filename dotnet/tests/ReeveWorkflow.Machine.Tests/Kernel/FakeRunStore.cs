@@ -16,6 +16,8 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
 
     public Func<Guid, MachineRunDecision?>? DecideScript { get; set; }
 
+    public Exception? AdmitFault { get; set; }
+
     public Func<MachineRunPromotion>? PromoteScript { get; set; }
 
     public List<string> Calls { get; } = [];
@@ -55,6 +57,8 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
 
     public Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default)
     {
+        if (AdmitFault is { } fault)
+            throw fault;
         var row = new MachineRunRow(
             admission.ExecutionId, admission.WorkflowId, MachineRunState.Admitted, null, null, 0, 0, ++order, admission.OwnerUserId, admission.AutomationId,
             admission.StartKind, admission.TraceMode, admission.RecordLogEntries, admission.AdmittedAt, null, null);
