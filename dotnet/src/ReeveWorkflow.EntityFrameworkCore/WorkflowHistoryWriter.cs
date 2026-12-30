@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.EntityFrameworkCore;
@@ -15,6 +16,30 @@ public static class WorkflowHistoryWriter
     /// <see cref="WorkflowHistoryWriteRules.RunNotRunning"/>: the batch adds to or changes a row that is no longer running.</exception>
     public static async Task StageAsync(WorkflowDbContext db, WorkflowHistoryBatch batch, CancellationToken cancellationToken = default)
     {
+        RefuseUnusable(db, batch);
+        if (WritesToAnOpenRow(batch))
+            Change(await LoadRunningAsync(db, batch.RunId, cancellationToken).ConfigureAwait(false), batch);
+        Add(db, batch);
+    }
+
+    internal static bool WritesToAnOpenRow(WorkflowHistoryBatch batch) =>
+        batch.Opened is null && (batch.Attempt is not null || batch.Ending is not null || batch.Steps.Count > 0 || batch.Entries.Count > 0);
+
+    internal static async Task StageOnRowKnownToRunAsync(WorkflowDbContext db, WorkflowHistoryBatch batch, CancellationToken cancellationToken)
+    {
+        RefuseUnusable(db, batch);
+        if (WritesToAnOpenRow(batch) && (batch.Attempt is not null || batch.Ending is not null)
+            && await db.WorkflowExecutionLogs.Where(log => log.Id == batch.RunId && log.Status == WorkflowExecutionStatus.Running)
+                .ExecuteUpdateAsync(set => Change(set, batch), cancellationToken).ConfigureAwait(false) == 0)
+            await RefuseUnlessRunningAsync(db, batch.RunId, cancellationToken).ConfigureAwait(false);
+        Add(db, batch);
+    }
+
+    internal static Task RefuseUnlessRunningAsync(WorkflowDbContext db, Guid runId, CancellationToken cancellationToken) =>
+        LoadRunningAsync(db, runId, cancellationToken);
+
+    private static void RefuseUnusable(WorkflowDbContext db, WorkflowHistoryBatch batch)
+    {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(batch);
         if (batch.Opened is { } row && row.Id != batch.RunId
@@ -27,23 +52,19 @@ public static class WorkflowHistoryWriter
             throw new WorkflowHistoryWriteException(WorkflowHistoryWriteRules.TransactionRequired,
                 "The history of a run is written inside the transaction that holds its run state, and this context has none open. "
                 + "Open one with Database.BeginTransaction, write the run state and the history, save, and commit.");
+    }
 
+    private static void Add(WorkflowDbContext db, WorkflowHistoryBatch batch)
+    {
         if (batch.Opened is { } opened)
         {
             db.WorkflowExecutionLogs.Add(opened);
             Change(opened, batch);
         }
-        else if (!IsEmpty(batch))
-        {
-            Change(await LoadRunningAsync(db, batch.RunId, cancellationToken).ConfigureAwait(false), batch);
-        }
 
         db.WorkflowExecutionSteps.AddRange(batch.Steps);
         db.WorkflowExecutionLogEntries.AddRange(batch.Entries);
     }
-
-    private static bool IsEmpty(WorkflowHistoryBatch batch) =>
-        batch.Attempt is null && batch.Ending is null && batch.Steps.Count == 0 && batch.Entries.Count == 0;
 
     private static void Change(WorkflowExecutionLog log, WorkflowHistoryBatch batch)
     {
@@ -51,6 +72,19 @@ public static class WorkflowHistoryWriter
             log.MoveToAttempt(attempt);
         if (batch.Ending is { } ending)
             log.Complete(ending.Status, ending.CompletedAtUtc, ending.ErrorMessage, ending.OutputsJson);
+    }
+
+    private static void Change(UpdateSettersBuilder<WorkflowExecutionLog> set, WorkflowHistoryBatch batch)
+    {
+        if (batch.Attempt is { } attempt)
+            set.SetProperty(log => log.AttemptNumber, attempt);
+        if (batch.Ending is not { } ending)
+            return;
+        set.SetProperty(log => log.Status, ending.Status)
+            .SetProperty(log => log.CompletedAtUtc, ending.CompletedAtUtc)
+            .SetProperty(log => log.ErrorMessage, ending.ErrorMessage);
+        if (ending.OutputsJson is { } outputs)
+            set.SetProperty(log => log.OutputsJson, outputs);
     }
 
     private static async Task<WorkflowExecutionLog> LoadRunningAsync(WorkflowDbContext db, Guid runId, CancellationToken cancellationToken)

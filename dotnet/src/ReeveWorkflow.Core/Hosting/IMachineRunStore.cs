@@ -4,11 +4,23 @@ namespace ReeveWorkflow.Core.Hosting;
 /// transaction that also writes the run's history and wait index; the database serialises the budget of a workflow across processes.</summary>
 public interface IMachineRunStore
 {
-    /// <summary>Commits the row in state <see cref="MachineRunState.Admitted"/> at revision 1, with a pin row for each of <see cref="MachineRunAdmission.PinnedVersions"/> in the same transaction.</summary>
+    /// <summary>Starts a run in one transaction: decides it against the workflow's budget and stores it as the decision says, with a pin row for each of <see cref="MachineRunAdmission.PinnedVersions"/>. A refused start stores nothing, and the row of its <see cref="MachineRunDecision.Refused"/> was never stored.
+    /// <paramref name="opening"/> is called as in <see cref="PromoteAsync"/>, with a snapshot whose row has no admission order yet. After <see cref="MachineRunDecision.Queued"/> or <see cref="MachineRunDecision.RestartPending"/> the caller promotes once, because a place may have been given back before the run was there to take it.</summary>
+    /// <remarks>The default stores the run with <see cref="AdmitAsync"/> and decides it with <see cref="DecideAsync"/>, in two transactions, so a store written before this member keeps working. A store that wraps another forwards the call.</remarks>
+    /// <exception cref="MachineRunStoreException"><see cref="MachineRunStoreRules.PinsInvalid"/>, <see cref="MachineRunStoreRules.RunExists"/> or <see cref="MachineRunStoreRules.WorkflowMissing"/>; nothing was written. <see cref="MachineRunStoreRules.StartUnconfirmed"/>: the commit was sent and its answer lost.</exception>
+    async Task<MachineRunDecision> StartAsync(
+        MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(admission);
+        await AdmitAsync(admission, cancellationToken).ConfigureAwait(false);
+        return await DecideAsync(admission.ExecutionId, now, opening, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Commits the row in state <see cref="MachineRunState.Admitted"/> at revision 1, with a pin row for each of <see cref="MachineRunAdmission.PinnedVersions"/> in the same transaction. The run waits undecided until <see cref="DecideAsync"/>; <see cref="StartAsync"/> does both in one transaction and is what a driver calls.</summary>
     /// <exception cref="MachineRunStoreException"><see cref="MachineRunStoreRules.PinsInvalid"/>, <see cref="MachineRunStoreRules.RunExists"/> or <see cref="MachineRunStoreRules.WorkflowMissing"/>; nothing was written.</exception>
     Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default);
 
-    /// <summary>Decides one admitted run against the workflow's budget. <paramref name="opening"/> is a pure function the store calls with the snapshot of the run it grants and stages the
+    /// <summary>Decides one run that <see cref="AdmitAsync"/> stored against the workflow's budget. <paramref name="opening"/> is a pure function the store calls with the snapshot of the run it grants and stages the
     /// returned history from, in the grant's transaction; if it throws, the transaction rolls back and the exception propagates.</summary>
     Task<MachineRunDecision> DecideAsync(
         Guid executionId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default);

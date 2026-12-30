@@ -6,6 +6,18 @@ namespace ReeveWorkflow.EntityFrameworkCore;
 public sealed partial class EfMachineRunStore
 {
     /// <inheritdoc />
+    public async Task<MachineRunDecision> StartAsync(
+        MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(opening);
+        var decision = await StoredAsync(admission, () => InTransactionAsync(
+            db => StartInAsync(db, admission, now, opening, cancellationToken), cancellationToken, fault => Unconfirmed(admission, fault)), cancellationToken).ConfigureAwait(false);
+        if (decision is not MachineRunDecision.Refused)
+            metrics?.RecordRunImageSize(admission.Image.LongLength);
+        return decision;
+    }
+
+    /// <inheritdoc />
     public async Task<MachineRunDecision> DecideAsync(
         Guid executionId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default)
     {
@@ -21,59 +33,81 @@ public sealed partial class EfMachineRunStore
         return await InTransactionAsync(db => PromoteInAsync(db, workflowId, now, opening, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
+    private static async Task<MachineRunDecision> StartInAsync(
+        WorkflowDbContext db, MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken)
+    {
+        if (await MachineRunLocks.LockBudgetAsync(db, admission.WorkflowId, cancellationToken).ConfigureAwait(false) is not { } settings)
+            throw WorkflowMissing(admission);
+        var others = await OthersAsync(db, admission.WorkflowId, admission.ExecutionId, cancellationToken).ConfigureAwait(false);
+        var run = Undecided(admission);
+        var decision = MachineRunBudget.Decide(settings, run.ToBudgetRow() with { AdmissionOrder = long.MaxValue }, others);
+        if (decision is MachineRunBudgetDecision.Refuse refuse)
+            return new MachineRunDecision.Refused(run.ToRow(), refuse.Refusal, refuse.Reason);
+        AddWithPins(db, run, admission);
+        return await ApplyAsync(db, run, decision, now, opening, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static MachineRunStoreException Unconfirmed(MachineRunAdmission admission, Exception fault) =>
+        new(MachineRunStoreRules.StartUnconfirmed,
+            $"The commit that starts run {admission.ExecutionId} of workflow {admission.WorkflowId} was sent and its answer was lost. The run is either stored and decided, and the next reconcile drives it, "
+            + "or it is not there. Look it up with FindAsync before starting it again.", fault);
+
     private static async Task<MachineRunDecision> DecideInAsync(
         WorkflowDbContext db, Guid executionId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken)
     {
-        await MachineRunLocks.LockBudgetOfRunAsync(db, executionId, cancellationToken).ConfigureAwait(false);
-        if (await MachineRunLocks.LockRunAsync(db, executionId, cancellationToken).ConfigureAwait(false) is not { } run)
+        if (await RowAsync(db, executionId, cancellationToken).ConfigureAwait(false) is not { WorkflowId: var workflowId }
+            || await MachineRunLocks.LockBudgetAsync(db, workflowId, cancellationToken).ConfigureAwait(false) is not { } settings
+            || await MachineRunLocks.LockRunAsync(db, executionId, cancellationToken).ConfigureAwait(false) is not { } run)
             return new MachineRunDecision.Missing();
         if (run.State != MachineRunState.Admitted)
             return new MachineRunDecision.AlreadyDecided(run.ToRow());
 
-        var settings = await SettingsAsync(db, run.WorkflowId, cancellationToken).ConfigureAwait(false);
-        var others = await OthersAsync(db, run.WorkflowId, executionId, cancellationToken).ConfigureAwait(false);
-        var decision = MachineRunBudget.Decide(settings, run.ToBudgetRow(), others);
-        var result = await ApplyAsync(db, run, decision, now, opening, cancellationToken).ConfigureAwait(false);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return result;
+        var others = await OthersAsync(db, workflowId, executionId, cancellationToken).ConfigureAwait(false);
+        return await ApplyAsync(db, run, MachineRunBudget.Decide(settings, run.ToBudgetRow(), others), now, opening, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<MachineRunDecision> ApplyAsync(
         WorkflowDbContext db, MachineRunEntity run, MachineRunBudgetDecision decision, DateTimeOffset now,
         Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken)
     {
+        Func<MachineRunDecision> answer;
         switch (decision)
         {
             case MachineRunBudgetDecision.Grant grant:
-                var standAside = await StandAsideAsync(db, grant.StandAside, cancellationToken).ConfigureAwait(false);
+                var displaced = await StandAsideAsync(db, grant.StandAside, cancellationToken).ConfigureAwait(false);
                 await GrantAsync(db, run, now, opening, cancellationToken).ConfigureAwait(false);
-                return new MachineRunDecision.Granted(run.ToRow(), standAside);
+                answer = () => new MachineRunDecision.Granted(run.ToRow(), displaced);
+                break;
             case MachineRunBudgetDecision.Queue:
                 run.State = MachineRunState.Queued;
                 Touch(run, now);
-                return new MachineRunDecision.Queued(run.ToRow());
+                answer = () => new MachineRunDecision.Queued(run.ToRow());
+                break;
             case MachineRunBudgetDecision.PendRestart pend:
                 var superseded = await StandAsideAsync(db, pend.StandAside, cancellationToken).ConfigureAwait(false);
                 run.State = MachineRunState.RestartPending;
                 Touch(run, now);
-                return new MachineRunDecision.RestartPending(run.ToRow(), pend.Superseding, superseded);
+                answer = () => new MachineRunDecision.RestartPending(run.ToRow(), pend.Superseding, superseded);
+                break;
             case MachineRunBudgetDecision.Refuse refuse:
                 var last = run.ToRow();
                 db.Remove(run);
-                return new MachineRunDecision.Refused(last, refuse.Refusal, refuse.Reason);
+                answer = () => new MachineRunDecision.Refused(last, refuse.Refusal, refuse.Reason);
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(decision), decision, "The budget answered with a decision the store does not know.");
         }
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return answer();
     }
 
     private static async Task<MachineRunPromotion> PromoteInAsync(
         WorkflowDbContext db, Guid workflowId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken)
     {
-        if (!await db.Workflows.AnyAsync(workflow => workflow.Id == workflowId, cancellationToken).ConfigureAwait(false))
+        if (await MachineRunLocks.LockBudgetAsync(db, workflowId, cancellationToken).ConfigureAwait(false) is not { } settings)
             return new MachineRunPromotion([], []);
 
-        await MachineRunLocks.LockBudgetAsync(db, workflowId, cancellationToken).ConfigureAwait(false);
-        var settings = await SettingsAsync(db, workflowId, cancellationToken).ConfigureAwait(false);
         var candidates = await MachineRunLocks.LockPendingAsync(db, workflowId, cancellationToken).ConfigureAwait(false);
         var holders = await HoldersAsync(db, workflowId, cancellationToken).ConfigureAwait(false);
         var decision = MachineRunBudget.Promote(settings, [.. candidates.Select(candidate => candidate.ToBudgetRow()), .. holders]);

@@ -23,7 +23,7 @@ machine cannot see: deliveries, a stop, a cancel.
 | A changed program | End a run refused with `run_image_program_mismatch` by name. The kernel does so at `ActivateAsync`; the host reads `Ended`. | A fingerprint over the versions with their definitions and dependency hashes, the owners, the block shapes and the lowering. The dependency hash covers the compiler version, the type vocabulary, the expression namespaces, the ports resolved outside the graph and the checked types of the helpers the expressions read. |
 | Link gate, run-policy refusal | Gate every start; refuse `subworkflow-callee-run-policy` at save and at admission. | `ILinkGate`; `MachineCalleeRunPolicies.Find` for save and `Refuse` for admission, which need no linking, and `LinkStartAsync` refuses the same calls with the same message. |
 | Start-argument validator | Before `LinkStartAsync`, call `MachineStartAdmission.AdmitArgumentsAsync` with the leaf runner, the root, the start, the same `WorkflowStartRequest` given to `IWorkflowStartAdmission` and the services given to the runner's `RunAsync`; the validator is asked after the argument check passes, about the host-typed arguments. A request that names another workflow, version or trigger is an `ArgumentException`. | The call reads the arguments and the payload as `Start` does, resolves the validator from the services, refuses with `start-arguments-invalid` or `start-admission-faulted`, and passes the caller's cancellation on; `Start` asks no validator. |
-| Mode budget | Call `DecideAsync` for an admitted start, `PromoteAsync` whenever a commit answers `PlaceReleased`, and cancel the runs a `RestartPending` decision names in `Superseding` through `Cancel`. A parked trigger or recheck releases its place and takes one back at the wake; a parked sleep keeps it. `MachineWorkflowKernel` makes these calls: the host calls `ReconcileAsync` for a new start, for a result that says `PromoteWorkflow` and from the periodic backstop, sends Run to every row in `Run`, and forwards every id in `Cancel` to that run's kernel. | The store decides every place and the queue under a lock on the workflow's budget row ([the run store](machine.md#the-run-store)); `Wait` of kind `Leaf`, `NodeWaiting`, `NodeWoke`, `Cancel`. |
+| Mode budget | Call `StartAsync` for a start, `PromoteAsync` whenever a commit answers `PlaceReleased`, and cancel the runs a `RestartPending` decision names in `Superseding` through `Cancel`. A parked trigger or recheck releases its place and takes one back at the wake; a parked sleep keeps it. `MachineWorkflowKernel` makes these calls: the host calls `StartAsync` for a new start and `ReconcileAsync` for a result that says `PromoteWorkflow` and from the periodic backstop, sends Run to every row in `Run`, and forwards every id in `Cancel` to that run's kernel. | The store decides every place and the queue under a lock on the workflow's budget row ([the run store](machine.md#the-run-store)); `Wait` of kind `Leaf`, `NodeWaiting`, `NodeWoke`, `Cancel`. |
 | Waking | One wake per `Wait`; subscribe to its `Keys`; a `ResumeLeaf` goes to `ResumeAsync`, a delivery to `DeliverAsync`, and the `Advance` that ends a durable sleep, `Woken` or `RegionDeadlineReached`, is applied after `BeforeSleepEndsAsync`, while `RunDeadlineReached` is applied without it; find a delivery's runs with `FindWaitersAsync` and commit the wake to `Running`, which answers `PlaceTaken` when Single or Restart may not start it now (the run stays parked). The kernel does all of it except finding the runs and subscribing: the host calls `Deliver` with the `WaitSequence` of the waiter the index returned. After `PlaceTaken` the kernel retries at `RetryInterval` (one minute unless set), armed as a wake, and does not wait for a promotion. | `WakeAt`, `MachineDue`; a recheck interval filled from the runner's option; the wait index and its sequence in the store. |
 | Wake-build cancel rule | A host stop or cancel while a wake's outputs are built, or while the host is asked before a sleep ends, leaves the run parked, and the wake is delivered again; the run never ends `Cancelled` there. The kernel keeps the delivery queued, answers `Continue` for a cancel and `Stopped` (with the delivery in `Undelivered`) for a stop, and a later step applies `Cancel`. | The runner throws `OperationCanceledException` on the caller's token and nothing is applied. |
 | Held wakes | Buffer a delivery that arrives between `LeafStarted` and the applied `LeafWaits`, then replay it after the park lands, asked at the replay instant (at or after `Since`, at or before `now`). The core refuses one asked before the wait began (`machine_wake_asked_outside_the_wait`). The kernel queues a delivery whose `WaitSequence` is newer than the row it remembers, because the park is committed but not yet remembered, and fences it again at its turn; the host sends deliveries only after `ActivateAsync` has answered, because a signal before that is dropped. | `RunImageWaiting.Since`. |
@@ -87,8 +87,8 @@ To start a run, the host does these in this order:
 5. Admit the arguments with `MachineStartAdmission.AdmitArgumentsAsync`.
 6. Ask its `IWorkflowNodeValidator` with `WorkflowNodeValidationRequest.For(version, program,
    WorkflowValidationPhase.Admission)`, once for each version the run reaches.
-7. Link with `LinkStartAsync`, call `MachineCore.Start`, store the start with `MachineRunAdmissions.AdmitAsync` and call
-   `ReconcileAsync`.
+7. Link with `LinkStartAsync`, call `MachineCore.Start`, arm the workflow's backstop and call
+   `MachineWorkflowKernel.StartAsync`, then do what its `MachineWorkflowActions` say.
 
 **Suspending execution.** The library has no switch that suspends execution. A host that has one, such as a safe mode,
 refuses new starts before step 1 and activates and steps no run while it is on, so a parked run stays parked. A
@@ -273,7 +273,15 @@ too: while deliveries are queued `KeepAlive` is true already, so it restarts onl
 kept in the kernel's memory and is lost with it. `MachineKernelRules.WakeNotAnswered` (`machine_kernel_wake_not_answered`)
 refuses a leaf host that answers nothing for a due wake.
 
-**One workflow.** `MachineWorkflowKernel.ReconcileAsync` lists the workflow's unfinished runs and decides every admitted run in
+**One workflow.** `MachineWorkflowKernel.StartAsync` stores a start and decides its place with `IMachineRunStore.StartAsync`, in one
+transaction. A start that is granted or refused ends there, and `Run` names only the granted run. One that has to wait
+promotes the waiting runs once and lists the runs, because a place may have been given back before the run was there to
+take it. An exception means that nothing was stored and is the start's own answer, except
+`run_store_start_unconfirmed`, after which the run may be there; what fails once the run is stored is in `Failures`.
+`Backstop` is always true after a start: the backstop has to be armed before the call, so that a process that dies between
+the commit and the activation leaves a run the next tick finds.
+
+`MachineWorkflowKernel.ReconcileAsync` lists the workflow's unfinished runs and decides every admitted run in
 admission order with `DecideAsync`. When a run waits for a place, in the list or by a decision just made, or when a
 decision answered `AlreadyDecided` or `Missing` (another activation acted) or threw, it promotes the queued runs into the
 free places with `PromoteAsync` and lists the runs again; otherwise the list with its decisions applied is what remains.
@@ -282,7 +290,7 @@ running runs are still in `Run` and the next reconcile tries the undecided one a
 rows to run, the runs to cancel, the audit (`Granted`, `Refused`, `StoodAside`, `Queued`, `RestartPending`) and `Backstop`.
 `Granted` names each run this reconcile gave a place and the state it waited in: `Admitted` for a new start, `Queued` or
 `RestartPending` for a promoted one; a run that was running already is not named. `StoodAside` carries the reason,
-`restart_mode_superseded_by_a_newer_trigger`. The audit is at most once: when a later call of the same reconcile throws,
+`restart_mode_superseded_by_a_newer_trigger`. `StartAsync` audits its run in the same way, a grant from `Admitted`. The audit is at most once: when a later call of the same reconcile throws,
 the decisions already committed are not reported again. A granted run is still listed in `Run` by the next reconcile, but
 never again as `Granted`, so a host decides what to activate from `Run` and not from `Granted`.
 `Run` lists every running row of the workflow at each reconcile: the rows granted by this call first, then the others in
@@ -294,10 +302,10 @@ nothing is cancelled for them. `Backstop` is true while any row of the workflow 
 running, so the workflow backstop covers every run before its first park. `CancelAsync` finishes a
 run that holds no place in the store (`Cancelled`) and leaves one that holds a place to its kernel (`ForwardToRun`), `Finished`
 or `Missing`. The history of a run opens when it is granted: the kernel rebuilds `RunStarted` from the image, so the row that
-opens is the one the start's events describe. `MachineRunAdmissions.AdmitAsync` stores a start as an admitted row and refuses,
+opens is the one the start's events describe. `StartAsync` refuses,
 with `machine_run_ends_at_start`, a start whose events are not exactly that one `RunStarted` (a workflow that ends or fails
 while it starts): its outputs cannot be rebuilt without the program, so the front door answers such a start itself, and it must make the refusal visible: a manual or API start returns the
-error to its caller, and a trigger start writes an admission audit entry carrying the code. `MachineRunAdmissions.AdmitAsync`
+error to its caller, and a trigger start writes an admission audit entry carrying the code. It
 also passes the versions the image pins (`RunImage.PinnedVersions`) as `MachineRunAdmission.PinnedVersions`, which the store
 keeps as pins while the run is unfinished. `WorkflowVersionRetentionService` asks
 `IMachineRunStore.FindPinnedAsync` which of its candidate versions an unfinished run pins and keeps them. A host's plugin-uninstall check calls it too, for the versions and workflows the plugin's blocks belong to; that
@@ -305,5 +313,6 @@ call is the host's (R7), and nothing in the library makes it. Both are questions
 statement repeats the check, so the remaining race is an admission that commits after that statement, which needs a version that
 was superseded and older than the retention period at the moment its run was admitted. That is accepted: for a callee version the
 run ends by name when it links, as `machine-link-callee-unavailable`; for a root version the grant's history row cannot reference
-the version, so `ReconcileAsync` answers the database's foreign-key error in `Failures` until an operator cancels the run with `CancelAsync`. The
+the version, so `StartAsync` throws the database's foreign-key error and stores nothing, and for a run that waited `ReconcileAsync` answers it in `Failures` until an operator cancels the run with `CancelAsync`.
+`MachineRunAdmissions.AdmitAsync` stores a start as an admitted row that the next `ReconcileAsync` decides, for a host that keeps the two steps apart. The
 answer of `FindPinnedAsync` itself is an unlocked snapshot.

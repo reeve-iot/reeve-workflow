@@ -1,6 +1,7 @@
 using System.Text;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using ReeveWorkflow.Core.Hosting;
@@ -12,7 +13,7 @@ namespace ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests;
 
 [Collection(PostgresCollection.Name), DropTestDatabases]
 [Trait("Category", "Docker")]
-public sealed class MachineRunStoreOnPostgresTests(PostgresServer server)
+public sealed partial class MachineRunStoreOnPostgresTests(PostgresServer server)
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
 
@@ -580,13 +581,18 @@ public sealed class MachineRunStoreOnPostgresTests(PostgresServer server)
             await Task.Delay(20, deadline.Token);
     }
 
-    private async Task<World> WorldAsync(string database, WorkflowMode mode, int concurrent = 1, int queued = 10, WorkflowOverflowBehavior overflow = WorkflowOverflowBehavior.Drop, bool budgetRow = true)
+    private async Task<World> WorldAsync(string database, WorkflowMode mode, int concurrent = 1, int queued = 10, WorkflowOverflowBehavior overflow = WorkflowOverflowBehavior.Drop, bool budgetRow = true, IInterceptor? interceptor = null)
     {
         var connectionString = await server.CreateDatabaseAsync(database);
         var workflowId = Guid.NewGuid();
         var versionId = Guid.NewGuid();
         var services = new ServiceCollection()
-            .AddDbContext<WorkflowDbContext>(options => options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema())
+            .AddDbContext<WorkflowDbContext>(options =>
+            {
+                options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema();
+                if (interceptor is not null)
+                    options.AddInterceptors(interceptor);
+            })
             .BuildServiceProvider();
         await using (var scope = services.CreateAsyncScope())
         {

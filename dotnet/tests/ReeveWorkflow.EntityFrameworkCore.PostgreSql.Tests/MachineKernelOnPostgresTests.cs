@@ -48,6 +48,27 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
     }
 
     [Fact]
+    public async Task A_run_started_in_one_step_is_driven_to_its_end_and_a_start_that_waits_takes_the_place_it_gave_back()
+    {
+        var world = await WorldAsync("kernel_start", WorkflowMode.Queued, waits: false);
+
+        var first = (await world.StartAsync()).Run.Should().ContainSingle().Subject;
+        var waiting = await world.StartAsync();
+        using var kernel = world.NewKernel(first.ExecutionId);
+        await kernel.ActivateAsync(CancellationToken.None);
+        var last = await SettleAsync(kernel);
+        var after = await world.StartAsync();
+
+        var queued = waiting.Audit.Should().ContainSingle().Which.Should().BeOfType<MachineWorkflowAudit.Queued>().Subject.Row;
+        waiting.Run.Select(row => row.ExecutionId).Should().Equal(first.ExecutionId);
+        last.Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+        (await world.StepNodesAsync(first.ExecutionId)).Should().Equal("a", "b", "c");
+        (await world.LogAsync(first.ExecutionId)).Status.Should().Be(WorkflowExecutionStatus.Succeeded);
+        after.Run.Select(row => row.ExecutionId).Should().Equal(queued.ExecutionId);
+        after.Failures.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task In_single_mode_a_parked_run_that_is_woken_while_another_run_holds_the_place_waits_and_then_goes_on()
     {
         var world = await WorldAsync("kernel_single", WorkflowMode.Single, waits: true);
@@ -335,14 +356,21 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
 
         public async Task<Guid> AdmitAsync()
         {
-            var id = Guid.NewGuid();
+            var started = await BeginAsync();
+            await MachineRunAdmissions.AdmitAsync(Store, started, Columns, CancellationToken.None);
+            return started.Image.ExecutionId;
+        }
+
+        public async Task<MachineWorkflowActions> StartAsync() => await Workflow.StartAsync(await BeginAsync(), Columns, CancellationToken.None);
+
+        private static MachineRunColumns Columns => new(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true);
+
+        private async Task<MachineStep> BeginAsync()
+        {
             var linked = await compiled.LinkStartAsync(MachineLinkGates.AllowAll, new MachineLinkStartChecks(blocks, options, Clock.GetUtcNow()), CancellationToken.None);
             var runner = NewRunner();
-            var begin = new MachineRunStart(id, Owner, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, [], null, null);
-            var started = MachineCore.Start(linked, runner.PolicyFor(linked.Program), begin, Clock.GetUtcNow());
-            await MachineRunAdmissions.AdmitAsync(
-                Store, started, new MachineRunColumns(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true), CancellationToken.None);
-            return id;
+            var begin = new MachineRunStart(Guid.NewGuid(), Owner, new Dictionary<string, object?> { ["Name"] = "n" }, null, null, [], null, null);
+            return MachineCore.Start(linked, runner.PolicyFor(linked.Program), begin, Clock.GetUtcNow());
         }
 
         public MachineRunKernel NewKernel(Guid id)

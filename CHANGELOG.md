@@ -7,6 +7,23 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+### Added
+
+- `MachineWorkflowKernel.StartAsync` and `IMachineRunStore.StartAsync` store a run and decide its place in one
+  transaction. The member of the interface has a default that calls `AdmitAsync` and `DecideAsync`, so a store of a
+  host's own keeps working; a store that wraps another forwards it. `MachineRunAdmissions.AdmitAsync` followed by
+  `ReconcileAsync` works as before.
+- `MachineRunStoreRules.StartUnconfirmed` (`run_store_start_unconfirmed`), the one failure of a start after which the run
+  may be stored.
+- `MachineRunCommit.Current` and a constructor that takes the row the writer holds.
+
+### Changed
+
+- The PostgreSQL store reads less: the lock of a workflow's budget returns its settings, and a commit is one conditional
+  update that reads neither the run nor its history row. A run of one block sends 12 statements in 3 commits.
+- A commit that carries the writer's row and asks for a move that row does not allow is refused as
+  `run_store_transition_invalid` even when the row is stale.
+
 ## [3.0.0] - 2026-12-29
 
 This version is a major one: a host has to act on the changes under Upgrading.

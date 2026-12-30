@@ -5,7 +5,7 @@ namespace ReeveWorkflow.Core.Hosting;
 /// <summary>Where a machine run is in the lifecycle its row records.</summary>
 public enum MachineRunState
 {
-    /// <summary>Committed by the front door, not decided against the workflow's budget yet.</summary>
+    /// <summary>Not decided against the workflow's budget yet: a run <see cref="IMachineRunStore.AdmitAsync"/> stored, or the state a start came from. <see cref="IMachineRunStore.StartAsync"/> stores no run in it.</summary>
     Admitted,
 
     /// <summary>Decided to wait for a place, in admission order.</summary>
@@ -66,7 +66,7 @@ public enum MachineRunRefusal
     Errored,
 }
 
-/// <summary>What the front door commits: the row in state <see cref="MachineRunState.Admitted"/> with the first image.</summary>
+/// <summary>What the front door hands to <see cref="IMachineRunStore.StartAsync"/>: the columns of the run's row, its first image and its pins.</summary>
 /// <param name="ExecutionId">The run's id.</param>
 /// <param name="WorkflowId">The workflow it runs.</param>
 /// <param name="Image">The run image as UTF-8 JSON; stored byte for byte.</param>
@@ -208,7 +208,20 @@ public abstract record MachineRunTarget
 public sealed record MachineRunCommit(
     Guid ExecutionId, long ExpectedRevision, byte[] Image, MachineRunTarget Target, MachineRunHistory? History, DateTimeOffset Now)
 {
-    /// <summary>Whether the commit may wake a run parked on a trigger or a recheck, which takes the workflow's budget lock before the run's. True unless set. A writer that read the run as running sets false, and the store then reads nothing ahead of the run's lock; such a commit that turns out to be a wake is refused with <see cref="MachineRunStoreRules.TransitionInvalid"/>.</summary>
+    /// <summary>Creates the commit of a writer that holds the run's row, which saves the store from reading it.</summary>
+    /// <param name="current">The row as the store last answered it; its revision is the expected one.</param>
+    /// <param name="image">The new image as UTF-8 JSON.</param>
+    /// <param name="target">Where the run goes.</param>
+    /// <param name="history">What the commit adds to the history, or null.</param>
+    /// <param name="now">The instant of the change.</param>
+    public MachineRunCommit(MachineRunRow current, byte[] image, MachineRunTarget target, MachineRunHistory? history, DateTimeOffset now)
+        : this((current ?? throw new ArgumentNullException(nameof(current))).ExecutionId, current.Revision, image, target, history, now) =>
+        Current = current;
+
+    /// <summary>The run's row as the writer holds it, or null when the store has to read it.</summary>
+    public MachineRunRow? Current { get; }
+
+    /// <summary>Whether the commit may wake a run parked on a trigger or a recheck, which takes the workflow's budget lock before the run's. True unless set. A writer that read the run as running may set false; such a commit that turns out to be a wake is refused with <see cref="MachineRunStoreRules.TransitionInvalid"/>.</summary>
     public bool MayWake { get; init; } = true;
 }
 

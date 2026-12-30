@@ -236,13 +236,23 @@ internal sealed class KernelRig : IDisposable
 
     public static async Task<KernelRig> AdmittedAsync(MachineWorld world)
     {
+        var rig = Began(world);
+        await MachineRunAdmissions.AdmitAsync(
+            rig.Store, rig.Started, rig.Columns, CancellationToken.None);
+        return rig;
+    }
+
+    public static KernelRig Began(MachineWorld world)
+    {
         var rig = new KernelRig(world);
         var booted = world.BootForStart();
         rig.Started = MachineCore.Start(booted.Linked!, booted.Policy, world.Start, world.Clock.GetUtcNow());
-        await MachineRunAdmissions.AdmitAsync(
-            rig.Store, rig.Started, new MachineRunColumns(world.Start.UserId, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true), CancellationToken.None);
         return rig;
     }
+
+    public MachineRunColumns Columns => new(World.Start.UserId, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true);
+
+    public Task<MachineWorkflowActions> StartAsync() => Workflow.StartAsync(Started, Columns, CancellationToken.None);
 
     public static async Task<KernelRig> GrantedAsync(MachineWorld world)
     {

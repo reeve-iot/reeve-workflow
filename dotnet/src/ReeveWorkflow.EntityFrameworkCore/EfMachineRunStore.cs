@@ -26,33 +26,14 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
     /// <inheritdoc />
     public async Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(admission);
-        if (admission.PinnedVersions is not { Count: > 0 } pins || pins.Distinct().Count() != pins.Count)
-            throw new MachineRunStoreException(MachineRunStoreRules.PinsInvalid,
-                $"Run {admission.ExecutionId} is admitted with no pinned version or with the same workflow version twice. "
-                + "Pass the versions the run image pins, each once: MachineRunAdmissions.AdmitAsync fills them from the image.");
-        using (var scope = scopeFactory.CreateScope())
+        await StoredAsync(admission, () => InTransactionAsync(async db =>
         {
-            var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
-            db.Set<MachineRunEntity>().Add(Admitted(admission));
-            db.Set<MachineRunPinEntity>().AddRange(admission.PinnedVersions.Select(pin => new MachineRunPinEntity
-            {
-                ExecutionId = admission.ExecutionId,
-                WorkflowId = pin.WorkflowId,
-                VersionId = pin.VersionId,
-            }));
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (DbUpdateException)
-            {
-                if (await RefusalOfAsync(admission, cancellationToken).ConfigureAwait(false) is { } refusal)
-                    throw refusal;
-                throw;
-            }
-        }
-
+            var run = Undecided(admission);
+            Touch(run, admission.AdmittedAt);
+            AddWithPins(db, run, admission);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            return run.ToRow();
+        }, cancellationToken), cancellationToken).ConfigureAwait(false);
         metrics?.RecordRunImageSize(admission.Image.LongLength);
     }
 
@@ -127,14 +108,54 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
             return (MachineRunCancellation)new MachineRunCancellation.Cancelled(run.ToRow());
         }, cancellationToken).ConfigureAwait(false);
 
-    private async Task<T> InTransactionAsync<T>(Func<WorkflowDbContext, Task<T>> work, CancellationToken cancellationToken)
+    private async Task<T> StoredAsync<T>(MachineRunAdmission admission, Func<Task<T>> store, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(admission);
+        if (admission.PinnedVersions is not { Count: > 0 } pins || pins.Distinct().Count() != pins.Count)
+            throw new MachineRunStoreException(MachineRunStoreRules.PinsInvalid,
+                $"Run {admission.ExecutionId} is admitted with no pinned version or with the same workflow version twice. "
+                + "Pass the versions the run image pins, each once: MachineWorkflowKernel.StartAsync fills them from the image.");
+        try
+        {
+            return await store().ConfigureAwait(false);
+        }
+        catch (DbUpdateException)
+        {
+            if (await RefusalOfAsync(admission, cancellationToken).ConfigureAwait(false) is { } refusal)
+                throw refusal;
+            throw;
+        }
+    }
+
+    private static void AddWithPins(WorkflowDbContext db, MachineRunEntity run, MachineRunAdmission admission)
+    {
+        db.Add(run);
+        db.AddRange(admission.PinnedVersions.Select(pin => new MachineRunPinEntity
+        {
+            ExecutionId = admission.ExecutionId,
+            WorkflowId = pin.WorkflowId,
+            VersionId = pin.VersionId,
+        }));
+    }
+
+    private async Task<T> InTransactionAsync<T>(
+        Func<WorkflowDbContext, Task<T>> work, CancellationToken cancellationToken, Func<Exception, Exception>? unconfirmed = null)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
         db.Database.AutoSavepointsEnabled = false;
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         var result = await work(db).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception fault) when (unconfirmed is not null)
+        {
+            throw unconfirmed(fault);
+        }
+
         return result;
     }
 
@@ -147,16 +168,19 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
                 $"Run {admission.ExecutionId} is stored already, and a run is admitted once. Look the run up with FindAsync instead of admitting it again.");
         return await db.Workflows.AnyAsync(workflow => workflow.Id == admission.WorkflowId, cancellationToken).ConfigureAwait(false)
             ? null
-            : new MachineRunStoreException(MachineRunStoreRules.WorkflowMissing,
-                $"Run {admission.ExecutionId} names workflow {admission.WorkflowId}, which does not exist. Admit runs of workflows that are stored.");
+            : WorkflowMissing(admission);
     }
 
-    private static MachineRunEntity Admitted(MachineRunAdmission admission) => new()
+    private static MachineRunStoreException WorkflowMissing(MachineRunAdmission admission) =>
+        new(MachineRunStoreRules.WorkflowMissing,
+            $"Run {admission.ExecutionId} names workflow {admission.WorkflowId}, which does not exist. Admit runs of workflows that are stored.");
+
+    private static MachineRunEntity Undecided(MachineRunAdmission admission) => new()
     {
         ExecutionId = admission.ExecutionId,
         WorkflowId = admission.WorkflowId,
         State = MachineRunState.Admitted,
-        Revision = 1,
+        Revision = 0,
         WaitSequence = 0,
         Image = admission.Image,
         HistoryCursor = admission.HistoryCursorJson,
@@ -187,12 +211,6 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
         run.Revision++;
         run.UpdatedAt = now.ToUniversalTime();
     }
-
-    private static async Task<MachineRunBudgetSettings> SettingsAsync(WorkflowDbContext db, Guid workflowId, CancellationToken cancellationToken) =>
-        await db.Workflows.AsNoTracking()
-            .Where(workflow => workflow.Id == workflowId)
-            .Select(workflow => new MachineRunBudgetSettings(workflow.Mode, workflow.MaxConcurrentRuns, workflow.MaxQueuedRuns, workflow.OverflowBehavior))
-            .SingleAsync(cancellationToken).ConfigureAwait(false);
 
     private static async Task<List<MachineRunBudgetRow>> OthersAsync(WorkflowDbContext db, Guid workflowId, Guid except, CancellationToken cancellationToken) =>
         await db.Set<MachineRunEntity>().AsNoTracking()

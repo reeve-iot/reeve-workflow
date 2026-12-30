@@ -1,33 +1,23 @@
 using Microsoft.EntityFrameworkCore;
+using ReeveWorkflow.Core.Model;
 
 namespace ReeveWorkflow.EntityFrameworkCore;
 
 internal static class MachineRunLocks
 {
-    public static Task LockBudgetAsync(WorkflowDbContext db, Guid workflowId, CancellationToken cancellationToken)
+    public static async Task<MachineRunBudgetSettings?> LockBudgetAsync(WorkflowDbContext db, Guid workflowId, CancellationToken cancellationToken)
     {
+        var workflows = PostgresStatements.Table<Workflow>(db.Model);
         var budgets = PostgresStatements.Table<MachineRunBudgetEntity>(db.Model);
-        return LockOrCreateBudgetAsync(db, LockBudgetStatement(budgets), EnsureBudgetStatement(budgets), workflowId, cancellationToken);
-    }
+        if (await LockedAsync().ConfigureAwait(false) is { } settings)
+            return settings;
+        await db.Database.ExecuteSqlRawAsync(EnsureBudgetStatement(workflows, budgets), [workflowId], cancellationToken).ConfigureAwait(false);
+        return await LockedAsync().ConfigureAwait(false);
 
-    public static Task LockBudgetOfRunAsync(WorkflowDbContext db, Guid executionId, CancellationToken cancellationToken)
-    {
-        var budgets = PostgresStatements.Table<MachineRunBudgetEntity>(db.Model);
-        var runs = PostgresStatements.Table<MachineRunEntity>(db.Model);
-        return LockOrCreateBudgetAsync(db, LockBudgetOfRunStatement(budgets, runs), EnsureBudgetOfRunStatement(budgets, runs), executionId, cancellationToken);
-    }
-
-    private static async Task LockOrCreateBudgetAsync(
-        WorkflowDbContext db, string lockStatement, string ensureStatement, Guid key, CancellationToken cancellationToken)
-    {
-        if (await LockedAsync().ConfigureAwait(false))
-            return;
-        await db.Database.ExecuteSqlRawAsync(ensureStatement, [key], cancellationToken).ConfigureAwait(false);
-        await LockedAsync().ConfigureAwait(false);
-
-        async Task<bool> LockedAsync() =>
-            (await db.Set<MachineRunBudgetEntity>().FromSqlRaw(lockStatement, key).AsNoTracking()
-                .ToListAsync(cancellationToken).ConfigureAwait(false)).Count > 0;
+        Task<MachineRunBudgetSettings?> LockedAsync() =>
+            db.Workflows.FromSqlRaw(LockBudgetStatement(workflows, budgets), workflowId).AsNoTracking()
+                .Select(workflow => new MachineRunBudgetSettings(workflow.Mode, workflow.MaxConcurrentRuns, workflow.MaxQueuedRuns, workflow.OverflowBehavior))
+                .SingleOrDefaultAsync(cancellationToken);
     }
 
     public static async Task<MachineRunEntity?> LockRunAsync(WorkflowDbContext db, Guid executionId, CancellationToken cancellationToken)
@@ -62,20 +52,13 @@ internal static class MachineRunLocks
         return [.. locked.OrderBy(run => run.AdmissionOrder)];
     }
 
-    private static string EnsureBudgetStatement(PostgresStatements.MappedTable budgets) =>
-        $"INSERT INTO {budgets.Name} ({budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId))}) VALUES ({{0}}) ON CONFLICT DO NOTHING";
+    private static string EnsureBudgetStatement(PostgresStatements.MappedTable workflows, PostgresStatements.MappedTable budgets) =>
+        $"INSERT INTO {budgets.Name} ({budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId))}) "
+        + $"SELECT {workflows.Column(nameof(Workflow.Id))} FROM {workflows.Name} WHERE {workflows.Column(nameof(Workflow.Id))} = {{0}} ON CONFLICT DO NOTHING";
 
-    private static string LockBudgetStatement(PostgresStatements.MappedTable budgets) =>
-        $"SELECT * FROM {budgets.Name} WHERE {budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId))} = {{0}} FOR UPDATE";
-
-    private static string EnsureBudgetOfRunStatement(PostgresStatements.MappedTable budgets, PostgresStatements.MappedTable runs) =>
-        $"INSERT INTO {budgets.Name} ({budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId))}) {WorkflowOfRunStatement(runs)} ON CONFLICT DO NOTHING";
-
-    private static string LockBudgetOfRunStatement(PostgresStatements.MappedTable budgets, PostgresStatements.MappedTable runs) =>
-        $"SELECT * FROM {budgets.Name} WHERE {budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId))} = ({WorkflowOfRunStatement(runs)}) FOR UPDATE";
-
-    private static string WorkflowOfRunStatement(PostgresStatements.MappedTable runs) =>
-        $"SELECT {runs.Column(nameof(MachineRunEntity.WorkflowId))} FROM {runs.Name} WHERE {runs.Column(nameof(MachineRunEntity.ExecutionId))} = {{0}}";
+    private static string LockBudgetStatement(PostgresStatements.MappedTable workflows, PostgresStatements.MappedTable budgets) =>
+        $"SELECT w.* FROM {workflows.Name} AS w JOIN {budgets.Name} AS b ON b.{budgets.Column(nameof(MachineRunBudgetEntity.WorkflowId))} = w.{workflows.Column(nameof(Workflow.Id))} "
+        + $"WHERE w.{workflows.Column(nameof(Workflow.Id))} = {{0}} FOR KEY SHARE OF w FOR UPDATE OF b";
 
     private static string LockRunStatement(PostgresStatements.MappedTable runs) =>
         $"SELECT * FROM {runs.Name} WHERE {runs.Column(nameof(MachineRunEntity.ExecutionId))} = {{0}} FOR UPDATE";
