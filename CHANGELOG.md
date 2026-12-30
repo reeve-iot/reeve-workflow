@@ -7,6 +7,8 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-30
+
 ### Added
 
 - `MachineWorkflowBook` and its `MachineRunBudgetSettings`, what a store last knew about a workflow's places, on `MachineRunDecision.Book` and
@@ -1149,7 +1151,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.2.0
 [3.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.1.0
 [3.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.0.0
 [2.1.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.1.1
