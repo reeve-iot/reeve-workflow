@@ -67,7 +67,7 @@ public sealed class MigrationScriptTests(PostgresServer server)
         await command.ExecuteNonQueryAsync();
     }
 
-    private static async Task<string> SchemaAsync(string connectionString)
+    internal static async Task<string> SchemaAsync(string connectionString)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();

@@ -28,7 +28,9 @@ public static class MachineCore
         return MachineTransition.Start(linked.Program, policy, start, now);
     }
 
-    /// <summary>What the driver does next with <paramref name="image"/> at <paramref name="now"/>.</summary>
+    /// <summary>What the driver does next with <paramref name="image"/> at <paramref name="now"/>. Once the retention sweep has cleared
+    /// the image of a finished run, its outputs, parameters and trigger cannot be read from it: a completed run answers outputs that are
+    /// empty or partial, or fails.</summary>
     /// <exception cref="RunImageException">The image belongs to another program or points outside it, or its frames are not the containers around its instruction pointer (<see cref="MachineRules.ImageFrameMismatch"/>).</exception>
     /// <exception cref="MachineStepException">The image is not one the machine wrote.</exception>
     public static MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now)

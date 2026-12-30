@@ -18,6 +18,8 @@ version number. Removing or renaming a public member is a major change.
   activation after a grant does not read the run.
 - An overload of `MachineRunAdmissions.Of` that takes the program and the policy. The start then stores a first block that
   may run again after a crash as started, and the kernel runs it without a commit before it.
+- `WorkflowExecutionHistoryRetentionOptions.ValueRetentionDays` (default 1) is how many days a finished run keeps the
+  values in its image. It is clamped to at least 1 and at most `RetentionDays`.
 
 ### Changed
 
@@ -31,14 +33,38 @@ version number. Removing or renaming a public member is a major change.
 - `IMachineRunObserver.CommittedAsync` is also called for a first block that the start stored as started, with the row of
   the grant. It happens only for a run whose snapshot was handed over.
 - A wake that takes a place back locks the workflow's budget row in every mode.
+- The execution-history sweep removes the values from a finished run's image at the first sweep after
+  `ValueRetentionDays` have passed since it ended, so up to `SweepIntervalHours` later, and later still while a backlog
+  is worked off. It removes the parameters, the trigger, the values the nodes wrote and the rest of the run state. The ids, pinned versions,
+  fingerprint, times and ending stay, and a failure message longer than 2000 characters is cut to 2000. The revision
+  and `updated_at` of the run do not change. The history tables are not touched.
+- `ReeveWorkflow.History` depends on `ReeveWorkflow.Machine`.
 - `automation.workflow_execution_logs` is indexed on `workflow_id` and `started_at_utc` descending, so a page of one
   workflow's runs is read in start order from the index. The index replaces the one on `workflow_id` alone. The index on
   `trigger_id`, which nothing in the library reads by, is removed.
+- `automation.execution_node_log` is a plain table with the primary key `Id`, no longer a TimescaleDB hypertable keyed
+  on `StartedAt` and `Id`. The old primary key and the index on `StartedAt` are gone, so no index of the table starts
+  with `StartedAt`. The PostgreSQL package still requires TimescaleDB.
 
 ### Upgrading
 
-- Stop every replica, apply the two migrations, `WorkflowExecutionLogIndexes` and `WorkflowMachineRunBook`, and start the
-  new version. A replica on 3.1.0 does not work against the migrated schema.
+- **Stop every replica, apply the four migrations and start the new version.** A replica on 3.1.0 does not work against
+  the migrated schema.
+- **Where `AddWorkflowRetention` is registered, the first sweep removes the values of every run that finished more
+  than `ValueRetentionDays` ago, within the sweep's limits, and this cannot be undone.** Once an image is cleared, the
+  run's
+  outputs, parameters and trigger cannot be read from its image, nor from `MachineCore.Decide` over it, which for a
+  completed run answers outputs that are empty or partial, or fails; read them from the history, which holds what it
+  recorded. To keep them longer, set `ValueRetentionDays` before the upgraded replica starts; there is no switch that
+  turns the removal off, though `ValueRetentionDays` equal to `RetentionDays` keeps the values until the run is
+  deleted.
+- A finished image that does not read is left as it is and marked, so no later sweep tries it again, and a warning
+  names the run.
+- `WorkflowMachineRunImageScrub` adds the column
+  `image_scrubbed` to `automation.machine_runs` and the partial index `ix_machine_runs_unscrubbed`. Adding the column
+  rewrites no rows but takes an `ACCESS EXCLUSIVE` lock, which is held while the index is built, not concurrently:
+  from the moment the migration asks for the lock until it commits, reads and writes of the table wait, for a time
+  that grows with the number of rows.
 - `WorkflowMachineRunBook` moves the pins of unfinished runs into their rows. SQL of your own that reads `machine_run_pins` reads
   `pinned_workflow_ids` and `pinned_version_ids` of `machine_runs` instead, for runs whose state is not `Finished`.
 - `WorkflowExecutionLogIndexes` locks `automation.workflow_execution_logs`. It first builds the new index, not concurrently, under a
@@ -49,6 +75,26 @@ version number. Removing or renaming a public member is a major change.
   [Schema ownership](docs/operations/upgrading.md#schema-ownership).
 - A query of your own that filters `WorkflowExecutionLogs` by `TriggerId` no longer has an index. If you need one,
   create it in your own migrations.
+- **The migration `WorkflowExecutionNodeLogPlainTable` deletes the recorded steps of all earlier runs.** It drops
+  `automation.execution_node_log` and creates it empty. The runs and their log entries stay; an earlier run shows no
+  steps, and a run still in progress shows only those recorded afterwards. Back up the database, or copy the table
+  aside, if you need the old steps.
+- `WorkflowExecutionNodeLogPlainTable` takes an `ACCESS EXCLUSIVE` lock on `automation.workflow_execution_logs`, then
+  drops and creates `automation.execution_node_log`. From the moment it asks for the lock until it commits, new reads
+  and writes of the run table wait (run lists and details, starts, history commits, deletes of runs); the step table is
+  blocked from the drop on. It copies no rows: it takes as long as the longest transaction already open on those
+  tables, then a moment. A statement that waits past its command timeout fails, the migration's own included.
+- A step write that races this migration can deadlock (`40P01`) with it: one that inserts a step in a transaction that
+  has not yet read or written the run table, as `IWorkflowRunJournal.SaveRunDetailsAsync` or a write of your own can.
+  Either the write or the migration fails. The library does not retry the write: it is rolled back and the exception
+  reaches the caller. A failed migration changes nothing; run it again. Machine run commits read the run table first.
+- A query of your own that filters the step table by `StartedAt` no longer has an index. If you need one, create it in
+  your own migrations.
+- Indexes, grants and TimescaleDB policies you added to the step table are dropped with it; grant your application
+  role access to the new table if your default privileges do not. A view or foreign key of your own that depends on
+  the table makes the migration fail: drop it first and create it again.
+- `WorkflowExecutionNodeLogPlainTable` cannot be reverted. To go back to 3.1.0, stop every replica and migrate down to
+  `WorkflowMachineRunImageScrub`, which brings `machine_run_pins` back; 3.1.0 runs against what the other three left.
 - What follows is optional and brings the counts under Changed. Keep one `MachineWorkflowKernel` for the life of a workflow's
   activation. Call `ReleasedAsync` with the run's id and `ReleasedRevision` for a result that says `PromoteWorkflow`, and
   `TickAsync` from the backstop. Hand each of `Snapshots` to the activation of its run, and only then build admissions with

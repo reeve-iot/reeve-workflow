@@ -11,7 +11,7 @@ namespace ReeveWorkflow.EntityFrameworkCore.PostgreSql.Tests;
 [Trait("Category", "Docker")]
 public sealed class MachineRunBookMigrationTests(PostgresServer server)
 {
-    private const string Previous = "20261223121912_WorkflowRemoveOneXRuns";
+    private const string Previous = "20261230084913_WorkflowMachineRunImageScrub";
 
     [Fact]
     public async Task The_upgrade_moves_the_pins_of_unfinished_runs_into_their_rows_and_going_back_moves_them_out()

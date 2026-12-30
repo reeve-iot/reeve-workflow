@@ -12,8 +12,8 @@ using ReeveWorkflow.EntityFrameworkCore;
 namespace ReeveWorkflow.EntityFrameworkCore.PostgreSql.Migrations;
 
 [DbContext(typeof(WorkflowDbContext))]
-[Migration("20261230083229_WorkflowMachineRunBook")]
-partial class WorkflowMachineRunBook
+[Migration("20261230082703_WorkflowExecutionNodeLogPlainTable")]
+partial class WorkflowExecutionNodeLogPlainTable
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -304,10 +304,8 @@ partial class WorkflowMachineRunBook
 
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowExecutionStep", b =>
             {
-                b.Property<DateTimeOffset>("StartedAt")
-                    .HasColumnType("timestamp with time zone");
-
                 b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
                 b.Property<int>("AttemptNumber")
@@ -357,19 +355,17 @@ partial class WorkflowMachineRunBook
                 b.Property<int>("SortOrder")
                     .HasColumnType("integer");
 
+                b.Property<DateTimeOffset>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<int>("Status")
                     .HasColumnType("integer");
 
-                b.HasKey("StartedAt", "Id");
+                b.HasKey("Id");
 
                 b.HasIndex("ExecutionLogId", "SortOrder");
 
                 b.ToTable("execution_node_log", "automation");
-
-                b
-                    .HasAnnotation("TimescaleDB:IsHypertable", true)
-                    .HasAnnotation("TimescaleDB:MigrateData", true)
-                    .HasAnnotation("TimescaleDB:TimeColumnName", "StartedAt");
             });
 
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowVersion", b =>
@@ -436,10 +432,6 @@ partial class WorkflowMachineRunBook
                     .HasColumnType("uuid")
                     .HasColumnName("workflow_id");
 
-                b.Property<Guid>("Book")
-                    .HasColumnType("uuid")
-                    .HasColumnName("book");
-
                 b.HasKey("WorkflowId");
 
                 b.ToTable("machine_run_budgets", "automation");
@@ -496,16 +488,6 @@ partial class WorkflowMachineRunBook
                 b.Property<string>("ParkedKind")
                     .HasColumnType("text")
                     .HasColumnName("parked_kind");
-
-                b.Property<Guid[]>("PinnedVersionIds")
-                    .IsRequired()
-                    .HasColumnType("uuid[]")
-                    .HasColumnName("pinned_version_ids");
-
-                b.Property<Guid[]>("PinnedWorkflowIds")
-                    .IsRequired()
-                    .HasColumnType("uuid[]")
-                    .HasColumnName("pinned_workflow_ids");
 
                 b.Property<bool>("RecordLogEntries")
                     .HasColumnType("boolean")
@@ -573,6 +555,29 @@ partial class WorkflowMachineRunBook
 
                         t.HasCheckConstraint("ck_machine_runs_state", "state IN ('Admitted', 'Queued', 'RestartPending', 'Running', 'Parked', 'Finished')");
                     });
+            });
+
+        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunPinEntity", b =>
+            {
+                b.Property<Guid>("ExecutionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("execution_id");
+
+                b.Property<Guid>("WorkflowId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("workflow_id");
+
+                b.Property<Guid>("VersionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("version_id");
+
+                b.HasKey("ExecutionId", "WorkflowId", "VersionId");
+
+                b.HasIndex("VersionId");
+
+                b.HasIndex("WorkflowId");
+
+                b.ToTable("machine_run_pins", "automation");
             });
 
         modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunWaitEntity", b =>
@@ -679,6 +684,15 @@ partial class WorkflowMachineRunBook
                 b.HasOne("ReeveWorkflow.Core.Model.Workflow", null)
                     .WithMany()
                     .HasForeignKey("WorkflowId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunPinEntity", b =>
+            {
+                b.HasOne("ReeveWorkflow.EntityFrameworkCore.MachineRunEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ExecutionId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

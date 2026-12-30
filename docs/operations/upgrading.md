@@ -36,23 +36,19 @@ schema `automation`. A host scaffolds no workflow migration and adds no workflow
 assembly. A context the host builds by hand calls `UseWorkflowPostgreSqlSchema()` after `UseNpgsql`.
 
 A database built some other way (other migration ids, another history table, or no TimescaleDB) is not upgraded
-by the library's migrations: it fails on `CREATE TABLE` or `CREATE EXTENSION`, and an existing plain
-`execution_node_log` table is not converted into a hypertable. Recreate it on a server with TimescaleDB.
+by the library's migrations: it fails on `CREATE TABLE` or `CREATE EXTENSION`. Recreate it on a server with
+TimescaleDB.
 
 On a provider other than PostgreSQL, `ReeveWorkflow.EntityFrameworkCore` ships no migrations: the host scaffolds
 them into the migrations assembly its context options name, and owns them.
 
 ### TimescaleDB
 
-- The migration creates the `timescaledb` extension and makes `automation.execution_node_log` (one row per node a
-  run enters) a hypertable on `StartedAt` with seven-day chunks.
-- The library sets no compression and no retention policy on it. Turning either on is a deployment decision, and
-  the deployment then owns it. History retention (`AddWorkflowRetention`), where registered, deletes expired rows
-  from this table either way.
+- The migrations create the `timescaledb` extension. No table of the library is a hypertable:
+  `automation.execution_node_log` (one row per node a run enters) is a plain table.
+- History retention (`AddWorkflowRetention`), where registered, deletes a run's rows from this table with the run.
 - The `NodeId` and `NodeType` columns are 100 characters wide, and the compiler refuses a longer node id or block
-  type id (`node-id-too-long`, `block-type-id-too-long`) rather than letting a run's write fail. The columns are
-  not widened because some TimescaleDB versions refuse `ALTER COLUMN ... TYPE` on a compressed hypertable. Expect
-  the same of any change to that table if you turn compression on.
+  type id (`node-id-too-long`, `block-type-id-too-long`) rather than letting a run's write fail.
 
 ### Applying migrations
 

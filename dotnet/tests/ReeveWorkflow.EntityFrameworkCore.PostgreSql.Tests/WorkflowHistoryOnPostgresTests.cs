@@ -22,7 +22,7 @@ public sealed class WorkflowHistoryOnPostgresTests(PostgresServer server)
     private static readonly MachineHistoryOptions Options = new(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true);
 
     [Fact]
-    public async Task The_migration_adds_the_history_columns_and_leaves_the_steps_table_a_hypertable()
+    public async Task The_migrations_add_the_history_columns()
     {
         var run = await RunAsync("history_migration");
 
@@ -36,9 +36,6 @@ public sealed class WorkflowHistoryOnPostgresTests(PostgresServer server)
             """)).Should().Be(
             "execution_node_log.AttemptNumber integer NO 1;execution_node_log.CallStackJson jsonb YES ;workflow_execution_log_entries.AttemptNumber integer NO 1;"
             + "workflow_execution_logs.owner_user_id uuid YES ;workflow_execution_logs.start_chain jsonb YES ;workflow_execution_logs.start_kind integer YES ");
-        (await ScalarAsync(run.ConnectionString, """
-            SELECT hypertable_name FROM timescaledb_information.hypertables WHERE hypertable_schema = 'automation'
-            """)).Should().Be("execution_node_log");
     }
 
     [Fact]

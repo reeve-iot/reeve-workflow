@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ReeveWorkflow.History" />
     <InternalsVisibleTo Include="ReeveWorkflow.Machine.Testing" />
     <InternalsVisibleTo Include="ReeveWorkflow.Machine.Tests" />
     <InternalsVisibleTo Include="ReeveWorkflow.Blocks.Tests" />

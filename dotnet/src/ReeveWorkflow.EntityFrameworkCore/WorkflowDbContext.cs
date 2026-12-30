@@ -86,12 +86,15 @@ public class WorkflowDbContext : DbContext
             builder.Property(entity => entity.RootVersionId).HasColumnName("root_version_id");
             builder.PrimitiveCollection(entity => entity.PinnedWorkflowIds).HasColumnName("pinned_workflow_ids").IsRequired();
             builder.PrimitiveCollection(entity => entity.PinnedVersionIds).HasColumnName("pinned_version_ids").IsRequired();
+            builder.Property(entity => entity.ImageScrubbed).HasColumnName("image_scrubbed").IsRequired().HasDefaultValue(false);
             builder.HasOne<Workflow>().WithMany().HasForeignKey(entity => entity.WorkflowId).OnDelete(DeleteBehavior.Cascade);
             builder.HasIndex(entity => entity.AdmissionOrder).IsUnique();
             builder.HasIndex(entity => new { entity.WorkflowId, entity.AdmissionOrder })
                 .HasFilter("state <> 'Finished'");
             builder.HasIndex(entity => entity.FinishedAt)
                 .HasFilter("state = 'Finished'");
+            builder.HasIndex(entity => entity.FinishedAt, "ix_machine_runs_unscrubbed")
+                .HasFilter("state = 'Finished' AND NOT image_scrubbed");
             builder.HasIndex(entity => new { entity.AdmittedAt, entity.ExecutionId });
             builder.HasIndex(entity => new { entity.WorkflowId, entity.AdmittedAt, entity.ExecutionId });
         });

@@ -133,14 +133,27 @@ The members of `r.Versions` and `r.ExecutionHistory` are init-only: assign a who
 
 `r.ExecutionHistory` (`WorkflowExecutionHistoryRetentionOptions`): execution logs, their entries and node
 steps, and the rows of finished machine runs (`automation.machine_runs`, aged by
-`finished_at`). An unfinished machine run is never deleted.
+`finished_at`). An unfinished machine run is never deleted or changed.
+
+The same sweep removes the values from the image of a run that finished more than `ValueRetentionDays` ago. That
+happens at the first sweep after the window, so the values stay up to `SweepIntervalHours` longer, and longer still
+while a backlog is worked off. It removes the
+parameters, trigger, the values the nodes wrote and the rest of the run state. Ids, pinned versions, times and ending,
+failure message included, stay. Afterwards the outputs, parameters and trigger of that run cannot be read from the
+image (`MachineCore.Decide` over a completed run answers empty or partial outputs, or fails); read them from the
+history. A finished image that does not read is kept as it is, marked so that it is not tried again, and named in a
+warning.
+
+The history tables keep what they recorded for the full `RetentionDays`, a failure message may quote a value, and the
+removed bytes stay in dead tuples, WAL and backups until those are vacuumed or expire.
 
 | Property | Default | Range | Effect |
 | --- | --- | --- | --- |
 | `RetentionDays` | 90 | 1 to 3 650 | Days a finished run stays queryable. |
-| `DeleteBatchSize` | 1 000 | 50 to 50 000 | Rows per delete statement; bounds the lock footprint of one delete. |
-| `MaxSweepSeconds` | 60 | 1 to 3 600 | Seconds one sweep deletes from each table before it lets the database go. A sweep that stops here (or at `MaxDeletesPerSweep`) with expired rows left comes back after a pause as long, instead of after `SweepIntervalHours`. |
-| `MaxDeletesPerSweep` | 5 000 000 | at least `DeleteBatchSize` | Ceiling per table per sweep. |
+| `ValueRetentionDays` | 1 | 1 to `RetentionDays` | Days a finished run keeps the values in its image, at least; the first sweep after them removes the values. Equal to `RetentionDays`, the values stay until the run is deleted. |
+| `DeleteBatchSize` | 1 000 | 50 to 50 000 | Rows per batch: rows per delete statement, which bounds the lock footprint of one delete, and images taken per batch of removal, each updated on its own. |
+| `MaxSweepSeconds` | 60 | 1 to 3 600 | Seconds one sweep deletes from each table, and removes values, before it lets the database go. A sweep that stops here (or at `MaxDeletesPerSweep`) with rows still due comes back after a pause as long, instead of after `SweepIntervalHours`. |
+| `MaxDeletesPerSweep` | 5 000 000 | at least `DeleteBatchSize` | Ceiling per table per sweep, and on the images one sweep removes values from. |
 | `SweepIntervalHours` | 6 | 1 to 168 | Hours between sweeps. |
 
 ## Metrics

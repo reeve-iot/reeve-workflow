@@ -99,6 +99,67 @@ public class RunImageSerializerTests
     }
 
     [Fact]
+    public void Removing_the_values_leaves_an_image_that_reads_and_holds_no_parameter_trigger_value_or_run_state()
+    {
+        var image = FullImage(FixedProgram()) with
+        {
+            Run = RunImageRunPolicy.Once with { MaxAttempts = 2 },
+            Restart = new RunImageRestartPoint(0, [], [], [RunImageLiveValue.Of(Path("a"), "Out", Json("\"restart-value\""))], [], null),
+            StartChain = [WorkflowId],
+            Noted = [new RunImageNote(null, "b", default, "script", 1)],
+        };
+
+        var scrubbed = RunImageSerializer.Deserialize(RunImageScrubbing.WithoutValues(RunImageSerializer.Serialize(image).Utf8Json));
+
+        scrubbed.Parameters.Should().BeEmpty();
+        scrubbed.Trigger.Should().BeNull();
+        scrubbed.LiveValues.Should().BeEmpty();
+        scrubbed.Frames.Should().BeEmpty();
+        scrubbed.Handlers.Should().BeEmpty();
+        scrubbed.Skipped.Should().BeEmpty();
+        scrubbed.LeafStates.Should().BeEmpty();
+        scrubbed.Noted.Should().BeEmpty();
+        scrubbed.Pending.Should().Be(new RunImageNotPending());
+        scrubbed.Restart.Should().BeNull();
+        scrubbed.ExecutionId.Should().Be(image.ExecutionId);
+        scrubbed.RootVersionId.Should().Be(image.RootVersionId);
+        scrubbed.StartChain.Should().Equal(image.StartChain);
+        scrubbed.PinnedVersions.Should().Equal(image.PinnedVersions);
+        scrubbed.ProgramFingerprint.Should().Be(image.ProgramFingerprint);
+        scrubbed.Clock.Should().Be(image.Clock);
+        scrubbed.Ip.Should().Be(image.Ip);
+        scrubbed.Run.Should().Be(image.Run);
+    }
+
+    public static TheoryData<RunImageEnding> EndingsWithoutOutputs() => new()
+    {
+        new RunImageEnding(RunImageEndingKind.Failed, new RunImageFailure("block-failed", null, "boom", "b", "script", "InvalidOperationException")),
+        new RunImageEnding(RunImageEndingKind.TimedOut),
+        new RunImageEnding(RunImageEndingKind.Cancelled),
+    };
+
+    [Theory]
+    [MemberData(nameof(EndingsWithoutOutputs))]
+    public void A_run_that_did_not_complete_has_the_same_outcome_after_its_values_are_removed(RunImageEnding ending)
+    {
+        var program = FixedProgram();
+        var image = FullImage(program) with { Ending = ending, Run = RunImageRunPolicy.Once with { TimeoutSeconds = 30 } };
+        var policy = new MachineBlockPolicy(false, new Dictionary<string, MachineBlockFacts>(), null, 1 << 20, 1 << 10);
+
+        var scrubbed = RunImageSerializer.Deserialize(RunImageScrubbing.WithoutValues(RunImageSerializer.Serialize(image).Utf8Json));
+
+        MachineCore.Decide(program, policy, scrubbed, StartedAt).Should().Be(MachineCore.Decide(program, policy, image, StartedAt));
+    }
+
+    [Fact]
+    public void Removing_the_values_of_bytes_that_are_not_an_image_is_refused_as_an_unknown_format()
+    {
+        var remove = () => RunImageScrubbing.WithoutValues("{"u8);
+
+        remove.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
+    }
+
+    [Fact]
     public void The_format_tag_is_the_first_member_of_the_json()
     {
         var text = Encoding.UTF8.GetString(RunImageSerializer.Serialize(ImageOf(FixedProgram())).Utf8Json);
