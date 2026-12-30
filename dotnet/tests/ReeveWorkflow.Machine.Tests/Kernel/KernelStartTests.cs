@@ -91,16 +91,30 @@ public sealed class KernelStartTests
     }
 
     [Fact]
-    public async Task A_start_the_store_fails_to_store_throws_what_the_store_threw()
+    public async Task A_start_the_store_refuses_throws_its_refusal()
     {
         using var rig = KernelRig.Began(Chain());
-        var fault = new InvalidOperationException("no connection");
+        var refusal = new MachineRunStoreException(MachineRunStoreRules.WorkflowMissing, "no such workflow");
+        rig.Store.AdmitFault = refusal;
+
+        var start = () => rig.StartAsync();
+
+        (await start.Should().ThrowAsync<MachineRunStoreException>()).Which.Should().BeSameAs(refusal);
+        (await rig.Store.ListUnfinishedAsync(null)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_store_that_loses_the_answer_of_an_admission_says_the_run_may_be_stored()
+    {
+        using var rig = KernelRig.Began(Chain());
+        var fault = new IOException("the connection was lost");
         rig.Store.AdmitFault = fault;
 
         var start = () => rig.StartAsync();
 
-        (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(fault);
-        (await rig.Store.ListUnfinishedAsync(null)).Should().BeEmpty();
+        var unconfirmed = (await start.Should().ThrowAsync<MachineRunStoreException>()).Which;
+        unconfirmed.Code.Should().Be(MachineRunStoreRules.StartUnconfirmed);
+        unconfirmed.InnerException.Should().BeSameAs(fault);
     }
 
     [Fact]

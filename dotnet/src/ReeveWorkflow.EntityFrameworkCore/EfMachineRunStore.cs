@@ -114,7 +114,7 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
         if (admission.PinnedVersions is not { Count: > 0 } pins || pins.Distinct().Count() != pins.Count)
             throw new MachineRunStoreException(MachineRunStoreRules.PinsInvalid,
                 $"Run {admission.ExecutionId} is admitted with no pinned version or with the same workflow version twice. "
-                + "Pass the versions the run image pins, each once: MachineWorkflowKernel.StartAsync fills them from the image.");
+                + "Pass the versions the run image pins, each once: MachineRunAdmissions.Of fills them from the image.");
         try
         {
             return await store().ConfigureAwait(false);

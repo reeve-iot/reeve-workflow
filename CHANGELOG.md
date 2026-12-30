@@ -7,6 +7,8 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-30
+
 ### Added
 
 - `MachineWorkflowKernel.StartAsync` and `IMachineRunStore.StartAsync` store a run and decide its place in one
@@ -1055,6 +1057,7 @@ Across both halves:
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
 [Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v3.0.0...HEAD
+[3.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.1.0
 [3.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.0.0
 [2.1.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.1.1
 [2.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.1.0

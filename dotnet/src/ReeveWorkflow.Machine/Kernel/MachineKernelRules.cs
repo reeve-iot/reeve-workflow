@@ -3,7 +3,7 @@ namespace ReeveWorkflow.Machine.Kernel;
 /// <summary>The snake_case codes of the refusals of the driver kernel. Each is a case the kernel does not build a mechanism for: it stops and says what the operator can do.</summary>
 public static class MachineKernelRules
 {
-    /// <summary>A start that <see cref="MachineWorkflowKernel.StartAsync"/> or <see cref="MachineRunAdmissions.AdmitAsync"/> was given ends at <see cref="MachineCore.Start"/>, or emits events other than the single <see cref="RunStarted"/> that the history opening rebuilds from the image: a workflow with no block to run, or a container refused at its entry.
+    /// <summary>A start that <see cref="MachineRunAdmissions.Of"/> or <see cref="MachineRunAdmissions.AdmitAsync"/> was given ends at <see cref="MachineCore.Start"/>, or emits events other than the single <see cref="RunStarted"/> that the history opening rebuilds from the image: a workflow with no block to run, or a container refused at its entry.
     /// Its outputs cannot be rebuilt without the program, so it is not admitted; the front door answers such a start itself.</summary>
     public const string RunEndsAtStart = "machine_run_ends_at_start";
 
