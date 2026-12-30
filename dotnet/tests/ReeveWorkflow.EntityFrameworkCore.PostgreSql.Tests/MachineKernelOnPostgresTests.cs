@@ -57,7 +57,7 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
         using var kernel = world.NewKernel(first.ExecutionId);
         await kernel.ActivateAsync(CancellationToken.None);
         var last = await SettleAsync(kernel);
-        var after = await world.StartAsync();
+        var after = await world.Workflow.ReleasedAsync(first.ExecutionId, last.ReleasedRevision!.Value, CancellationToken.None);
 
         var queued = waiting.Audit.Should().ContainSingle().Which.Should().BeOfType<MachineWorkflowAudit.Queued>().Subject.Row;
         waiting.Run.Select(row => row.ExecutionId).Should().Equal(first.ExecutionId);
@@ -369,7 +369,14 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
             return started.Image.ExecutionId;
         }
 
-        public async Task<MachineWorkflowActions> StartAsync() => await Workflow.StartAsync(MachineRunAdmissions.Of(await BeginAsync(), Columns), CancellationToken.None);
+        public async Task<MachineWorkflowActions> StartAsync() => await Workflow.StartAsync(await AdmissionAsync(), CancellationToken.None);
+
+        public async Task<MachineRunAdmission> AdmissionAsync()
+        {
+            var started = await BeginAsync();
+            var program = compiled.Lower();
+            return MachineRunAdmissions.Of(started, program, NewRunner().PolicyFor(program), Columns);
+        }
 
         private static MachineRunColumns Columns => new(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true);
 

@@ -4,11 +4,11 @@ using ReeveWorkflow.Core.Hosting;
 namespace ReeveWorkflow.Machine.Kernel;
 
 /// <summary>The loop over one run: it reads the run's row, decides, runs the leaves and wakes through the host's <see cref="IMachineLeafHost"/>, applies what they answer, and commits every change to the <see cref="IMachineRunStore"/> before it goes on. A host creates one kernel
-/// for each activation of a run and only schedules and routes: every result tells it what to do next (call again, wait for a signal, move the run, deactivate it), and none asks it to judge the run's or the budget's state. Memory is a cache that <see cref="ActivateAsync"/> rebuilds from the row.
+/// for each activation of a run and only schedules and routes: every result tells it what to do next (call again, wait for a signal, move the run, deactivate it), and none asks it to judge the run's or the budget's state. Memory is a cache that <see cref="ActivateAsync(CancellationToken)"/> rebuilds from the row.
 /// <para>The host calls <see cref="StepAsync"/> from one logical thread at a time and goes on while it answers <see cref="MachineRunStep.Continue"/>. The signals (<see cref="Wake"/>, <see cref="Deliver"/>, <see cref="Cancel"/>, <see cref="BeginDebug"/>, <see cref="SetBreakpoints"/>, <see cref="Command"/>) may be
 /// called at any time, also while a step awaits; they await nothing, change the kernel's state under a lock and answer whether a step must be started. A step chain is active from a signal that answered <see cref="MachineRunSignal.StartStepping"/>, or an activation that answered
 /// <see cref="MachineRunActivation.Step"/>, until a step answers anything but <see cref="MachineRunStep.Continue"/>; a step that would end the chain answers <see cref="MachineRunStep.Continue"/> instead when a signal arrived while it ran.</para>
-/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs the exception and calls <see cref="Wake"/> and steps again after <see cref="MachineKernelOptions.RetryInterval"/>, by a timer of its own: the kernel arms nothing for a step that threw. The reminders protect the stored state only, so that a lost activation is brought back: a signal that is queued lives in the kernel and arms nothing. A run holds a backstop of its own from its first park on, and before that the workflow's backstop (<see cref="MachineWorkflowActions.Backstop"/>) covers it. A duty that follows a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the disarm) never stops the run's progress: its failures, of any type, are collected in <see cref="MachineRunStep.Failures"/> of the result for the host to log, except an <see cref="OperationCanceledException"/> while the host's stop token is cancelled, which makes the step answer <see cref="MachineRunStep.Stopped"/>. <see cref="StepAsync"/> and <see cref="ActivateAsync"/> throw only for their own failure before a result exists; after a throw from a step the kernel stays usable with its signals kept, and the host keeps the activation. A signal that answers <see cref="MachineRunSignal.Dropped"/> after a closing result means the kernel is closed, and the host discards it.</para></summary>
+/// <para>The kernel reads one clock, the leaf runner's time provider. A refusal it does not repair is a named exception, and a <see cref="MachineRunStoreException"/> or a history write exception from a commit propagates out of the step: the host logs the exception and calls <see cref="Wake"/> and steps again after <see cref="MachineKernelOptions.RetryInterval"/>, by a timer of its own: the kernel arms nothing for a step that threw. The reminders protect the stored state only, so that a lost activation is brought back: a signal that is queued lives in the kernel and arms nothing. A run holds a backstop of its own from its first park on, and before that the workflow's backstop (<see cref="MachineWorkflowActions.Backstop"/>) covers it. A duty that follows a commit (the observer, <see cref="IMachineLeafHost.ReleaseAsync"/>, the disarm) never stops the run's progress: its failures, of any type, are collected in <see cref="MachineRunStep.Failures"/> of the result for the host to log, except an <see cref="OperationCanceledException"/> while the host's stop token is cancelled, which makes the step answer <see cref="MachineRunStep.Stopped"/>. <see cref="StepAsync"/> and <see cref="ActivateAsync(CancellationToken)"/> throw only for their own failure before a result exists; after a throw from a step the kernel stays usable with its signals kept, and the host keeps the activation. A signal that answers <see cref="MachineRunSignal.Dropped"/> after a closing result means the kernel is closed, and the host discards it.</para></summary>
 public sealed partial class MachineRunKernel : IDisposable
 {
     internal const int WakeLookupRetries = 3;
@@ -35,7 +35,8 @@ public sealed partial class MachineRunKernel : IDisposable
     private bool stepRunning;
     private bool activating;
     private bool passNeeded;
-    private bool promote;
+    private bool firstLeafIsStored;
+    private long? releasedRevision;
     private MachineRunRow? row;
     private MachineDebugState? debug;
     private MachineDebugOptions debugOptions = new();
@@ -72,7 +73,7 @@ public sealed partial class MachineRunKernel : IDisposable
         schedule = new MachineKernelSchedule(services.Scheduler);
     }
 
-    /// <summary>Releases what the kernel holds. The host disposes a kernel it discards, once its last <see cref="ActivateAsync"/> or <see cref="StepAsync"/> call has returned. It cancels nothing and writes nothing to the store. Every signal that follows is answered as for a kernel that is not active, and a later <see cref="ActivateAsync"/> or <see cref="StepAsync"/> throws <see cref="ObjectDisposedException"/>. Calling it again does nothing.</summary>
+    /// <summary>Releases what the kernel holds. The host disposes a kernel it discards, once its last <see cref="ActivateAsync(CancellationToken)"/> or <see cref="StepAsync"/> call has returned. It cancels nothing and writes nothing to the store. Every signal that follows is answered as for a kernel that is not active, and a later <see cref="ActivateAsync(CancellationToken)"/> or <see cref="StepAsync"/> throws <see cref="ObjectDisposedException"/>. Calling it again does nothing.</summary>
     public void Dispose()
     {
         lock (gate)
@@ -104,6 +105,8 @@ public sealed partial class MachineRunKernel : IDisposable
         }
     }
 
+    private bool Released => releasedRevision is not null;
+
     private DateTimeOffset Now() => services.Runner.Clock.GetUtcNow();
 
     private MachineRunSignal StartOrNote()
@@ -128,7 +131,7 @@ public sealed partial class MachineRunKernel : IDisposable
     }
 
     /// <summary>An event for the wait the run is parked on. It is dropped unless the run is parked on a trigger or a recheck, <see cref="MachineRunDelivery.WaitSequence"/> is the run's current park and the key is one the wait names, so a delivery that arrives after the wake finds the run running and is dropped; a duplicate that arrives
-    /// while the run is still parked is evaluated again, which is harmless. A delivery for a park newer than the kernel has seen is queued: the store committed a park that the kernel has not remembered. A step that is committing it remembers the park, and the delivery is fenced again at its turn; when a step begins and the kernel's row is still behind a queued delivery, the answer of that commit was lost, and the step answers <see cref="MachineRunStep.Lost"/> with the delivery in <see cref="MachineRunStep.Lost.Undelivered"/>. Deliveries are evaluated in the order they arrived, except that a wait that is due on the clock is resumed first, so a delivery that waited past the timeout cannot wedge the run; it is fenced out afterwards. A signal that arrives before <see cref="ActivateAsync"/> finished is dropped.</summary>
+    /// while the run is still parked is evaluated again, which is harmless. A delivery for a park newer than the kernel has seen is queued: the store committed a park that the kernel has not remembered. A step that is committing it remembers the park, and the delivery is fenced again at its turn; when a step begins and the kernel's row is still behind a queued delivery, the answer of that commit was lost, and the step answers <see cref="MachineRunStep.Lost"/> with the delivery in <see cref="MachineRunStep.Lost.Undelivered"/>. Deliveries are evaluated in the order they arrived, except that a wait that is due on the clock is resumed first, so a delivery that waited past the timeout cannot wedge the run; it is fenced out afterwards. A signal that arrives before <see cref="ActivateAsync(CancellationToken)"/> finished is dropped.</summary>
     public MachineRunSignal Deliver(MachineRunDelivery delivery)
     {
         ArgumentNullException.ThrowIfNull(delivery);

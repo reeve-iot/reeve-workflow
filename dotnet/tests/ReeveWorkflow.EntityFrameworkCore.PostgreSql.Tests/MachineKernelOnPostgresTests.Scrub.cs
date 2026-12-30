@@ -353,6 +353,44 @@ public sealed partial class MachineKernelOnPostgresTests
         log.Information.Should().Contain(message => message.Contains("50 finished machine run(s)"));
     }
 
+    [Fact]
+    public async Task A_scrub_leaves_the_pins_the_running_run_and_the_book_as_they_were()
+    {
+        var sql = new SentSql();
+        var world = await WorldAsync("scrub_book", WorkflowMode.Parallel, waits: false, sql);
+        await ExecuteAsync(world.ConnectionString, $"UPDATE automation.workflows SET max_concurrent_runs = 2 WHERE id = '{world.WorkflowId}'");
+        var finished = (await world.StartAsync()).Snapshots.Should().ContainSingle().Subject;
+        using var kernel = world.NewKernel(finished.Row.ExecutionId);
+        await kernel.ActivateAsync(finished, CancellationToken.None);
+        var ended = await SettleAsync(kernel);
+        await world.Workflow.ReleasedAsync(finished.Row.ExecutionId, ended.ReleasedRevision!.Value, CancellationToken.None);
+        var running = (await world.StartAsync()).Snapshots.Should().ContainSingle().Subject;
+        var pins = await PinsAsync(world, finished.Row.ExecutionId);
+        var walking = await StoredAsync(world, running.Row.ExecutionId);
+        pins.Should().ContainSingle();
+
+        world.Clock.Advance(TimeSpan.FromDays(2));
+        await SweepAsync(world);
+
+        (await StoredAsync(world, finished.Row.ExecutionId)).Scrubbed.Should().BeTrue();
+        (await PinsAsync(world, finished.Row.ExecutionId)).Should().Equal(pins);
+        (await StoredAsync(world, running.Row.ExecutionId)).Should().BeEquivalentTo(walking);
+        sql.Take();
+        (await world.StartAsync()).Snapshots.Should().ContainSingle();
+        sql.Take().Should().Be(new Sent(2, 0, 1));
+        using var second = world.NewKernel(running.Row.ExecutionId);
+        await second.ActivateAsync(running, CancellationToken.None);
+        (await SettleAsync(second)).Should().BeOfType<MachineRunStep.Ended>().Which.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
+    }
+
+    private static async Task<Guid[]> PinsAsync(KernelWorld world, Guid id)
+    {
+        await using var connection = new NpgsqlConnection(world.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand($"SELECT pinned_version_ids FROM automation.machine_runs WHERE execution_id = '{id}'", connection);
+        return (Guid[])(await command.ExecuteScalarAsync())!;
+    }
+
     private static async Task<Guid> CompletedRunAsync(KernelWorld world)
     {
         world.RunName = NameSentinel;

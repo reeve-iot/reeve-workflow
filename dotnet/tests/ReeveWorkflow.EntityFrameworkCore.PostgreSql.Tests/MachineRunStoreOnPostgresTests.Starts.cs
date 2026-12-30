@@ -40,7 +40,7 @@ public sealed partial class MachineRunStoreOnPostgresTests
         decisions.OfType<MachineRunDecision.Refused>().Should().HaveCount(7).And.OnlyContain(
             refused => refused.Refusal == MachineRunRefusal.Skipped && refused.Reason == "single_mode_already_running");
         (await world.Store.ListUnfinishedAsync(null)).Should().Equal(granted.Row);
-        (await world.CountAsync("SELECT count(*) FROM automation.machine_run_pins")).Should().Be(1);
+        (await world.CountAsync("SELECT count(*) FROM automation.machine_runs")).Should().Be(1);
         (await world.CountAsync("SELECT count(*) FROM automation.workflow_execution_logs")).Should().Be(1);
         world.Metrics.ImageSizes.Should().ContainSingle();
     }

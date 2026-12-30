@@ -5,7 +5,7 @@ namespace ReeveWorkflow.Core.Hosting;
 /// <summary>Where a machine run is in the lifecycle its row records.</summary>
 public enum MachineRunState
 {
-    /// <summary>Not decided against the workflow's budget yet: a run <see cref="IMachineRunStore.AdmitAsync"/> stored, or the state a start came from. <see cref="IMachineRunStore.StartAsync"/> stores no run in it.</summary>
+    /// <summary>Not decided against the workflow's budget yet: a run <see cref="IMachineRunStore.AdmitAsync"/> stored, or the state a start came from. <see cref="IMachineRunStore.StartAsync(MachineRunAdmission, DateTimeOffset, Func{MachineRunSnapshot, MachineRunHistory}, CancellationToken)"/> stores no run in it.</summary>
     Admitted,
 
     /// <summary>Decided to wait for a place, in admission order.</summary>
@@ -66,7 +66,7 @@ public enum MachineRunRefusal
     Errored,
 }
 
-/// <summary>What the front door hands to <see cref="IMachineRunStore.StartAsync"/>: the columns of the run's row, its first image and its pins.</summary>
+/// <summary>What the front door hands to <see cref="IMachineRunStore.StartAsync(MachineRunAdmission, DateTimeOffset, Func{MachineRunSnapshot, MachineRunHistory}, CancellationToken)"/>: the columns of the run's row, its first image and its pins.</summary>
 /// <param name="ExecutionId">The run's id.</param>
 /// <param name="WorkflowId">The workflow it runs.</param>
 /// <param name="Image">The run image as UTF-8 JSON; stored byte for byte.</param>
@@ -77,7 +77,7 @@ public enum MachineRunRefusal
 /// <param name="TraceMode">The trace mode of its history.</param>
 /// <param name="RecordLogEntries">Whether its log entries are recorded.</param>
 /// <param name="AdmittedAt">When it was admitted.</param>
-/// <param name="PinnedVersions">The workflow versions the image pins, which the store keeps as rows of their own while the run is unfinished; at least one, none repeated.</param>
+/// <param name="PinnedVersions">The workflow versions the image pins, which the store keeps in the run's row; at least one, none repeated.</param>
 public sealed record MachineRunAdmission(
     Guid ExecutionId, Guid WorkflowId, byte[] Image, string HistoryCursorJson,
     Guid OwnerUserId, Guid? AutomationId, WorkflowStartKind StartKind, WorkflowTraceMode TraceMode, bool RecordLogEntries,

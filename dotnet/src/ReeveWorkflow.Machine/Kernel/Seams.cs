@@ -69,12 +69,12 @@ public interface IMachineProgramSource
 {
     /// <summary>The root workflow of the run <paramref name="image"/> belongs to, with the versions the image pins (see <see cref="RunImage.PinnedVersions"/>) and the source its callees load from.</summary>
     /// <exception cref="RunImageException">With <see cref="RunImageRules.ProgramMismatch"/> when a pinned version is gone, or does not compile against a complete catalogue. The kernel ends the run failed with that code.</exception>
-    /// <exception cref="MachineLinkException">The root cannot be built for a reason <see cref="MachineLinkException.Code"/> names; the kernel ends the run failed with it. Every other exception leaves <see cref="MachineRunKernel.ActivateAsync"/> with nothing committed, armed or disarmed, and the run is activated again by a new kernel. A source that meets the <see cref="CompilationRules.BlockTypeUnknown"/> diagnostic while its catalogue may still be incomplete, as after a restart before every plugin is registered, throws such an exception, and the host bounds how long it goes on doing so.</exception>
+    /// <exception cref="MachineLinkException">The root cannot be built for a reason <see cref="MachineLinkException.Code"/> names; the kernel ends the run failed with it. Every other exception leaves <see cref="MachineRunKernel.ActivateAsync(CancellationToken)"/> with nothing committed, armed or disarmed, and the run is activated again by a new kernel. A source that meets the <see cref="CompilationRules.BlockTypeUnknown"/> diagnostic while its catalogue may still be incomplete, as after a restart before every plugin is registered, throws such an exception, and the host bounds how long it goes on doing so.</exception>
     Task<MachineLinkRoot> RootForResumeAsync(RunImage image, CancellationToken cancellationToken);
 }
 
-/// <summary>What one commit changed, handed to <see cref="IMachineRunObserver"/> after the commit succeeded.</summary>
-/// <param name="Row">The run's row after the commit.</param>
+/// <summary>What one commit changed, handed to <see cref="IMachineRunObserver"/> after the commit succeeded. For a first leaf that the start stored as started it is what the start's transaction holds.</summary>
+/// <param name="Row">The run's row after the commit; the row of the grant for a first leaf that the start stored as started.</param>
 /// <param name="Events">The events of the commit; none for a run that is ended by name.</param>
 /// <param name="ImageSizeBytes">The size of the image the commit wrote, for the host's size warning.</param>
 /// <param name="PlaceReleased">The run gave a place back.</param>
@@ -83,7 +83,7 @@ public sealed record MachineRunCommitted(MachineRunRow Row, IReadOnlyList<Machin
 /// <summary>What hangs off the commits of a run: the live view, metrics, audit and the image-size warning.</summary>
 public interface IMachineRunObserver
 {
-    /// <summary>Called after a commit succeeded, never for one that did not.</summary>
+    /// <summary>Called after a commit succeeded, never for one that did not. A first leaf that the start stored as started is told when the kernel begins it, without a commit of its own: when the snapshot handed to the kernel was out of date, the run may have moved on, and the <see cref="MachineRunRow.Revision"/> of the row is then lower than the stored one.</summary>
     ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken);
 }
 

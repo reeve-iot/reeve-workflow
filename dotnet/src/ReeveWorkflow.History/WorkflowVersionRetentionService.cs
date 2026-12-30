@@ -154,7 +154,7 @@ public sealed class WorkflowVersionRetentionService(
             .Where(v => v.WorkflowId == workflowId && candidates.Contains(v.Id)
                 && !db.Workflows.Any(w => w.CurrentVersionId == v.Id || w.DraftVersionId == v.Id)
                 && !db.WorkflowExecutionLogs.Any(e => e.WorkflowVersionId == v.Id)
-                && !db.Set<MachineRunPinEntity>().Any(pin => pin.VersionId == v.Id))
+                && !db.Set<MachineRunEntity>().Any(run => run.State != MachineRunState.Finished && run.PinnedVersionIds.Contains(v.Id)))
             .ExecuteDeleteAsync(cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);

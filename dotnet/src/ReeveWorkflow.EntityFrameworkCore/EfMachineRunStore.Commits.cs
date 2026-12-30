@@ -59,15 +59,9 @@ public sealed partial class EfMachineRunStore
                 + "Leave MachineRunCommit.MayWake true unless the run you read is running.");
     }
 
-    private static async Task<bool> WakeMayTakeAPlaceAsync(WorkflowDbContext db, MachineRunRow run, CancellationToken cancellationToken)
-    {
-        var mode = await db.Workflows.AsNoTracking().Where(workflow => workflow.Id == run.WorkflowId).Select(workflow => (WorkflowMode?)workflow.Mode)
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (mode is { } known && !MachineRunBudget.WakeTakesTheBudgetLock(known))
-            return true;
-        return await MachineRunLocks.LockBudgetAsync(db, run.WorkflowId, cancellationToken).ConfigureAwait(false) is { } settings
-            && MachineRunBudget.WakeMayTakeAPlace(settings, await OthersAsync(db, run.WorkflowId, run.ExecutionId, cancellationToken).ConfigureAwait(false));
-    }
+    private static async Task<bool> WakeMayTakeAPlaceAsync(WorkflowDbContext db, MachineRunRow run, CancellationToken cancellationToken) =>
+        await MachineRunBooks.ClaimAsync(db, run.WorkflowId, cancellationToken).ConfigureAwait(false) is { } book
+            && MachineRunBudget.WakeMayTakeAPlace(book.Settings, Others(book, run.ExecutionId));
 
     private static async Task<MachineRunCommitResult> PlaceTakenAsync(WorkflowDbContext db, MachineRunCommit commit, CancellationToken cancellationToken) =>
         await RowAsync(db, commit.ExecutionId, cancellationToken).ConfigureAwait(false) switch
@@ -113,8 +107,6 @@ public sealed partial class EfMachineRunStore
     {
         if (current.State == MachineRunState.Parked && commit.Target is not MachineRunTarget.Parked)
             await db.Set<MachineRunWaitEntity>().Where(wait => wait.ExecutionId == commit.ExecutionId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        if (commit.Target is MachineRunTarget.Finished)
-            await DeletePinsAsync(db, commit.ExecutionId, cancellationToken).ConfigureAwait(false);
         if (Parks(current, commit.Target) is { } parked)
             db.Set<MachineRunWaitEntity>().AddRange(parked.Keys.Select(key => new MachineRunWaitEntity
             {

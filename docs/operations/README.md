@@ -203,7 +203,7 @@ Replicas share one database. There is nothing to declare and no coordination bac
   whichever replica holds the run; the host routes them.
 - **A replica that dies.** Nothing sweeps for its runs. The host activates them again: keep the wakes durable, and
   reconcile each workflow that has unfinished runs (`IMachineRunStore.ListUnfinishedAsync`,
-  `MachineWorkflowKernel.ReconcileAsync`) after a restart. A leaf that was in flight follows
+  `MachineWorkflowKernel.TickAsync`) after a restart. A leaf that was in flight follows
   [the pending-leaf rule](../architecture/machine.md#the-pending-leaf-rule).
 - **One event at every replica.** The library does not de-duplicate triggers and does not read
   `WorkflowFire.DedupKey`: an event every replica observes starts one run per replica unless the host consumes it

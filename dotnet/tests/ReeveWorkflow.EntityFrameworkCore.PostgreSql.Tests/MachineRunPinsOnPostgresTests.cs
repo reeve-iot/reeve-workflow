@@ -26,8 +26,8 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
 
         var id = await world.AdmitAsync(pins);
 
-        (await world.PinCountAsync(id)).Should().Be(2);
         (await world.Store.FindPinnedAsync(null, [world.WorkflowId])).Should().Equal(new MachineRunPinned(id, pins[0].WorkflowId, pins[0].VersionId));
+        (await world.Store.FindPinnedAsync([pins[1].VersionId], [world.WorkflowId])).Should().Equal(pins.Select(pin => new MachineRunPinned(id, pin.WorkflowId, pin.VersionId)));
     }
 
     [Fact]
@@ -42,11 +42,10 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
         (await none.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.PinsInvalid);
         (await repeated.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.PinsInvalid);
         (await world.Store.ListUnfinishedAsync(null)).Should().BeEmpty();
-        (await world.CountAsync("SELECT count(*) FROM automation.machine_run_pins")).Should().Be(0);
     }
 
     [Fact]
-    public async Task The_pins_of_a_run_are_gone_once_it_finishes_by_a_commit_and_stay_while_it_walks_or_parks()
+    public async Task A_run_pins_its_versions_while_it_walks_or_parks_and_not_once_it_finished_by_a_commit()
     {
         var world = await WorldAsync("pins_finish", WorkflowMode.Parallel);
         var id = await world.AdmitAsync();
@@ -65,7 +64,7 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
     }
 
     [Fact]
-    public async Task The_pins_of_a_run_cancelled_while_pending_are_gone()
+    public async Task A_run_cancelled_while_pending_pins_nothing()
     {
         var world = await WorldAsync("pins_cancel", WorkflowMode.Parallel);
         var id = await world.AdmitAsync();
@@ -172,8 +171,7 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
 
         (await world.CountAsync("SELECT count(*) FROM automation.machine_runs")).Should().Be(1);
         (await world.PinCountAsync(own)).Should().Be(0);
-        (await world.PinCountAsync(caller)).Should().Be(2);
-        (await world.Store.FindPinnedAsync(null, [world.WorkflowId])).Select(pinned => pinned.ExecutionId).Should().Equal(caller);
+        (await world.Store.FindPinnedAsync(null, [world.WorkflowId, other])).Select(pinned => (pinned.ExecutionId, pinned.WorkflowId)).Should().Equal((caller, other), (caller, world.WorkflowId));
     }
 
     private static async Task<MachineRunCommitResult.Committed> CommitAsync(World world, Guid id, long revision, MachineRunTarget target) =>
@@ -253,6 +251,7 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
 
         public async Task<long> CountAsync(string sql) => long.Parse((await ScalarAsync(ConnectionString, sql))!);
 
-        public Task<long> PinCountAsync(Guid executionId) => CountAsync($"SELECT count(*) FROM automation.machine_run_pins WHERE execution_id = '{executionId}'");
+        public async Task<int> PinCountAsync(Guid executionId) =>
+            (await Store.FindPinnedAsync(null, [WorkflowId])).Count(pinned => pinned.ExecutionId == executionId);
     }
 }

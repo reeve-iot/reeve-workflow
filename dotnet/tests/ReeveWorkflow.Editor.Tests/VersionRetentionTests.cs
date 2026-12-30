@@ -180,6 +180,18 @@ public sealed class VersionRetentionTests
     }
 
     [Fact]
+    public async Task A_version_only_a_finished_run_pinned_goes_like_any_other()
+    {
+        using var db = Desk(new RetentionPeers());
+        var (child, _) = await PinnedChildAsync(db, "Finished", null);
+        await SaveAsync(db, child, Text("n"), autoPublish: true);
+
+        await Defaults(db, new FakeTimeProvider(SqliteEditorDatabase.Clock.GetUtcNow().AddDays(366))).CleanupUnderLeaderAsync(default);
+
+        (await NumbersAsync(db, child)).Should().Equal(3);
+    }
+
+    [Fact]
     public async Task A_version_an_unfinished_run_pins_stays_however_many_versions_follow_it()
     {
         using var db = Desk(new RetentionPeers());
@@ -414,10 +426,9 @@ public sealed class VersionRetentionTests
         await db.InScopeAsync(async sp =>
         {
             var context = sp.GetRequiredService<WorkflowDbContext>();
-            var run = await MachineRunRows.InsertAsync(
-                context, parent, Owner, state, parkedKind, admissionOrder: Interlocked.Increment(ref admissions));
-            return await context.Database.ExecuteSqlAsync(
-                $"INSERT INTO machine_run_pins (execution_id, workflow_id, version_id) VALUES ({run}, {child}, {version})");
+            return await MachineRunRows.InsertAsync(
+                context, parent, Owner, state, parkedKind, outcome: state == "Finished" ? "Completed" : null,
+                admissionOrder: Interlocked.Increment(ref admissions), pin: (child, version));
         });
     }
 
@@ -531,7 +542,7 @@ internal sealed class RetentionPeers : DbCommandInterceptor, IDbTransactionInter
             return Step.Versions;
         if (sql.StartsWith("SELECT DISTINCT", StringComparison.Ordinal) && sql.Contains("FROM \"workflow_execution_logs\"", StringComparison.Ordinal))
             return Step.Runs;
-        if (sql.Contains("FROM \"machine_run_pins\"", StringComparison.Ordinal))
+        if (sql.Contains("\"pinned_version_ids\"", StringComparison.Ordinal))
             return Step.Pinned;
         return null;
     }

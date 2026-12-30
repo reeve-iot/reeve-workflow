@@ -192,6 +192,7 @@ internal sealed class KernelRig : IDisposable
 {
     private readonly HashSet<MachineDelivery> consumed = [];
     private readonly List<MachineRunKernel> kernels = [];
+    private MachineProcess? booted;
 
     private KernelRig(MachineWorld world)
     {
@@ -228,6 +229,8 @@ internal sealed class KernelRig : IDisposable
 
     public MachineStep Started { get; private set; } = null!;
 
+    public MachineRunSnapshot? Granted { get; set; }
+
     public WorldLeaves? Leaves { get; private set; }
 
     public Func<WorldLeaves, IMachineLeafHost>? WrapLeaves { get; set; }
@@ -246,9 +249,19 @@ internal sealed class KernelRig : IDisposable
     {
         var rig = new KernelRig(world);
         var booted = world.BootForStart();
+        rig.booted = booted;
         rig.Started = MachineCore.Start(booted.Linked!, booted.Policy, world.Start, world.Clock.GetUtcNow());
         return rig;
     }
+
+    public static async Task<KernelRig> HandedAsync(MachineWorld world)
+    {
+        var rig = Began(world);
+        rig.Granted = (await rig.Workflow.StartAsync(rig.AdmissionWithItsFirstLeaf(), CancellationToken.None)).Snapshots.Single();
+        return rig;
+    }
+
+    public MachineRunAdmission AdmissionWithItsFirstLeaf() => MachineRunAdmissions.Of(Started, booted!.Program, booted.Policy, Columns);
 
     public MachineRunColumns Columns => new(World.Start.UserId, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true);
 
@@ -302,7 +315,9 @@ internal sealed class KernelRig : IDisposable
 
     private async Task<KernelRun> DriveCoreAsync(MachineRunKernel kernel, CancellationToken hostStop)
     {
-        var activation = await kernel.ActivateAsync(hostStop).ConfigureAwait(false);
+        var granted = Granted;
+        Granted = null;
+        var activation = await (granted is null ? kernel.ActivateAsync(hostStop) : kernel.ActivateAsync(granted, hostStop)).ConfigureAwait(false);
         switch (activation)
         {
             case MachineRunActivation.Missing:

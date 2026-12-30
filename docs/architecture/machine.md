@@ -145,7 +145,7 @@ means the batch that opens the run was never saved or its row was deleted, and `
 something else, such as a change made by hand, already ended the row. None is repaired. For those two, ending the run by
 name is refused as well, because it writes to the same row: every commit that writes history is refused and the run keeps
 its row and its place, while a commit with nothing to write still goes through, so an idempotent leaf may run again.
-Delete the run's row from `automation.machine_runs`: its waits and pins go with it, its place is free at the next
+Delete the run's row from `automation.machine_runs`: its waits go with it, its place is free at the next
 reconcile, and the kernel answers `Lost` or `Missing`. For every other refusal, end the run by name.
 
 ## The run store
@@ -161,15 +161,14 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   `revision`, the `wait_sequence`, `admission_order` (an identity column, the queue order), the image as `bytea` (not
   `jsonb`, which reorders keys), the history cursor, the owner, the automation, the start kind, the trace mode, whether log
   entries are recorded, and the instants it was admitted, granted, finished and last updated, and `root_version_id`, the
-  version of the run's own workflow it was started with. The store takes it from the pin of that workflow and it stays
-  when the pins are deleted; it can be null. Indexes on `(admitted_at, execution_id)` and `(workflow_id, admitted_at, execution_id)` serve the list.
+  version of the run's own workflow it was started with, which the store takes from the pin of that workflow; it can be null.
+  `pinned_workflow_ids` and `pinned_version_ids` are two arrays of the same length: the workflow versions the run's image pins. Indexes on `(admitted_at, execution_id)` and `(workflow_id, admitted_at, execution_id)` serve the list.
   Check constraints keep the
   state, parked kind and outcome to their names, a parked kind exactly while the state is `Parked`, and an outcome exactly
-  once it is `Finished`. `machine_run_budgets` has one row per workflow and exists only to be locked; it is created on first use.
-  `machine_run_waits` is the wait index. `machine_run_pins` holds one row per workflow version the run's image pins
-  (`execution_id`, `workflow_id`, `version_id`; primary key over the three, indexes on `version_id` and on `workflow_id`).
-  Deleting a workflow deletes its own runs' rows and so their pins. A pin that names the workflow as a callee in another
-  workflow's run stays, because the table has no foreign key to workflows or versions. The Editor refuses to delete a
+  once it is `Finished`. `machine_run_budgets` has one row per workflow, created on first use: it is locked whenever a place is given out, and holds the stamp of the workflow's [book](#the-book) in `book`.
+  `machine_run_waits` is the wait index.
+  Deleting a workflow deletes its own runs' rows. A pin that names the workflow as a callee in another
+  workflow's run stays, because nothing ties it to workflows or versions. The Editor refuses to delete a
   workflow that has a run not yet `Finished` (`WorkflowHasActiveExecutionsException`); finished
   runs do not block the delete and go with it. On PostgreSQL the delete locks the workflow's row (`FOR UPDATE`) before it
   reads or counts anything, so a start in flight commits first and is counted, and a later one waits and is refused as
@@ -194,7 +193,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   the answer carries the row it would have had, for the caller's audit. `Admitted` is a run stored but not decided yet:
   `AdmitAsync` stores one, and `DecideAsync` decides it as a start is decided and deletes it when it is refused. The two
   serve a host that stores and decides in separate steps, and the default of `StartAsync` on `IMachineRunStore` calls
-  them, so a store of a host's own works without it; a store that wraps another forwards `StartAsync`. `PromoteAsync`
+  them, so a store of a host's own works without it; a store that wraps another forwards both overloads of `StartAsync`. `PromoteAsync`
   grants places to `Queued` and
   `RestartPending` rows. `CancelPendingAsync` finishes an `Admitted`, `Queued` or `RestartPending` row as `Cancelled`
   without history. A granted run moves only by `CommitAsync`:
@@ -208,7 +207,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
 
 - **Places.** A run holds a place while it is `Running` or `Parked(Sleep)`, in every mode; `Parked(Trigger)` and
   `Parked(Recheck)` hold none. The capacity is 1 in Single and Restart and `MaxConcurrentRuns` in Parallel and Queued.
-  `MachineRunBudget` decides, from the workflow's settings, read by the statement that takes the budget lock, and the run's other unfinished rows:
+  `MachineRunBudget` decides, from the workflow's settings and its other runs that hold a place, wait for one or are not decided yet:
 
 | Mode | A start (`StartAsync`, `DecideAsync`) |
 |---|---|
@@ -225,12 +224,12 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   Queued it takes a place without waiting and may exceed the capacity. A `PlaceTaken` writes nothing and the run stays parked.
 - **Lock order.** Each operation is one transaction at the default isolation. A transaction that changes the places of a
   workflow first locks the workflow's row (`FOR KEY SHARE`, which only a delete of the workflow waits for) and its budget row in
-  one statement, creating the budget row when there is none, then locks the run rows, and counts places in a statement
-  issued after the lock returned, so it sees what earlier holders committed. Two processes that both believe they own a
+  one statement, creating the budget row when there is none and giving it a new stamp, and reads the settings and the runs in a
+  statement issued after the lock returned, so it sees what earlier holders committed. Run rows are locked after that. Two processes that both believe they own a
   run, or a wake and a start, are therefore serialised by the database. A transaction that holds a run row never waits for
-  a budget row, so no two wait for each other. A commit locks the budget only for a wake in Single or Restart.
+  a budget row, so no two wait for each other. A commit locks the budget only for a wake that takes a place back.
 - **Retention.** The execution-history sweep (`AddWorkflowRetention`) deletes the rows of finished runs whose
-  `finished_at` is older than its `RetentionDays`, oldest first, in batches, and their waits and pins with them. An
+  `finished_at` is older than its `RetentionDays`, oldest first, in batches, and their waits with them. An
   unfinished run is never deleted, however old. A partial index on `finished_at` over finished rows serves the sweep.
   The same sweep rewrites the image of a run finished longer than `ValueRetentionDays` ago without its values. That
   happens at the first sweep after the window, so an image holds them up to `SweepIntervalHours` longer, and longer
@@ -246,18 +245,15 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   takes no row, the store reads why and answers `Conflict`, `Missing` or the history writer's refusal. A writer whose row
   is stale gets a `Conflict`, except for a move that its own row does not allow, which is refused as
   `run_store_transition_invalid` at once. None of its image, history rows or index rows is written.
-- **Settings.** A wake reads the workflow's mode before the budget lock, only to decide whether to lock at all. The settings a
-  decision applies come from the statement that takes the lock. A change of the settings saved while a decision waits for
-  the lock may count from the next decision on.
+- **Settings.** The settings a decision applies are read after the budget lock is taken, or, for a start under a book, compared
+  with the workflow's row by the insert itself. A change of the settings saved while a decision waits for the lock may count
+  from the next decision on.
 - **An unknown outcome.** An exception of `StartAsync` means that nothing was stored, except `run_store_start_unconfirmed`:
   the commit was sent and its answer lost, so the run is stored and decided or not there at all. The default on
   `IMachineRunStore` answers the same code when its admission or its decision threw anything but a refusal of the admission.
-- **Pins.** `StartAsync` and `AdmitAsync` write the run's pins, from `MachineRunAdmission.PinnedVersions`, in the transaction
-  that stores the run; an admission whose pins are empty or repeated is refused as `run_store_pins_invalid` before anything is written. The pins
-  are deleted when the run's row is: a refusal or a stand-aside at a decision deletes the row and the foreign key cascades.
-  They are also deleted in the transaction that finishes the run, whether `CommitAsync` moves it to `Finished` or
-  `CancelPendingAsync` cancels it, so pins exist exactly while the run is unfinished. `FindPinnedAsync(versionIds,
-  workflowIds)` answers one `MachineRunPinned` (execution id, workflow id, version id) per pinned version that is in
+- **Pins.** `StartAsync` and `AdmitAsync` store the run's pins, from `MachineRunAdmission.PinnedVersions`, in its row; an admission whose pins are empty or repeated is refused as `run_store_pins_invalid` before anything is written. They count while the run is
+  unfinished: a finished run keeps them in its row and nothing asks for them. `FindPinnedAsync(versionIds,
+  workflowIds)` reads the unfinished runs and answers one `MachineRunPinned` (execution id, workflow id, version id) per pinned version that is in
   `versionIds` or belongs to a workflow in `workflowIds`, in admission order; a null or empty list matches nothing. It is
   what `WorkflowVersionRetentionService` asks to keep the versions an unfinished run still needs, and what a host's
   plugin-uninstall check can ask; the answer is an unlocked snapshot. The sweep's delete statement repeats the check, so
@@ -290,6 +286,34 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
 
 `MachineRunStoreException` holds the code. The refusals are not repaired: fix the driver. An admission that loses a race on
 the same id is also `run_store_run_exists`.
+
+### The book
+
+Whoever gives out places can remember what the last answer about them said, so that a start that finds one free reads
+nothing. `MachineWorkflowBook` is that memory: a stamp, the settings, and the runs that hold a place, wait for one or are not
+decided. The decisions that grant, queue or refuse a run and the promotions of `EfMachineRunStore` carry the book after them, and the
+overload of `StartAsync` that takes one uses it. One rule keeps it true:
+
+**Whoever gives out a place does it under the current stamp or replaces the stamp.** Code that gives out a place in any other
+way breaks the limit of the workflow's mode without an error.
+
+- **Under the stamp.** A start that the book grants, with nobody waiting to stand aside, is one `INSERT … SELECT` that locks the budget row
+  and stores the run only when the stamp and the workflow's settings are those of the book. The stamp stays, because the caller
+  adds the run to its book. The lock is exclusive (`FOR NO KEY UPDATE`): with a shared one two transactions can wait for each other.
+- **Replacing it.** Any other start, a start whose insert stored nothing, a decision, a promotion and a wake write a new stamp and then
+  read the settings and the runs. Every book answered before is out of date from then on.
+
+A book never misses a run that holds a place, or it is out of date. It may name runs that gave theirs back, since a commit
+that ends or parks a run leaves the stamp alone; a start that does not fit is therefore never refused or queued from the book, only after
+the stamp was replaced and the runs were read. The store cannot tell two starts under one book apart, so a book serves one call:
+hand it over once and go on with the book of the answer. An exception leaves the caller without one.
+
+| PostgreSQL store | Statements | Reads |
+|---|---|---|
+| A start granted under the book | 2 | 0 |
+| A start granted without one | 4 | 1 |
+| A refused start | 3 | 2 |
+| What a wake adds to its commit | 2 | 1 |
 
 ## Linking and its refusals
 

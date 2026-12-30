@@ -32,4 +32,21 @@ public static class MachineRunAdmissions
             columns.OwnerUserId, columns.AutomationId, columns.StartKind, columns.TraceMode, columns.RecordLogEntries, image.Clock.StartedAt,
             [.. image.PinnedVersions.Select(pin => new MachineRunPin(pin.WorkflowId, pin.VersionId))]);
     }
+
+    /// <summary>As <see cref="Of(MachineStep, MachineRunColumns)"/>, and when the first thing the run does is run a leaf that may run again after a crash, the image says that leaf is started. The transaction that gives the run its place then stores that too, and the kernel runs the leaf without a commit before it.
+    /// Only for a host that hands the grant's snapshot to <see cref="MachineRunKernel.ActivateAsync(MachineRunSnapshot, CancellationToken)"/>: an activation that reads the row takes the leaf for one a crash interrupted and runs it as recovered.</summary>
+    /// <param name="started">What <see cref="MachineCore.Start"/> answered.</param>
+    /// <param name="program">The program the run was started with.</param>
+    /// <param name="policy">The policy it was started with, from <see cref="MachineLeafRunner.PolicyFor"/>.</param>
+    /// <param name="columns">The columns that are not in the image.</param>
+    /// <exception cref="MachineKernelException"><see cref="MachineKernelRules.RunEndsAtStart"/>: the start's events are not the single run-started event the opening rebuilds.</exception>
+    public static MachineRunAdmission Of(MachineStep started, MachineProgram program, MachineBlockPolicy policy, MachineRunColumns columns)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(policy);
+        var admission = Of(started, columns);
+        return MachineFirstLeaf.Started(program, policy, started.Image) is { } image
+            ? admission with { Image = RunImageSerializer.Serialize(image).Utf8Json }
+            : admission;
+    }
 }

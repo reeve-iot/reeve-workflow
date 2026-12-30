@@ -113,15 +113,22 @@ public sealed partial class MachineRunKernel
             imageBytes = bytes;
             cursor = nextCursor;
             retryNotBefore = null;
-            promote |= committed.PlaceReleased;
-            if (debug is { } state && events.Count > 0)
-                debug = MachineDebugger.Observe(state, program, events);
+            firstLeafIsStored = false;
+            if (committed.PlaceReleased)
+                releasedRevision = committed.Row.Revision;
+            Observe(events);
             if (target is MachineRunTarget.Finished)
             {
                 MoveTo(Phase.Closed);
                 chainActive = false;
             }
         }
+    }
+
+    private void Observe(IReadOnlyList<MachineEvent> events)
+    {
+        if (debug is { } state && events.Count > 0)
+            debug = MachineDebugger.Observe(state, program, events);
     }
 
     private MachineWake? WakeFor(MachineRunTarget target, RunImage? next, DateTimeOffset now) =>

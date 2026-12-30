@@ -16,7 +16,7 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230084913_WorkflowMachineRunImageScrub";
+    public override string LastMigrationId => "20261230100942_WorkflowMachineRunBook";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -434,6 +434,10 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("workflow_id");
 
+                b.Property<Guid>("Book")
+                    .HasColumnType("uuid")
+                    .HasColumnName("book");
+
                 b.HasKey("WorkflowId");
 
                 b.ToTable("machine_run_budgets", "automation");
@@ -496,6 +500,16 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ParkedKind")
                     .HasColumnType("text")
                     .HasColumnName("parked_kind");
+
+                b.Property<Guid[]>("PinnedVersionIds")
+                    .IsRequired()
+                    .HasColumnType("uuid[]")
+                    .HasColumnName("pinned_version_ids");
+
+                b.Property<Guid[]>("PinnedWorkflowIds")
+                    .IsRequired()
+                    .HasColumnType("uuid[]")
+                    .HasColumnName("pinned_workflow_ids");
 
                 b.Property<bool>("RecordLogEntries")
                     .HasColumnType("boolean")
@@ -566,29 +580,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_machine_runs_state", "state IN ('Admitted', 'Queued', 'RestartPending', 'Running', 'Parked', 'Finished')");
                     });
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunPinEntity", b =>
-            {
-                b.Property<Guid>("ExecutionId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("execution_id");
-
-                b.Property<Guid>("WorkflowId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("workflow_id");
-
-                b.Property<Guid>("VersionId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("version_id");
-
-                b.HasKey("ExecutionId", "WorkflowId", "VersionId");
-
-                b.HasIndex("VersionId");
-
-                b.HasIndex("WorkflowId");
-
-                b.ToTable("machine_run_pins", "automation");
             });
 
         modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunWaitEntity", b =>
@@ -695,15 +686,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("ReeveWorkflow.Core.Model.Workflow", null)
                     .WithMany()
                     .HasForeignKey("WorkflowId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("ReeveWorkflow.EntityFrameworkCore.MachineRunPinEntity", b =>
-            {
-                b.HasOne("ReeveWorkflow.EntityFrameworkCore.MachineRunEntity", null)
-                    .WithMany()
-                    .HasForeignKey("ExecutionId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

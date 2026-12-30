@@ -45,6 +45,10 @@ internal sealed class MachineRunEntity
 
     public Guid? RootVersionId { get; set; }
 
+    public Guid[] PinnedWorkflowIds { get; set; } = [];
+
+    public Guid[] PinnedVersionIds { get; set; } = [];
+
     public bool ImageScrubbed { get; set; }
 
     public MachineRunRow ToRow() => new(
@@ -63,6 +67,8 @@ internal sealed class MachineRunEntity
 internal sealed class MachineRunBudgetEntity
 {
     public Guid WorkflowId { get; set; }
+
+    public Guid Book { get; set; }
 }
 
 internal sealed class MachineRunWaitEntity
@@ -72,15 +78,6 @@ internal sealed class MachineRunWaitEntity
     public long WaitSequence { get; set; }
 
     public string Key { get; set; } = "";
-}
-
-internal sealed class MachineRunPinEntity
-{
-    public Guid ExecutionId { get; set; }
-
-    public Guid WorkflowId { get; set; }
-
-    public Guid VersionId { get; set; }
 }
 
 internal static class MachineRunColumns

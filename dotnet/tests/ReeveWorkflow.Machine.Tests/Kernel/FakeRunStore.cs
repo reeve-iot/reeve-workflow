@@ -18,6 +18,10 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
 
     public Exception? AdmitFault { get; set; }
 
+    public Func<MachineWorkflowBook?, MachineRunDecision, Task<MachineWorkflowBook?>>? BookScript { get; set; }
+
+    public List<MachineWorkflowBook?> Books { get; } = [];
+
     public Func<MachineRunPromotion>? PromoteScript { get; set; }
 
     public List<string> Calls { get; } = [];
@@ -83,6 +87,14 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
         stored.Row = stored.Row with { State = MachineRunState.Running, GrantedAt = now, Revision = stored.Row.Revision + 1 };
         journal?.Add("granted");
         return Task.FromResult<MachineRunDecision>(new MachineRunDecision.Granted(stored.Row, []));
+    }
+
+    public async Task<MachineRunDecision> StartAsync(
+        MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, MachineWorkflowBook? book, CancellationToken cancellationToken)
+    {
+        Books.Add(book);
+        var decision = await ((IMachineRunStore)this).StartAsync(admission, now, opening, cancellationToken).ConfigureAwait(false);
+        return BookScript is { } script ? decision with { Book = await script(book, decision).ConfigureAwait(false) } : decision;
     }
 
     public Task<MachineRunPromotion> PromoteAsync(

@@ -1,11 +1,14 @@
 namespace ReeveWorkflow.Core.Hosting;
 
-/// <summary>What <see cref="IMachineRunStore.StartAsync"/> did with a start, or <see cref="IMachineRunStore.DecideAsync"/> with a run that was admitted before.</summary>
+/// <summary>What <see cref="IMachineRunStore.StartAsync(MachineRunAdmission, DateTimeOffset, Func{MachineRunSnapshot, MachineRunHistory}, CancellationToken)"/> did with a start, or <see cref="IMachineRunStore.DecideAsync"/> with a run that was admitted before.</summary>
 public abstract record MachineRunDecision
 {
     private MachineRunDecision()
     {
     }
+
+    /// <summary>The workflow's book after the decision, for the caller's next start; null when the store keeps none.</summary>
+    public MachineWorkflowBook? Book { get; init; }
 
     /// <summary>The run holds a place and is <see cref="MachineRunState.Running"/>; its history is opened. <paramref name="StoodAside"/> are the Restart starts deleted for it, in their last state.</summary>
     public sealed record Granted(MachineRunRow Row, IReadOnlyList<MachineRunRow> StoodAside) : MachineRunDecision;
@@ -34,7 +37,11 @@ public sealed record MachineRunGranted(MachineRunRow Row, MachineRunState From);
 /// <summary>What <see cref="IMachineRunStore.PromoteAsync"/> did: the runs it granted a place, and the Restart starts it deleted because a newer one superseded them.</summary>
 /// <param name="Granted">The granted runs in admission order.</param>
 /// <param name="StoodAside">The deleted Restart starts in their last state.</param>
-public sealed record MachineRunPromotion(IReadOnlyList<MachineRunGranted> Granted, IReadOnlyList<MachineRunRow> StoodAside);
+public sealed record MachineRunPromotion(IReadOnlyList<MachineRunGranted> Granted, IReadOnlyList<MachineRunRow> StoodAside)
+{
+    /// <summary>The workflow's book after the promotion, for the caller's next start; null when the store keeps none or the workflow does not exist.</summary>
+    public MachineWorkflowBook? Book { get; init; }
+}
 
 /// <summary>What <see cref="IMachineRunStore.CommitAsync"/> did.</summary>
 public abstract record MachineRunCommitResult
