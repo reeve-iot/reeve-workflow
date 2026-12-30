@@ -16,7 +16,7 @@ public static class WorkflowPostgreSqlSchema
     private const string NpgsqlProviderAssembly = "Npgsql.EntityFrameworkCore.PostgreSQL";
 
     /// <summary>Points a context already on Npgsql at this package's migrations and history table, switches the
-    /// TimescaleDB migration generator on and registers the hypertable convention. <c>AddPostgreSqlSchema</c> calls
+    /// TimescaleDB migration generator on and registers the library's PostgreSQL model convention. <c>AddPostgreSqlSchema</c> calls
     /// it for the context <c>AddWorkflows</c> registers; a host that builds a <see cref="WorkflowDbContext"/> by hand
     /// calls it itself, after <c>UseNpgsql</c>.</summary>
     public static DbContextOptionsBuilder UseWorkflowPostgreSqlSchema(this DbContextOptionsBuilder optionsBuilder)

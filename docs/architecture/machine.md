@@ -232,7 +232,13 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
 - **Retention.** The execution-history sweep (`AddWorkflowRetention`) deletes the rows of finished runs whose
   `finished_at` is older than its `RetentionDays`, oldest first, in batches, and their waits and pins with them. An
   unfinished run is never deleted, however old. A partial index on `finished_at` over finished rows serves the sweep.
-- **The ETag.** `revision` moves by one at every change. `CommitAsync` refuses wait keys and a history batch of another run
+  The same sweep rewrites the image of a run finished longer than `ValueRetentionDays` ago without its values. That
+  happens at the first sweep after the window, so an image holds them up to `SweepIntervalHours` longer, and longer
+  while a backlog is worked off. Once it is cleared, the outputs, parameters and trigger of the run cannot be read
+  from it; the revision does not move. A partial index on `finished_at` over
+  the finished rows not yet rewritten (`image_scrubbed` false) serves it.
+- **The ETag.** `revision` moves by one at every change of a run's state; the retention sweep's rewrite of a finished image
+  leaves it. `CommitAsync` refuses wait keys and a history batch of another run
   before it reads anything. It decides from the row the writer holds (`MachineRunCommit.Current`) and reads the row only for
   a commit that carries none. One conditional update then writes the state and the image: it takes the row only at the
   expected revision, and, when the commit brings history for a row that is open already, only while that history row is
@@ -354,7 +360,9 @@ repeated entry.
 - `ResumeLeaf`: a leaf that waits is due, because its time came, its timeout came or a recheck is due;
 - `Advance`: an input that the image and the time already determine, such as a timeout, the run deadline, or the refusal
   to replay a leaf that is not idempotent, which the driver passes to `Apply`;
-- `Finished`: the run's outcome, which is `Completed` with outputs, `Failed`, `Cancelled` or `TimedOut`.
+- `Finished`: the run's outcome, which is `Completed` with outputs, `Failed`, `Cancelled` or `TimedOut`. The
+  outputs of a run whose image the retention sweep has cleared cannot be read from it, and neither can its parameters
+  or trigger.
 
 `Apply(program, policy, image, input, now)` takes one input: `LeafStarted`, `LeafCompleted`, `LeafFailed`,
 `LeafTimedOut`, `LeafWaits`, `Woken`, `WaitTimedOut`, `WaitRechecked`, `WakeFailed`, `RegionDeadlineReached`,

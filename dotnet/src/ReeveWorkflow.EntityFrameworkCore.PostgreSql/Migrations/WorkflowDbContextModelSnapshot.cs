@@ -16,7 +16,7 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230072622_WorkflowExecutionLogIndexes";
+    public override string LastMigrationId => "20261230084913_WorkflowMachineRunImageScrub";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -306,10 +306,8 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowExecutionStep", b =>
             {
-                b.Property<DateTimeOffset>("StartedAt")
-                    .HasColumnType("timestamp with time zone");
-
                 b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
                 b.Property<int>("AttemptNumber")
@@ -359,19 +357,17 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("SortOrder")
                     .HasColumnType("integer");
 
+                b.Property<DateTimeOffset>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<int>("Status")
                     .HasColumnType("integer");
 
-                b.HasKey("StartedAt", "Id");
+                b.HasKey("Id");
 
                 b.HasIndex("ExecutionLogId", "SortOrder");
 
                 b.ToTable("execution_node_log", "automation");
-
-                b
-                    .HasAnnotation("TimescaleDB:IsHypertable", true)
-                    .HasAnnotation("TimescaleDB:MigrateData", true)
-                    .HasAnnotation("TimescaleDB:TimeColumnName", "StartedAt");
             });
 
         modelBuilder.Entity("ReeveWorkflow.Core.Model.WorkflowVersion", b =>
@@ -483,6 +479,12 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bytea")
                     .HasColumnName("image");
 
+                b.Property<bool>("ImageScrubbed")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("image_scrubbed");
+
                 b.Property<string>("Outcome")
                     .HasColumnType("text")
                     .HasColumnName("outcome");
@@ -548,6 +550,9 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("state <> 'Finished'");
 
                 b.HasIndex("WorkflowId", "AdmittedAt", "ExecutionId");
+
+                b.HasIndex(new[] { "FinishedAt" }, "ix_machine_runs_unscrubbed")
+                    .HasFilter("state = 'Finished' AND NOT image_scrubbed");
 
                 b.ToTable("machine_runs", "automation", t =>
                     {

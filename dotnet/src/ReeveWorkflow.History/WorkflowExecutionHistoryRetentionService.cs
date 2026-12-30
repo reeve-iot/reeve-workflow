@@ -6,11 +6,13 @@ using Microsoft.Extensions.Options;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Machine;
 
 namespace ReeveWorkflow.History;
 
-/// <summary>Sweeps aged-out run history. Only finished runs are eligible — an unfinished one is live engine
-/// state, not history, and deleting it would take the run with it.</summary>
+/// <summary>Sweeps aged-out run history: deletes aged-out runs, then removes the values from the images of finished runs past
+/// their value retention. Only
+/// finished runs are eligible — an unfinished one is live engine state, not history.</summary>
 public sealed class WorkflowExecutionHistoryRetentionService(
     IServiceScopeFactory scopeFactory,
     IOptions<WorkflowRetentionOptions> options,
@@ -40,6 +42,7 @@ public sealed class WorkflowExecutionHistoryRetentionService(
 
         logger.ExecutionHistoryRetentionStarting(
             retention.RetentionDays,
+            retention.ValueRetentionDays,
             interval.TotalHours,
             sweepBudget.TotalSeconds);
 
@@ -77,7 +80,10 @@ public sealed class WorkflowExecutionHistoryRetentionService(
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
 
-            var cutoff = clock.GetUtcNow().AddDays(-Math.Clamp(retention.RetentionDays, 1, 3650));
+            var days = Math.Clamp(retention.RetentionDays, 1, 3650);
+            var now = clock.GetUtcNow();
+            var cutoff = now.AddDays(-days);
+            var scrubCutoff = now.AddDays(-Math.Clamp(retention.ValueRetentionDays, 1, days));
 
             var (logsDeleted, logsLeft) = await DeleteExpiredExecutionLogsAsync(db, cutoff, cancellationToken);
             var (runsDeleted, runsLeft) = await DeleteExpiredMachineRunsAsync(db, cutoff, cancellationToken);
@@ -86,14 +92,19 @@ public sealed class WorkflowExecutionHistoryRetentionService(
             if (logsDeleted == 0 && runsDeleted == 0)
             {
                 logger.ExecutionHistoryNothingExpired(cutoff);
-                return;
+            }
+            else
+            {
+                logger.ExecutionHistoryDeleted(logsDeleted, runsDeleted, cutoff, logsLeft || runsLeft);
             }
 
-            logger.ExecutionHistoryDeleted(
-                logsDeleted,
-                runsDeleted,
-                cutoff,
-                backlogLeft);
+            var (scrubbed, scrubLeft) = await ScrubFinishedRunImagesAsync(db, scrubCutoff, cancellationToken);
+            backlogLeft = logsLeft || runsLeft || scrubLeft;
+
+            if (scrubbed > 0)
+            {
+                logger.FinishedRunImagesScrubbed(scrubbed, scrubCutoff, scrubLeft);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -122,35 +133,97 @@ public sealed class WorkflowExecutionHistoryRetentionService(
             .Take(batchSize)
             .ToListAsync(cancellationToken);
 
+    private static Task<List<Guid>> SelectUnscrubbedMachineRunIdsAsync(
+        WorkflowDbContext db, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken)
+        => db.Set<MachineRunEntity>()
+            .Where(run => run.State == MachineRunState.Finished && !run.ImageScrubbed && run.FinishedAt < cutoff)
+            .OrderBy(run => run.FinishedAt)
+            .Select(run => run.ExecutionId)
+            .Take(batchSize)
+            .ToListAsync(cancellationToken);
+
+    private async Task<(int Scrubbed, bool Left)> ScrubFinishedRunImagesAsync(
+        WorkflowDbContext db, DateTimeOffset cutoff, CancellationToken cancellationToken)
+        => await InBatchesAsync(
+            batchSize => SelectUnscrubbedMachineRunIdsAsync(db, cutoff, batchSize, cancellationToken),
+            (ids, spent) => ScrubImagesAsync(db, ids, spent, cancellationToken),
+            cancellationToken);
+
+    private async Task<int> ScrubImagesAsync(
+        WorkflowDbContext db, List<Guid> ids, Func<bool> spent, CancellationToken cancellationToken)
+    {
+        var scrubbed = 0;
+        foreach (var id in ids)
+        {
+            scrubbed += await ScrubImageAsync(db, id, cancellationToken);
+            if (spent() || cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+        }
+
+        return scrubbed;
+    }
+
+    private async Task<int> ScrubImageAsync(WorkflowDbContext db, Guid executionId, CancellationToken cancellationToken)
+    {
+        var unscrubbed = db.Set<MachineRunEntity>()
+            .Where(run => run.ExecutionId == executionId && run.State == MachineRunState.Finished && !run.ImageScrubbed);
+        var stored = await unscrubbed.AsNoTracking()
+            .Select(run => new { run.Image, run.Revision })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (stored is null)
+        {
+            return 0;
+        }
+
+        var unchanged = unscrubbed.Where(run => run.Revision == stored.Revision);
+        byte[] image;
+        try
+        {
+            image = RunImageScrubbing.WithoutValues(stored.Image);
+        }
+        catch (RunImageException ex)
+        {
+            logger.FinishedRunImageUnreadable(ex, executionId);
+            return await unchanged.ExecuteUpdateAsync(set => set.SetProperty(run => run.ImageScrubbed, true), cancellationToken);
+        }
+
+        return await unchanged.ExecuteUpdateAsync(
+            set => set.SetProperty(run => run.Image, image).SetProperty(run => run.ImageScrubbed, true),
+            cancellationToken);
+    }
+
     private async Task<(int Deleted, bool Left)> DeleteExpiredExecutionLogsAsync(
         WorkflowDbContext db, DateTimeOffset cutoff, CancellationToken cancellationToken)
-        => await DeleteInBatchesAsync(
+        => await InBatchesAsync(
             batchSize => SelectExpiredExecutionLogIdsAsync(db, cutoff, batchSize, cancellationToken),
-            ids => db.WorkflowExecutionLogs.Where(log => ids.Contains(log.Id)).ExecuteDeleteAsync(cancellationToken),
+            (ids, _) => db.WorkflowExecutionLogs.Where(log => ids.Contains(log.Id)).ExecuteDeleteAsync(cancellationToken),
             cancellationToken);
 
     private async Task<(int Deleted, bool Left)> DeleteExpiredMachineRunsAsync(
         WorkflowDbContext db, DateTimeOffset cutoff, CancellationToken cancellationToken)
-        => await DeleteInBatchesAsync(
+        => await InBatchesAsync(
             batchSize => SelectExpiredMachineRunIdsAsync(db, cutoff, batchSize, cancellationToken),
-            ids => db.Set<MachineRunEntity>()
+            (ids, _) => db.Set<MachineRunEntity>()
                 .Where(run => ids.Contains(run.ExecutionId) && run.State == MachineRunState.Finished)
                 .ExecuteDeleteAsync(cancellationToken),
             cancellationToken);
 
-    private async Task<(int Deleted, bool Left)> DeleteInBatchesAsync(
+    private async Task<(int Done, bool Left)> InBatchesAsync(
         Func<int, Task<List<Guid>>> selectBatch,
-        Func<List<Guid>, Task<int>> deleteBatch,
+        Func<List<Guid>, Func<bool>, Task<int>> processBatch,
         CancellationToken cancellationToken)
     {
         var batchSize = Math.Clamp(retention.DeleteBatchSize, 50, 50_000);
         var ceiling = Math.Max(batchSize, retention.MaxDeletesPerSweep);
         var started = clock.GetTimestamp();
         var total = 0;
+        bool Spent() => clock.GetElapsedTime(started) >= sweepBudget;
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (total >= ceiling || clock.GetElapsedTime(started) >= sweepBudget)
+            if (total >= ceiling || Spent())
             {
                 return (total, true);
             }
@@ -161,13 +234,13 @@ public sealed class WorkflowExecutionHistoryRetentionService(
                 break;
             }
 
-            var deleted = await deleteBatch(ids);
-            if (deleted == 0)
+            var done = await processBatch(ids, Spent);
+            if (done == 0)
             {
                 break;
             }
 
-            total += deleted;
+            total += done;
         }
 
         return (total, false);

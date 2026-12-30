@@ -23,7 +23,7 @@ and drives no run of its own: the host does, over the [machine core](../architec
 | Component | Requirement |
 | --- | --- |
 | NuGet packages | .NET 11. Each package carries `lib/net11.0` only and is marked AOT-compatible (the EF Core persistence still needs dynamic code; see [native-aot.md](native-aot.md)), so the host targets `net11.0` or later and runs on the .NET 11 runtime (ASP.NET Core for `ReeveWorkflow.AspNetCore` and `ReeveWorkflow.Editor`). The packages are built against EF Core 11 and Npgsql 11, so the host's own EF Core and Npgsql references are 11.x too. |
-| `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | PostgreSQL with the TimescaleDB extension available (the test suites run PostgreSQL 18 with TimescaleDB). The library's migration runs `CREATE EXTENSION` for TimescaleDB and makes the execution-step table a hypertable, so the migrating role must be allowed to create the extension. A server without TimescaleDB fails the first migration. |
+| `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | PostgreSQL with the TimescaleDB extension available (the test suites run PostgreSQL 18 with TimescaleDB). The library's migrations run `CREATE EXTENSION` for TimescaleDB, so the migrating role must be allowed to create the extension. A server without TimescaleDB fails the first migration. |
 | `@reeve-iot/workflow-core`, `@reeve-iot/workflow-adapters` | React 18 or 19 as a peer dependency. |
 | `@reeve-iot/workflow-mui` | React and React DOM 18 or 19, `@mui/material` and `@mui/icons-material` 9, `@emotion/react` and `@emotion/styled` 11, all as peer dependencies. |
 | `@reeve-iot/workflow-client` | No peer dependencies. |
@@ -89,7 +89,7 @@ var connectionString = builder.Configuration.GetConnectionString("Workflows")!;
 
 builder.Services.AddStandardWorkflowBlocks();
 builder.Services.AddWorkflows(workflows => workflows.ConfigureDbContext(db => db.UseNpgsql(connectionString)))
-    .AddPostgreSqlSchema()      // the library's migrations and hypertable; needs TimescaleDB
+    .AddPostgreSqlSchema()      // the library's migrations; needs TimescaleDB
     .AddWorkflowEditor()
     .AddWorkflowEngine();
 builder.Services.AddScoped<IWorkflowExecuteStarter, MyExecuteStarter>();

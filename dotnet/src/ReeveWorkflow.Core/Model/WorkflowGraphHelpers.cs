@@ -13,12 +13,9 @@ public static class WorkflowGraphHelpers
 
     /// <summary>The width of the node log's own two text columns — <c>execution_node_log.NodeId</c> and
     /// <c>.NodeType</c> — which is what a node's id and its block type's id must fit. The same two columns of
-    /// <c>workflow_execution_log_entries</c> are unbounded; this table's are not widened, because it is the one
-    /// the Timescale add-on converts, where some TimescaleDB versions refuse the <c>ALTER COLUMN … TYPE</c> a widening
-    /// is. Whether a given version refuses it is the server's answer and no version's answer is a contract, so the
-    /// width is left alone; since it does not move,
-    /// <see cref="ReeveWorkflow.Core.Compilation.WorkflowCompiler"/> refuses a graph that does not fit it, rather
-    /// than storing one whose step write fails on the day it is outgrown.</summary>
+    /// <c>workflow_execution_log_entries</c> are unbounded.
+    /// <see cref="ReeveWorkflow.Core.Compilation.WorkflowCompiler"/> refuses a graph that does not fit this width,
+    /// rather than storing one whose step write fails on the day it is outgrown.</summary>
     public const int NodeLogTextLimit = 100;
 
     /// <summary>The options the library reads and writes its own JSON with: member names matched in any case, enums

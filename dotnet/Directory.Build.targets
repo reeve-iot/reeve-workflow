@@ -73,6 +73,7 @@
     <WorkflowAllowedPackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
     <WorkflowAllowedPackageReference Include="Microsoft.Extensions.Options" />
     <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.EntityFrameworkCore" />
+    <WorkflowAllowedSiblingProjectReference Include="ReeveWorkflow.Machine" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'ReeveWorkflow.AspNetCore'">

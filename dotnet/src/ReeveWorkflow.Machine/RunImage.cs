@@ -112,7 +112,7 @@ public enum RunImageEndingKind
 /// <summary>How a failed run failed.</summary>
 public sealed record RunImageFailure(string Code, string? Category, string Message, string? NodeId, string? BlockTypeId, string? ExceptionType);
 
-/// <summary>The end of a run. A completed run's outputs are built again from its live values; a failed run carries its failure.</summary>
+/// <summary>The end of a run. A completed run's outputs are built again from its live values; a failed run carries its failure. Once the retention sweep has cleared the image of a finished run, its outputs, parameters and trigger cannot be read from it.</summary>
 public sealed record RunImageEnding(RunImageEndingKind Kind, RunImageFailure? Failure = null);
 
 /// <summary>The trigger envelope as the persisted-value codec writes it, with the canonical spelling of the port term each payload

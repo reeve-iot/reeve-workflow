@@ -26,7 +26,7 @@ All packages carry one version number and are MIT licensed.
 | `ReeveWorkflow.Abstractions` | You are writing a block. This is the whole dependency closure for one. |
 | `ReeveWorkflow.Core` | You want the compiler and the expression language. Knows nothing about dependency injection or a database. |
 | `ReeveWorkflow.EntityFrameworkCore` | You want the tables. Ships its own `DbContext`; provider-agnostic, with no migrations. |
-| `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | Your database is PostgreSQL with TimescaleDB. Ships the library's migrations and makes the execution-step table a hypertable. |
+| `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | Your database is PostgreSQL with TimescaleDB. Ships the library's migrations. |
 | `ReeveWorkflow.AspNetCore` | You want the Executor's HTTP surface (reading and running workflows), which `@reeve-iot/workflow-client` is generated from. |
 | `ReeveWorkflow.Editor` | You want the write side: creating, versioning, drafting and publishing definitions, and the API over it. |
 | `ReeveWorkflow.DependencyInjection` | You are writing an add-on that hangs its own `AddX()` on the builder. |
@@ -103,7 +103,7 @@ builder.Services.AddWorkflows(options =>
     options.Seams.Metrics.Use<MyMetrics>();
     options.Seams.Authorization.Use<MyAuthorization>(ServiceLifetime.Scoped);
 })
-.AddPostgreSqlSchema()      // the library's migrations and hypertable; needs TimescaleDB
+.AddPostgreSqlSchema()      // the library's migrations; needs TimescaleDB
 .AddWorkflowEditor()
 .AddWorkflowEngine();
 builder.Services.AddScoped<IWorkflowExecuteStarter, MyExecuteStarter>();   // yours: runs a start on the machine

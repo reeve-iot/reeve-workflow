@@ -37,7 +37,7 @@ The .NET packages:
 | `ReeveWorkflow.Core` | The compiler, the expression language, the host seams and the rules a run is held to. |
 | `ReeveWorkflow.DependencyInjection` | The builder an add-on hangs its own `AddX()` on. |
 | `ReeveWorkflow.EntityFrameworkCore` | The library's own `DbContext`, the stores, `AddWorkflows`, the writer that stages a machine run's history, and the machine run store with its budget. Provider-agnostic apart from the run store, which needs PostgreSQL. |
-| `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | The PostgreSQL schema and migrations, with a TimescaleDB hypertable for execution steps. |
+| `ReeveWorkflow.EntityFrameworkCore.PostgreSql` | The PostgreSQL schema and migrations; the database needs the TimescaleDB extension. |
 | `ReeveWorkflow.AspNetCore` | The executor's HTTP surface: reading and running workflows. |
 | `ReeveWorkflow.Editor` | The write side: create, version, draft, publish, roll back. The executor does not reference it. |
 | `ReeveWorkflow.History` | Scheduled sweeping of run history and superseded versions. |
@@ -47,7 +47,8 @@ The .NET packages:
 
 Dependencies point one way, from the packages that do the work toward the ones that only describe it. `Abstractions`
 depends on logging abstractions only, `DependencyInjection` on the dependency-injection abstractions only, `Core` on
-`Abstractions`, and everything else on `Core` or the EF Core package. The build rejects a reference a project is not
+`Abstractions`, and everything else on `Core` or the EF Core package. `History` also depends on `Machine`, which owns
+the run image it rewrites. The build rejects a reference a project is not
 allowed to have.
 
 Both halves live in one repository because the server's published endpoints are the generator input for

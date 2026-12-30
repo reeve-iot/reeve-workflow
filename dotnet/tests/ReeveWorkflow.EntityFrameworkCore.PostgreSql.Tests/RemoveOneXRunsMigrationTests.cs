@@ -40,7 +40,7 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
     {
         var world = await WorldAsync("remove_one_x_ended");
 
-        await MigrateAsync(world.ConnectionString, null);
+        await MigrateAsync(world.ConnectionString, Removal);
 
         foreach (var (run, state) in world.Unfinished)
         {
@@ -67,7 +67,7 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
         var world = await WorldAsync("remove_one_x_untouched");
         var before = await KeptAsync(world);
 
-        await MigrateAsync(world.ConnectionString, null);
+        await MigrateAsync(world.ConnectionString, Removal);
 
         (await KeptAsync(world)).Should().Be(before);
         (await TextAsync(world.ConnectionString, $"""
@@ -188,7 +188,7 @@ public sealed class RemoveOneXRunsMigrationTests(PostgresServer server)
         await using (var hold = new NpgsqlCommand("LOCK TABLE automation.workflow_debug_blobs IN ACCESS SHARE MODE", gate, held))
             await hold.ExecuteNonQueryAsync();
 
-        var migration = MigrateAsync(Named(world.ConnectionString, "upgrade"), null);
+        var migration = MigrateAsync(Named(world.ConnectionString, "upgrade"), Removal);
         await UntilBlockedAsync(world.ConnectionString, "upgrade", "gate", migration);
         var insert = LogAsync(new World(Named(world.ConnectionString, "insert"), world.WorkflowId, world.VersionId), 0);
         await UntilBlockedAsync(world.ConnectionString, "insert", "upgrade", insert);
