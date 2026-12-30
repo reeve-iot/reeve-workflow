@@ -74,12 +74,10 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
             new MachineLinkStartChecks(services.GetRequiredService<IWorkflowBlocks>(), executor, clock.GetUtcNow()), cancellationToken);
         var started = MachineCore.Start(linked, runner.PolicyFor(linked.Program), run, clock.GetUtcNow());
         var store = services.GetRequiredService<IMachineRunStore>();
-        await MachineRunAdmissions.AdmitAsync(
-            store, started,
-            new MachineRunColumns(root.OwnerId, null, WorkflowStartKind.Manual, services.GetRequiredService<WorkflowEngineOptions>().TraceMode, start.RecordLogEntries),
-            hostStop);
         var workflows = new MachineWorkflowKernel(root.WorkflowId, new MachineWorkflowKernelServices(store, clock));
-        var actions = await workflows.ReconcileAsync(hostStop);
+        var actions = await workflows.StartAsync(
+            MachineRunAdmissions.Of(started, new MachineRunColumns(root.OwnerId, null, WorkflowStartKind.Manual, services.GetRequiredService<WorkflowEngineOptions>().TraceMode, start.RecordLogEntries)),
+            hostStop);
         if (actions.Run.Any(row => row.ExecutionId == executionId))
             return;
 

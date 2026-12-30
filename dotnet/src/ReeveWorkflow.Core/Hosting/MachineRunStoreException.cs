@@ -23,11 +23,19 @@ public static class MachineRunStoreRules
 
     /// <summary>An admission carries no pinned version, or the same workflow version twice. A defect of the caller: an image always pins the versions of its root workflow and its callees, each once. Nothing was written.</summary>
     public const string PinsInvalid = "run_store_pins_invalid";
+
+    /// <summary>A start failed after its run may have been stored, because the answer of the commit was lost or, in a store that decides in a second transaction, because that one failed. The next reconcile of the workflow decides and drives the run when it is there. Look the run up with <see cref="IMachineRunStore.FindAsync"/> before starting it again.</summary>
+    public const string StartUnconfirmed = "run_store_start_unconfirmed";
 }
 
 /// <summary>A refusal of <see cref="IMachineRunStore"/>; <see cref="Code"/> is one of <see cref="MachineRunStoreRules"/>.</summary>
-public sealed class MachineRunStoreException(string code, string message) : Exception(message)
+public sealed class MachineRunStoreException(string code, string message, Exception? inner) : Exception(message, inner)
 {
+    /// <summary>Creates a refusal that no other exception caused.</summary>
+    public MachineRunStoreException(string code, string message) : this(code, message, null)
+    {
+    }
+
     /// <summary>The refusal's code.</summary>
     public string Code { get; } = code;
 }

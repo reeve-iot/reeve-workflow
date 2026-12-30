@@ -14,17 +14,17 @@ public sealed partial class MachineKernelOnPostgresTests
     [Fact]
     public async Task A_run_of_one_block_sends_these_statements_and_write_transactions_at_each_stage_and_never_a_savepoint() =>
         await AssertSentAsync("statements_one", Shape.Chain(["a"]), new Stages(
-            Admit: new(2, 1), Grant: new(7, 1), Activate: new(1, 0), Run: new(8, 2), Release: new(1, 0)));
+            Start: new(5, 1), Activate: new(1, 0), Run: new(5, 2), Release: new(1, 0)));
 
     [Fact]
     public async Task Each_further_block_adds_the_statements_and_the_one_write_transaction_of_one_commit() =>
         await AssertSentAsync("statements_three", Shape.Chain(["a", "b", "c"]), new Stages(
-            Admit: new(2, 1), Grant: new(7, 1), Activate: new(1, 0), Run: new(16, 4), Release: new(1, 0)));
+            Start: new(5, 1), Activate: new(1, 0), Run: new(9, 4), Release: new(1, 0)));
 
     [Fact]
     public async Task A_call_of_a_sub_workflow_adds_the_commit_that_enters_it_and_returns_with_the_last_result() =>
         await AssertSentAsync("statements_call", Shape.Call(), new Stages(
-            Admit: new(3, 1), Grant: new(7, 1), Activate: new(1, 0), Run: new(11, 3), Release: new(1, 0)));
+            Start: new(6, 1), Activate: new(1, 0), Run: new(7, 3), Release: new(1, 0)));
 
     private async Task AssertSentAsync(string database, Shape shape, Stages expected)
     {
@@ -32,10 +32,8 @@ public sealed partial class MachineKernelOnPostgresTests
         var world = await WorldAsync(database, WorkflowMode.Parallel, waits: false, sql, shape);
         sql.Take();
 
-        var id = await world.AdmitAsync();
-        var admit = sql.Take();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
-        var grant = sql.Take();
+        var id = (await world.StartAsync()).Run.Should().ContainSingle().Subject.ExecutionId;
+        var start = sql.Take();
         using var kernel = world.NewKernel(id);
         await kernel.ActivateAsync(CancellationToken.None);
         var activate = sql.Take();
@@ -47,14 +45,14 @@ public sealed partial class MachineKernelOnPostgresTests
         var ended = last.Should().BeOfType<MachineRunStep.Ended>().Which;
         ended.Row.Outcome.Should().Be(MachineRunOutcome.Completed);
         ended.PromoteWorkflow.Should().BeTrue();
-        new Stages(admit, grant, activate, run, release).Should().Be(expected);
+        new Stages(start, activate, run, release).Should().Be(expected);
         sql.Savepoints.Should().Be(0);
         world.Scheduler.Calls.Should().BeEmpty();
     }
 
     private sealed record Sent(int Statements, int WriteTransactions);
 
-    private sealed record Stages(Sent Admit, Sent Grant, Sent Activate, Sent Run, Sent Release);
+    private sealed record Stages(Sent Start, Sent Activate, Sent Run, Sent Release);
 
     private sealed class SentSql : DbCommandInterceptor, IDbTransactionInterceptor
     {

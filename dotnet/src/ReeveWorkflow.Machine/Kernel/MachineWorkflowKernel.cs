@@ -7,7 +7,7 @@ namespace ReeveWorkflow.Machine.Kernel;
 /// <param name="Clock">The clock; the same one the host's leaf runner reads.</param>
 public sealed record MachineWorkflowKernelServices(IMachineRunStore Store, TimeProvider Clock);
 
-/// <summary>What a run of the workflow that <see cref="MachineWorkflowKernel.ReconcileAsync"/> decided is, and why. The host writes the audit and answers the caller of the front door from it.</summary>
+/// <summary>What <see cref="MachineWorkflowKernel.StartAsync"/> or <see cref="MachineWorkflowKernel.ReconcileAsync"/> decided about a run of the workflow, and why. The host writes the audit and answers the caller of the front door from it.</summary>
 public abstract record MachineWorkflowAudit
 {
     private MachineWorkflowAudit()
@@ -20,7 +20,7 @@ public abstract record MachineWorkflowAudit
     /// <summary>A Restart start that waited was deleted because a newer one took its place. The row is audit only: it holds no place and nothing runs for it, so the host cancels nothing. <paramref name="Reason"/> says why.</summary>
     public sealed record StoodAside(MachineRunRow Row, string Reason) : MachineWorkflowAudit;
 
-    /// <summary>This reconcile gave the run a place. <paramref name="From"/> is the state it waited in: <see cref="MachineRunState.Admitted"/> for a new start, <see cref="MachineRunState.Queued"/> or <see cref="MachineRunState.RestartPending"/> for a promoted one. A run that was running already is not named.</summary>
+    /// <summary>This call gave the run a place. <paramref name="From"/> is the state it waited in: <see cref="MachineRunState.Admitted"/> for a new start, <see cref="MachineRunState.Queued"/> or <see cref="MachineRunState.RestartPending"/> for a promoted one. A run that was running already is not named.</summary>
     public sealed record Granted(MachineRunRow Row, MachineRunState From) : MachineWorkflowAudit;
 
     /// <summary>The run waits for a place (Queue mode).</summary>
@@ -30,8 +30,8 @@ public abstract record MachineWorkflowAudit
     public sealed record RestartPending(MachineRunRow Row, IReadOnlyList<Guid> Superseding) : MachineWorkflowAudit;
 }
 
-/// <summary>What one <see cref="MachineWorkflowKernel.ReconcileAsync"/> decided, and what the host does about it.</summary>
-/// <param name="Run">Every row of the workflow that is running now: those granted a place by this call first, then the others in admission order. The host sends Run to every one of them at each reconcile; sending Run to a run that is active already may be a no-op. This is what brings back a run that was lost before its first park, which holds no backstop of its own.</param>
+/// <summary>What one <see cref="MachineWorkflowKernel.ReconcileAsync"/> or <see cref="MachineWorkflowKernel.StartAsync"/> decided, and what the host does about it.</summary>
+/// <param name="Run">Every row of the workflow that is running now: those granted a place by this call first, then the others in admission order. A start that did not have to wait names only its own run. The host sends Run to every one of them; sending Run to a run that is active already may be a no-op. This is what brings back a run that was lost before its first park, which holds no backstop of its own.</param>
 /// <param name="Cancel">Runs that hold a place (running, or parked on a sleep) and were admitted before the newest restart that waits. Every reconcile lists them again while that restart waits, so a cancel that was lost is sent at the next tick. The host forwards each to the run's kernel, activating the run first when it has no kernel, because <see cref="MachineRunKernel.Cancel"/> before an activation answers <see cref="MachineRunSignal.Dropped"/>; the kernels apply the cancel, finish the runs and give the places back. Deleted rows are never here; they are <see cref="MachineWorkflowAudit.StoodAside"/>.</param>
 /// <param name="Audit">The grants, refusals, waits and deleted starts to record.</param>
 /// <param name="Backstop">Some row of the workflow is admitted, queued, restart-pending or running. The host keeps a periodic reconcile armed from before a run of the workflow is stored and for as long as this is true; false lets it disarm. It is what covers a run before its first park.</param>
@@ -62,9 +62,27 @@ public abstract record MachineWorkflowCancel
     public sealed record Missing : MachineWorkflowCancel;
 }
 
-/// <summary>The decisions that belong to one workflow rather than to one run: which waiting runs get a place, and which refuse. It holds no state of its own; every call reads the store, so a host may create it for each call, and the store's transaction is what makes two callers agree.</summary>
+/// <summary>The decisions that belong to one workflow rather than to one run: which starts and waiting runs get a place, and which refuse. It holds no state of its own; every call reads the store, so a host may create it for each call, and the store's transaction is what makes two callers agree.</summary>
 public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernelServices services)
 {
+    /// <summary>Starts a run that <see cref="MachineRunAdmissions.Of"/> built: stores it and decides its place in one transaction. When it has to wait for a place, the call promotes the waiting runs once and lists the runs, as <see cref="ReconcileAsync"/> does, because a place may have been given back meanwhile.
+    /// The host arms the workflow's backstop before the call. The audit names the run as granted, queued, restart-pending or refused; a refused start is stored nowhere. An exception means that nothing was stored, except <see cref="MachineRunStoreRules.StartUnconfirmed"/>; what fails after the run was stored, a cancellation included, is answered in <see cref="MachineWorkflowActions.Failures"/>. <see cref="MachineWorkflowActions.Backstop"/> is true: only a reconcile finds out that nothing is left to cover.</summary>
+    /// <exception cref="ArgumentException">The run belongs to another workflow.</exception>
+    /// <exception cref="MachineRunStoreException">See <see cref="IMachineRunStore.StartAsync"/>.</exception>
+    public async Task<MachineWorkflowActions> StartAsync(MachineRunAdmission admission, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(admission);
+        if (admission.WorkflowId != workflowId)
+            throw new ArgumentException($"Run {admission.ExecutionId} belongs to workflow {admission.WorkflowId}, and this kernel decides workflow {workflowId}.", nameof(admission));
+        var reconciliation = new Reconciliation();
+        reconciliation.Collect(admission.ExecutionId,
+            await services.Store.StartAsync(admission, services.Clock.GetUtcNow(), Opening, cancellationToken).ConfigureAwait(false));
+        IReadOnlyList<MachineRunRow> remaining = [];
+        if (reconciliation.ReadAgain)
+            await reconciliation.AttemptAsync(async () => remaining = await PromotedAsync(reconciliation, cancellationToken).ConfigureAwait(false), CancellationToken.None).ConfigureAwait(false);
+        return reconciliation.Actions(remaining) with { Backstop = true };
+    }
+
     /// <summary>Decides every admitted run of the workflow in admission order, then, if a run waits for a place or the list it read may be out of date, promotes the queued ones into the places that are free and reads the list again. A failure to decide or promote is answered in <see cref="MachineWorkflowActions.Failures"/>; a failure to list the runs throws.</summary>
     public async Task<MachineWorkflowActions> ReconcileAsync(CancellationToken cancellationToken)
     {
@@ -73,8 +91,13 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
         await DecideAsync(listed, reconciliation, cancellationToken).ConfigureAwait(false);
         if (!reconciliation.ReadAgain && !listed.Any(Waits))
             return reconciliation.Actions(reconciliation.Applied(listed));
+        return reconciliation.Actions(await PromotedAsync(reconciliation, cancellationToken).ConfigureAwait(false));
+    }
+
+    private async Task<IReadOnlyList<MachineRunRow>> PromotedAsync(Reconciliation reconciliation, CancellationToken cancellationToken)
+    {
         await PromoteAsync(reconciliation, cancellationToken).ConfigureAwait(false);
-        return reconciliation.Actions(await ListAsync(cancellationToken).ConfigureAwait(false));
+        return await ListAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private Task<IReadOnlyList<MachineRunRow>> ListAsync(CancellationToken cancellationToken) =>

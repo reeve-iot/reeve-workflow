@@ -7,6 +7,26 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-30
+
+### Added
+
+- `MachineWorkflowKernel.StartAsync` and `IMachineRunStore.StartAsync` store a run and decide its place in one
+  transaction. The member of the interface has a default that calls `AdmitAsync` and `DecideAsync`, so a store of a
+  host's own keeps working; a store that wraps another forwards it. `MachineRunAdmissions.AdmitAsync` followed by
+  `ReconcileAsync` works as before.
+- `MachineRunAdmissions.Of` builds the plain data that `StartAsync` takes from a started run.
+- `MachineRunStoreRules.StartUnconfirmed` (`run_store_start_unconfirmed`), the one failure of a start after which the run
+  may be stored.
+- `MachineRunCommit.Current` and a constructor that takes the row the writer holds.
+
+### Changed
+
+- The PostgreSQL store reads less: the lock of a workflow's budget returns its settings, and a commit is one conditional
+  update that reads neither the run nor its history row. A run of one block sends 12 statements in 3 commits.
+- A commit that carries the writer's row and asks for a move that row does not allow is refused as
+  `run_store_transition_invalid` even when the row is stale.
+
 ## [3.0.0] - 2026-12-29
 
 This version is a major one: a host has to act on the changes under Upgrading.
@@ -1037,6 +1057,7 @@ Across both halves:
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
 [Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v3.0.0...HEAD
+[3.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.1.0
 [3.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.0.0
 [2.1.1]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.1.1
 [2.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v2.1.0
