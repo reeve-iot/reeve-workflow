@@ -24,7 +24,8 @@ version number. Removing or renaming a public member is a major change.
 - A run of one block sends 5 statements in 2 commits, and none of them reads, when the host does what Upgrading says.
 - The versions a run pins are in its row and the table `automation.machine_run_pins` is gone.
 - `MachineWorkflowKernel.ReconcileAsync` promotes first and lists the runs only when one of them is not
-  decided, so every call of it writes; `ReleasedAsync` and `TickAsync` do not unless a run waits. A start that has to
+  decided, so every call of it writes; `TickAsync` does not unless a run waits, nor does
+  `ReleasedAsync` when the kernel also knows the run from its last answer. A start that has to
   wait no longer promotes; a release or a tick does. In `Restart`, a run that waited may now start and be cancelled when
   a newer one was stored by `AdmitAsync` and not decided yet; it used to stand aside.
 - `IMachineRunObserver.CommittedAsync` is also called for a first block that the start stored as started, with the row of

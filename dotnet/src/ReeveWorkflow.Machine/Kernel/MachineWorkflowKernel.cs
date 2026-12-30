@@ -66,7 +66,7 @@ public abstract record MachineWorkflowCancel
 }
 
 /// <summary>The decisions that belong to one workflow rather than to one run: which starts and waiting runs get a place, and which refuse. The store decides every one of them, in a transaction, which is what makes two callers agree.
-/// <para>The kernel remembers the <see cref="MachineWorkflowBook"/> of the store's last answer, so that a start that finds a place free reads nothing. A host keeps one kernel for as long as it keeps the workflow's activation. One that creates a kernel for each call gets the same decisions, each from what is stored. The store verifies the book at every start, so another kernel of the same workflow, in this process or in another, never makes a start exceed a limit. A release is not verified: while two kernels serve one workflow, a run that waits may be promoted only by the next <see cref="TickAsync"/>.
+/// <para>The kernel remembers the <see cref="MachineWorkflowBook"/> of the store's last answer, so that a start that finds a place free reads nothing. A host keeps one kernel for as long as it keeps the workflow's activation. One that creates a kernel for each call gets the same decisions, each from what is stored. The store verifies the book at every start, so another kernel of the same workflow, in this process or in another, never makes a start exceed a limit. A release is not verified: once another kernel has decided anything, a run that waits may be promoted only by the next <see cref="TickAsync"/>.
 /// Of two calls at once, at most one has the book, and the kernel keeps none after them.</para></summary>
 public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernelServices services)
 {

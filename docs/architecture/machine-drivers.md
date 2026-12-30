@@ -293,9 +293,9 @@ the commit and the activation leaves a run the next tick finds.
 
 The kernel remembers the [book](machine.md#the-book) of the store's last answer and hands it to the next start, which reads
 nothing when a place is free. Keep one kernel for as long as the workflow's activation lives; a kernel per call gives the same
-decisions, each from what is stored. Of two calls at once at most one has the book, and none is kept after them. While a second activation of the workflow
-lives, no limit is exceeded, because the store verifies the book at every start, but a release is not verified: a run that the other
-activation queued may wait for the next tick.
+decisions, each from what is stored. Of two calls at once at most one has the book, and none is kept after them. A second activation of the workflow
+exceeds no limit, because the store verifies the book at every start. A release is not verified: once a second activation has decided
+anything, a run that waits may be promoted only by the next tick.
 
 `MachineWorkflowKernel.ReleasedAsync(executionId, releasedRevision)` is told of every place that was given back. When the run is in the book and nobody
 waits, it takes the run out and asks the store nothing. Otherwise it reconciles. A run that was woken since holds its place under a higher

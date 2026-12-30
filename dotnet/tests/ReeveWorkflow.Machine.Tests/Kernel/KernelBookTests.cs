@@ -139,6 +139,29 @@ public sealed class KernelBookTests
     }
 
     [Fact]
+    public async Task After_two_starts_at_once_the_next_one_has_no_book_and_the_one_after_it_has_one_again()
+    {
+        using var rig = Rig();
+        var kernel = rig.Workflow;
+        var answered = rig.Store.BookScript!;
+        var gate = new TaskCompletionSource();
+        rig.Store.BookScript = async (book, decision) =>
+        {
+            await gate.Task;
+            return await answered(book, decision);
+        };
+        var starts = new[] { StartAsync(rig, kernel), StartAsync(rig, kernel) };
+        gate.SetResult();
+        await Task.WhenAll(starts);
+
+        await StartAsync(rig, kernel);
+        await StartAsync(rig, kernel);
+
+        rig.Store.Books[2].Should().BeNull();
+        rig.Store.Books[3].Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task A_start_that_waits_is_answered_from_the_book_and_names_the_runs_to_run_and_to_cancel()
     {
         using var rig = Rig();
