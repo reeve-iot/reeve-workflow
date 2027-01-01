@@ -73,7 +73,8 @@ public sealed partial class MachineLeafRunner
 
     private static List<string> SortedKeys(IEnumerable<string> keys) => [.. keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
-    /// <summary>Answers the input to apply for a wait that is due. A wake, a recheck and a wake's failure carry the instant the call began as <c>AskedAt</c>.</summary>
+    /// <summary>Answers the input to apply for a wait that is due, or null when a recheck that is due leaves the wait as it is: its condition is false or a lookup it needs failed.
+    /// Nothing is applied then, and the caller asks again an interval later by passing the instant of this call to <see cref="MachineCore.Decide"/>. A wake and a wake's failure carry the instant the call began as <c>AskedAt</c>.</summary>
     /// <exception cref="MachineStepException">The run is not waiting, waits on a durable sleep (which the core completes itself), the block is no longer what the wait says, or <paramref name="due"/> is not what the wait can be due as or has not come yet.</exception>
     public Task<MachineInput?> ResumeAsync(
         MachineProgram program, RunImage image, MachineDue due, IServiceProvider services, CancellationToken cancellationToken) =>
@@ -130,7 +131,7 @@ public sealed partial class MachineLeafRunner
         {
             if (ex is MachineLeafContextException { Code: MachineLeafContextRules.BlockNotRegistered })
                 throw new MachineStepException(MachineRules.WaitBlockChanged, $"The run waits at '{nodePath}', and no block is registered under '{leaf.BlockTypeId}' any more.", ex);
-            return AskedAt(LookupFailed(waiting, delivery, due, nodePath, ex, started), started, due);
+            return LookupFailed(waiting, delivery, due, nodePath, ex);
         }
 
         var plugin = scope.Factory.Create();
@@ -148,13 +149,11 @@ public sealed partial class MachineLeafRunner
     private static MachineInput? AskedAt(MachineInput? answer, DateTimeOffset started, MachineDue? due) =>
         answer is LeafFailed failed ? new WakeFailed(failed.Error, started, due) : answer;
 
-    private static MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, MachineDue? due, MachineNodePath node, Exception ex, DateTimeOffset started)
+    private static MachineInput? LookupFailed(RunImageWaiting waiting, MachineWakeDelivery? delivery, MachineDue? due, MachineNodePath node, Exception ex)
     {
         var checks = waiting.Spec is RunImageWaitRecheck || waiting.Spec is RunImageWaitTrigger { Check: not null };
-        if (checks && delivery is not null)
+        if (checks && (delivery is not null || due == MachineDue.RecheckDue))
             return null;
-        if (due == MachineDue.RecheckDue && waiting.Spec is RunImageWaitRecheck)
-            return new WaitRechecked(started);
         throw new MachineStepException(MachineRules.WakeLookupFailed, $"A host lookup failed while the wake of the wait at '{node}' was prepared: {ex.Message}", ex);
     }
 
@@ -204,9 +203,9 @@ public sealed partial class MachineLeafRunner
             {
                 var answer = await CheckAsync(scope, waiting, recheck.Check.Input, new Dictionary<string, object?>(), cancellationToken).ConfigureAwait(false);
                 if (answer.Result is not { } result)
-                    return answer.Failed ?? (due == MachineDue.RecheckDue ? new WaitRechecked(started) : null);
+                    return answer.Failed;
                 if (!result.Satisfied)
-                    return due == MachineDue.RecheckDue ? new WaitRechecked(started) : null;
+                    return null;
                 var byKey = delivery is not null;
                 outcome = WorkflowWaitOutcomeJson.Build(
                     WorkflowWaitOutcomes.Satisfied, byKey ? WorkflowResumeDecisions.HelperChangeReason : WorkflowResumeDecisions.PollReason, null, true, null);

@@ -46,8 +46,8 @@ public sealed class MachineWaitDriverTests
     {
         public MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) => MachineCoreAdapter.Instance.Start(linked, policy, start, now);
 
-        public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            image.Pending is RunImageWaiting waiting ? new Wait(waiting.Spec, MachineWaitKind.Leaf, now) : MachineCoreAdapter.Instance.Decide(program, policy, image, now);
+        public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt) =>
+            image.Pending is RunImageWaiting waiting ? new Wait(waiting.Spec, MachineWaitKind.Leaf, now) : MachineCoreAdapter.Instance.Decide(program, policy, image, now, checkedAt);
 
         public MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now) =>
             MachineCoreAdapter.Instance.Apply(program, policy, image, input, now);

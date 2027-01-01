@@ -11,7 +11,8 @@ public interface IMachineLeafHost
     /// <summary>Runs the leaf <paramref name="invoke"/> names against <paramref name="image"/>; see <see cref="MachineLeafRunner.RunAsync"/>.</summary>
     Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken);
 
-    /// <summary>Answers the input for a wait that is due; see <see cref="MachineLeafRunner.ResumeAsync"/>.</summary>
+    /// <summary>Answers the input for a wait that is due; see <see cref="MachineLeafRunner.ResumeAsync"/>. Null is an answer only for <see cref="MachineDue.RecheckDue"/>, and means the wait stays as it is; for any other due the kernel refuses it as
+    /// <see cref="MachineKernelRules.WakeNotAnswered"/>.</summary>
     Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken);
 
     /// <summary>Answers the input for a delivery to the waiting leaf, or null when the wait stays as it is; see <see cref="MachineLeafRunner.DeliverAsync"/>.</summary>

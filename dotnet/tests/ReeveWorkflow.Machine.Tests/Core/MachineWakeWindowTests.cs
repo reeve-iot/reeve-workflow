@@ -217,7 +217,7 @@ public sealed class MachineWakeWindowTests
     }
 
     [Fact]
-    public async Task A_recheck_asked_before_the_wait_times_out_that_does_not_hold_is_taken_and_the_timeout_is_due_after_it()
+    public async Task A_recheck_asked_before_the_wait_times_out_that_does_not_hold_leaves_the_wait_and_the_timeout_is_due_after_it()
     {
         var asked = T.AddSeconds(20);
         var world = TimedOutAt30(plan => plan.Recheck("w", TimeSpan.FromSeconds(10), timeout: WaitTimeout), clock => Helpers.SlowFrom(clock, asked, before: "no", after: "no"));
@@ -226,12 +226,10 @@ public sealed class MachineWakeWindowTests
 
         var answer = await world.World.Runner.ResumeAsync(world.Program, waiting, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
         var applied = world.Clock.GetUtcNow();
-        var rechecked = MachineCore.Apply(world.Program, world.Policy, waiting, answer!, applied).Image;
 
-        answer.Should().Be(new WaitRechecked(asked));
+        answer.Should().BeNull();
         applied.Should().BeAfter(T + WaitTimeout);
-        rechecked.Pending.Should().BeOfType<RunImageWaiting>();
-        MachineCore.Decide(world.Program, world.Policy, rechecked, applied).Should().BeOfType<ResumeLeaf>().Which.Due.Should().Be(MachineDue.TimedOut);
+        MachineCore.Decide(world.Program, world.Policy, waiting, applied, asked).Should().BeOfType<ResumeLeaf>().Which.Due.Should().Be(MachineDue.TimedOut);
     }
 
     [Fact]
@@ -241,9 +239,12 @@ public sealed class MachineWakeWindowTests
         var waiting = await ParkedWithoutDeadlinesAsync(world, RecheckTimedOutAt30);
         var applied = T.AddSeconds(40);
 
-        var late = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T + WaitTimeout), applied);
-        var beforeThePark = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T.AddSeconds(-1)), applied);
-        var afterTheApply = () => MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(applied.AddTicks(1)), applied);
+        var outputs = RunImageValues.Canonicalize(world.Program, MachineNodePath.Of("w"), new Dictionary<string, object?> { ["Out"] = "x" }).Json;
+        Woken Polled(DateTimeOffset asked) => new(outputs, MachineWakeCause.Poll, asked);
+
+        var late = () => MachineCore.Apply(world.Program, world.Policy, waiting, Polled(T + WaitTimeout), applied);
+        var beforeThePark = () => MachineCore.Apply(world.Program, world.Policy, waiting, Polled(T.AddSeconds(-1)), applied);
+        var afterTheApply = () => MachineCore.Apply(world.Program, world.Policy, waiting, Polled(applied.AddTicks(1)), applied);
         var faultedAsAnOrdinaryFailure = () => MachineCore.Apply(world.Program, world.Policy, waiting,
             new LeafFailed(new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true), null), applied);
         var onALeafThatDoesNotWait = () => MachineCore.Apply(world.Program, world.Policy, AtTheFirstLeaf(world),
@@ -254,7 +255,7 @@ public sealed class MachineWakeWindowTests
         afterTheApply.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WakeAskedOutsideTheWait);
         onALeafThatDoesNotWait.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
         faultedAsAnOrdinaryFailure.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
-        MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(T.AddSeconds(29)), applied).Image.Pending.Should().BeOfType<RunImageWaiting>();
+        MachineCore.Apply(world.Program, world.Policy, waiting, Polled(T.AddSeconds(29)), applied).Image.Pending.Should().NotBeOfType<RunImageWaiting>();
     }
 
     private static RunImage AtTheFirstLeaf(WaitWorld world)
@@ -282,53 +283,27 @@ public sealed class MachineWakeWindowTests
     }
 
     [Fact]
-    public async Task A_recheck_answered_after_its_next_check_was_due_is_asked_again_at_once_and_one_asked_before_it_was_due_is_refused()
-    {
-        var world = TimedOutAt30(plan => plan.Recheck("w", TimeSpan.FromSeconds(10)), clock => _ => Helpers.Value("no"));
-        var waiting = await ParkedWithoutDeadlinesAsync(world, new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], null));
-        var asked = T.AddSeconds(5);
-        var answered = T.AddSeconds(17);
-
-        var rechecked = MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(asked), answered).Image;
-
-        rechecked.Pending.Should().BeOfType<RunImageWaiting>().Which.NextCheck.Should().Be(asked.AddSeconds(10));
-        MachineCore.Decide(world.Program, world.Policy, rechecked, answered).Should().BeOfType<ResumeLeaf>().Which.Due.Should().Be(MachineDue.RecheckDue);
-        MachineCore.Decide(world.Program, world.Policy, MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(asked), asked.AddSeconds(1)).Image, asked.AddSeconds(1))
-            .Should().BeOfType<Wait>().Which.WakeAt.Should().Be(asked.AddSeconds(10));
-        var askedBeforeItWasDue = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new WaitRechecked(asked.AddSeconds(9)), answered);
-        askedBeforeItWasDue.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
-        var polledBeforeItWasDue = () => MachineCore.Apply(world.Program, world.Policy, rechecked,
-            new Woken(RunImageValues.Canonicalize(world.Program, MachineNodePath.Of("w"), new Dictionary<string, object?> { ["Out"] = "x" }).Json, MachineWakeCause.Poll, asked.AddSeconds(9)), answered);
-        polledBeforeItWasDue.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
-    }
-
-    [Fact]
-    public async Task A_resume_asked_before_its_recheck_or_its_time_is_due_is_refused_by_the_runner_and_an_answer_asked_before_it_by_the_core()
+    public async Task A_resume_asked_before_its_time_is_due_is_refused_by_the_runner_and_an_answer_asked_before_it_by_the_core()
     {
         var world = TimedOutAt30(plan => plan.Recheck("w", TimeSpan.FromSeconds(10)), clock => _ => Helpers.Value("no"));
         var recheck = await ParkedWithoutDeadlinesAsync(world, new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], null));
-        var rechecked = MachineCore.Apply(world.Program, world.Policy, recheck, new WaitRechecked(T), T).Image;
         var until = await ParkedWithoutDeadlinesAsync(world, new RunImageWaitUntil(T.AddSeconds(10), 10_000));
         var fault = new MachineLeafError("block-failed", null, "the wake faults", "WorkflowResumedFaultException", null, false, false, true);
         var outputs = RunImageValues.Canonicalize(world.Program, MachineNodePath.Of("w"), new Dictionary<string, object?> { ["Out"] = "x" });
         var later = T.AddSeconds(12);
 
-        var recheckTooEarly = () => world.World.Runner.ResumeAsync(world.Program, rechecked, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
         var untilTooEarly = () => world.World.Runner.ResumeAsync(world.Program, until, MachineDue.UntilReached, world.World.Process.Services, CancellationToken.None);
-        var failureOfAnEarlyRecheck = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new WakeFailed(fault, T.AddSeconds(5), MachineDue.RecheckDue), later);
         var failureOfAnEarlyTime = () => MachineCore.Apply(world.Program, world.Policy, until, new WakeFailed(fault, T.AddSeconds(5), MachineDue.UntilReached), later);
         var wakeOfAnEarlyTime = () => MachineCore.Apply(world.Program, world.Policy, until, new Woken(outputs.Json, MachineWakeCause.Until, T.AddSeconds(5)), later);
         var untilDueAsARecheck = () => MachineCore.Apply(world.Program, world.Policy, until, new WakeFailed(fault, T.AddSeconds(11), MachineDue.RecheckDue), later);
-        var recheckDueAsAnUntil = () => MachineCore.Apply(world.Program, world.Policy, rechecked, new WakeFailed(fault, T.AddSeconds(11), MachineDue.UntilReached), later);
+        var recheckDueAsAnUntil = () => MachineCore.Apply(world.Program, world.Policy, recheck, new WakeFailed(fault, T.AddSeconds(11), MachineDue.UntilReached), later);
 
-        (await recheckTooEarly.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.WaitNotDue);
         (await untilTooEarly.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.WaitNotDue);
-        failureOfAnEarlyRecheck.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
         failureOfAnEarlyTime.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
         wakeOfAnEarlyTime.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.WaitNotDue);
         recheckDueAsAnUntil.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
         untilDueAsARecheck.Should().Throw<MachineStepException>().Which.Code.Should().Be(MachineRules.InputNotExpected);
-        MachineCore.Apply(world.Program, world.Policy, rechecked, new WakeFailed(fault, T.AddSeconds(10), MachineDue.RecheckDue), later)
+        MachineCore.Apply(world.Program, world.Policy, recheck, new WakeFailed(fault, T.AddSeconds(5), MachineDue.RecheckDue), later)
             .Events.OfType<NodeFinished>().Should().ContainSingle();
         MachineCore.Apply(world.Program, world.Policy, until, new WakeFailed(fault, T.AddSeconds(10), MachineDue.UntilReached), later)
             .Events.OfType<NodeFinished>().Should().ContainSingle();

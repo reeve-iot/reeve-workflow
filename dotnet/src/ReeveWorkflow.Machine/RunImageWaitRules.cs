@@ -15,10 +15,13 @@ internal static class RunImageWaitRules
     public static DateTimeOffset? DueAt(RunImageWaiting waiting, MachineDue due) => (due, waiting.Spec) switch
     {
         (MachineDue.TimedOut, var spec) => TimeoutOf(spec) is { } timeout ? waiting.Since + timeout : null,
-        (MachineDue.RecheckDue, RunImageWaitRecheck) => waiting.NextCheck,
+        (MachineDue.RecheckDue, RunImageWaitRecheck) => waiting.Since,
         (MachineDue.UntilReached, RunImageWaitUntil until) => until.Time,
         _ => null,
     };
+
+    public static DateTimeOffset? NextCheck(RunImageWaiting waiting, DateTimeOffset? checkedAt) =>
+        waiting.Spec is RunImageWaitRecheck recheck ? checkedAt + recheck.Interval ?? waiting.Since : null;
 
     public static bool IsParked(RunImagePending pending) => pending is RunImageWaiting { Spec: not RunImageWaitSleep };
 
@@ -67,11 +70,7 @@ internal static class RunImageWaitRules
 
     public static string? CheckWaiting(RunImageWaiting waiting)
     {
-        if (Check(waiting.Spec) is { } problem)
-            return problem;
-        if (waiting.Spec is RunImageWaitRecheck ? waiting.NextCheck is null || waiting.NextCheck < waiting.Since : waiting.NextCheck is not null)
-            return "the wait holds a next check that does not fit its kind";
-        return ObjectJson(waiting.ObservedJson, "the observed inputs");
+        return Check(waiting.Spec) ?? ObjectJson(waiting.ObservedJson, "the observed inputs");
     }
 
     private static string? Keys(IReadOnlyList<string>? keys, bool nonEmpty)

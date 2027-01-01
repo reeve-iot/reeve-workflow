@@ -31,9 +31,17 @@ public static class MachineCore
     /// <summary>What the driver does next with <paramref name="image"/> at <paramref name="now"/>. Once the retention sweep has cleared
     /// the image of a finished run, its outputs, parameters and trigger cannot be read from it: a completed run answers outputs that are
     /// empty or partial, or fails.</summary>
+    /// <param name="program">The program of the run.</param>
+    /// <param name="policy">What the host says about the program's blocks.</param>
+    /// <param name="image">The image to decide about.</param>
+    /// <param name="now">The instant of the decision.</param>
+    /// <param name="checkedAt">When the caller last asked the recheck wait the image stands at, which the image does not hold. Null means it was not asked,
+    /// so the check is due from the start of the wait; otherwise <see cref="MachineDue.RecheckDue"/> is due an interval after it. It has no effect on any
+    /// other wait, and a timeout that has come is answered first. A caller passes an instant only for the wait it asked, never for the image after it.</param>
     /// <exception cref="RunImageException">The image belongs to another program or points outside it, or its frames are not the containers around its instruction pointer (<see cref="MachineRules.ImageFrameMismatch"/>).</exception>
     /// <exception cref="MachineStepException">The image is not one the machine wrote.</exception>
-    public static MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now)
+    public static MachineAction Decide(
+        MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt = null)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(policy);
@@ -57,7 +65,7 @@ public static class MachineCore
             return new Advance(new RegionDeadlineReached(region.Node.ToMachine()));
 
         if (image.Pending is RunImageWaiting waiting)
-            return Waiting(program, image, waiting, now);
+            return Waiting(program, image, waiting, now, checkedAt);
 
         if (program.Instructions[image.Ip] is MachineRegionEnter enter && image.Pending is RunImageNotPending)
         {
@@ -113,20 +121,22 @@ public static class MachineCore
         return transition.Result;
     }
 
-    private static MachineAction Waiting(MachineProgram program, RunImage image, RunImageWaiting waiting, DateTimeOffset now)
+    private static MachineAction Waiting(
+        MachineProgram program, RunImage image, RunImageWaiting waiting, DateTimeOffset now, DateTimeOffset? checkedAt)
     {
         var node = waiting.Node.ToMachine();
         var block = program.LeafOf(node)!.BlockTypeId;
         var timeoutAt = RunImageWaitRules.TimeoutOf(waiting.Spec) is { } timeout ? waiting.Since + timeout : (DateTimeOffset?)null;
         if (timeoutAt is { } expired && now >= expired)
             return new ResumeLeaf(node, block, MachineDue.TimedOut);
+        var nextCheck = RunImageWaitRules.NextCheck(waiting, checkedAt);
         switch (waiting.Spec)
         {
             case RunImageWaitSleep sleep when now >= sleep.Time:
                 return new Advance(new Woken(RunImageWaitRules.SleepOutputs(sleep), MachineWakeCause.Until, now));
             case RunImageWaitUntil until when now >= until.Time:
                 return new ResumeLeaf(node, block, MachineDue.UntilReached);
-            case RunImageWaitRecheck when waiting.NextCheck is { } check && now >= check:
+            case RunImageWaitRecheck when now >= nextCheck:
                 return new ResumeLeaf(node, block, MachineDue.RecheckDue);
         }
 
@@ -136,7 +146,7 @@ public static class MachineCore
             RunImageWaitSleep wake => wake.Time,
             _ => (DateTimeOffset?)null,
         };
-        var earliest = Earliest(Earliest(due, timeoutAt), waiting.NextCheck);
+        var earliest = Earliest(Earliest(due, timeoutAt), nextCheck);
         if (waiting.Spec is RunImageWaitSleep)
             earliest = Earliest(earliest, Deadlines(image));
         return new Wait(waiting.Spec, MachineWaitKind.Leaf, earliest);

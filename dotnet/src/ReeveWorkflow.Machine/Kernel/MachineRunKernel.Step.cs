@@ -100,11 +100,13 @@ public sealed partial class MachineRunKernel
             return debug is { Status: MachineDebugStatus.Paused };
     }
 
+    private MachineAction DecideCurrent(DateTimeOffset now) => MachineCore.Decide(program, policy, image!, now, checkedAt);
+
     private bool WaitIsDue(DateTimeOffset now)
     {
         try
         {
-            return MachineCore.Decide(program, policy, image!, now) is ResumeLeaf;
+            return DecideCurrent(now) is ResumeLeaf;
         }
         catch (Exception ex) when (ex is MachineStepException or RunImageException)
         {
@@ -128,7 +130,7 @@ public sealed partial class MachineRunKernel
         MachineAction action;
         try
         {
-            action = MachineCore.Decide(program, policy, image!, now);
+            action = DecideCurrent(now);
         }
         catch (MachineStepException ex) when (MachineRunEndings.RefusesTheImage(ex))
         {
@@ -216,7 +218,7 @@ public sealed partial class MachineRunKernel
     private async Task<MachineRunStep> IdleAsync(DateTimeOffset? decided, DateTimeOffset now, CancellationToken stop)
     {
         var current = image!;
-        var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), now, false);
+        var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), now, false, checkedAt);
         var keepAlive = HeadDelivery() is not null || IsPaused() || unavailableSince is not null;
         await ArmCurrentAsync(MachineRunTargets.Of(current), at, null, now, stop).ConfigureAwait(false);
         return new MachineRunStep.Idle(Released, keepAlive);

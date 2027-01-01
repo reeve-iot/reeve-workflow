@@ -146,6 +146,7 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
         private MachineProcess process;
         private DateTimeOffset bootAt;
         private int stepIndex;
+        private DateTimeOffset? checkedAt;
 
         public DriverRun(MachineWorld world, MachineDriverOptions options, Func<IMachineCore> coreFactory, RunImage? image, int firstIndex)
         {
@@ -199,7 +200,7 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                     continue;
                 }
 
-                switch (core.Decide(process.Program, process.Policy, Image, now))
+                switch (core.Decide(process.Program, process.Policy, Image, now, checkedAt))
                 {
                     case Finished finished:
                         return new MachineDriveResult(finished.Outcome, events, Image, steps);
@@ -207,14 +208,8 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                         Persist(advance.Input, core.Apply(process.Program, process.Policy, Image, advance.Input, now));
                         break;
                     case ResumeLeaf resume:
-                    {
-                        var resumed = await RunWakeAsync(
-                            $"The wake of '{resume.Node}'", () => process.Runner.ResumeAsync(process.Program, Image, resume.Due, process.Services, token), token).ConfigureAwait(false);
-                        if (resumed is null)
-                            throw new MachineDriverException(MachineDriverRules.WaitNotWoken, $"The wait at '{resume.Node}' is due ({resume.Due}), and the leaf runner answered nothing to apply.");
-                        Persist(resumed, core.Apply(process.Program, process.Policy, Image, resumed, world.Clock.GetUtcNow()));
+                        await ResumeAsync(resume, token).ConfigureAwait(false);
                         break;
-                    }
 
                     case Wait wait:
                         await HoldAsync(wait, now, token).ConfigureAwait(false);
@@ -259,8 +254,25 @@ public sealed class MachineReferenceDriver(MachineWorld world, MachineDriverOpti
                 $"The run took {options.MaxSteps} decisions without ending, and the core is probably looping at instruction {Image.Ip}. Raise MachineDriverOptions.MaxSteps only if the program is that long.");
         }
 
+        private async Task ResumeAsync(ResumeLeaf resume, CancellationToken token)
+        {
+            var asked = world.Clock.GetUtcNow();
+            var resumed = await RunWakeAsync(
+                $"The wake of '{resume.Node}'", () => process.Runner.ResumeAsync(process.Program, Image, resume.Due, process.Services, token), token).ConfigureAwait(false);
+            if (resumed is not null)
+            {
+                Persist(resumed, core.Apply(process.Program, process.Policy, Image, resumed, world.Clock.GetUtcNow()));
+                return;
+            }
+
+            checkedAt = resume.Due == MachineDue.RecheckDue
+                ? asked
+                : throw new MachineDriverException(MachineDriverRules.WaitNotWoken, $"The wait at '{resume.Node}' is due ({resume.Due}), and the leaf runner answered nothing to apply.");
+        }
+
         private void Persist(MachineInput? input, MachineStep step)
         {
+            checkedAt = null;
             events.AddRange(step.Events);
             steps.Add(new MachineDriveStep(stepIndex++, input, step.Image, step.Events, world.Clock.GetUtcNow()));
             Image = step.Image;

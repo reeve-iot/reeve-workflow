@@ -357,8 +357,9 @@ for each call is the same.
 
 ## The run image
 
-`RunImageSerializer` writes an image deterministically as JSON tagged `reeve.run-image/1` and reports its size in bytes;
-the machine sets no cap. A value in the image is in its canonical persisted form, so a value in
+`RunImageSerializer` writes an image deterministically as JSON tagged `reeve.run-image/2` and reports its size in bytes;
+the machine sets no cap. It also reads an image tagged `reeve.run-image/1`: it drops the `nextCheck` of the pending wait,
+reads the rest as `/2`, and the next write stores `/2`. A value in the image is in its canonical persisted form, so a value in
 memory equals the one a resumed run reads. The reader refuses an unknown or repeated member, a null list entry and a
 repeated entry.
 
@@ -377,7 +378,8 @@ repeated entry.
 
 ## Decide and Apply
 
-`Decide(program, policy, image, now)` answers one of five actions:
+`Decide(program, policy, image, now, checkedAt)` answers one of five actions. `checkedAt`, null unless given, is when the
+caller last asked the recheck wait the image stands at, and changes nothing for any other image. The actions:
 
 - `InvokeLeaf`: run this node's block, with its timeout, retry attempt and whether this is a recovery;
 - `Wait`: nothing runs until `WakeAt` (a retry backoff, the start of a run attempt, or a leaf's own wait);
@@ -389,7 +391,7 @@ repeated entry.
   or trigger.
 
 `Apply(program, policy, image, input, now)` takes one input: `LeafStarted`, `LeafCompleted`, `LeafFailed`,
-`LeafTimedOut`, `LeafWaits`, `Woken`, `WaitTimedOut`, `WaitRechecked`, `WakeFailed`, `RegionDeadlineReached`,
+`LeafTimedOut`, `LeafWaits`, `Woken`, `WaitTimedOut`, `WakeFailed`, `RegionDeadlineReached`,
 `RegionRestarted`, `RunRestarted`, `RunDeadlineReached` or `Cancel`. It returns the new image and the events: `RunStarted`,
 `NodeStarted`, `NodeLogged`, `NodeWaiting`, `NodeWoke`, `CallEntered`, `NodeFinished` and `RunFinished`, which carry what
 `WorkflowExecutionStep` and `WorkflowExecutionLogEntry` record.
@@ -542,8 +544,8 @@ not run again.
 ## Waits as data
 
 A block whose plugin implements `IWorkflowLeafWaits` answers with a result or a request to wait. There are four kinds
-of wait spec in the image (`RunImageWaiting` holds the node, the spec, the start, the next check and the masked inputs
-the step will record):
+of wait spec in the image (`RunImageWaiting` holds the node, the spec, the start and the masked inputs the step will
+record):
 
 - a **trigger** wait names keys and an optional timeout; with a check it is a predicate wait;
 - an **until** wait names a time and a duration;
@@ -552,10 +554,12 @@ the step will record):
 - a **sleep** is a block the host lists as a durable sleep, lowered to a wait with its outputs computed and checked when
   it parks. Its block body is never run.
 
-A wait's timeout and a recheck's `NextCheck` are judged at the instant the wake call began (`AskedAt`), not at the
-instant the driver applies it. A recheck is asked again an interval after the last check began, at once when that has
-passed. `Since` is when the wait began; a wake asked before it is refused
-(`machine_wake_asked_outside_the_wait`).
+When a recheck wait is next asked is not part of the image, so a check that does not hold changes nothing and is not
+stored. The caller of `Decide` keeps the instant the last check began and passes it as `checkedAt`: the wait is due an
+interval after it, at once when that has passed, and at once when the caller has no such instant, as after a new
+activation. A timeout that is due comes first, and `WakeAt` is the earlier of the timeout and the next check. A wait's
+timeout is judged at the instant the wake call began (`AskedAt`), not at the instant the driver applies it. `Since` is
+when the wait began; a wake asked before it is refused (`machine_wake_asked_outside_the_wait`).
 
 A wait is bounded by its node's timeout. A block that waits for a trigger, a condition or a property declares the input
 that holds the bound in `WaitBoundFrom`, and a node of it with no bound is refused at compile as `wait-bound-required`;
@@ -564,9 +568,9 @@ value of zero or less is the host block's to refuse. Nothing is promised beyond 
 when the program changes. A trigger wait with no key, a timeout that is not positive, or host data that is not JSON or
 repeats a member name is refused as `suspend-config-invalid`.
 
-A wake takes one of four forms: `Woken`, `WaitTimedOut`, `WaitRechecked` (the check was false) or `WakeFailed`.
-`MachineLeafRunner.ResumeAsync` answers a time, a timeout or a recheck that is due, and `DeliverAsync` a delivery by
-key. Both build the wake's outputs through the block's `IWorkflowResumedOutputs` and evaluate a template or predicate
+A wake takes one of three forms: `Woken`, `WaitTimedOut` or `WakeFailed`. `MachineLeafRunner.ResumeAsync` answers a
+time, a timeout or a recheck that is due, and `DeliverAsync` a delivery by key. A recheck or a delivery that leaves the
+wait as it is, because its check is false or its lookup failed, has no answer (`null`). Both build the wake's outputs through the block's `IWorkflowResumedOutputs` and evaluate a template or predicate
 check. Nothing but the caller's token bounds that call. A delivery that arrives at the instant of the timeout is read as
 timed out, without its payload. A cancellation that is not the run's own, raised while the outputs are built, fails the
 node under its policy, and a resume value that does not read fails the run.

@@ -51,6 +51,7 @@ public sealed partial class MachineRunKernel : IDisposable
     private DateTimeOffset? unavailableSince;
     private MachineNodePath? unavailableNode;
     private int lookupFailures;
+    private DateTimeOffset? checkedAt;
     private bool wakeFired;
     private bool cancelAcknowledged;
     private readonly List<Exception> failures = [];

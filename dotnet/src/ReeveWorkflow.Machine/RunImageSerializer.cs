@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -15,6 +16,8 @@ public sealed record SerializedRunImage(byte[] Utf8Json)
 public static class RunImageSerializer
 {
     private const int MaxDepth = 128;
+
+    private const string FirstFormatTag = "reeve.run-image/1";
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -44,7 +47,8 @@ public static class RunImageSerializer
         return new SerializedRunImage(JsonSerializer.SerializeToUtf8Bytes(Normalised(image), Context.RunImage));
     }
 
-    /// <summary>Reads an image from UTF-8 JSON.</summary>
+    /// <summary>Reads an image from UTF-8 JSON. An image tagged <c>reeve.run-image/1</c> is read without the next check its pending wait holds, and the
+    /// image answered is tagged <see cref="RunImage.FormatTag"/>, so it is written in the current format.</summary>
     /// <exception cref="RunImageException">The bytes are not JSON, the format tag is missing or unknown, or the image does not read
     /// (<see cref="RunImageRules.FormatUnknown"/>), or it names an entry twice (<see cref="RunImageRules.EntryRepeated"/>).</exception>
     /// <exception cref="RunImageException">The trigger envelope does not read (<see cref="RunImageRules.ValueUnreadable"/>).</exception>
@@ -78,11 +82,65 @@ public static class RunImageSerializer
         var tag = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String
             ? format.GetString()
             : null;
-        if (!string.Equals(tag, RunImage.FormatTag, StringComparison.Ordinal))
-            throw new RunImageException(RunImageRules.FormatUnknown,
-                tag is null
-                    ? $"The run image carries no format tag. This library reads '{RunImage.FormatTag}'; discard the image, or read it with the release that wrote it."
-                    : $"The run image is tagged '{tag}', and this library reads only '{RunImage.FormatTag}'. Read it with the release that wrote it, or discard it.");
+        return tag switch
+        {
+            RunImage.FormatTag => ReadCurrent(root),
+            FirstFormatTag => ReadFirstFormat(root),
+            null => throw new RunImageException(RunImageRules.FormatUnknown,
+                $"The run image carries no format tag. This library reads '{RunImage.FormatTag}' and '{FirstFormatTag}'; discard the image, or read it with the release that wrote it."),
+            _ => throw new RunImageException(RunImageRules.FormatUnknown,
+                $"The run image is tagged '{tag}', and this library reads only '{RunImage.FormatTag}' and '{FirstFormatTag}'. Read it with the release that wrote it, or discard it."),
+        };
+    }
+
+    private static RunImage ReadFirstFormat(JsonElement root)
+    {
+        var current = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(current))
+        {
+            writer.WriteStartObject();
+            foreach (var member in root.EnumerateObject())
+            {
+                writer.WritePropertyName(member.Name);
+                switch (member.Name)
+                {
+                    case "format":
+                        writer.WriteStringValue(RunImage.FormatTag);
+                        break;
+                    case "pending" when IsWaiting(member.Value):
+                        WriteWithoutNextCheck(writer, member.Value);
+                        break;
+                    default:
+                        writer.WriteRawValue(member.Value.GetRawText());
+                        break;
+                }
+            }
+
+            writer.WriteEndObject();
+        }
+
+        using var upgraded = JsonDocument.Parse(current.WrittenMemory, new JsonDocumentOptions { MaxDepth = MaxDepth });
+        return ReadCurrent(upgraded.RootElement);
+    }
+
+    private static bool IsWaiting(JsonElement pending) =>
+        pending.ValueKind == JsonValueKind.Object && pending.TryGetProperty("kind", out var kind)
+        && kind.ValueKind == JsonValueKind.String && kind.ValueEquals("waiting");
+
+    private static void WriteWithoutNextCheck(Utf8JsonWriter writer, JsonElement waiting)
+    {
+        writer.WriteStartObject();
+        foreach (var member in waiting.EnumerateObject().Where(member => !member.NameEquals("nextCheck")))
+        {
+            writer.WritePropertyName(member.Name);
+            writer.WriteRawValue(member.Value.GetRawText());
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static RunImage ReadCurrent(JsonElement root)
+    {
         try
         {
             var image = JsonSerializer.Deserialize(root, Context.RunImage)

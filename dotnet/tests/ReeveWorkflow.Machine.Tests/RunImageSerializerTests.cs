@@ -43,7 +43,7 @@ public class RunImageSerializerTests
         var read = RunImageSerializer.Deserialize(serialized.Utf8Json);
 
         RunImageSerializer.Serialize(read).Utf8Json.Should().Equal(serialized.Utf8Json);
-        read.Format.Should().Be("reeve.run-image/1");
+        read.Format.Should().Be("reeve.run-image/2");
         read.ExecutionId.Should().Be(image.ExecutionId);
         read.UserId.Should().Be(image.UserId);
         read.UserId.Should().NotBe(Guid.Empty);
@@ -77,14 +77,14 @@ public class RunImageSerializerTests
         Waiting(new RunImageWaitTrigger(["level"], new RunImageWaitCheck("Condition"), TimeSpan.FromMinutes(5))),
         Waiting(new RunImageWaitUntil(StartedAt.AddHours(2), 7_200_000)),
         Waiting(new RunImageWaitUntil(StartedAt.AddHours(2), 7_200_000, """{"host":true}""")),
-        Waiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], null), StartedAt),
-        Waiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), ["a", "b"], TimeSpan.FromHours(1)), StartedAt, """{"In":"x"}"""),
+        Waiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], null)),
+        Waiting(new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), ["a", "b"], TimeSpan.FromHours(1)), """{"In":"x"}"""),
         Waiting(new RunImageWaitSleep(StartedAt.AddSeconds(5), 5000, """{"Completed":true,"DurationMs":5000}""")),
         new RunImageRestarting(new RunImageFailure("block-failed", null, "boom", "b", "script", "InvalidOperationException"), StartedAt.AddSeconds(5)),
     };
 
-    private static RunImageWaiting Waiting(RunImageWaitSpec spec, DateTimeOffset? nextCheck = null, string observed = "{}") =>
-        new(RunImageNodePath.Of(MachineNodePath.Of("b")), spec, StartedAt, spec is RunImageWaitRecheck ? nextCheck ?? StartedAt : null, observed);
+    private static RunImageWaiting Waiting(RunImageWaitSpec spec, string observed = "{}") =>
+        new(RunImageNodePath.Of(MachineNodePath.Of("b")), spec, StartedAt, observed);
 
     [Theory]
     [MemberData(nameof(PendingKinds))]
@@ -164,7 +164,7 @@ public class RunImageSerializerTests
     {
         var text = Encoding.UTF8.GetString(RunImageSerializer.Serialize(ImageOf(FixedProgram())).Utf8Json);
 
-        text.Should().StartWith("{\"format\":\"reeve.run-image/1\"");
+        text.Should().StartWith("{\"format\":\"reeve.run-image/2\"");
     }
 
     [Fact]
@@ -242,12 +242,12 @@ public class RunImageSerializerTests
     public void An_unknown_format_tag_is_refused_with_the_format_code_naming_the_tag()
     {
         var json = Encoding.UTF8.GetString(RunImageSerializer.Serialize(ImageOf(FixedProgram())).Utf8Json)
-            .Replace("reeve.run-image/1", "reeve.run-image/2");
+            .Replace("reeve.run-image/2", "reeve.run-image/3");
 
         var refused = () => RunImageSerializer.Deserialize(json);
 
         refused.Should().Throw<RunImageException>().Which.Should()
-            .Match<RunImageException>(e => e.Code == "run_image_format_unknown" && e.Message.Contains("reeve.run-image/2"));
+            .Match<RunImageException>(e => e.Code == "run_image_format_unknown" && e.Message.Contains("reeve.run-image/3"));
     }
 
     [Theory]
@@ -480,7 +480,7 @@ public class RunImageSerializerTests
 
     public static TheoryData<string> MalformedWaits() => new()
     {
-        "blank key", "repeated key", "interval", "timeout", "host", "recheck host", "next check missing", "next check on a trigger", "observed", "sleep outputs", "restart without a retry", "restarting at no time", "restarting with no failure",
+        "blank key", "repeated key", "interval", "timeout", "host", "recheck host", "observed", "sleep outputs", "restart without a retry", "restarting at no time", "restarting with no failure",
     };
 
     [Theory]
@@ -488,19 +488,17 @@ public class RunImageSerializerTests
     public void A_wait_or_restart_point_that_is_not_canonical_is_refused_when_the_image_is_read(string flaw)
     {
         var node = RunImageNodePath.Of(MachineNodePath.Of("b"));
-        RunImageWaiting Of(RunImageWaitSpec spec, DateTimeOffset? next = null, string observed = "{}") => new(node, spec, StartedAt, next, observed);
+        RunImageWaiting Of(RunImageWaitSpec spec, string observed = "{}") => new(node, spec, StartedAt, observed);
         var image = ImageOf(FixedProgram());
         image = flaw switch
         {
             "blank key" => image with { Pending = Of(new RunImageWaitTrigger([" "], null, null)) },
             "repeated key" => image with { Pending = Of(new RunImageWaitTrigger(["a", "a"], null, null)) },
-            "interval" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.Zero, new RunImageWaitCheck("c"), [], null), StartedAt) },
+            "interval" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.Zero, new RunImageWaitCheck("c"), [], null)) },
             "timeout" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, TimeSpan.FromSeconds(-1))) },
             "host" => image with { Pending = Of(new RunImageWaitUntil(StartedAt, 0, """{ "a": 1 }""")) },
-            "recheck host" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.FromSeconds(1), new RunImageWaitCheck("c"), [], null, """{ "a": 1 }"""), StartedAt) },
-            "next check missing" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.FromSeconds(1), new RunImageWaitCheck("c"), [], null)) },
-            "next check on a trigger" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), StartedAt) },
-            "observed" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), null, "[1]") },
+            "recheck host" => image with { Pending = Of(new RunImageWaitRecheck(TimeSpan.FromSeconds(1), new RunImageWaitCheck("c"), [], null, """{ "a": 1 }""")) },
+            "observed" => image with { Pending = Of(new RunImageWaitTrigger(["a"], null, null), "[1]") },
             "sleep outputs" => image with { Pending = Of(new RunImageWaitSleep(StartedAt, 0, """{"b": 1}""")) },
             "restarting at no time" => image with { Pending = new RunImageRestarting(new RunImageFailure("block-failed", null, "boom", null, null, null), default) },
             "restarting with no failure" => image with { Pending = new RunImageRestarting(null!, StartedAt) },

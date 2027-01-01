@@ -19,7 +19,7 @@ public sealed class MachineWaitRunnerTests
     private static WaitWorld Template(string condition) => WaitWorlds.Chain(
         ["w"], _ => true, (plan, _) => plan.Recheck("w", TimeSpan.FromSeconds(10)), node => CoreWorld.Configure(node, ("Condition", condition)));
 
-    private static RunImage Waiting(WaitWorld world, RunImageWaitSpec spec, DateTimeOffset? nextCheck = null)
+    private static RunImage Waiting(WaitWorld world, RunImageWaitSpec spec)
     {
         var image = MachineCore.Start(world.Linked, world.Policy, world.World.Begin(), Start).Image;
         image = MachineCore.Apply(world.Program, world.Policy, image, new LeafStarted(W), Start).Image;
@@ -178,7 +178,7 @@ public sealed class MachineWaitRunnerTests
 
         wakes.Should().BeOfType<Woken>().Which.Cause.Should().Be(MachineWakeCause.Poll);
         keyed.Should().BeOfType<Woken>().Which.Cause.Should().Be(MachineWakeCause.HelperChange);
-        again.Should().BeOfType<WaitRechecked>();
+        again.Should().BeNull();
         ignored.Should().BeNull();
     }
 
@@ -188,7 +188,7 @@ public sealed class MachineWaitRunnerTests
         var world = WaitWorlds.Chain(["w"], _ => false);
         var image = Started(world) with
         {
-            Pending = new RunImageWaiting(RunImageNodePath.Of(W), new RunImageWaitTrigger(["k"], null, null), Start, null, "{}"),
+            Pending = new RunImageWaiting(RunImageNodePath.Of(W), new RunImageWaitTrigger(["k"], null, null), Start, "{}"),
         };
 
         var changed = () => DeliverAsync(world, image, new MachineWakeDelivery("k"));

@@ -118,8 +118,10 @@ public sealed partial class MachineRunKernel
         WakeByHostAsync(async token =>
         {
             var input = await services.Leaves.ResumeAsync(program, image!, resume.Due, token).ConfigureAwait(false);
-            return () => input ?? throw new MachineKernelException(MachineKernelRules.WakeNotAnswered,
-                $"The leaf host answered nothing for the wake of '{resume.Node}', which is due ({resume.Due}). A leaf runner answers an input for a wake that is due; fix the host's IMachineLeafHost.ResumeAsync.");
+            return () => input is not null || resume.Due == MachineDue.RecheckDue
+                ? input
+                : throw new MachineKernelException(MachineKernelRules.WakeNotAnswered,
+                    $"The leaf host answered nothing for the wake of '{resume.Node}', which is due ({resume.Due}). A leaf runner answers nothing only for a recheck; fix the host's IMachineLeafHost.ResumeAsync.");
         }, now, stop);
 
     private Task<MachineRunStep> EndSleepAsync(Advance sleepEnd, DateTimeOffset now, CancellationToken stop) =>
@@ -129,10 +131,11 @@ public sealed partial class MachineRunKernel
             return () => sleepEnd.Input;
         }, now, stop);
 
-    private async Task<MachineRunStep> WakeByHostAsync(Func<CancellationToken, Task<Func<MachineInput>>> askHost, DateTimeOffset now, CancellationToken stop)
+    private async Task<MachineRunStep> WakeByHostAsync(Func<CancellationToken, Task<Func<MachineInput?>>> askHost, DateTimeOffset now, CancellationToken stop)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(runToken, stop);
-        Func<MachineInput> answered;
+        var asked = Now();
+        Func<MachineInput?> answered;
         try
         {
             answered = await askHost(linked.Token).ConfigureAwait(false);
@@ -155,7 +158,16 @@ public sealed partial class MachineRunKernel
         var input = answered();
         if (CancelRequested)
             return Continue();
+        if (input is null)
+            return await StillWaitingAsync(asked, stop).ConfigureAwait(false);
         return await AfterWakeCommitAsync(await CommitInputAsync(input, stop).ConfigureAwait(false), now, stop).ConfigureAwait(false);
+    }
+
+    private async Task<MachineRunStep> StillWaitingAsync(DateTimeOffset asked, CancellationToken stop)
+    {
+        checkedAt = asked;
+        await HoldAsync(async () => await services.Leaves.ReleaseAsync(stop).ConfigureAwait(false), stop).ConfigureAwait(false);
+        return Continue();
     }
 
     private async Task<MachineRunStep> DeliverAsync(MachineRunDelivery delivery, DateTimeOffset now, CancellationToken stop)
