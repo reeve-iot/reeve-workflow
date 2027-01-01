@@ -341,5 +341,4 @@ statement repeats the check, so the remaining race is an admission that commits 
 was superseded and older than the retention period at the moment its run was admitted. That is accepted: for a callee version the
 run ends by name when it links, as `machine-link-callee-unavailable`; for a root version the grant's history row cannot reference
 the version, so `StartAsync` throws the database's foreign-key error and stores nothing, and for a run that waited `ReconcileAsync` answers it in `Failures` until an operator cancels the run with `CancelAsync`.
-The
-answer of `FindPinnedAsync` itself is an unlocked snapshot.
+The answer of `FindPinnedAsync` itself is an unlocked snapshot.

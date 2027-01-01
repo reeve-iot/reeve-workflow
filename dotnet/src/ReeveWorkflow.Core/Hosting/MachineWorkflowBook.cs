@@ -14,7 +14,7 @@ public sealed record MachineRunBudgetSettings(WorkflowMode Mode, int MaxConcurre
 /// It may name runs that gave their place back since, and it never misses one that holds a place or waits for one.</remarks>
 /// <param name="Id">The stamp of the book. The store replaces the workflow's stamp whenever it gives out a place without a book, which makes every earlier book out of date.</param>
 /// <param name="Settings">The settings the places are decided by.</param>
-/// <param name="Runs">The runs that hold a place, wait for one or are not decided yet.</param>
+/// <param name="Runs">The runs that hold a place or wait for one.</param>
 public sealed record MachineWorkflowBook(Guid Id, MachineRunBudgetSettings Settings, IReadOnlyList<MachineRunRow> Runs)
 {
     internal bool AnyWaiting => Runs.Any(run => run.State is MachineRunState.Queued or MachineRunState.RestartPending);

@@ -66,7 +66,7 @@ public sealed class MachineRunBudgetTests
         var older = Pending();
         var alsoOlder = Pending();
 
-        var decision = Decide(Settings(WorkflowMode.Restart), older, alsoOlder, Waiting());
+        var decision = Decide(Settings(WorkflowMode.Restart), older, Queued(), alsoOlder, Waiting());
 
         decision.Should().BeOfType<MachineRunBudgetDecision.Grant>().Which.StandAside.Should().Equal(older.ExecutionId, alsoOlder.ExecutionId);
     }

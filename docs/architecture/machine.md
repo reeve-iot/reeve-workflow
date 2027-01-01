@@ -294,7 +294,7 @@ way breaks the limit of the workflow's mode without an error.
 - **Under the stamp.** A start that the book grants, with nobody waiting to stand aside, is one `INSERT … SELECT` that locks the budget row
   and stores the run only when the stamp and the workflow's settings are those of the book. The stamp stays, because the caller
   adds the run to its book. The lock is exclusive (`FOR NO KEY UPDATE`): with a shared one two transactions can wait for each other.
-- **Replacing it.** Any other start, a start whose insert stored nothing, a decision, a promotion and a wake write a new stamp and then
+- **Replacing it.** Any other start, a start whose insert stored nothing, a promotion and a wake write a new stamp and then
   read the settings and the runs. Every book answered before is out of date from then on.
 
 A book never misses a run that holds a place, or it is out of date. It may name runs that gave theirs back, since a commit

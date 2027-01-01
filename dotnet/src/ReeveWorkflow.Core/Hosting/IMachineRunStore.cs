@@ -13,7 +13,7 @@ public interface IMachineRunStore
     /// <param name="opening">Opens the history of the run when it is granted. It is a pure function; if it throws, nothing is stored and the exception propagates.</param>
     /// <param name="book">What the last answer about the workflow's places carried, or null. An exception leaves the caller without a book.</param>
     /// <param name="cancellationToken">Cancels the start before its commit is sent.</param>
-    /// <exception cref="MachineRunStoreException"><see cref="MachineRunStoreRules.PinsInvalid"/>, <see cref="MachineRunStoreRules.RunExists"/> or <see cref="MachineRunStoreRules.WorkflowMissing"/>; nothing was written. <see cref="MachineRunStoreRules.StartUnconfirmed"/>: the run may be stored.</exception>
+    /// <exception cref="MachineRunStoreException"><see cref="MachineRunStoreRules.PinsInvalid"/>, <see cref="MachineRunStoreRules.RunExists"/> or <see cref="MachineRunStoreRules.WorkflowMissing"/>; nothing was written. <see cref="MachineRunStoreRules.StartUnconfirmed"/>: the run may be stored. Every other exception, of any type, means that nothing was stored, so a store throws this one once its commit may have been stored, a cancellation included.</exception>
     Task<MachineRunDecision> StartAsync(
         MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, MachineWorkflowBook? book = null,
         CancellationToken cancellationToken = default);

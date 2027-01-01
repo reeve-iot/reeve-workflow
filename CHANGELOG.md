@@ -39,15 +39,20 @@ This version is a major one: a host has to act on the changes under Upgrading.
 ### Upgrading
 
 - **The versions must not overlap: stop every replica first, then start the new version.** An older version does not
-  read `reeve.run-image/2`: a run stored by this version ends failed (`run_image_format_unknown`) on it, so drain the
-  unfinished runs before a rollback.
+  read `reeve.run-image/2`: a run stored by this version ends failed (`run_image_format_unknown`) on it.
+- To go back to 3.2.0: drain the unfinished runs, stop every replica, migrate down to `WorkflowMachineRunBook` with
+  this version's migrations, then start 3.2.0. The poll intervals come back empty. Without the downgrade 3.2.0 fails on
+  every load of a workflow, because it still maps the dropped column.
 - A wrapper of `IWorkflowBlockExpressions` forwards `ReadsOf`.
 - A driver of its own keeps the instant its last recheck began, passes it to `Decide`, forgets it when it commits, and
   commits nothing when a recheck answers `null`. A code that builds `RunImageWaiting` or handles `WaitRechecked` changes.
 - A store of its own implements the one `StartAsync` and drops `AdmitAsync` and `DecideAsync`; a store that wraps
-  another forwards that one. A host that stored and decided in two steps calls `MachineWorkflowKernel.StartAsync`.
+  another forwards that one. Any exception of it other than `run_store_start_unconfirmed` means that nothing was
+  stored, so the store throws that one once its commit may have been stored, a cancellation included. Such a store also
+  turns its stored `Admitted` runs into `Queued`, and, if it saved the state as a number, lowers the other numbers by
+  one. A host that stored and decided in two steps calls `MachineWorkflowKernel.StartAsync`.
 - Remove the cases for `Admitted`, `AlreadyDecided` and `Missing` from switches over the state and the decision, and
-  handle a null `Granted.From`. The numbers behind the values of `MachineRunState` moved; the database stores names.
+  handle a null `Granted.From`. The numbers behind the values of `MachineRunState` moved; the library's database stores names.
 - This version has a migration: back up the database, stop every replica, migrate, then start the new version. The
   migration turns every run stored as `Admitted` into `Queued` and drops the poll-interval column with its values.
   A converted run starts at the next tick that finds a free place, whatever the workflow's mode; in Restart mode it
