@@ -100,9 +100,9 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
 
         reconciliation.Collect(decision);
         IReadOnlyList<MachineRunRow> remaining = [];
-        if (reconciliation.Waits && decision.Book is { } after)
+        if (reconciliation.AnyWaits && decision.Book is { } after)
             remaining = after.Runs;
-        else if (reconciliation.Waits)
+        else if (reconciliation.AnyWaits)
             await reconciliation.AttemptAsync(async () => remaining = await PromotedAsync(reconciliation, cancellationToken).ConfigureAwait(false), CancellationToken.None).ConfigureAwait(false);
         return reconciliation.Actions(remaining) with { Backstop = true };
     }
@@ -223,7 +223,7 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
         private readonly Dictionary<Guid, MachineRunSnapshot> opened = [];
         private readonly List<MachineRunSnapshot> snapshots = [];
 
-        public bool Waits { get; private set; }
+        public bool AnyWaits { get; private set; }
 
         public MachineRunHistory Open(MachineRunSnapshot granted)
         {
@@ -256,11 +256,11 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
                     audit.Add(new MachineWorkflowAudit.Granted(granted.Row, null));
                     break;
                 case MachineRunDecision.Queued queued:
-                    Waits = true;
+                    AnyWaits = true;
                     audit.Add(new MachineWorkflowAudit.Queued(queued.Row));
                     break;
                 case MachineRunDecision.RestartPending pending:
-                    Waits = true;
+                    AnyWaits = true;
                     audit.Add(new MachineWorkflowAudit.RestartPending(pending.Row, pending.Superseding));
                     cancel.AddRange(pending.Superseding);
                     audit.AddRange(pending.StoodAside.Select(StoodAside));
