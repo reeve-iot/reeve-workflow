@@ -16,7 +16,7 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230100942_WorkflowMachineRunBook";
+    public override string LastMigrationId => "20270101103955_WorkflowOneStepStart";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -115,10 +115,6 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("updated_at_utc");
-
-                b.Property<int?>("WaitPollIntervalSeconds")
-                    .HasColumnType("integer")
-                    .HasColumnName("wait_poll_interval_seconds");
 
                 b.HasKey("Id");
 
@@ -501,12 +497,12 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("parked_kind");
 
-                b.Property<Guid[]>("PinnedVersionIds")
+                b.PrimitiveCollection<Guid[]>("PinnedVersionIds")
                     .IsRequired()
                     .HasColumnType("uuid[]")
                     .HasColumnName("pinned_version_ids");
 
-                b.Property<Guid[]>("PinnedWorkflowIds")
+                b.PrimitiveCollection<Guid[]>("PinnedWorkflowIds")
                     .IsRequired()
                     .HasColumnType("uuid[]")
                     .HasColumnName("pinned_workflow_ids");
@@ -578,7 +574,7 @@ partial class WorkflowDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_machine_runs_parked_kind_matches_state", "(state = 'Parked') = (parked_kind IS NOT NULL)");
 
-                        t.HasCheckConstraint("ck_machine_runs_state", "state IN ('Admitted', 'Queued', 'RestartPending', 'Running', 'Parked', 'Finished')");
+                        t.HasCheckConstraint("ck_machine_runs_state", "state IN ('Queued', 'RestartPending', 'Running', 'Parked', 'Finished')");
                     });
             });
 

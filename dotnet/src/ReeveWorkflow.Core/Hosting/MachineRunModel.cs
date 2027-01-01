@@ -5,9 +5,6 @@ namespace ReeveWorkflow.Core.Hosting;
 /// <summary>Where a machine run is in the lifecycle its row records.</summary>
 public enum MachineRunState
 {
-    /// <summary>Not decided against the workflow's budget yet: a run <see cref="IMachineRunStore.AdmitAsync"/> stored, or the state a start came from. <see cref="IMachineRunStore.StartAsync(MachineRunAdmission, DateTimeOffset, Func{MachineRunSnapshot, MachineRunHistory}, CancellationToken)"/> stores no run in it.</summary>
-    Admitted,
-
     /// <summary>Decided to wait for a place, in admission order.</summary>
     Queued,
 
@@ -66,7 +63,7 @@ public enum MachineRunRefusal
     Errored,
 }
 
-/// <summary>What the front door hands to <see cref="IMachineRunStore.StartAsync(MachineRunAdmission, DateTimeOffset, Func{MachineRunSnapshot, MachineRunHistory}, CancellationToken)"/>: the columns of the run's row, its first image and its pins.</summary>
+/// <summary>What the front door hands to <see cref="IMachineRunStore.StartAsync"/>: the columns of the run's row, its first image and its pins.</summary>
 /// <param name="ExecutionId">The run's id.</param>
 /// <param name="WorkflowId">The workflow it runs.</param>
 /// <param name="Image">The run image as UTF-8 JSON; stored byte for byte.</param>

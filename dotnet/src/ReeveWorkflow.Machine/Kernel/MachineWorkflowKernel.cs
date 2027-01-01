@@ -20,8 +20,8 @@ public abstract record MachineWorkflowAudit
     /// <summary>A Restart start that waited was deleted because a newer one took its place. The row is audit only: it holds no place and nothing runs for it, so the host cancels nothing. <paramref name="Reason"/> says why.</summary>
     public sealed record StoodAside(MachineRunRow Row, string Reason) : MachineWorkflowAudit;
 
-    /// <summary>This call gave the run a place. <paramref name="From"/> is the state it waited in: <see cref="MachineRunState.Admitted"/> for a new start, <see cref="MachineRunState.Queued"/> or <see cref="MachineRunState.RestartPending"/> for a promoted one. A run that was running already is not named.</summary>
-    public sealed record Granted(MachineRunRow Row, MachineRunState From) : MachineWorkflowAudit;
+    /// <summary>This call gave the run a place. <paramref name="From"/> is null for a new start, which waited in no state, and <see cref="MachineRunState.Queued"/> or <see cref="MachineRunState.RestartPending"/> for a promoted run. A run that was running already is not named.</summary>
+    public sealed record Granted(MachineRunRow Row, MachineRunState? From) : MachineWorkflowAudit;
 
     /// <summary>The run waits for a place (Queue mode).</summary>
     public sealed record Queued(MachineRunRow Row) : MachineWorkflowAudit;
@@ -34,11 +34,11 @@ public abstract record MachineWorkflowAudit
 /// <param name="Run">Every row of the workflow that is running now: those granted a place by this call first, then the others in admission order. A start that did not have to wait names only its own run. The host sends Run to every one of them; sending Run to a run that is active already may be a no-op. This is what brings back a run that was lost before its first park, which holds no backstop of its own.</param>
 /// <param name="Cancel">Runs that hold a place (running, or parked on a sleep) and were admitted before the newest restart that waits. Every reconcile lists them again while that restart waits, so a cancel that was lost is sent at the next tick. The host forwards each to the run's kernel, activating the run first when it has no kernel, because <see cref="MachineRunKernel.Cancel"/> before an activation answers <see cref="MachineRunSignal.Dropped"/>; the kernels apply the cancel, finish the runs and give the places back. Deleted rows are never here; they are <see cref="MachineWorkflowAudit.StoodAside"/>.</param>
 /// <param name="Audit">The grants, refusals, waits and deleted starts to record.</param>
-/// <param name="Backstop">Some row of the workflow is admitted, queued, restart-pending or running. The host keeps a periodic reconcile armed from before a run of the workflow is stored and for as long as this is true; false lets it disarm. It is what covers a run before its first park.</param>
+/// <param name="Backstop">Some row of the workflow is queued, restart-pending or running. The host keeps a periodic reconcile armed from before a run of the workflow is stored and for as long as this is true; false lets it disarm. It is what covers a run before its first park.</param>
 public sealed record MachineWorkflowActions(
     IReadOnlyList<MachineRunRow> Run, IReadOnlyList<Guid> Cancel, IReadOnlyList<MachineWorkflowAudit> Audit, bool Backstop)
 {
-    /// <summary>What deciding a run, or promoting the waiting ones, threw during this call, for the host to log; empty when nothing did. The call goes on, so that the runs that are running are still in <see cref="Run"/>, and the next reconcile decides again what stayed undecided.</summary>
+    /// <summary>What promoting the waiting runs, or listing them after a start, threw during this call, for the host to log; empty when nothing did. The call goes on, so that the runs that are running are still in <see cref="Run"/>, and the next reconcile promotes again.</summary>
     public IReadOnlyList<Exception> Failures { get; init; } = [];
 
     /// <summary>The row, the image and the history cursor of each run this call gave a place, as they were stored. The host may hand each to <see cref="MachineRunKernel.ActivateAsync(MachineRunSnapshot, CancellationToken)"/>, which then reads nothing. The other rows of <see cref="Run"/> have none, and an activation for them reads the row.</summary>
@@ -78,7 +78,7 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
     /// <summary>Starts a run that <see cref="MachineRunAdmissions.Of(MachineStep, MachineRunColumns)"/> built: stores it and decides its place in one transaction. When it has to wait for a place, <see cref="MachineWorkflowActions.Run"/> names every running run, as after <see cref="ReconcileAsync"/>.
     /// The host arms the workflow's backstop before the call. The audit names the run as granted, queued, restart-pending or refused; a refused start is stored nowhere. An exception means that nothing was stored, except <see cref="MachineRunStoreRules.StartUnconfirmed"/>; what fails after the run was stored, a cancellation included, is answered in <see cref="MachineWorkflowActions.Failures"/>. <see cref="MachineWorkflowActions.Backstop"/> is true: only <see cref="TickAsync"/> finds out that nothing is left to cover.</summary>
     /// <exception cref="ArgumentException">The run belongs to another workflow.</exception>
-    /// <exception cref="MachineRunStoreException">See <see cref="IMachineRunStore.StartAsync(MachineRunAdmission, DateTimeOffset, Func{MachineRunSnapshot, MachineRunHistory}, CancellationToken)"/>.</exception>
+    /// <exception cref="MachineRunStoreException">See <see cref="IMachineRunStore.StartAsync"/>.</exception>
     public async Task<MachineWorkflowActions> StartAsync(MachineRunAdmission admission, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(admission);
@@ -98,11 +98,11 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
             End(answered);
         }
 
-        reconciliation.Collect(admission.ExecutionId, decision);
+        reconciliation.Collect(decision);
         IReadOnlyList<MachineRunRow> remaining = [];
-        if (reconciliation.ReadAgain && decision.Book is { } after)
+        if (reconciliation.Waits && decision.Book is { } after)
             remaining = after.Runs;
-        else if (reconciliation.ReadAgain)
+        else if (reconciliation.Waits)
             await reconciliation.AttemptAsync(async () => remaining = await PromotedAsync(reconciliation, cancellationToken).ConfigureAwait(false), CancellationToken.None).ConfigureAwait(false);
         return reconciliation.Actions(remaining) with { Backstop = true };
     }
@@ -118,16 +118,16 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
             : await ReconcileAsync(cancellationToken).ConfigureAwait(false) with { Backstop = true };
     }
 
-    /// <summary>What the workflow's backstop does at each of its ticks: lists the unfinished runs, and reconciles only when one waits for a place or is not decided. The answer never comes from memory, so the host disarms the backstop when <see cref="MachineWorkflowActions.Backstop"/> is false. A failure to list the runs throws.</summary>
+    /// <summary>What the workflow's backstop does at each of its ticks: lists the unfinished runs, and reconciles only when one waits for a place. The answer never comes from memory, so the host disarms the backstop when <see cref="MachineWorkflowActions.Backstop"/> is false. A failure to list the runs throws.</summary>
     public async Task<MachineWorkflowActions> TickAsync(CancellationToken cancellationToken)
     {
         var listed = await ListAsync(cancellationToken).ConfigureAwait(false);
-        return listed.Any(run => Waits(run) || IsUndecided(run))
+        return listed.Any(Waits)
             ? await ReconcileAsync(cancellationToken).ConfigureAwait(false)
             : new Reconciliation().Actions(listed);
     }
 
-    /// <summary>Promotes the waiting runs into the places that are free, decides every run that <see cref="IMachineRunStore.AdmitAsync"/> stored, in admission order, and answers from what is stored then. A failure to decide or promote is answered in <see cref="MachineWorkflowActions.Failures"/>; a failure to list the runs throws.</summary>
+    /// <summary>Promotes the waiting runs into the places that are free and answers from what is stored then. A failure to promote is answered in <see cref="MachineWorkflowActions.Failures"/>; a failure to list the runs throws.</summary>
     public async Task<MachineWorkflowActions> ReconcileAsync(CancellationToken cancellationToken)
     {
         Begin();
@@ -136,8 +136,8 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
         {
             var reconciliation = new Reconciliation();
             var promotion = await PromoteAsync(reconciliation, cancellationToken).ConfigureAwait(false);
-            if (promotion?.Book is not { } promoted || promoted.Runs.Any(IsUndecided))
-                return await ReconcileListedAsync(reconciliation, cancellationToken).ConfigureAwait(false);
+            if (promotion?.Book is not { } promoted)
+                return reconciliation.Actions(await ListAsync(cancellationToken).ConfigureAwait(false));
             answered = promoted;
             return reconciliation.Actions(promoted.Runs);
         }
@@ -145,14 +145,6 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
         {
             End(answered);
         }
-    }
-
-    private async Task<MachineWorkflowActions> ReconcileListedAsync(Reconciliation reconciliation, CancellationToken cancellationToken)
-    {
-        var listed = await ListAsync(cancellationToken).ConfigureAwait(false);
-        return await DecideAsync(listed, reconciliation, cancellationToken).ConfigureAwait(false)
-            ? reconciliation.Actions(await PromotedAsync(reconciliation, cancellationToken).ConfigureAwait(false))
-            : reconciliation.Actions(reconciliation.Applied(listed));
     }
 
     private MachineWorkflowBook? Begin()
@@ -196,19 +188,6 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
     private Task<IReadOnlyList<MachineRunRow>> ListAsync(CancellationToken cancellationToken) =>
         services.Store.ListUnfinishedAsync(workflowId, cancellationToken);
 
-    private async Task<bool> DecideAsync(IReadOnlyList<MachineRunRow> listed, Reconciliation reconciliation, CancellationToken cancellationToken)
-    {
-        var failed = false;
-        foreach (var admitted in listed.Where(IsUndecided).OrderBy(row => row.AdmissionOrder))
-        {
-            failed |= !await reconciliation.AttemptAsync(async () => reconciliation.Collect(admitted.ExecutionId,
-                await services.Store.DecideAsync(admitted.ExecutionId, services.Clock.GetUtcNow(), reconciliation.Open, cancellationToken).ConfigureAwait(false)),
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        return failed || reconciliation.ReadAgain;
-    }
-
     private async Task<MachineRunPromotion?> PromoteAsync(Reconciliation reconciliation, CancellationToken cancellationToken)
     {
         MachineRunPromotion? promotion = null;
@@ -235,19 +214,16 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
 
     private static bool Waits(MachineRunRow row) => row.State is MachineRunState.Queued or MachineRunState.RestartPending;
 
-    private static bool IsUndecided(MachineRunRow row) => row.State == MachineRunState.Admitted;
-
     private sealed class Reconciliation
     {
         private readonly List<MachineRunRow> run = [];
         private readonly List<Guid> cancel = [];
         private readonly List<MachineWorkflowAudit> audit = [];
         private readonly List<Exception> failures = [];
-        private readonly Dictionary<Guid, MachineRunRow?> decided = [];
         private readonly Dictionary<Guid, MachineRunSnapshot> opened = [];
         private readonly List<MachineRunSnapshot> snapshots = [];
 
-        public bool ReadAgain { get; private set; }
+        public bool Waits { get; private set; }
 
         public MachineRunHistory Open(MachineRunSnapshot granted)
         {
@@ -270,32 +246,27 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
             }
         }
 
-        public void Collect(Guid executionId, MachineRunDecision decision)
+        public void Collect(MachineRunDecision decision)
         {
             switch (decision)
             {
                 case MachineRunDecision.Granted granted:
-                    decided[executionId] = granted.Row;
                     Grant(granted.Row);
                     audit.AddRange(granted.StoodAside.Select(StoodAside));
-                    audit.Add(new MachineWorkflowAudit.Granted(granted.Row, MachineRunState.Admitted));
+                    audit.Add(new MachineWorkflowAudit.Granted(granted.Row, null));
                     break;
                 case MachineRunDecision.Queued queued:
-                    ReadAgain = true;
+                    Waits = true;
                     audit.Add(new MachineWorkflowAudit.Queued(queued.Row));
                     break;
                 case MachineRunDecision.RestartPending pending:
-                    ReadAgain = true;
+                    Waits = true;
                     audit.Add(new MachineWorkflowAudit.RestartPending(pending.Row, pending.Superseding));
                     cancel.AddRange(pending.Superseding);
                     audit.AddRange(pending.StoodAside.Select(StoodAside));
                     break;
                 case MachineRunDecision.Refused refused:
-                    decided[executionId] = null;
                     audit.Add(new MachineWorkflowAudit.Refused(refused.Row, refused.Refusal, refused.Reason));
-                    break;
-                case MachineRunDecision.AlreadyDecided or MachineRunDecision.Missing:
-                    ReadAgain = true;
                     break;
                 default:
                     throw new InvalidOperationException("The store answered a decision the kernel does not know.");
@@ -319,16 +290,13 @@ public sealed class MachineWorkflowKernel(Guid workflowId, MachineWorkflowKernel
                 snapshots.Add(stored with { Row = row });
         }
 
-        public IReadOnlyList<MachineRunRow> Applied(IReadOnlyList<MachineRunRow> listed) =>
-            [.. listed.Select(row => decided.TryGetValue(row.ExecutionId, out var after) ? after : row).OfType<MachineRunRow>()];
-
         public MachineWorkflowActions Actions(IReadOnlyList<MachineRunRow> remaining)
         {
             var granted = run.Select(row => row.ExecutionId).ToHashSet();
             run.AddRange(remaining.Where(row => row.State == MachineRunState.Running && !granted.Contains(row.ExecutionId)).OrderBy(row => row.AdmissionOrder));
             if (remaining.Where(row => row.State == MachineRunState.RestartPending).Select(row => (long?)row.AdmissionOrder).Max() is { } newest)
                 cancel.AddRange(remaining.Where(row => HoldsPlace(row) && row.AdmissionOrder < newest).Select(row => row.ExecutionId));
-            var backstop = remaining.Any(row => row.State is MachineRunState.Admitted or MachineRunState.Queued or MachineRunState.RestartPending or MachineRunState.Running);
+            var backstop = remaining.Any(row => row.State is MachineRunState.Queued or MachineRunState.RestartPending or MachineRunState.Running);
             return new MachineWorkflowActions(run, cancel.Distinct().ToList(), audit, backstop) { Failures = failures, Snapshots = snapshots };
         }
 

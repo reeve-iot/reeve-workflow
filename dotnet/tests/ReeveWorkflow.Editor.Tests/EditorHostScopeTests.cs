@@ -368,7 +368,7 @@ public sealed class EditorHostScopeTests
                 (await context.WorkflowExecutionLogs.SingleAsync(l => l.Id == logId)).Complete(WorkflowExecutionStatus.Succeeded, now);
                 break;
             case "modified workflow":
-                (await context.Workflows.Include(w => w.CurrentVersion).Include(w => w.DraftVersion).SingleAsync(w => w.Id == id)).SetWaitPollIntervalSeconds(7, now);
+                (await context.Workflows.Include(w => w.CurrentVersion).Include(w => w.DraftVersion).SingleAsync(w => w.Id == id)).SetImportWarnings("[7]");
                 break;
             case "added run log":
                 await context.Workflows.SingleAsync(w => w.Id == id);

@@ -22,7 +22,7 @@ public sealed partial class PublishGateOnPostgresTests
             INSERT INTO automation.machine_runs
                 (execution_id, workflow_id, state, revision, wait_sequence, image, history_cursor,
                  owner_user_id, start_kind, trace_mode, record_log_entries, admitted_at, updated_at)
-            VALUES (@run, @workflow, 'Admitted', 1, 0, '\x01', '{}', @owner, 0, 0, false, now(), now())
+            VALUES (@run, @workflow, 'Queued', 1, 0, '\x01', '{}', @owner, 0, 0, false, now(), now())
             """,
             "SELECT 1",
             ("run", executionId), ("workflow", created.Workflow.Id), ("owner", Owner));
@@ -73,10 +73,11 @@ public sealed partial class PublishGateOnPostgresTests
             sql => sql.Contains("count(*)", StringComparison.Ordinal) && sql.Contains("machine_runs", StringComparison.Ordinal),
             async () =>
             {
-                admission = Task.Run(() => store.AdmitAsync(new MachineRunAdmission(
+                admission = Task.Run(() => store.StartAsync(new MachineRunAdmission(
                     executionId, created.Workflow.Id, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true,
-                    DateTimeOffset.UtcNow, [new MachineRunPin(created.Workflow.Id, created.VersionId!.Value)])));
-                waited = await desk.WaitsInAsync("INSERT INTO automation.machine_runs");
+                    DateTimeOffset.UtcNow, [new MachineRunPin(created.Workflow.Id, created.VersionId!.Value)]),
+                    DateTimeOffset.UtcNow, _ => throw new InvalidOperationException("The start of a deleted workflow opens no history.")));
+                waited = await desk.WaitsInAsync("INSERT INTO \"automation\".\"machine_run_budgets\"");
             });
 
         await desk.EditAsync(e => e.DeleteAsync(Owner, created.Workflow.Id));

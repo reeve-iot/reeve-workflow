@@ -29,10 +29,10 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
     private static readonly Guid Owner = Guid.Parse("55555555-5555-5555-5555-555555555555");
 
     [Fact]
-    public async Task A_run_is_admitted_granted_and_driven_to_its_end_with_its_history_in_the_tables()
+    public async Task A_run_is_started_and_driven_to_its_end_with_its_history_in_the_tables()
     {
         var world = await WorldAsync("kernel_to_end", WorkflowMode.Parallel, waits: false);
-        var id = await world.AdmitAsync();
+        var id = await world.StartedAsync();
 
         var actions = await world.Workflow.ReconcileAsync(CancellationToken.None);
         using var kernel = world.NewKernel(id);
@@ -72,13 +72,11 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
     public async Task In_single_mode_a_parked_run_that_is_woken_while_another_run_holds_the_place_waits_and_then_goes_on()
     {
         var world = await WorldAsync("kernel_single", WorkflowMode.Single, waits: true);
-        var parked = await world.AdmitAsync();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
+        var parked = await world.StartedAsync();
         using var first = world.NewKernel(parked);
         await first.ActivateAsync(CancellationToken.None);
         (await SettleAsync(first)).Should().BeOfType<MachineRunStep.Idle>();
-        var other = await world.AdmitAsync();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
+        var other = await world.StartedAsync();
         using var second = world.NewKernel(other);
         await second.ActivateAsync(CancellationToken.None);
         var row = (await world.Store.FindAsync(parked))!.Row;
@@ -103,8 +101,7 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
     public async Task A_kernel_dropped_after_a_commit_is_replaced_by_one_that_finishes_the_run_and_every_step_is_recorded_once()
     {
         var world = await WorldAsync("kernel_crash", WorkflowMode.Parallel, waits: false);
-        var id = await world.AdmitAsync();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
+        var id = await world.StartedAsync();
         world.Observer.CrashInLeafAfterStarts = 2;
         using var dropped = world.NewKernel(id);
         await dropped.ActivateAsync(CancellationToken.None);
@@ -127,8 +124,7 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
     public async Task Two_kernels_that_drive_one_run_leave_it_to_the_one_that_commits_first_and_the_other_loses_it()
     {
         var world = await WorldAsync("kernel_two", WorkflowMode.Parallel, waits: false);
-        var id = await world.AdmitAsync();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
+        var id = await world.StartedAsync();
         using var first = world.NewKernel(id);
         using var second = world.NewKernel(id);
         await first.ActivateAsync(CancellationToken.None);
@@ -146,8 +142,7 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
     public async Task A_run_ended_by_name_with_a_message_longer_than_the_history_holds_finishes_failed_with_the_message_cut()
     {
         var world = await WorldAsync("kernel_long_refusal", WorkflowMode.Parallel, waits: true);
-        var id = await world.AdmitAsync();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
+        var id = await world.StartedAsync();
         var refusal = new string('x', 3000);
         world.DeliveryFault = new MachineStepException("machine_wait_block_changed", refusal);
         using var kernel = world.NewKernel(id);
@@ -364,11 +359,13 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
 
         public Exception? DeliveryFault { get; set; }
 
-        public async Task<Guid> AdmitAsync()
+        public async Task<MachineRunAdmission> AdmissionWithNoLeafStartedAsync() => MachineRunAdmissions.Of(await BeginAsync(), Columns);
+
+        public async Task<Guid> StartedAsync()
         {
-            var started = await BeginAsync();
-            await MachineRunAdmissions.AdmitAsync(Store, started, Columns, CancellationToken.None);
-            return started.Image.ExecutionId;
+            var admission = await AdmissionWithNoLeafStartedAsync();
+            await Workflow.StartAsync(admission, CancellationToken.None);
+            return admission.ExecutionId;
         }
 
         public async Task<MachineWorkflowActions> StartAsync() => await Workflow.StartAsync(await AdmissionAsync(), CancellationToken.None);

@@ -2,6 +2,8 @@ using AwesomeAssertions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Kernel;
+using ReeveWorkflow.Machine.Testing;
+using ReeveWorkflow.Machine.Tests.Core;
 using static ReeveWorkflow.Machine.Tests.Kernel.KernelWorlds;
 
 namespace ReeveWorkflow.Machine.Tests.Kernel;
@@ -18,25 +20,25 @@ public sealed class KernelStartTests
         var row = rig.Store.Row(rig.ExecutionId);
         row.State.Should().Be(MachineRunState.Running);
         actions.Run.Should().Equal(row);
-        actions.Audit.Should().Equal(new MachineWorkflowAudit.Granted(row, MachineRunState.Admitted));
+        actions.Audit.Should().Equal(new MachineWorkflowAudit.Granted(row, null));
         actions.Cancel.Should().BeEmpty();
         actions.Failures.Should().BeEmpty();
         actions.Backstop.Should().BeTrue();
         rig.Store.PinsOf(rig.ExecutionId).Should().BeEquivalentTo(rig.Started.Image.PinnedVersions);
-        rig.Store.Calls.Should().Equal($"decide:{rig.ExecutionId}");
+        rig.Store.Calls.Should().Equal($"start:{rig.ExecutionId}");
     }
 
     [Fact]
     public async Task A_refused_start_answers_the_refusal_and_no_run()
     {
         using var rig = KernelRig.Began(Chain());
-        rig.Store.DecideScript = id => new MachineRunDecision.Refused(rig.Store.Row(id), MachineRunRefusal.Dropped, "queue_full");
+        rig.Store.StartScript = id => new MachineRunDecision.Refused(rig.Store.Row(id), MachineRunRefusal.Dropped, "queue_full");
 
         var actions = await rig.StartAsync();
 
         actions.Audit.Should().ContainSingle().Which.Should().BeOfType<MachineWorkflowAudit.Refused>().Which.Reason.Should().Be("queue_full");
         actions.Run.Should().BeEmpty();
-        rig.Store.Calls.Should().Equal($"decide:{rig.ExecutionId}");
+        rig.Store.Calls.Should().Equal($"start:{rig.ExecutionId}");
     }
 
     [Fact]
@@ -54,7 +56,7 @@ public sealed class KernelStartTests
 
         actions.Audit.Select(audit => audit.GetType()).Should().Equal(typeof(MachineWorkflowAudit.Queued), typeof(MachineWorkflowAudit.Granted));
         actions.Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId);
-        rig.Store.Calls.Should().Equal($"decide:{rig.ExecutionId}", "promote", "list");
+        rig.Store.Calls.Should().Equal($"start:{rig.ExecutionId}", "promote", "list");
     }
 
     [Fact]
@@ -95,7 +97,7 @@ public sealed class KernelStartTests
     {
         using var rig = KernelRig.Began(Chain());
         var refusal = new MachineRunStoreException(MachineRunStoreRules.WorkflowMissing, "no such workflow");
-        rig.Store.AdmitFault = refusal;
+        rig.Store.StartFault = refusal;
 
         var start = () => rig.StartAsync();
 
@@ -104,33 +106,43 @@ public sealed class KernelStartTests
     }
 
     [Fact]
-    public async Task A_store_that_loses_the_answer_of_an_admission_says_the_run_may_be_stored()
+    public async Task A_start_that_supersedes_the_holder_has_it_cancelled_and_names_the_start_that_stood_aside()
     {
         using var rig = KernelRig.Began(Chain());
-        var fault = new IOException("the connection was lost");
-        rig.Store.AdmitFault = fault;
+        var superseded = Guid.NewGuid();
+        MachineRunRow? aside = null;
+        rig.Store.StartScript = id =>
+        {
+            aside = rig.Store.Row(id) with { ExecutionId = Guid.NewGuid() };
+            rig.Store.Replace(id, row => row with { State = MachineRunState.RestartPending });
+            return new MachineRunDecision.RestartPending(rig.Store.Row(id), [superseded], [aside]);
+        };
 
-        var start = () => rig.StartAsync();
+        var actions = await rig.StartAsync();
 
-        var unconfirmed = (await start.Should().ThrowAsync<MachineRunStoreException>()).Which;
-        unconfirmed.Code.Should().Be(MachineRunStoreRules.StartUnconfirmed);
-        unconfirmed.InnerException.Should().BeSameAs(fault);
+        actions.Cancel.Should().Equal(superseded);
+        actions.Audit.Should().HaveCount(2);
+        actions.Audit[0].Should().BeOfType<MachineWorkflowAudit.RestartPending>().Which.Superseding.Should().Equal(superseded);
+        actions.Audit[1].Should().Be(new MachineWorkflowAudit.StoodAside(aside!, WorkflowSupersessionReasons.NewerTrigger));
+        rig.Store.Calls.Should().Equal($"start:{rig.ExecutionId}", "promote", "list");
     }
 
     [Fact]
-    public async Task A_store_that_admits_a_start_and_fails_to_decide_it_says_the_run_may_be_stored_and_a_reconcile_decides_it()
+    public async Task A_start_that_is_granted_over_a_waiting_start_names_it_as_stood_aside_before_the_grant()
     {
         using var rig = KernelRig.Began(Chain());
-        var fault = new InvalidOperationException("no connection");
-        rig.Store.DecideScript = _ => throw fault;
+        var admission = MachineRunAdmissions.Of(rig.Started, rig.Columns);
+        var granted = new MachineRunRow(
+            admission.ExecutionId, admission.WorkflowId, MachineRunState.Running, null, null, 1, 0, 2, admission.OwnerUserId, null,
+            admission.StartKind, admission.TraceMode, true, admission.AdmittedAt, admission.AdmittedAt, null);
+        var aside = granted with { ExecutionId = Guid.NewGuid(), State = MachineRunState.RestartPending, AdmissionOrder = 1 };
+        rig.Store.StartScript = _ => new MachineRunDecision.Granted(granted, [aside]);
 
-        var start = () => rig.StartAsync();
+        var actions = await rig.Workflow.StartAsync(admission, CancellationToken.None);
 
-        var unconfirmed = (await start.Should().ThrowAsync<MachineRunStoreException>()).Which;
-        unconfirmed.Code.Should().Be(MachineRunStoreRules.StartUnconfirmed);
-        unconfirmed.InnerException.Should().BeSameAs(fault);
-        rig.Store.DecideScript = null;
-        (await rig.Workflow.ReconcileAsync(CancellationToken.None)).Run.Select(row => row.ExecutionId).Should().Equal(rig.ExecutionId);
+        actions.Run.Should().Equal(granted);
+        actions.Audit.Should().Equal(
+            new MachineWorkflowAudit.StoodAside(aside, WorkflowSupersessionReasons.NewerTrigger), new MachineWorkflowAudit.Granted(granted, null));
     }
 
     [Fact]
@@ -150,12 +162,29 @@ public sealed class KernelStartTests
     {
         using var rig = KernelRig.Began(Chain());
 
-        var admission = () => MachineRunAdmissions.Of(new MachineStep(rig.Started.Image, []), rig.Columns);
+        var extra = new NodeStarted(T, 1, MachineNodePath.Of("a"), "script", "a", 0, false);
 
-        admission.Should().Throw<MachineKernelException>().Which.Code.Should().Be(MachineKernelRules.RunEndsAtStart);
+        var more = () => MachineRunAdmissions.Of(new MachineStep(rig.Started.Image, [.. rig.Started.Events, extra]), rig.Columns);
+        var fewer = () => MachineRunAdmissions.Of(new MachineStep(rig.Started.Image, []), rig.Columns);
+
+        more.Should().Throw<MachineKernelException>().Which.Code.Should().Be(MachineKernelRules.RunEndsAtStart);
+        fewer.Should().Throw<MachineKernelException>().Which.Code.Should().Be(MachineKernelRules.RunEndsAtStart);
     }
 
-    private static void QueueTheStart(KernelRig rig) => rig.Store.DecideScript = id =>
+    [Fact]
+    public void An_admission_carries_the_image_an_initial_cursor_the_start_time_and_the_pinned_versions()
+    {
+        using var rig = KernelRig.Began(Chain());
+
+        var admission = MachineRunAdmissions.Of(rig.Started, rig.Columns);
+
+        admission.AdmittedAt.Should().Be(T);
+        admission.HistoryCursorJson.Should().Be(MachineHistoryCursor.Initial.ToJson());
+        MachineCanonical.Image(RunImageSerializer.Deserialize(admission.Image)).Should().Be(MachineCanonical.Image(rig.Started.Image));
+        admission.PinnedVersions.Should().NotBeEmpty().And.BeEquivalentTo(rig.Started.Image.PinnedVersions);
+    }
+
+    private static void QueueTheStart(KernelRig rig) => rig.Store.StartScript = id =>
     {
         rig.Store.Replace(id, row => row with { State = MachineRunState.Queued });
         return new MachineRunDecision.Queued(rig.Store.Row(id));

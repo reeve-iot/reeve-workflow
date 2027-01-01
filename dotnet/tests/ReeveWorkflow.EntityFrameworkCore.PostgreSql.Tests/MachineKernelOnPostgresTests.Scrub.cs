@@ -59,8 +59,7 @@ public sealed partial class MachineKernelOnPostgresTests
     {
         var world = await WorldAsync("scrub_failed", WorkflowMode.Parallel, waits: true);
         world.RunName = NameSentinel;
-        var id = await world.AdmitAsync();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
+        var id = await world.StartedAsync();
         var refusal = new string('x', 3000);
         world.DeliveryFault = new MachineStepException("machine_wait_block_changed", refusal);
         using var kernel = world.NewKernel(id);
@@ -118,8 +117,7 @@ public sealed partial class MachineKernelOnPostgresTests
     {
         var world = await WorldAsync("scrub_unfinished", WorkflowMode.Queued, waits: true);
         world.RunName = NameSentinel;
-        var parked = await world.AdmitAsync();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
+        var parked = await world.StartedAsync();
         using var kernel = world.NewKernel(parked);
         await kernel.ActivateAsync(CancellationToken.None);
         (await SettleAsync(kernel)).Should().BeOfType<MachineRunStep.Idle>();
@@ -395,8 +393,7 @@ public sealed partial class MachineKernelOnPostgresTests
     {
         world.RunName = NameSentinel;
         world.Envelope = new TriggerEnvelope(world.Clock.GetUtcNow(), new Dictionary<string, object?>());
-        var id = await world.AdmitAsync();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
+        var id = await world.StartedAsync();
         using var kernel = world.NewKernel(id);
         await kernel.ActivateAsync(CancellationToken.None);
         (await SettleAsync(kernel)).Should().BeOfType<MachineRunStep.Ended>();

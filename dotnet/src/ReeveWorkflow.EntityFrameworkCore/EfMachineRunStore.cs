@@ -25,20 +25,6 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
     private readonly IServiceScopeFactory scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
 
     /// <inheritdoc />
-    public async Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default)
-    {
-        await StoredAsync(admission, () => InTransactionAsync(async db =>
-        {
-            var run = Undecided(admission);
-            Touch(run, admission.AdmittedAt);
-            db.Add(run);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            return run.ToRow();
-        }, cancellationToken), cancellationToken).ConfigureAwait(false);
-        metrics?.RecordRunImageSize(admission.Image.LongLength);
-    }
-
-    /// <inheritdoc />
     public async Task<MachineRunSnapshot?> FindAsync(Guid executionId, CancellationToken cancellationToken = default)
     {
         using var scope = scopeFactory.CreateScope();
@@ -106,7 +92,7 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
         {
             if (await MachineRunLocks.LockRunAsync(db, executionId, cancellationToken).ConfigureAwait(false) is not { } run)
                 return new MachineRunCancellation.Missing();
-            if (run.State is not (MachineRunState.Admitted or MachineRunState.Queued or MachineRunState.RestartPending))
+            if (run.State is not (MachineRunState.Queued or MachineRunState.RestartPending))
                 return new MachineRunCancellation.NotPending(run.ToRow());
             Finish(run, MachineRunOutcome.Cancelled, now);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -175,11 +161,11 @@ public sealed partial class EfMachineRunStore(IServiceScopeFactory scopeFactory,
         new(MachineRunStoreRules.WorkflowMissing,
             $"Run {admission.ExecutionId} names workflow {admission.WorkflowId}, which does not exist. Admit runs of workflows that are stored.");
 
-    private static MachineRunEntity Undecided(MachineRunAdmission admission) => new()
+    private static MachineRunEntity NewRun(MachineRunAdmission admission) => new()
     {
         ExecutionId = admission.ExecutionId,
         WorkflowId = admission.WorkflowId,
-        State = MachineRunState.Admitted,
+        State = MachineRunState.Queued,
         Revision = 0,
         WaitSequence = 0,
         Image = admission.Image,

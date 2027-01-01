@@ -54,7 +54,7 @@ public class WorkflowDbContext : DbContext
         {
             builder.ToTable("machine_runs", "automation", table =>
             {
-                table.HasCheckConstraint("ck_machine_runs_state", "state IN ('Admitted', 'Queued', 'RestartPending', 'Running', 'Parked', 'Finished')");
+                table.HasCheckConstraint("ck_machine_runs_state", "state IN ('Queued', 'RestartPending', 'Running', 'Parked', 'Finished')");
                 table.HasCheckConstraint("ck_machine_runs_parked_kind", "parked_kind IN ('Sleep', 'Trigger', 'Recheck')");
                 table.HasCheckConstraint("ck_machine_runs_outcome", "outcome IN ('Completed', 'Failed', 'Cancelled', 'TimedOut')");
                 table.HasCheckConstraint("ck_machine_runs_parked_kind_matches_state", "(state = 'Parked') = (parked_kind IS NOT NULL)");
@@ -151,8 +151,6 @@ public class WorkflowDbContext : DbContext
                 .HasConversion<int>()
                 .IsRequired()
                 .HasDefaultValue(WorkflowOverflowBehavior.Drop);
-            builder.Property(entity => entity.WaitPollIntervalSeconds)
-                .HasColumnName("wait_poll_interval_seconds");
             builder.Property(entity => entity.HasImportWarnings).HasColumnName("has_import_warnings").IsRequired().HasDefaultValue(false);
             builder.Property(entity => entity.ImportWarningsJson).HasColumnName("import_warnings_json").HasColumnType("jsonb");
             builder.Property(entity => entity.CreatedByUserId).HasColumnName("created_by_user_id").IsRequired();

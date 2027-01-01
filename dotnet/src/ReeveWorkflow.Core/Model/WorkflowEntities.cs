@@ -136,10 +136,6 @@ public sealed class Workflow
 
     public WorkflowOverflowBehavior OverflowBehavior { get; private set; } = WorkflowOverflowBehavior.Drop;
 
-    /// <summary>Per-workflow poll interval (seconds) for wait_template blocks referencing a non-helper
-    /// value. Defaults to the global setting (5s) when null; minimum enforced value is 5s.</summary>
-    public int? WaitPollIntervalSeconds { get; private set; }
-
     public Guid CreatedByUserId { get; private set; }
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
@@ -193,15 +189,6 @@ public sealed class Workflow
     {
         DraftVersion = version;
         DraftVersionId = version?.Id;
-        UpdatedAtUtc = updatedAtUtc;
-    }
-
-    /// <summary>Sets the per-workflow wait poll interval. Minimum 5 seconds.</summary>
-    public void SetWaitPollIntervalSeconds(int? seconds, DateTimeOffset updatedAtUtc)
-    {
-        if (seconds.HasValue && seconds.Value < 5)
-            throw new ArgumentOutOfRangeException(nameof(seconds), "WaitPollIntervalSeconds must be >= 5.");
-        WaitPollIntervalSeconds = seconds;
         UpdatedAtUtc = updatedAtUtc;
     }
 

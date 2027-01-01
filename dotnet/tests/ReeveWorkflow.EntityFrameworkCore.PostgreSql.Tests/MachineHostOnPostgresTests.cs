@@ -42,7 +42,7 @@ public sealed class MachineHostOnPostgresTests(PostgresServer server)
         """;
 
     [Fact]
-    public async Task A_host_admits_grants_parks_and_finishes_a_run_through_the_public_api()
+    public async Task A_host_starts_parks_and_finishes_a_run_through_the_public_api()
     {
         await using var services = await HostAsync("machine_host");
         var (workflow, version) = await SeedAsync(services, Definition);
@@ -68,15 +68,14 @@ public sealed class MachineHostOnPostgresTests(PostgresServer server)
             new MachineLinkStartChecks(services.GetRequiredService<IWorkflowBlocks>(), executor, clock.GetUtcNow()),
             CancellationToken.None);
         var started = MachineCore.Start(linked, runner.PolicyFor(linked.Program), start, clock.GetUtcNow());
-        await MachineRunAdmissions.AdmitAsync(
-            store, started, new MachineRunColumns(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true), CancellationToken.None);
-        var actions = await new MachineWorkflowKernel(workflow.Id, new MachineWorkflowKernelServices(store, clock))
-            .ReconcileAsync(CancellationToken.None);
+        var actions = await new MachineWorkflowKernel(workflow.Id, new MachineWorkflowKernelServices(store, clock)).StartAsync(
+            MachineRunAdmissions.Of(started, new MachineRunColumns(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true)),
+            CancellationToken.None);
 
         validation.Nodes.Select(node => node.NodeId).Should().Contain(["a", "w", "b"]);
         actions.Run.Select(row => row.ExecutionId).Should().Equal(executionId);
         actions.Audit.OfType<MachineWorkflowAudit.Granted>().Should().ContainSingle()
-            .Which.From.Should().Be(MachineRunState.Admitted);
+            .Which.From.Should().BeNull();
 
         using var first = NewKernel(services, runner, executionId);
         await first.ActivateAsync(CancellationToken.None);

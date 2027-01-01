@@ -174,12 +174,12 @@ public sealed class CompilationStoreTests : IDisposable
         var workflowId = database.SeedWorkflow();
         using var caller = database.Services.CreateScope();
         var db = caller.ServiceProvider.GetRequiredService<WorkflowDbContext>();
-        (await db.Workflows.SingleAsync(w => w.Id == workflowId)).SetWaitPollIntervalSeconds(7, T0);
+        (await db.Workflows.SingleAsync(w => w.Id == workflowId)).SetImportWarnings("[7]");
 
         await caller.ServiceProvider.GetRequiredService<IWorkflowCompilationStore>()
             .SaveAsync(Sourced(Guid.NewGuid(), "digest-a", "hash-a", "plugin@1"), default);
 
-        (await WaitPollIntervalAsync(workflowId)).Should().BeNull("the caller never saved its own change");
+        (await ImportWarningsAsync(workflowId)).Should().BeNull("the caller never saved its own change");
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public sealed class CompilationStoreTests : IDisposable
         using var caller = database.Services.CreateScope();
         var db = caller.ServiceProvider.GetRequiredService<WorkflowDbContext>();
         var workflow = await db.Workflows.SingleAsync(w => w.Id == workflowId);
-        workflow.SetWaitPollIntervalSeconds(7, T0);
+        workflow.SetImportWarnings("[7]");
         var versionId = Guid.NewGuid();
         interceptor.BeforeFirstInsert = context => PeerInsert(context, versionId);
 
@@ -199,7 +199,7 @@ public sealed class CompilationStoreTests : IDisposable
 
         db.Entry(workflow).State.Should().Be(EntityState.Modified);
         await db.SaveChangesAsync();
-        (await WaitPollIntervalAsync(workflowId)).Should().Be(7, "the caller's own save still writes its own change");
+        (await ImportWarningsAsync(workflowId)).Should().NotBeNull( "the caller's own save still writes its own change");
     }
 
     [Fact]
@@ -306,14 +306,14 @@ public sealed class CompilationStoreTests : IDisposable
         using var caller = shared.Database.Services.CreateScope();
         var db = caller.ServiceProvider.GetRequiredService<WorkflowDbContext>();
         var workflow = await db.Workflows.SingleAsync(w => w.Id == workflowId);
-        workflow.SetWaitPollIntervalSeconds(7, T0);
+        workflow.SetImportWarnings("[7]");
 
         await FluentActions.Awaiting(() => shared.Store.SaveAsync(Sourced(Guid.NewGuid(), "digest-a", "hash-a", "p"), default))
             .Should().ThrowAsync<CompilationStoreUnavailableException>();
 
         db.Entry(workflow).State.Should().Be(EntityState.Modified);
         await db.SaveChangesAsync();
-        (await db.Workflows.AsNoTracking().SingleAsync(w => w.Id == workflowId)).WaitPollIntervalSeconds.Should().Be(7);
+        (await db.Workflows.AsNoTracking().SingleAsync(w => w.Id == workflowId)).HasImportWarnings.Should().BeTrue();
     }
 
     [Fact]
@@ -758,11 +758,11 @@ public sealed class CompilationStoreTests : IDisposable
     private async Task<string> SourceAsync(Guid versionId, string digest, string dependencyHash) =>
         (await Store().FindAsync(versionId, digest, dependencyHash, default))!.BlockSources.Single();
 
-    private async Task<int?> WaitPollIntervalAsync(Guid workflowId)
+    private async Task<string?> ImportWarningsAsync(Guid workflowId)
     {
         using var scope = database.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().Workflows
-            .Where(w => w.Id == workflowId).Select(w => w.WaitPollIntervalSeconds).SingleAsync();
+            .Where(w => w.Id == workflowId).Select(w => w.ImportWarningsJson).SingleAsync();
     }
 
     private static SharedDesk SharedConnection()

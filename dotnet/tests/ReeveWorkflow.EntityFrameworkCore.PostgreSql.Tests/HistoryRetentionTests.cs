@@ -104,7 +104,7 @@ public sealed class HistoryRetentionTests(PostgresServer server)
         var workflowId = await ShipAsync(postgres);
         var aged = await MachineRunAsync(postgres, workflowId, "Finished", 200);
         var recent = await MachineRunAsync(postgres, workflowId, "Finished", 1);
-        var admitted = await MachineRunAsync(postgres, workflowId, "Admitted", 200);
+        var queued = await MachineRunAsync(postgres, workflowId, "Queued", 200);
         var parked = await MachineRunAsync(postgres, workflowId, "Parked", 200);
         await TestDatabase.ExecuteSqlAsync(postgres, $"""
             INSERT INTO automation.machine_run_waits (execution_id, wait_sequence, key) VALUES ('{parked}', 1, 'k');
@@ -114,7 +114,7 @@ public sealed class HistoryRetentionTests(PostgresServer server)
         await Sweeper(container, new WorkflowExecutionHistoryRetentionOptions(), TimeProvider.System)
             .SweepUnderLeaderAsync(default);
 
-        (await IdsAsync(postgres, "machine_runs")).Should().BeEquivalentTo([recent, admitted, parked]).And.NotContain(aged);
+        (await IdsAsync(postgres, "machine_runs")).Should().BeEquivalentTo([recent, queued, parked]).And.NotContain(aged);
         (await IdsAsync(postgres, "machine_run_waits")).Should().Equal(parked);
     }
 

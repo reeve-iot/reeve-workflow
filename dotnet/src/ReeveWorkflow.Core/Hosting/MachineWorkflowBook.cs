@@ -10,7 +10,7 @@ namespace ReeveWorkflow.Core.Hosting;
 public sealed record MachineRunBudgetSettings(WorkflowMode Mode, int MaxConcurrentRuns, int MaxQueuedRuns, WorkflowOverflowBehavior OverflowBehavior);
 
 /// <summary>What a store last knew about the places of one workflow. The caller hands it to its next start, which then needs no read when a place is free. The store verifies it: a book that is out of date gives no place, and the start is decided from what is stored.</summary>
-/// <remarks>A book serves one call. Pass it to one <see cref="IMachineRunStore.StartAsync(MachineRunAdmission, DateTimeOffset, Func{MachineRunSnapshot, MachineRunHistory}, MachineWorkflowBook, CancellationToken)"/> and use only the book that call answers afterwards: the store cannot tell two starts under one book apart.
+/// <remarks>A book serves one call. Pass it to one <see cref="IMachineRunStore.StartAsync"/> and use only the book that call answers afterwards: the store cannot tell two starts under one book apart.
 /// It may name runs that gave their place back since, and it never misses one that holds a place or waits for one.</remarks>
 /// <param name="Id">The stamp of the book. The store replaces the workflow's stamp whenever it gives out a place without a book, which makes every earlier book out of date.</param>
 /// <param name="Settings">The settings the places are decided by.</param>

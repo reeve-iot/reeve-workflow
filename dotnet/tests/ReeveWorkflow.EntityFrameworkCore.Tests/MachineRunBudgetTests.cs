@@ -27,10 +27,8 @@ public sealed class MachineRunBudgetTests
 
     private static MachineRunBudgetRow Pending() => Row(MachineRunState.RestartPending);
 
-    private static MachineRunBudgetRow Admitted() => Row(MachineRunState.Admitted);
-
     private static MachineRunBudgetDecision Decide(MachineRunBudgetSettings settings, params MachineRunBudgetRow[] others) =>
-        MachineRunBudget.Decide(settings, Row(MachineRunState.Admitted, admissionOrder: 1000), others);
+        MachineRunBudget.Decide(settings, others);
 
     private static MachineRunBudgetDecision.Refuse Refused(MachineRunRefusal refusal, string reason) => new(refusal, reason);
 
@@ -38,7 +36,7 @@ public sealed class MachineRunBudgetTests
     public void Single_grants_a_start_that_finds_no_holder_and_nothing_pending()
     {
         Decide(Settings(WorkflowMode.Single)).Should().BeOfType<MachineRunBudgetDecision.Grant>().Which.StandAside.Should().BeEmpty();
-        Decide(Settings(WorkflowMode.Single), Waiting(), Rechecking(), Admitted()).Should().BeOfType<MachineRunBudgetDecision.Grant>();
+        Decide(Settings(WorkflowMode.Single), Waiting(), Rechecking()).Should().BeOfType<MachineRunBudgetDecision.Grant>();
     }
 
     [Fact]
@@ -85,41 +83,6 @@ public sealed class MachineRunBudgetTests
         var pend = decision.Should().BeOfType<MachineRunBudgetDecision.PendRestart>().Which;
         pend.Superseding.Should().BeEquivalentTo([running.ExecutionId, sleeping.ExecutionId]);
         pend.StandAside.Should().Equal(older.ExecutionId);
-    }
-
-    [Theory]
-    [InlineData(MachineRunState.RestartPending, null)]
-    [InlineData(MachineRunState.Running, null)]
-    [InlineData(MachineRunState.Parked, MachineRunParkedKind.Sleep)]
-    public void Restart_refuses_a_start_when_a_newer_start_pending_running_or_sleeping_exists(MachineRunState newerState, MachineRunParkedKind? kind)
-    {
-        var self = Row(MachineRunState.Admitted, admissionOrder: 5);
-        var newer = Row(newerState, kind, admissionOrder: 6);
-
-        MachineRunBudget.Decide(Settings(WorkflowMode.Restart), self, [newer])
-            .Should().Be(Refused(MachineRunRefusal.Skipped, MachineRunBudget.RestartSuperseded));
-    }
-
-    [Theory]
-    [InlineData(MachineRunState.Admitted, null)]
-    [InlineData(MachineRunState.Queued, null)]
-    [InlineData(MachineRunState.Parked, MachineRunParkedKind.Trigger)]
-    [InlineData(MachineRunState.Parked, MachineRunParkedKind.Recheck)]
-    public void Restart_ignores_a_newer_row_that_is_not_pending_and_holds_no_place(MachineRunState newerState, MachineRunParkedKind? kind)
-    {
-        var self = Row(MachineRunState.Admitted, admissionOrder: 5);
-        var newer = Row(newerState, kind, admissionOrder: 6);
-
-        MachineRunBudget.Decide(Settings(WorkflowMode.Restart), self, [newer]).Should().BeOfType<MachineRunBudgetDecision.Grant>();
-    }
-
-    [Fact]
-    public void Restart_does_not_refuse_for_an_older_holder_it_supersedes()
-    {
-        var self = Row(MachineRunState.Admitted, admissionOrder: 5);
-        var older = Row(MachineRunState.Running, admissionOrder: 4);
-
-        MachineRunBudget.Decide(Settings(WorkflowMode.Restart), self, [older]).Should().BeOfType<MachineRunBudgetDecision.PendRestart>();
     }
 
     [Theory]
@@ -185,7 +148,7 @@ public sealed class MachineRunBudgetTests
     [Fact]
     public void Queued_counts_only_queued_rows_against_the_queue_bound()
     {
-        Decide(Settings(WorkflowMode.Queued, concurrent: 1, queued: 1), Running(), Pending(), Admitted()).Should().BeOfType<MachineRunBudgetDecision.Queue>();
+        Decide(Settings(WorkflowMode.Queued, concurrent: 1, queued: 1), Running(), Pending()).Should().BeOfType<MachineRunBudgetDecision.Queue>();
     }
 
     [Fact]
@@ -263,17 +226,16 @@ public sealed class MachineRunBudgetTests
     }
 
     [Fact]
-    public void A_wake_in_single_waits_for_queued_and_restart_pending_runs_but_not_for_an_admitted_one()
+    public void A_wake_in_single_waits_for_queued_and_restart_pending_runs_and_for_nothing_else_that_holds_no_place()
     {
         MachineRunBudget.WakeMayTakeAPlace(Settings(WorkflowMode.Single), [Queued()]).Should().BeFalse();
         MachineRunBudget.WakeMayTakeAPlace(Settings(WorkflowMode.Single), [Pending()]).Should().BeFalse();
-        MachineRunBudget.WakeMayTakeAPlace(Settings(WorkflowMode.Single), [Admitted()]).Should().BeTrue();
+        MachineRunBudget.WakeMayTakeAPlace(Settings(WorkflowMode.Single), [Waiting()]).Should().BeTrue();
     }
 
     [Fact]
-    public void A_wake_in_restart_waits_for_an_admitted_or_pending_start_but_not_for_a_queued_one()
+    public void A_wake_in_restart_waits_for_a_pending_start_but_not_for_a_queued_one()
     {
-        MachineRunBudget.WakeMayTakeAPlace(Settings(WorkflowMode.Restart), [Admitted()]).Should().BeFalse();
         MachineRunBudget.WakeMayTakeAPlace(Settings(WorkflowMode.Restart), [Pending()]).Should().BeFalse();
         MachineRunBudget.WakeMayTakeAPlace(Settings(WorkflowMode.Restart), [Queued()]).Should().BeTrue();
     }

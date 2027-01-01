@@ -17,6 +17,18 @@ This version is a major one: a host has to act on the changes under Upgrading.
 - `MachineLeafRunner.ResumeAsync` and `IMachineLeafHost.ResumeAsync` answer `null` for `MachineDue.RecheckDue` when the
   wait stays as it is.
 - `RunImageWaiting.NextCheck` and the machine input `WaitRechecked` are removed.
+- A start is always one transaction. `IMachineRunStore.StartAsync` is one member with an optional
+  `MachineWorkflowBook`, and every store implements it.
+- `MachineWorkflowAudit.Granted.From` is `MachineRunState?`, and null for a new start.
+- A start in Restart mode is no longer refused as `restart_mode_superseded_by_a_newer_trigger`; older restarts that
+  wait are stood aside, as before.
+
+### Removed
+
+- `IMachineRunStore.AdmitAsync` and `IMachineRunStore.DecideAsync`, and `MachineRunAdmissions.AdmitAsync`.
+- `MachineRunState.Admitted`, `MachineRunDecision.AlreadyDecided` and `MachineRunDecision.Missing`.
+- `Workflow.WaitPollIntervalSeconds`, `Workflow.SetWaitPollIntervalSeconds` and the column
+  `wait_poll_interval_seconds` of `automation.workflows`.
 
 ### Added
 
@@ -32,6 +44,15 @@ This version is a major one: a host has to act on the changes under Upgrading.
 - A wrapper of `IWorkflowBlockExpressions` forwards `ReadsOf`.
 - A driver of its own keeps the instant its last recheck began, passes it to `Decide`, forgets it when it commits, and
   commits nothing when a recheck answers `null`. A code that builds `RunImageWaiting` or handles `WaitRechecked` changes.
+- A store of its own implements the one `StartAsync` and drops `AdmitAsync` and `DecideAsync`; a store that wraps
+  another forwards that one. A host that stored and decided in two steps calls `MachineWorkflowKernel.StartAsync`.
+- Remove the cases for `Admitted`, `AlreadyDecided` and `Missing` from switches over the state and the decision, and
+  handle a null `Granted.From`. The numbers behind the values of `MachineRunState` moved; the database stores names.
+- This version has a migration: back up the database, stop every replica, migrate, then start the new version. The
+  migration turns every run stored as `Admitted` into `Queued` and drops the poll-interval column with its values.
+  A converted run starts at the next tick that finds a free place, whatever the workflow's mode; in Restart mode it
+  waits for the running one instead of cancelling it, and only the newest of several is kept. Converted runs can
+  exceed the queue limit until they are started.
 
 ## [3.2.0] - 2026-12-30
 

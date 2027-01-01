@@ -95,10 +95,11 @@ public sealed class WorkflowHistoryOnPostgresTests(PostgresServer server)
             .BuildServiceProvider();
         var store = new EfMachineRunStore(services.GetRequiredService<IServiceScopeFactory>());
         var opened = MachineHistoryProjection.Project([Started(run, 1)], MachineHistoryCursor.Initial, Options);
-        await store.AdmitAsync(new MachineRunAdmission(
-            run.ExecutionId, run.WorkflowId, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Start,
-            [new MachineRunPin(run.WorkflowId, run.VersionId)]));
-        (await store.DecideAsync(run.ExecutionId, granted, _ => new MachineRunHistory(opened.Batch, opened.Cursor.ToJson())))
+        (await store.StartAsync(
+                new MachineRunAdmission(
+                    run.ExecutionId, run.WorkflowId, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Start,
+                    [new MachineRunPin(run.WorkflowId, run.VersionId)]),
+                granted, _ => new MachineRunHistory(opened.Batch, opened.Cursor.ToJson())))
             .Should().BeOfType<MachineRunDecision.Granted>();
         var retried = MachineHistoryProjection.Project(
         [

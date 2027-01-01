@@ -49,7 +49,7 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
         var run = RunStart(root, workflow, start, executionId);
         await MachineStartAdmission.AdmitArgumentsAsync(runner, root, run, request, services, cancellationToken);
         await ValidateNodesAsync(db, pins, cancellationToken);
-        await AdmitAsync(runner, root, run, workflow, start, clock, cancellationToken, hostStop);
+        await StartAsync(runner, root, run, workflow, start, clock, cancellationToken, hostStop);
         return await DriveAsync(runner, executionId, clock, cancellationToken, hostStop);
     }
 
@@ -63,7 +63,7 @@ internal sealed class MachineExecuteStarter(IServiceProvider services, ILogger<M
         workflow.ExecutionTimeoutSeconds,
         WorkflowRunAttempt.ParseRetryPolicy(workflow.RetryPolicyJson, WorkflowGraphHelpers.JsonOptions, logger));
 
-    private async Task AdmitAsync(
+    private async Task StartAsync(
         MachineLeafRunner runner, MachineLinkRoot root, MachineRunStart run, Workflow workflow, WorkflowExecuteStart start,
         TimeProvider clock, CancellationToken cancellationToken, CancellationToken hostStop)
     {

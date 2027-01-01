@@ -157,10 +157,9 @@ public sealed class VersionRetentionOnPostgresTests(PostgresServer server)
         var parent = await ShipAsync(desk, versions: 1, withDraft: false);
         await using (var scope = desk.Services.CreateAsyncScope())
         {
-            await scope.ServiceProvider.GetRequiredService<IMachineRunStore>().AdmitAsync(
-                new MachineRunAdmission(Guid.NewGuid(), parent, [1], "{}", Owner, null, WorkflowStartKind.Manual,
-                    WorkflowTraceMode.Full, true, DateTimeOffset.UtcNow, [new MachineRunPin(child, pinned)]),
-                default);
+            await StartPinnedAsync(
+                scope.ServiceProvider.GetRequiredService<IMachineRunStore>(), Guid.NewGuid(), parent, await VersionIdAsync(desk, parent, 1),
+                new MachineRunPin(child, pinned));
         }
 
         var republishes = route == "age" ? 1 : 51;
@@ -185,14 +184,15 @@ public sealed class VersionRetentionOnPostgresTests(PostgresServer server)
         var pinned = await VersionIdAsync(desk, id, 2);
         var store = desk.Services.GetRequiredService<IMachineRunStore>();
         var run = Guid.NewGuid();
-        await store.AdmitAsync(new MachineRunAdmission(
-            run, id, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, DateTimeOffset.UtcNow, [new MachineRunPin(id, pinned)]));
+        var granted = await StartPinnedAsync(store, run, id, await VersionIdAsync(desk, id, 4), new MachineRunPin(id, pinned));
 
         await Retention(desk.Services).CleanupUnderLeaderAsync(default);
 
         (await NumbersAsync(desk, id)).Should().Equal(2, 3, 4);
 
-        (await store.CancelPendingAsync(run, DateTimeOffset.UtcNow)).Should().BeOfType<MachineRunCancellation.Cancelled>();
+        (await store.CommitAsync(new MachineRunCommit(
+            run, granted.Revision, [1], new MachineRunTarget.Finished(MachineRunOutcome.Completed), null, DateTimeOffset.UtcNow)))
+            .Should().BeOfType<MachineRunCommitResult.Committed>();
         await Retention(desk.Services).CleanupUnderLeaderAsync(default);
 
         (await NumbersAsync(desk, id)).Should().Equal(3, 4);
@@ -491,6 +491,21 @@ public sealed class VersionRetentionOnPostgresTests(PostgresServer server)
 
     private static Task<WorkflowEditResult> SaveAsync(Desk desk, Guid id, string definition, bool autoPublish = false) =>
         desk.EditAsync(e => e.UpdateAsync(Owner, id, new UpdateWorkflowRequest("Ship", null, definition, AutoPublish: autoPublish)));
+
+    private static async Task<MachineRunRow> StartPinnedAsync(IMachineRunStore store, Guid run, Guid workflowId, Guid versionId, MachineRunPin pin)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var decision = await store.StartAsync(
+            new MachineRunAdmission(run, workflowId, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, now, [pin]),
+            now,
+            snapshot => new MachineRunHistory(
+                new WorkflowHistoryBatch(
+                    snapshot.Row.ExecutionId,
+                    new WorkflowExecutionLog(snapshot.Row.ExecutionId, null, workflowId, versionId, null, WorkflowExecutionStatus.Running, now),
+                    null, null, [], []),
+                "opened"));
+        return decision.Should().BeOfType<MachineRunDecision.Granted>().Subject.Row;
+    }
 
     private static Task OpenRunAsync(Desk desk, Guid id, Guid versionId) =>
         desk.ReadAsync(context =>

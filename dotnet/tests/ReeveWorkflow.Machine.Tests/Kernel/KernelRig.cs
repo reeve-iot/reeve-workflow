@@ -237,14 +237,6 @@ internal sealed class KernelRig : IDisposable
 
     public MachineProcess? Process { get; private set; }
 
-    public static async Task<KernelRig> AdmittedAsync(MachineWorld world)
-    {
-        var rig = Began(world);
-        await MachineRunAdmissions.AdmitAsync(
-            rig.Store, rig.Started, rig.Columns, CancellationToken.None);
-        return rig;
-    }
-
     public static KernelRig Began(MachineWorld world)
     {
         var rig = new KernelRig(world);
@@ -269,12 +261,10 @@ internal sealed class KernelRig : IDisposable
 
     public static async Task<KernelRig> GrantedAsync(MachineWorld world)
     {
-        var rig = await AdmittedAsync(world);
-        await rig.GrantAsync();
+        var rig = Began(world);
+        await rig.StartAsync();
         return rig;
     }
-
-    public async Task GrantAsync() => await Workflow.ReconcileAsync(CancellationToken.None);
 
     public MachineWorkflowKernelServices WorkflowServices() => new(Store, World.Clock);
 

@@ -291,16 +291,16 @@ public sealed class KernelProtocolTests
 
         using var finished = await ArmedAsync();
         finished.Store.Replace(finished.ExecutionId, row => row with { State = MachineRunState.Finished });
-        using var admitted = await ArmedAsync();
-        admitted.Store.Replace(admitted.ExecutionId, row => row with { State = MachineRunState.Admitted });
+        using var queued = await ArmedAsync();
+        queued.Store.Replace(queued.ExecutionId, row => row with { State = MachineRunState.Queued });
         using var missing = await ArmedAsync();
 
         (await finished.NewKernel().ActivateAsync(CancellationToken.None)).Should().BeOfType<MachineRunActivation.Ended>();
-        (await admitted.NewKernel().ActivateAsync(CancellationToken.None)).Should().BeOfType<MachineRunActivation.NotGranted>();
+        (await queued.NewKernel().ActivateAsync(CancellationToken.None)).Should().BeOfType<MachineRunActivation.NotGranted>();
         using var unknown = new MachineRunKernel(Guid.NewGuid(), missing.NewKernelServices());
         (await unknown.ActivateAsync(CancellationToken.None)).Should().BeOfType<MachineRunActivation.Missing>();
 
-        foreach (var rig in new[] { finished, admitted, missing })
+        foreach (var rig in new[] { finished, queued, missing })
         {
             rig.Scheduler.Backstop.Should().BeFalse();
             rig.Scheduler.Wake.Should().BeNull();

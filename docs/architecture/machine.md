@@ -190,13 +190,9 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   between two reads makes a page skip one.
 - **States.** `StartAsync` decides a start against the budget and stores the run as the decision says, in one transaction:
   `Running` (granted: the history is opened), `Queued` or `RestartPending`, at revision 1. A refused start is not stored;
-  the answer carries the row it would have had, for the caller's audit. `Admitted` is a run stored but not decided yet:
-  `AdmitAsync` stores one, and `DecideAsync` decides it as a start is decided and deletes it when it is refused. The two
-  serve a host that stores and decides in separate steps, and the default of `StartAsync` on `IMachineRunStore` calls
-  them, so a store of a host's own works without it; a store that wraps another forwards both overloads of `StartAsync`. `PromoteAsync`
-  grants places to `Queued` and
-  `RestartPending` rows. `CancelPendingAsync` finishes an `Admitted`, `Queued` or `RestartPending` row as `Cancelled`
-  without history. A granted run moves only by `CommitAsync`:
+  the answer carries the row it would have had, for the caller's audit. `PromoteAsync` grants places to `Queued` and
+  `RestartPending` rows. `CancelPendingAsync` finishes a `Queued` or `RestartPending` row as `Cancelled` without history.
+  A granted run moves only by `CommitAsync`:
 
 | From \ to | Running | Parked(kind) | Finished |
 |---|---|---|---|
@@ -207,12 +203,12 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
 
 - **Places.** A run holds a place while it is `Running` or `Parked(Sleep)`, in every mode; `Parked(Trigger)` and
   `Parked(Recheck)` hold none. The capacity is 1 in Single and Restart and `MaxConcurrentRuns` in Parallel and Queued.
-  `MachineRunBudget` decides, from the workflow's settings and its other runs that hold a place, wait for one or are not decided yet:
+  `MachineRunBudget` decides, from the workflow's settings and its other runs that hold a place or wait for one:
 
-| Mode | A start (`StartAsync`, `DecideAsync`) |
+| Mode | A start (`StartAsync`) |
 |---|---|
 | Single | Granted when nothing holds a place and no row is `Queued` or `RestartPending`; otherwise skipped, as `single_mode_parked_sleep` when every holder is a parked sleep and `single_mode_already_running` otherwise. |
-| Restart | Skipped as `restart_mode_superseded_by_a_newer_trigger` when a start admitted later is `RestartPending`, `Running` or `Parked(Sleep)`, which only a run stored before its decision meets. Otherwise every other `RestartPending` start stands aside (deleted, returned in `StoodAside`) and it is granted when nothing holds a place, else it becomes `RestartPending` and names the holders in `Superseding`, which the caller cancels. |
+| Restart | Every `RestartPending` start stands aside (deleted, returned in `StoodAside`) and it is granted when nothing holds a place, else it becomes `RestartPending` and names the holders in `Superseding`, which the caller cancels. |
 | Parallel | Granted while the holders are under capacity; otherwise overflow as `concurrency_limit_reached`. |
 | Queued | Granted while the holders are under capacity and no row is `Queued`; otherwise queued while the `Queued` rows are fewer than `MaxQueuedRuns`; otherwise overflow as `queue_disabled` when `MaxQueuedRuns` is 0 and `queue_full` when not. |
 
@@ -220,7 +216,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   `Queued` and `RestartPending` rows in admission order, keeps only the newest in Restart (the others stand aside) and
   grants the first `capacity − holders`. A wake (`CommitAsync` from `Parked(Trigger)` or `Parked(Recheck)` to `Running`)
   in Single is `PlaceTaken` while any row holds a place or is `Queued` or `RestartPending`; in Restart while any row holds a
-  place or is `Admitted` or `RestartPending`, so a resume is held back while a newer start is pending; in Parallel and
+  place or is `RestartPending`, so a resume is held back while a newer start is pending; in Parallel and
   Queued it takes a place without waiting and may exceed the capacity. A `PlaceTaken` writes nothing and the run stays parked.
 - **Lock order.** Each operation is one transaction at the default isolation. A transaction that changes the places of a
   workflow first locks the workflow's row (`FOR KEY SHARE`, which only a delete of the workflow waits for) and its budget row in
@@ -249,9 +245,8 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   with the workflow's row by the insert itself. A change of the settings saved while a decision waits for the lock may count
   from the next decision on.
 - **An unknown outcome.** An exception of `StartAsync` means that nothing was stored, except `run_store_start_unconfirmed`:
-  the commit was sent and its answer lost, so the run is stored and decided or not there at all. The default on
-  `IMachineRunStore` answers the same code when its admission or its decision threw anything but a refusal of the admission.
-- **Pins.** `StartAsync` and `AdmitAsync` store the run's pins, from `MachineRunAdmission.PinnedVersions`, in its row; an admission whose pins are empty or repeated is refused as `run_store_pins_invalid` before anything is written. They count while the run is
+  the commit was sent and its answer lost, so the run is stored and decided or not there at all.
+- **Pins.** `StartAsync` stores the run's pins, from `MachineRunAdmission.PinnedVersions`, in its row; an admission whose pins are empty or repeated is refused as `run_store_pins_invalid` before anything is written. They count while the run is
   unfinished: a finished run keeps them in its row and nothing asks for them. `FindPinnedAsync(versionIds,
   workflowIds)` reads the unfinished runs and answers one `MachineRunPinned` (execution id, workflow id, version id) per pinned version that is in
   `versionIds` or belongs to a workflow in `workflowIds`, in admission order; a null or empty list matches nothing. It is
@@ -264,7 +259,7 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
   leaving `Parked` for `Running` or `Finished` deletes the run's rows; parking again in the same kind keeps them.
   `FindWaitersAsync` answers the runs waiting on any of some keys. A sleep has no key, a trigger at least one, and a key is
   never blank or repeated. Parking again in the same kind still checks the keys and then ignores them.
-- **History at the grant.** `StartAsync`, `DecideAsync` and `PromoteAsync` call the `opening` function the caller supplies, a pure
+- **History at the grant.** `StartAsync` and `PromoteAsync` call the `opening` function the caller supplies, a pure
   function of the snapshot of the run just granted (state `Running`, the new revision; the row of a start has no admission
   order yet), for every run they grant, stage the batch it
   returns and store its cursor in the grant's transaction. When it throws, the transaction rolls back and the exception
@@ -275,14 +270,14 @@ package does not reference the machine package. It needs PostgreSQL: the budget 
 
 | Code | Thrown |
 |---|---|
-| `run_store_run_exists` | `StartAsync` or `AdmitAsync` for an execution id that is stored. Nothing was written. |
+| `run_store_run_exists` | `StartAsync` for an execution id that is stored. Nothing was written. |
 | `run_store_transition_invalid` | `CommitAsync` asks, from the row the writer holds or else from the stored one, for a move the table above does not allow. A defect of the driver, which commits from a state it has not read. Nothing was written. |
 | `run_store_wait_keys_invalid` | A park with blank or repeated keys, a trigger with no key or a sleep with a key, including a park in the same kind that would ignore the keys. A defect of the driver. Refused before the store reads anything; nothing was written. |
 | `run_store_history_run_mismatch` | A commit, or the `opening` of a grant, carries a history batch whose `RunId` is not the run it is for. A defect of the driver or of the opening function. Refused before anything is staged; a grant rolls back. |
 | `run_store_opening_not_opened` | An `opening` returned a batch with no `Opened` row for a run it was granting. A defect of the opening function. A grant rolls back. |
 | `run_store_pins_invalid` | An admission with no pinned version, or the same workflow version twice. A defect of the caller; `MachineRunAdmissions.Of` fills the pins from the image. Nothing was written. |
-| `run_store_workflow_missing` | `StartAsync` or `AdmitAsync` for a workflow that does not exist. Nothing was written. |
-| `run_store_start_unconfirmed` | The commit of `StartAsync` was sent and its answer lost, or a store that decides in a second transaction failed there. Look the run up with `FindAsync` before starting it again; when it is there, the next reconcile decides and drives it. |
+| `run_store_workflow_missing` | `StartAsync` for a workflow that does not exist. Nothing was written. |
+| `run_store_start_unconfirmed` | The commit of `StartAsync` was sent and its answer lost. Look the run up with `FindAsync` before starting it again; when it is there, the next reconcile drives it. |
 
 `MachineRunStoreException` holds the code. The refusals are not repaired: fix the driver. An admission that loses a race on
 the same id is also `run_store_run_exists`.
@@ -290,9 +285,8 @@ the same id is also `run_store_run_exists`.
 ### The book
 
 Whoever gives out places can remember what the last answer about them said, so that a start that finds one free reads
-nothing. `MachineWorkflowBook` is that memory: a stamp, the settings, and the runs that hold a place, wait for one or are not
-decided. The decisions that grant, queue or refuse a run and the promotions of `EfMachineRunStore` carry the book after them, and the
-overload of `StartAsync` that takes one uses it. One rule keeps it true:
+nothing. `MachineWorkflowBook` is that memory: a stamp, the settings, and the runs that hold a place, or wait for one. The decisions that grant, queue or refuse a run and the promotions of `EfMachineRunStore` carry the book after them, and
+`StartAsync` uses the one it is given. One rule keeps it true:
 
 **Whoever gives out a place does it under the current stamp or replaces the stamp.** Code that gives out a place in any other
 way breaks the limit of the workflow's mode without an error.

@@ -9,14 +9,6 @@ public sealed record MachineRunColumns(Guid OwnerUserId, Guid? AutomationId, Wor
 /// <summary>Turns the runs that <see cref="MachineCore.Start"/> began into what the store takes.</summary>
 public static class MachineRunAdmissions
 {
-    /// <summary>Stores the run <paramref name="started"/> began as an admitted row, which the next <see cref="MachineWorkflowKernel.ReconcileAsync"/> decides. <see cref="MachineWorkflowKernel.StartAsync"/> stores and decides it in one transaction and is what a driver calls.</summary>
-    /// <exception cref="MachineKernelException"><see cref="MachineKernelRules.RunEndsAtStart"/>: the start's events are not the single run-started event the opening rebuilds.</exception>
-    public static async Task AdmitAsync(IMachineRunStore store, MachineStep started, MachineRunColumns columns, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(store);
-        await store.AdmitAsync(Of(started, columns), cancellationToken).ConfigureAwait(false);
-    }
-
     /// <summary>Builds what <see cref="MachineWorkflowKernel.StartAsync"/> takes from the run <paramref name="started"/> began: the serialized image, an initial history cursor, the columns and the versions the image pins. It is plain data, so a host may hand it to the process that decides the workflow's places.</summary>
     /// <exception cref="MachineKernelException"><see cref="MachineKernelRules.RunEndsAtStart"/>: the start's events are not the single run-started event the opening rebuilds.</exception>
     public static MachineRunAdmission Of(MachineStep started, MachineRunColumns columns)
