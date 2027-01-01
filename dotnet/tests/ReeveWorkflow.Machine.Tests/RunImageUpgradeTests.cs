@@ -50,9 +50,34 @@ public class RunImageUpgradeTests
     }
 
     [Theory]
+    [InlineData("\"since\":", "\"since\":\"2026-12-17T09:15:00+00:00\",\"since\":")]
+    [InlineData("\"keys\":", "\"keys\":[],\"keys\":")]
+    public void A_wait_of_the_first_format_that_holds_a_member_twice_is_refused(string member, string twice)
+    {
+        var stored = Stored("""{"kind":"trigger","keys":["door"],"check":null,"timeout":null,"hostJson":null}""", "null").Replace(member, twice);
+
+        var refused = () => RunImageSerializer.Deserialize(stored);
+
+        refused.Should().Throw<RunImageException>().Which.Code.Should().Be(RunImageRules.FormatUnknown);
+    }
+
+    [Fact]
+    public void An_image_of_the_first_format_with_a_deeply_nested_parameter_reads()
+    {
+        var nested = $"{new string('[', 100)}{new string(']', 100)}";
+        var stored = Stored("""{"kind":"trigger","keys":["door"],"check":null,"timeout":null,"hostJson":null}""", "null")
+            .Replace("\"parameters\":{}", $"\"parameters\":{{\"deep\":{nested}}}");
+
+        var read = RunImageSerializer.Deserialize(stored);
+
+        read.Parameters["deep"].GetRawText().Should().Be(nested);
+    }
+
+    [Theory]
     [InlineData("\"format\":\"reeve.run-image/1\",\"format\":\"reeve.run-image/1\"")]
     [InlineData("\"format\":\"reeve.run-image/1\",\"ip\":1")]
     [InlineData("\"format\":\"reeve.run-image/1\",\"unknown\":1")]
+    [InlineData("\"format\":\"reeve.run-image/1\",\"pending\":{}")]
     public void An_image_of_the_first_format_is_read_as_strictly_as_the_current_one(string start)
     {
         var stored = Stored("""{"kind":"trigger","keys":["door"],"check":null,"timeout":null,"hostJson":null}""", "null")

@@ -1,6 +1,6 @@
-using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace ReeveWorkflow.Machine;
@@ -95,48 +95,22 @@ public static class RunImageSerializer
 
     private static RunImage ReadFirstFormat(JsonElement root)
     {
-        var current = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(current))
+        JsonDocument upgraded;
+        try
         {
-            writer.WriteStartObject();
-            foreach (var member in root.EnumerateObject())
-            {
-                writer.WritePropertyName(member.Name);
-                switch (member.Name)
-                {
-                    case "format":
-                        writer.WriteStringValue(RunImage.FormatTag);
-                        break;
-                    case "pending" when IsWaiting(member.Value):
-                        WriteWithoutNextCheck(writer, member.Value);
-                        break;
-                    default:
-                        writer.WriteRawValue(member.Value.GetRawText());
-                        break;
-                }
-            }
-
-            writer.WriteEndObject();
+            var image = JsonObject.Create(root)!;
+            image["format"] = RunImage.FormatTag;
+            (image["pending"] as JsonObject)?.Remove("nextCheck");
+            upgraded = JsonDocument.Parse(image.ToJsonString(), new JsonDocumentOptions { MaxDepth = MaxDepth });
+        }
+        catch (ArgumentException ex)
+        {
+            throw new RunImageException(RunImageRules.FormatUnknown,
+                $"The run image tagged '{FirstFormatTag}' does not read: {ex.Message} Discard it and start the run again.", ex);
         }
 
-        using var upgraded = JsonDocument.Parse(current.WrittenMemory, new JsonDocumentOptions { MaxDepth = MaxDepth });
-        return ReadCurrent(upgraded.RootElement);
-    }
-
-    private static bool IsWaiting(JsonElement pending) =>
-        pending.ValueKind == JsonValueKind.Object && pending.TryGetProperty("kind", out var kind)
-        && kind.ValueKind == JsonValueKind.String && kind.ValueEquals("waiting");
-
-    private static void WriteWithoutNextCheck(Utf8JsonWriter writer, JsonElement waiting)
-    {
-        writer.WriteStartObject();
-        foreach (var member in waiting.EnumerateObject().Where(member => !member.NameEquals("nextCheck")))
-        {
-            writer.WritePropertyName(member.Name);
-            writer.WriteRawValue(member.Value.GetRawText());
-        }
-
-        writer.WriteEndObject();
+        using (upgraded)
+            return ReadCurrent(upgraded.RootElement);
     }
 
     private static RunImage ReadCurrent(JsonElement root)
