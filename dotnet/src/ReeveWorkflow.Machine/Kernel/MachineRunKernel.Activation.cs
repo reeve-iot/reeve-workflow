@@ -153,7 +153,7 @@ public sealed partial class MachineRunKernel
         MachineAction action;
         try
         {
-            action = MachineCore.Decide(program, policy, current, now);
+            action = DecideCurrent(now);
         }
         catch (MachineStepException ex) when (MachineRunEndings.RefusesTheImage(ex))
         {

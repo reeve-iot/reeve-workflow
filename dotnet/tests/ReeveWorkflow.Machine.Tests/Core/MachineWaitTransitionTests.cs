@@ -41,7 +41,7 @@ public sealed class MachineWaitTransitionTests
         var step = MachineCore.Apply(world.Program, world.Policy, running, new LeafWaits(Keys, Observed.Of(new Dictionary<string, object?> { ["In"] = "x" })), Start.AddSeconds(2));
 
         var waiting = step.Image.Pending.Should().BeOfType<RunImageWaiting>().Subject;
-        (waiting.Since, waiting.NextCheck, waiting.ObservedJson).Should().Be((Start.AddSeconds(2), null, """{"In":"x"}"""));
+        (waiting.Since, waiting.ObservedJson).Should().Be((Start.AddSeconds(2), """{"In":"x"}"""));
         step.Image.LeafStates.Single().Deadline.Should().BeNull();
         step.Events.OfType<NodeLogged>().Single().Message.Should().Be("Block 'Wait' requested suspension.");
         step.Events.OfType<NodeWaiting>().Single().Spec.Should().Be(Keys);
@@ -91,15 +91,39 @@ public sealed class MachineWaitTransitionTests
         var world = Single();
         var spec = new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], TimeSpan.FromSeconds(25));
         var waiting = Waiting(world, spec);
+        MachineAction Decide(int now, int? checkedAt) =>
+            MachineCore.Decide(world.Program, world.Policy, waiting, Start.AddSeconds(now), checkedAt is { } asked ? Start.AddSeconds(asked) : null);
+        var due = new ResumeLeaf(W, WaitBlock.DefaultTypeId, MachineDue.RecheckDue);
+        var timedOut = new ResumeLeaf(W, WaitBlock.DefaultTypeId, MachineDue.TimedOut);
 
-        var first = MachineCore.Decide(world.Program, world.Policy, waiting, Start);
-        var rechecked = MachineCore.Apply(world.Program, world.Policy, waiting, new WaitRechecked(Start), Start).Image;
-        var held = MachineCore.Decide(world.Program, world.Policy, rechecked, Start.AddSeconds(3));
-        var both = MachineCore.Decide(world.Program, world.Policy, rechecked with { Pending = ((RunImageWaiting)rechecked.Pending) with { NextCheck = Start.AddSeconds(25) } }, Start.AddSeconds(25));
+        Decide(0, null).Should().Be(due);
+        Decide(3, 0).Should().BeOfType<Wait>().Which.WakeAt.Should().Be(Start.AddSeconds(10));
+        Decide(10, 0).Should().Be(due);
+        Decide(21, 20).Should().BeOfType<Wait>().Which.WakeAt.Should().Be(Start.AddSeconds(25));
+        Decide(25, 20).Should().Be(timedOut);
+        Decide(25, null).Should().Be(timedOut);
+    }
 
-        first.Should().Be(new ResumeLeaf(W, WaitBlock.DefaultTypeId, MachineDue.RecheckDue));
-        held.Should().BeOfType<Wait>().Which.WakeAt.Should().Be(Start.AddSeconds(10));
-        both.Should().Be(new ResumeLeaf(W, WaitBlock.DefaultTypeId, MachineDue.TimedOut));
+    [Fact]
+    public void A_recheck_that_was_not_asked_is_not_due_before_the_wait_began()
+    {
+        var world = Single();
+        var waiting = Waiting(world, new RunImageWaitRecheck(TimeSpan.FromSeconds(10), new RunImageWaitCheck("Condition"), [], null));
+
+        var early = MachineCore.Decide(world.Program, world.Policy, waiting, Start.AddSeconds(-1));
+
+        early.Should().BeOfType<Wait>().Which.WakeAt.Should().Be(Start);
+    }
+
+    [Fact]
+    public void The_instant_of_a_check_changes_nothing_about_a_wait_that_is_no_recheck()
+    {
+        var world = Single();
+        var until = Waiting(world, new RunImageWaitUntil(Start.AddSeconds(30), 30_000));
+
+        var decided = MachineCore.Decide(world.Program, world.Policy, until, Start.AddSeconds(10), Start);
+
+        decided.Should().Be(MachineCore.Decide(world.Program, world.Policy, until, Start.AddSeconds(10)));
     }
 
     [Fact]

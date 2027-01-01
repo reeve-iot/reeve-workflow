@@ -346,6 +346,8 @@ public sealed partial class MachineKernelOnPostgresTests(PostgresServer server)
 
         public Guid WorkflowId { get; }
 
+        public WaitPlan Plan => plan;
+
         public string ConnectionString => connectionString;
 
         public ServiceProvider Services => services;

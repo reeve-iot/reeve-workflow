@@ -22,8 +22,8 @@ public sealed class MachineHarnessTests
         public virtual MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
             Inner.Start(linked, policy, start, now);
 
-        public virtual MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            Inner.Decide(program, policy, image, now);
+        public virtual MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt) =>
+            Inner.Decide(program, policy, image, now, checkedAt);
 
         public virtual MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now) =>
             Inner.Apply(program, policy, image, input, now);
@@ -49,8 +49,8 @@ public sealed class MachineHarnessTests
         public override MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
             Strip(base.Start(linked, policy, start, now));
 
-        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            base.Decide(program, policy, Restore(image), now);
+        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt) =>
+            base.Decide(program, policy, Restore(image), now, checkedAt);
 
         public override MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now) =>
             Strip(base.Apply(program, policy, Restore(image), input, now));
@@ -58,10 +58,10 @@ public sealed class MachineHarnessTests
 
     private sealed class RunsAnyLeafAgainOnRecovery : DelegatingCore
     {
-        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now)
+        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt)
         {
             if (image.Pending is not RunImageStarted started)
-                return base.Decide(program, policy, image, now);
+                return base.Decide(program, policy, image, now, checkedAt);
             var leaf = program.LeafOf(started.Node.ToMachine())!;
             return new InvokeLeaf(leaf.Node, leaf.BlockTypeId, TimeSpan.FromSeconds(30), 0, true);
         }
@@ -91,12 +91,12 @@ public sealed class MachineHarnessTests
     {
         private bool decided;
 
-        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now)
+        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt)
         {
             if (!decided && image.Ip > 0)
                 ledger().Record("a", ExecutionId, new Dictionary<string, object?>(), CancellationToken.None);
             decided = true;
-            return base.Decide(program, policy, image, now);
+            return base.Decide(program, policy, image, now, checkedAt);
         }
     }
 
@@ -121,10 +121,10 @@ public sealed class MachineHarnessTests
             return base.Apply(program, policy, image, input, now);
         }
 
-        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            base.Decide(program, policy, image, now) is Wait { Kind: MachineWaitKind.Backoff } wait
+        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt) =>
+            base.Decide(program, policy, image, now, checkedAt) is Wait { Kind: MachineWaitKind.Backoff } wait
                 ? wait with { WakeAt = (appliedAt ?? now) + TimeSpan.FromSeconds(2) }
-                : base.Decide(program, policy, image, now);
+                : base.Decide(program, policy, image, now, checkedAt);
     }
 
     private sealed class LogsWhenItEndsARecovery : DelegatingCore
@@ -176,19 +176,19 @@ public sealed class MachineHarnessTests
 
     private sealed class WaitsForSomethingThatNeverComes : DelegatingCore
     {
-        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
+        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt) =>
             new Wait(new RunImageWaitTrigger(["k"], null, null), MachineWaitKind.Leaf, null);
     }
 
     private sealed class WaitsUntilBeforeNow : DelegatingCore
     {
-        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
+        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt) =>
             new Wait(null, MachineWaitKind.Backoff, now - TimeSpan.FromSeconds(1));
     }
 
     private sealed class NeverDecidesToStop : DelegatingCore
     {
-        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
+        public override MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt) =>
             new Wait(null, MachineWaitKind.Backoff, now);
     }
 

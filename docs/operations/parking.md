@@ -18,6 +18,9 @@ that is not named runs as any leaf does: in the process, under its node's deadli
 | `Trigger` | A delivery by key, with or without a condition, or its timeout. | A delivery the host passes on, or the timeout. | No. |
 | `Recheck` | A condition asked again at an interval, or by key, or its timeout. | The driver at each interval, a delivery, or the timeout. | No. |
 
+A recheck that finds its condition false writes nothing to the store. The time of the next check is held by the driver,
+so after a restart the condition is checked at once.
+
 Places, and what a wake does when the workflow has none free, are described under
 [the run store](../architecture/machine.md#the-run-store). A sub-workflow is not a kind of its own: a callee runs inside
 its caller's run.

@@ -10,7 +10,7 @@ namespace ReeveWorkflow.Machine;
 public sealed record RunImage
 {
     /// <summary>The format tag of this image layout, which is the first member of its JSON.</summary>
-    public const string FormatTag = "reeve.run-image/1";
+    public const string FormatTag = "reeve.run-image/2";
 
     /// <summary>Always <see cref="FormatTag"/> for an image this library writes; a reader refuses any other tag.</summary>
     public string Format { get; init; } = FormatTag;
@@ -259,10 +259,10 @@ public sealed record RunImageRestarting(RunImageFailure Failure, DateTimeOffset 
 /// <summary>The leaf at <see cref="Node"/> has started at <see cref="At"/> and has not reported an outcome.</summary>
 public sealed record RunImageStarted(RunImageNodePath Node, DateTimeOffset At) : RunImagePending;
 
-/// <summary>The run waits at the leaf <paramref name="Node"/> for <paramref name="Spec"/>, which began at <paramref name="Since"/>. <paramref name="NextCheck"/> is when a recheck wait is next asked, null for every other kind.
+/// <summary>The run waits at the leaf <paramref name="Node"/> for <paramref name="Spec"/>, which began at <paramref name="Since"/>. When a recheck wait is next asked is not part of the run: <see cref="MachineCore.Decide"/> takes when it was last asked.
 /// <paramref name="ObservedJson"/> is the leaf's inputs for the history as a canonical JSON object, "{}" when it had none: masked and cut per value at the host's <see cref="MachineBlockPolicy.MaxPayloadValueBytes"/> by the runner, which is what the step of the wake records.</summary>
 public sealed record RunImageWaiting(
-    RunImageNodePath Node, RunImageWaitSpec Spec, DateTimeOffset Since, DateTimeOffset? NextCheck, string ObservedJson) : RunImagePending;
+    RunImageNodePath Node, RunImageWaitSpec Spec, DateTimeOffset Since, string ObservedJson) : RunImagePending;
 
 /// <summary>What a run waits for. <see cref="HostJson"/> is the block's own data for the driver, canonical JSON text or null.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]

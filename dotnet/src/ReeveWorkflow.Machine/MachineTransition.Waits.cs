@@ -31,8 +31,7 @@ internal sealed partial class MachineTransition
         var path = RunImageNodePath.Of(leaf.Node);
         if (StateOf(leaf.Node) is { } state)
             SetState(state with { Deadline = null });
-        var nextCheck = waits.Spec is RunImageWaitRecheck ? now : (DateTimeOffset?)null;
-        Image = Image with { Pending = new RunImageWaiting(path, waits.Spec, now, nextCheck, MachineObserved.Json(waits.ObservedInputs)) };
+        Image = Image with { Pending = new RunImageWaiting(path, waits.Spec, now, MachineObserved.Json(waits.ObservedInputs)) };
         if (waits.Spec is not RunImageWaitSleep)
             Log(leaf, LogEntryLevel.Info, $"Block '{DisplayName(leaf)}' requested suspension.");
         events.Add(new NodeWaiting(now, Attempt, Dyn(leaf.Node), waits.Spec));
@@ -50,11 +49,7 @@ internal sealed partial class MachineTransition
         {
             case (MachineWakeCause.Trigger, RunImageWaitTrigger { Check: null }):
             case (MachineWakeCause.Poll, RunImageWaitTrigger { Check: not null }):
-            case (MachineWakeCause.HelperChange, RunImageWaitRecheck):
-                break;
-            case (MachineWakeCause.Poll, RunImageWaitRecheck):
-                if (waiting.NextCheck is not { } check || woken.AskedAt < check)
-                    throw NotDue(waiting);
+            case (MachineWakeCause.HelperChange or MachineWakeCause.Poll, RunImageWaitRecheck):
                 break;
             case (MachineWakeCause.Until, RunImageWaitUntil until):
                 if (woken.AskedAt < until.Time)
@@ -132,18 +127,6 @@ internal sealed partial class MachineTransition
             TakeRestartPoint(RunImageRestartFault.Of(failed.Error, MachineObserved.Json(observed)));
         NoteRetryCountIgnored(leaf);
         Fail(leaf, failed.Error, observed);
-    }
-
-    private void WaitRecheck(WaitRechecked rechecked)
-    {
-        if (Image.Pending is not RunImageWaiting { Spec: RunImageWaitRecheck recheck } waiting)
-            throw NotExpected(rechecked);
-        var asked = AskedWithin(waiting, rechecked.AskedAt);
-        if (TimeoutDue(waiting, asked))
-            throw new MachineStepException(MachineRules.WaitAlreadyTimedOut, $"The wait ran out, so a check asked at {asked:O} is too late. Apply its timeout.");
-        if (waiting.NextCheck is not { } next || asked < next)
-            throw NotDue(waiting);
-        Image = Image with { Pending = waiting with { NextCheck = asked + recheck.Interval } };
     }
 
     private void Woke(MachineLeaf leaf, RunImageWaiting waiting, IReadOnlyDictionary<string, JsonElement> outputs, MachineWakeCause cause)

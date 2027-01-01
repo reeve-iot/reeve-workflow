@@ -1038,8 +1038,8 @@ public sealed class MachineAwaitedTests
         public MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
             MachineCoreAdapter.Instance.Start(linked, policy, start, now);
 
-        public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            MachineCoreAdapter.Instance.Decide(program, policy, image, now);
+        public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt) =>
+            MachineCoreAdapter.Instance.Decide(program, policy, image, now, checkedAt);
 
         public MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
         {
@@ -1058,9 +1058,9 @@ public sealed class MachineAwaitedTests
         public MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
             MachineCoreAdapter.Instance.Start(linked, policy, start, now);
 
-        public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now)
+        public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt)
         {
-            var decided = MachineCoreAdapter.Instance.Decide(program, policy, image, now);
+            var decided = MachineCoreAdapter.Instance.Decide(program, policy, image, now, checkedAt);
             if (decided is Finished)
             {
                 released.Set();
@@ -1079,8 +1079,8 @@ public sealed class MachineAwaitedTests
         public MachineStep Start(MachineLinkedStart linked, MachineBlockPolicy policy, MachineRunStart start, DateTimeOffset now) =>
             MachineCoreAdapter.Instance.Start(linked, policy, start, now);
 
-        public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now) =>
-            MachineCoreAdapter.Instance.Decide(program, policy, image, now);
+        public MachineAction Decide(MachineProgram program, MachineBlockPolicy policy, RunImage image, DateTimeOffset now, DateTimeOffset? checkedAt) =>
+            MachineCoreAdapter.Instance.Decide(program, policy, image, now, checkedAt);
 
         public MachineStep Apply(MachineProgram program, MachineBlockPolicy policy, RunImage image, MachineInput input, DateTimeOffset now)
         {

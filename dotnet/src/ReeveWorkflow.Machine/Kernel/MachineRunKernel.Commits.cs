@@ -78,7 +78,17 @@ public sealed partial class MachineRunKernel
         var wake = WakeFor(target, next, now);
         await schedule.ArmAsync(NeedsBackstop(target), wake, stop).ConfigureAwait(false);
         var commit = new MachineRunCommit(row!, bytes, target, history, now);
-        var result = await services.Store.CommitAsync(commit, stop).ConfigureAwait(false);
+        MachineRunCommitResult result;
+        try
+        {
+            result = await services.Store.CommitAsync(commit, stop).ConfigureAwait(false);
+        }
+        catch
+        {
+            commitUnanswered = true;
+            throw;
+        }
+
         switch (result)
         {
             case MachineRunCommitResult.Committed committed:
@@ -113,6 +123,7 @@ public sealed partial class MachineRunKernel
             imageBytes = bytes;
             cursor = nextCursor;
             retryNotBefore = null;
+            checkedAt = null;
             firstLeafIsStored = false;
             if (committed.PlaceReleased)
                 releasedRevision = committed.Row.Revision;
@@ -132,13 +143,13 @@ public sealed partial class MachineRunKernel
     }
 
     private MachineWake? WakeFor(MachineRunTarget target, RunImage? next, DateTimeOffset now) =>
-        target is not MachineRunTarget.Finished && next is not null && DecidedWake(next, target, now, true) is { } at ? new MachineWake(at, MachineRunTargets.IsDurable(target)) : null;
+        target is not MachineRunTarget.Finished && next is not null && DecidedWake(next, target, now, true, null) is { } at ? new MachineWake(at, MachineRunTargets.IsDurable(target)) : null;
 
-    private DateTimeOffset? DecidedWake(RunImage settled, MachineRunTarget target, DateTimeOffset now, bool dueNow)
+    private DateTimeOffset? DecidedWake(RunImage settled, MachineRunTarget target, DateTimeOffset now, bool dueNow, DateTimeOffset? asked)
     {
         try
         {
-            return WakeOf(MachineCore.Decide(program, policy, settled, now), target, now, dueNow);
+            return WakeOf(MachineCore.Decide(program, policy, settled, now, asked), target, now, dueNow);
         }
         catch (MachineStepException ex) when (ex.Code == MachineRules.BlockNotRegistered)
         {

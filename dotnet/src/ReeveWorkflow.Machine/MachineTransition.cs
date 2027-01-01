@@ -147,9 +147,6 @@ internal sealed partial class MachineTransition
             case WaitTimedOut timedOut:
                 WaitTimeOut(leaf, timedOut);
                 break;
-            case WaitRechecked rechecked:
-                WaitRecheck(rechecked);
-                break;
             default:
                 throw NotExpected(input);
         }

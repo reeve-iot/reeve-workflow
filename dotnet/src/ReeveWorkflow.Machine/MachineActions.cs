@@ -80,7 +80,7 @@ public sealed record LeafFailed(MachineLeafError Error, IReadOnlyDictionary<stri
 
 /// <summary>The wake of the wait the leaf holds failed with <paramref name="Error"/>; the step of the wake records the inputs the park observed. <paramref name="AskedAt"/> is the instant the call that built the failure began,
 /// at which the wait's own timeout is judged; it may not be before the wait began or after the core applies it. <paramref name="Due"/> is what was due when the leaf runner was asked, null for a delivery: a failure that answers a wait
-/// that ran out is the only answer such a wait still takes, and one that answers a recheck or a time is refused when that was not due at <paramref name="AskedAt"/>.</summary>
+/// that ran out is the only answer such a wait still takes, one that answers a time is refused when that had not come at <paramref name="AskedAt"/>, and one that answers a recheck is refused for a wait that is no recheck.</summary>
 public sealed record WakeFailed(MachineLeafError Error, DateTimeOffset AskedAt, MachineDue? Due) : MachineInput;
 
 /// <summary>The leaf did not finish within the timeout it was given. <paramref name="ObservedInputs"/> are the inputs it ran with, secrets masked.</summary>
@@ -129,10 +129,6 @@ public sealed record WaitTimedOut(IReadOnlyDictionary<string, JsonElement> Outpu
 
     public override int GetHashCode() => Outputs.Count;
 }
-
-/// <summary>A recheck wait was asked again and did not hold yet. <paramref name="AskedAt"/> is the instant the check began, at which the wait's own timeout is judged and from which the next check is counted,
-/// so the next check is due a poll interval after the last one began. It may not be before the wait began or after the core applies it.</summary>
-public sealed record WaitRechecked(DateTimeOffset AskedAt) : MachineInput;
 
 /// <summary>The deadline of the region of the container at <paramref name="Node"/> has come.</summary>
 public sealed record RegionDeadlineReached(MachineNodePath Node) : MachineInput;

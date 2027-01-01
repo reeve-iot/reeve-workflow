@@ -7,6 +7,32 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+This version is a major one: a host has to act on the changes under Upgrading.
+
+### Changed
+
+- A recheck that finds its condition false stores nothing: no row write, no history and no observer call.
+  The time of the next check is no longer part of the run, and a run is checked at once when it is activated.
+- The run image is written as `reeve.run-image/2`. An image tagged `reeve.run-image/1` is still read.
+- `MachineLeafRunner.ResumeAsync` and `IMachineLeafHost.ResumeAsync` answer `null` for `MachineDue.RecheckDue` when the
+  wait stays as it is.
+- `RunImageWaiting.NextCheck` and the machine input `WaitRechecked` are removed.
+
+### Added
+
+- `IWorkflowBlockExpressions.ReadsOf`, what an expression input reads: its helper paths, whether it reads the clock and
+  which of the host's namespaces it reads, as `WorkflowExpressionReads`. The default refuses.
+- `MachineCore.Decide` takes `checkedAt`, when the recheck wait of the image was last asked.
+
+### Upgrading
+
+- **The versions must not overlap: stop every replica first, then start the new version.** An older version does not
+  read `reeve.run-image/2`: a run stored by this version ends failed (`run_image_format_unknown`) on it, so drain the
+  unfinished runs before a rollback.
+- A wrapper of `IWorkflowBlockExpressions` forwards `ReadsOf`.
+- A driver of its own keeps the instant its last recheck began, passes it to `Decide`, forgets it when it commits, and
+  commits nothing when a recheck answers `null`. A code that builds `RunImageWaiting` or handles `WaitRechecked` changes.
+
 ## [3.2.0] - 2026-12-30
 
 ### Added

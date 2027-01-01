@@ -7,7 +7,7 @@ public static class MachineKernelRules
     /// Its outputs cannot be rebuilt without the program, so it is not admitted; the front door answers such a start itself.</summary>
     public const string RunEndsAtStart = "machine_run_ends_at_start";
 
-    /// <summary>A leaf host answered <see langword="null"/> for a wake that is due, which a leaf runner never does; the wake cannot be applied and the kernel does not guess. Fix the leaf host: <see cref="IMachineLeafHost.ResumeAsync"/> answers an input for a wake that is due.</summary>
+    /// <summary>A leaf host answered <see langword="null"/> for a timeout or a time that is due, which a leaf runner never does; the wake cannot be applied and the kernel does not guess. Fix the leaf host: <see cref="IMachineLeafHost.ResumeAsync"/> answers null only for a recheck.</summary>
     public const string WakeNotAnswered = "machine_kernel_wake_not_answered";
 }
 

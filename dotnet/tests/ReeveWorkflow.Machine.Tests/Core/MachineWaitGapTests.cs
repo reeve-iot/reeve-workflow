@@ -68,7 +68,7 @@ public sealed class MachineWaitGapTests
         var due = await world.World.Runner.ResumeAsync(world.Program, image, MachineDue.RecheckDue, world.World.Process.Services, CancellationToken.None);
         var delivered = await world.World.Runner.DeliverAsync(world.Program, image, new MachineWakeDelivery("dep"), world.World.Process.Services, CancellationToken.None);
 
-        due.Should().BeOfType<WaitRechecked>();
+        due.Should().BeNull();
         delivered.Should().BeNull();
     }
 
@@ -179,7 +179,7 @@ public sealed class MachineWaitGapTests
         var again = await recheck.World.Runner.ResumeAsync(recheck.Program, recheckImage, MachineDue.RecheckDue, recheck.World.Process.Services, CancellationToken.None);
 
         (await timedOut.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(MachineRules.WakeLookupFailed);
-        again.Should().BeOfType<WaitRechecked>();
+        again.Should().BeNull();
     }
 
     [Fact]

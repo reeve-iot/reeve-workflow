@@ -70,6 +70,8 @@ public sealed class MachineWakeProcessTests
         private sealed class Marked(IWorkflowBlockExpressions inner) : IWorkflowBlockExpressions
         {
             public object? Evaluate(string input, IReadOnlyDictionary<string, object?> variables) => inner.Evaluate(input, variables) + ", sandboxed";
+
+            public WorkflowExpressionReads ReadsOf(string input) => inner.ReadsOf(input);
         }
     }
 

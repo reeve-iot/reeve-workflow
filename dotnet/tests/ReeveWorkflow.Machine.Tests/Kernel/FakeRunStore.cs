@@ -185,10 +185,15 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
 
     public Exception? FindFault { get; set; }
 
-    public Task<MachineRunSnapshot?> FindAsync(Guid executionId, CancellationToken cancellationToken = default) =>
-        FindFault is { } fault
+    public int Finds { get; private set; }
+
+    public Task<MachineRunSnapshot?> FindAsync(Guid executionId, CancellationToken cancellationToken = default)
+    {
+        Finds++;
+        return FindFault is { } fault
             ? throw fault
             : Task.FromResult(runs.TryGetValue(executionId, out var stored) ? new MachineRunSnapshot(stored.Row, stored.Image, stored.Cursor) : null);
+    }
 
     public Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default)
     {

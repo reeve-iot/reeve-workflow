@@ -78,18 +78,27 @@ public sealed partial class MachineRunKernel
         var now = Now();
         if (retryNotBefore is { } due && now >= due)
             retryNotBefore = null;
+        if (await LostToAStoredChangeAsync(stop).ConfigureAwait(false) is { } lost)
+            return lost;
         if (CancelRequested && image!.Ending is null)
             return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
-        if (RowIsOutdated())
-            return await LostToANewerParkAsync(stop).ConfigureAwait(false);
         if (retryNotBefore is null && HeadDelivery() is { } delivery && !WaitIsDue(now))
             return await DeliverAsync(delivery, now, stop).ConfigureAwait(false);
         return await DecideAsync(now, stop).ConfigureAwait(false);
     }
 
-    private async Task<MachineRunStep> LostToANewerParkAsync(CancellationToken stop)
+    private async Task<MachineRunStep?> LostToAStoredChangeAsync(CancellationToken stop)
     {
+        var newerPark = HoldsADeliveryForANewerPark();
+        if (!newerPark && !commitUnanswered)
+            return null;
         var snapshot = await services.Store.FindAsync(executionId, stop).ConfigureAwait(false);
+        if (!newerPark && snapshot?.Row.Revision == row!.Revision)
+        {
+            commitUnanswered = false;
+            return null;
+        }
+
         Close();
         return new MachineRunStep.Lost(snapshot?.Row, Undelivered(), CancelPending(), Released);
     }
@@ -100,11 +109,13 @@ public sealed partial class MachineRunKernel
             return debug is { Status: MachineDebugStatus.Paused };
     }
 
+    private MachineAction DecideCurrent(DateTimeOffset now) => MachineCore.Decide(program, policy, image!, now, checkedAt);
+
     private bool WaitIsDue(DateTimeOffset now)
     {
         try
         {
-            return MachineCore.Decide(program, policy, image!, now) is ResumeLeaf;
+            return DecideCurrent(now) is ResumeLeaf;
         }
         catch (Exception ex) when (ex is MachineStepException or RunImageException)
         {
@@ -128,7 +139,7 @@ public sealed partial class MachineRunKernel
         MachineAction action;
         try
         {
-            action = MachineCore.Decide(program, policy, image!, now);
+            action = DecideCurrent(now);
         }
         catch (MachineStepException ex) when (MachineRunEndings.RefusesTheImage(ex))
         {
@@ -216,7 +227,7 @@ public sealed partial class MachineRunKernel
     private async Task<MachineRunStep> IdleAsync(DateTimeOffset? decided, DateTimeOffset now, CancellationToken stop)
     {
         var current = image!;
-        var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), now, false);
+        var at = decided ?? DecidedWake(current, MachineRunTargets.Of(current), now, false, checkedAt);
         var keepAlive = HeadDelivery() is not null || IsPaused() || unavailableSince is not null;
         await ArmCurrentAsync(MachineRunTargets.Of(current), at, null, now, stop).ConfigureAwait(false);
         return new MachineRunStep.Idle(Released, keepAlive);
