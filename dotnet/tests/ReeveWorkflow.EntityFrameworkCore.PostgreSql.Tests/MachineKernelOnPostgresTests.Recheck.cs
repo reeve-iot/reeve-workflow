@@ -27,8 +27,7 @@ public sealed partial class MachineKernelOnPostgresTests
         var sql = new SentSql();
         var world = await WorldAsync($"kernel_recheck_{checks}", WorkflowMode.Parallel, waits: true, sql, shape);
         world.Plan.Recheck("w", interval);
-        var id = await world.AdmitAsync();
-        await world.Workflow.ReconcileAsync(CancellationToken.None);
+        var id = await world.StartedAsync();
         using var kernel = world.NewKernel(id);
         await kernel.ActivateAsync(CancellationToken.None);
         (await SettleAsync(kernel)).Should().BeOfType<MachineRunStep.Idle>();

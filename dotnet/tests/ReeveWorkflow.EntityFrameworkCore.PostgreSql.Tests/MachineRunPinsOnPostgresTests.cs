@@ -18,26 +18,26 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
     private static readonly Guid Owner = Guid.Parse("55555555-5555-5555-5555-555555555555");
 
     [Fact]
-    public async Task The_versions_an_image_pins_are_written_with_the_admission_and_found_again()
+    public async Task The_versions_an_image_pins_are_written_with_the_start_and_found_again()
     {
         var world = await WorldAsync("pins_admission", WorkflowMode.Parallel);
         var callee = Guid.NewGuid();
         var pins = new[] { new MachineRunPin(world.WorkflowId, world.VersionId), new MachineRunPin(callee, Guid.NewGuid()) };
 
-        var id = await world.AdmitAsync(pins);
+        var id = await world.StartAsync(pins);
 
         (await world.Store.FindPinnedAsync(null, [world.WorkflowId])).Should().Equal(new MachineRunPinned(id, pins[0].WorkflowId, pins[0].VersionId));
         (await world.Store.FindPinnedAsync([pins[1].VersionId], [world.WorkflowId])).Should().Equal(pins.Select(pin => new MachineRunPinned(id, pin.WorkflowId, pin.VersionId)));
     }
 
     [Fact]
-    public async Task An_admission_with_no_pins_or_a_repeated_pin_is_refused_by_name_and_writes_nothing()
+    public async Task A_start_with_no_pins_or_a_repeated_pin_is_refused_by_name_and_writes_nothing()
     {
         var world = await WorldAsync("pins_invalid", WorkflowMode.Parallel);
         var pin = new MachineRunPin(world.WorkflowId, world.VersionId);
 
-        var none = async () => await world.AdmitAsync([]);
-        var repeated = async () => await world.AdmitAsync([pin, pin]);
+        var none = async () => await world.StartAsync([]);
+        var repeated = async () => await world.StartAsync([pin, pin]);
 
         (await none.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.PinsInvalid);
         (await repeated.Should().ThrowAsync<MachineRunStoreException>()).Which.Code.Should().Be(MachineRunStoreRules.PinsInvalid);
@@ -48,9 +48,9 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
     public async Task A_run_pins_its_versions_while_it_walks_or_parks_and_not_once_it_finished_by_a_commit()
     {
         var world = await WorldAsync("pins_finish", WorkflowMode.Parallel);
-        var id = await world.AdmitAsync();
-        var kept = await world.AdmitAsync();
-        var granted = (await world.Store.DecideAsync(id, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Granted>().Subject;
+        var id = await world.StartAsync();
+        var kept = await world.StartAsync();
+        var granted = (await world.Store.FindAsync(id))!;
         var parked = await CommitAsync(world, id, granted.Row.Revision, new MachineRunTarget.Parked(MachineRunParkedKind.Sleep, []));
         (await world.PinCountAsync(id)).Should().Be(1);
         var walking = await CommitAsync(world, id, parked.Row.Revision, new MachineRunTarget.Running());
@@ -66,9 +66,10 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
     [Fact]
     public async Task A_run_cancelled_while_pending_pins_nothing()
     {
-        var world = await WorldAsync("pins_cancel", WorkflowMode.Parallel);
-        var id = await world.AdmitAsync();
-        var kept = await world.AdmitAsync();
+        var world = await WorldAsync("pins_cancel", WorkflowMode.Queued, concurrent: 1);
+        await world.StartAsync();
+        var id = await world.StartAsync();
+        var kept = await world.StartAsync();
 
         (await world.Store.CancelPendingAsync(id, Now)).Should().BeOfType<MachineRunCancellation.Cancelled>();
 
@@ -77,14 +78,12 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
     }
 
     [Fact]
-    public async Task The_pins_of_a_run_the_budget_refuses_go_with_its_row()
+    public async Task A_run_the_budget_refuses_pins_nothing()
     {
         var world = await WorldAsync("pins_refused", WorkflowMode.Single);
-        var first = await world.AdmitAsync();
-        var second = await world.AdmitAsync();
-        await world.Store.DecideAsync(first, Now, world.Opening);
+        var first = await world.StartAsync();
 
-        (await world.Store.DecideAsync(second, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Refused>();
+        var second = await world.StartAsync();
 
         (await world.Store.FindAsync(second)).Should().BeNull();
         (await world.PinCountAsync(second)).Should().Be(0);
@@ -99,11 +98,11 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
         var calleeVersion = Guid.NewGuid();
         var otherVersion = Guid.NewGuid();
         var root = new MachineRunPin(world.WorkflowId, world.VersionId);
-        var withCallee = await world.AdmitAsync([root, new MachineRunPin(calleeWorkflow, calleeVersion)]);
-        var otherVersionOfCallee = await world.AdmitAsync([root, new MachineRunPin(calleeWorkflow, otherVersion)]);
-        var rootOnly = await world.AdmitAsync([root]);
-        var finished = await world.AdmitAsync([new MachineRunPin(calleeWorkflow, calleeVersion)]);
-        await world.Store.CancelPendingAsync(finished, Now);
+        var withCallee = await world.StartAsync([root, new MachineRunPin(calleeWorkflow, calleeVersion)]);
+        var otherVersionOfCallee = await world.StartAsync([root, new MachineRunPin(calleeWorkflow, otherVersion)]);
+        var rootOnly = await world.StartAsync([root]);
+        var finished = await world.StartAsync([new MachineRunPin(calleeWorkflow, calleeVersion)]);
+        await CommitAsync(world, finished, (await world.Store.FindAsync(finished))!.Row.Revision, new MachineRunTarget.Finished(MachineRunOutcome.Completed));
 
         var byVersion = await world.Store.FindPinnedAsync([calleeVersion], null);
         var byWorkflow = await world.Store.FindPinnedAsync(null, [calleeWorkflow]);
@@ -121,18 +120,16 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
     }
 
     [Fact]
-    public async Task The_pins_of_a_start_that_a_newer_restart_stands_aside_at_its_decision_go_with_its_row()
+    public async Task The_pins_of_a_start_that_a_newer_restart_stands_aside_go_with_its_row()
     {
-        var world = await WorldAsync("pins_stand_aside_decide", WorkflowMode.Restart);
-        var holder = await world.AdmitAsync();
-        var older = await world.AdmitAsync();
-        var newer = await world.AdmitAsync();
-        await world.Store.DecideAsync(holder, Now, world.Opening);
-        await world.Store.DecideAsync(older, Now, world.Opening);
+        var world = await WorldAsync("pins_stand_aside_start", WorkflowMode.Restart);
+        var holder = await world.StartAsync();
+        var older = await world.StartAsync();
 
-        var decision = await world.Store.DecideAsync(newer, Now, world.Opening);
+        var newer = await world.StartAsync();
 
-        decision.Should().BeOfType<MachineRunDecision.RestartPending>().Which.StoodAside.Select(row => row.ExecutionId).Should().Equal(older);
+        (await world.Store.FindAsync(older)).Should().BeNull();
+        (await world.Store.FindAsync(newer))!.Row.State.Should().Be(MachineRunState.RestartPending);
         (await world.PinCountAsync(older)).Should().Be(0);
         (await world.PinCountAsync(newer)).Should().Be(1);
         (await world.PinCountAsync(holder)).Should().Be(1);
@@ -142,12 +139,12 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
     public async Task The_pins_of_a_start_that_a_promotion_stands_aside_go_with_its_row()
     {
         var world = await WorldAsync("pins_stand_aside_promote", WorkflowMode.Queued, concurrent: 1);
-        var holder = await world.AdmitAsync();
-        var older = await world.AdmitAsync();
-        var newer = await world.AdmitAsync();
-        var granted = (await world.Store.DecideAsync(holder, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Granted>().Subject;
-        (await world.Store.DecideAsync(older, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Queued>();
-        (await world.Store.DecideAsync(newer, Now, world.Opening)).Should().BeOfType<MachineRunDecision.Queued>();
+        var holder = await world.StartAsync();
+        var older = await world.StartAsync();
+        var newer = await world.StartAsync();
+        var granted = (await world.Store.FindAsync(holder))!;
+        (await world.Store.FindAsync(older))!.Row.State.Should().Be(MachineRunState.Queued);
+        (await world.Store.FindAsync(newer))!.Row.State.Should().Be(MachineRunState.Queued);
         await world.ExecuteAsync($"UPDATE automation.workflows SET mode = {(int)WorkflowMode.Restart} WHERE id = '{world.WorkflowId}'");
         await CommitAsync(world, holder, granted.Row.Revision, new MachineRunTarget.Finished(MachineRunOutcome.Completed));
 
@@ -164,8 +161,8 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
     {
         var world = await WorldAsync("pins_workflow_delete", WorkflowMode.Parallel);
         var other = await world.NewWorkflowAsync();
-        var own = await world.AdmitAsync();
-        var caller = await world.AdmitAsync(otherWorkflow: other, pins: [new MachineRunPin(other, Guid.NewGuid()), new MachineRunPin(world.WorkflowId, world.VersionId)]);
+        var own = await world.StartAsync();
+        var caller = await world.StartAsync(otherWorkflow: other, pins: [new MachineRunPin(other, Guid.NewGuid()), new MachineRunPin(world.WorkflowId, world.VersionId)]);
 
         await world.ExecuteAsync($"DELETE FROM automation.workflows WHERE id = '{world.WorkflowId}'");
 
@@ -240,12 +237,12 @@ public sealed class MachineRunPinsOnPostgresTests(PostgresServer server)
 
         public Task ExecuteAsync(string sql) => MachineRunPinsOnPostgresTests.ExecuteAsync(ConnectionString, sql);
 
-        public async Task<Guid> AdmitAsync(IReadOnlyList<MachineRunPin>? pins = null, Guid? otherWorkflow = null)
+        public async Task<Guid> StartAsync(IReadOnlyList<MachineRunPin>? pins = null, Guid? otherWorkflow = null)
         {
             var id = Guid.NewGuid();
-            await Store.AdmitAsync(new MachineRunAdmission(
+            await Store.StartAsync(new MachineRunAdmission(
                 id, otherWorkflow ?? WorkflowId, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Now,
-                pins ?? [new MachineRunPin(WorkflowId, VersionId)]));
+                pins ?? [new MachineRunPin(WorkflowId, VersionId)]), Now, Opening);
             return id;
         }
 

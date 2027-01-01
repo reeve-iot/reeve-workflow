@@ -203,7 +203,8 @@ is one the wait names (a key it does not name would be refused by the leaf host 
 `WaitSequence` is newer than the row the kernel remembers is queued, because the store committed a park that the kernel has
 not remembered yet. Only the kernel's own commits move the sequence, and none is in flight when a step begins, so a step that
 begins with such a delivery queued knows that the answer of a commit was lost: it reads the row again, closes the kernel and
-answers `Lost` with the delivery in `Undelivered`. A pending run cancel goes first, and its commit answers `Lost` by itself.
+answers `Lost` with the delivery in `Undelivered`. That read, like the one after a commit that was not answered, comes before a pending run cancel is applied, and a
+`Lost` answer carries the cancel in `CancelPending`.
 Deliveries are evaluated in arrival order, each fenced again at its turn, where one whose sequence is older than the row's,
 or whose row is no longer parked on it, is dropped, and one that arrives during a step with a newer sequence stays
 queued. `Cancel` cancels a token that reaches every leaf and every wake being built, the host's `BeforeSleepEndsAsync`
@@ -307,18 +308,16 @@ revision than the late message carries and stays in the book. A message that is 
 that waits is promoted at the next tick.
 
 `MachineWorkflowKernel.TickAsync` is for the workflow's backstop. It lists the unfinished runs, never from memory, and reconciles only when
-one waits for a place or is not decided. Its `Backstop` is the one that disarms: after a start and a release it is always true.
+one waits for a place. Its `Backstop` is the one that disarms: after a start and a release it is always true.
 
 `MachineWorkflowKernel.ReconcileAsync` promotes the waiting runs into the free places with `PromoteAsync`, and what the store
-answers with it is what remains. When a run is admitted and not decided, or the store keeps no book, it lists the unfinished runs and
-decides every admitted run in admission order with `DecideAsync`; when one of them waits then, answers `AlreadyDecided` or
-`Missing` (another activation acted) or threw, it promotes and lists once more.
-An exception of a decision or of the promotion does not end the call: it is in `Failures`, for the host to log, so the
-running runs are still in `Run` and the next reconcile tries the undecided one again. It answers `MachineWorkflowActions`: the
+answers with it is what remains. When the store keeps no book, it lists the unfinished runs after the promotion.
+An exception of the promotion does not end the call: it is in `Failures`, for the host to log, so the
+running runs are still in `Run` and the next reconcile tries again. It answers `MachineWorkflowActions`: the
 rows to run, the runs to cancel, the audit (`Granted`, `Refused`, `StoodAside`, `Queued`, `RestartPending`) and `Backstop`.
-`Granted` names each run this reconcile gave a place and the state it waited in: `Admitted` for a new start, `Queued` or
-`RestartPending` for a promoted one; a run that was running already is not named. `StoodAside` carries the reason,
-`restart_mode_superseded_by_a_newer_trigger`. `StartAsync` audits its run in the same way, a grant from `Admitted`. The audit is at most once: when a later call of the same reconcile throws,
+`Granted` names each run this call gave a place and the state it waited in: `Queued` or `RestartPending` for a promoted one, and
+null for a new start, which `StartAsync` audits; a run that was running already is not named. `StoodAside` carries the reason,
+`restart_mode_superseded_by_a_newer_trigger`. `StartAsync` audits its run in the same way. The audit is at most once: when a later call of the same reconcile throws,
 the decisions already committed are not reported again. A granted run is still listed in `Run` by the next reconcile, but
 never again as `Granted`, so a host decides what to activate from `Run` and not from `Granted`.
 `Run` lists every running row of the workflow at each reconcile: the rows granted by this call first, then the others in
@@ -326,7 +325,7 @@ admission order. The host's activation of a run that is active already may do no
 bring back a granted run whose activation was lost. While any restart waits, `Cancel` lists at every reconcile every run that holds a place (running, or parked on a sleep) and was
 admitted before the newest waiting restart, so a cancel that was lost is sent again at the next tick. The host forwards each
 to the run's kernel and activates the run first when it has none, because `Cancel` before an activation answers `Dropped`. The rows `StoodAside` names were deleted; they are audit only and
-nothing is cancelled for them. `Backstop` is true while any row of the workflow is admitted, queued, restart-pending or
+nothing is cancelled for them. `Backstop` is true while any row of the workflow is queued, restart-pending or
 running, so the workflow backstop covers every run before its first park. `CancelAsync` finishes a
 run that holds no place in the store (`Cancelled`) and leaves one that holds a place to its kernel (`ForwardToRun`), `Finished`
 or `Missing`. The history of a run opens when it is granted: the kernel rebuilds `RunStarted` from the image, so the row that
@@ -342,5 +341,4 @@ statement repeats the check, so the remaining race is an admission that commits 
 was superseded and older than the retention period at the moment its run was admitted. That is accepted: for a callee version the
 run ends by name when it links, as `machine-link-callee-unavailable`; for a root version the grant's history row cannot reference
 the version, so `StartAsync` throws the database's foreign-key error and stores nothing, and for a run that waited `ReconcileAsync` answers it in `Failures` until an operator cancels the run with `CancelAsync`.
-`MachineRunAdmissions.AdmitAsync` stores a start as an admitted row that the next `ReconcileAsync` decides, for a host that keeps the two steps apart. The
-answer of `FindPinnedAsync` itself is an unlocked snapshot.
+The answer of `FindPinnedAsync` itself is an unlocked snapshot.

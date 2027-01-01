@@ -7,6 +7,8 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [4.0.0] - 2027-01-01
+
 This version is a major one: a host has to act on the changes under Upgrading.
 
 ### Changed
@@ -16,7 +18,19 @@ This version is a major one: a host has to act on the changes under Upgrading.
 - The run image is written as `reeve.run-image/2`. An image tagged `reeve.run-image/1` is still read.
 - `MachineLeafRunner.ResumeAsync` and `IMachineLeafHost.ResumeAsync` answer `null` for `MachineDue.RecheckDue` when the
   wait stays as it is.
-- `RunImageWaiting.NextCheck` and the machine input `WaitRechecked` are removed.
+- A start is always one transaction. `IMachineRunStore.StartAsync` is one member with an optional
+  `MachineWorkflowBook`, and every store implements it.
+- `MachineWorkflowAudit.Granted.From` is `MachineRunState?`, and null for a new start.
+- A start in Restart mode is no longer refused as `restart_mode_superseded_by_a_newer_trigger`; older restarts that
+  wait are stood aside, as before.
+
+### Removed
+
+- `RunImageWaiting.NextCheck` and the machine input `WaitRechecked`.
+- `IMachineRunStore.AdmitAsync` and `IMachineRunStore.DecideAsync`, and `MachineRunAdmissions.AdmitAsync`.
+- `MachineRunState.Admitted`, `MachineRunDecision.AlreadyDecided` and `MachineRunDecision.Missing`.
+- `Workflow.WaitPollIntervalSeconds`, `Workflow.SetWaitPollIntervalSeconds` and the column
+  `wait_poll_interval_seconds` of `automation.workflows`.
 
 ### Added
 
@@ -27,11 +41,25 @@ This version is a major one: a host has to act on the changes under Upgrading.
 ### Upgrading
 
 - **The versions must not overlap: stop every replica first, then start the new version.** An older version does not
-  read `reeve.run-image/2`: a run stored by this version ends failed (`run_image_format_unknown`) on it, so drain the
-  unfinished runs before a rollback.
+  read `reeve.run-image/2`: a run stored by this version ends failed (`run_image_format_unknown`) on it.
+- To go back to 3.2.0: drain the unfinished runs, stop every replica, migrate down to `WorkflowMachineRunBook` with
+  this version's migrations, then start 3.2.0. The poll intervals come back empty. Without the downgrade 3.2.0 fails on
+  every load of a workflow, because it still maps the dropped column.
 - A wrapper of `IWorkflowBlockExpressions` forwards `ReadsOf`.
 - A driver of its own keeps the instant its last recheck began, passes it to `Decide`, forgets it when it commits, and
   commits nothing when a recheck answers `null`. A code that builds `RunImageWaiting` or handles `WaitRechecked` changes.
+- A store of its own implements the one `StartAsync` and drops `AdmitAsync` and `DecideAsync`; a store that wraps
+  another forwards that one. Any exception of it other than `run_store_start_unconfirmed` means that nothing was
+  stored, so the store throws that one once its commit may have been stored, a cancellation included. Such a store also
+  turns its stored `Admitted` runs into `Queued`, and, if it saved the state as a number, lowers the other numbers by
+  one. A host that stored and decided in two steps calls `MachineWorkflowKernel.StartAsync`.
+- Remove the cases for `Admitted`, `AlreadyDecided` and `Missing` from switches over the state and the decision, and
+  handle a null `Granted.From`. The numbers behind the values of `MachineRunState` moved; the library's database stores names.
+- This version has a migration: back up the database, stop every replica, migrate, then start the new version. The
+  migration turns every run stored as `Admitted` into `Queued` and drops the poll-interval column with its values.
+  A converted run starts at the next tick that finds a free place, whatever the workflow's mode; in Restart mode it
+  waits for the running one instead of cancelling it, and only the newest of several is kept. Converted runs can
+  exceed the queue limit until they are started.
 
 ## [3.2.0] - 2026-12-30
 
@@ -1177,7 +1205,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v4.0.0
 [3.2.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.2.0
 [3.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.1.0
 [3.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.0.0

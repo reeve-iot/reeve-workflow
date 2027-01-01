@@ -14,9 +14,9 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
 
     public Func<MachineRunCommit, MachineRunCommitResult?>? Script { get; set; }
 
-    public Func<Guid, MachineRunDecision?>? DecideScript { get; set; }
+    public Func<Guid, MachineRunDecision?>? StartScript { get; set; }
 
-    public Exception? AdmitFault { get; set; }
+    public Exception? StartFault { get; set; }
 
     public Func<MachineWorkflowBook?, MachineRunDecision, Task<MachineWorkflowBook?>>? BookScript { get; set; }
 
@@ -59,42 +59,40 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
 
     public void Replace(Guid executionId, Func<MachineRunRow, MachineRunRow> change) => runs[executionId].Row = change(runs[executionId].Row);
 
-    public Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default)
+    public async Task<MachineRunDecision> StartAsync(
+        MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, MachineWorkflowBook? book = null,
+        CancellationToken cancellationToken = default)
     {
-        if (AdmitFault is { } fault)
-            throw fault;
-        var row = new MachineRunRow(
-            admission.ExecutionId, admission.WorkflowId, MachineRunState.Admitted, null, null, 0, 0, ++order, admission.OwnerUserId, admission.AutomationId,
-            admission.StartKind, admission.TraceMode, admission.RecordLogEntries, admission.AdmittedAt, null, null);
-        runs.Add(admission.ExecutionId, new Stored(row, admission.Image, admission.HistoryCursorJson) { Pins = admission.PinnedVersions });
-        journal?.Add("admit");
-        return Task.CompletedTask;
+        Books.Add(book);
+        var decision = Start(admission, now, opening);
+        return BookScript is { } script ? decision with { Book = await script(book, decision).ConfigureAwait(false) } : decision;
     }
 
-    public Task<MachineRunDecision> DecideAsync(
-        Guid executionId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default)
+    private MachineRunDecision Start(MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening)
     {
-        Calls.Add($"decide:{executionId}");
-        if (DecideScript?.Invoke(executionId) is { } scripted)
-            return Task.FromResult(scripted);
-        if (!runs.TryGetValue(executionId, out var stored))
-            return Task.FromResult<MachineRunDecision>(new MachineRunDecision.Missing());
-        if (stored.Row.State != MachineRunState.Admitted)
-            return Task.FromResult<MachineRunDecision>(new MachineRunDecision.AlreadyDecided(stored.Row));
+        if (StartFault is { } fault)
+            throw fault;
+        var id = admission.ExecutionId;
+        var row = new MachineRunRow(
+            id, admission.WorkflowId, MachineRunState.Queued, null, null, 0, 0, ++order, admission.OwnerUserId, admission.AutomationId,
+            admission.StartKind, admission.TraceMode, admission.RecordLogEntries, admission.AdmittedAt, null, null);
+        var stored = new Stored(row, admission.Image, admission.HistoryCursorJson) { Pins = admission.PinnedVersions };
+        runs.Add(id, stored);
+        journal?.Add("start");
+        Calls.Add($"start:{id}");
+        if (StartScript?.Invoke(id) is { } scripted)
+        {
+            if (scripted is MachineRunDecision.Refused)
+                runs.Remove(id);
+            return scripted;
+        }
+
         var history = opening(new MachineRunSnapshot(stored.Row, stored.Image, stored.Cursor));
         Batches.Add(history.Batch);
         stored.Cursor = history.CursorJson;
         stored.Row = stored.Row with { State = MachineRunState.Running, GrantedAt = now, Revision = stored.Row.Revision + 1 };
         journal?.Add("granted");
-        return Task.FromResult<MachineRunDecision>(new MachineRunDecision.Granted(stored.Row, []));
-    }
-
-    public async Task<MachineRunDecision> StartAsync(
-        MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, MachineWorkflowBook? book, CancellationToken cancellationToken)
-    {
-        Books.Add(book);
-        var decision = await ((IMachineRunStore)this).StartAsync(admission, now, opening, cancellationToken).ConfigureAwait(false);
-        return BookScript is { } script ? decision with { Book = await script(book, decision).ConfigureAwait(false) } : decision;
+        return new MachineRunDecision.Granted(stored.Row, []);
     }
 
     public Task<MachineRunPromotion> PromoteAsync(
@@ -177,7 +175,7 @@ internal sealed class FakeRunStore(List<string>? journal = null) : IMachineRunSt
     {
         if (!runs.TryGetValue(executionId, out var stored))
             return Task.FromResult<MachineRunCancellation>(new MachineRunCancellation.Missing());
-        if (stored.Row.State is not (MachineRunState.Admitted or MachineRunState.Queued or MachineRunState.RestartPending))
+        if (stored.Row.State is not (MachineRunState.Queued or MachineRunState.RestartPending))
             return Task.FromResult<MachineRunCancellation>(new MachineRunCancellation.NotPending(stored.Row));
         stored.Row = stored.Row with { State = MachineRunState.Finished, Outcome = MachineRunOutcome.Cancelled, FinishedAt = now, Revision = stored.Row.Revision + 1 };
         return Task.FromResult<MachineRunCancellation>(new MachineRunCancellation.Cancelled(stored.Row));

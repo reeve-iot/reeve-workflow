@@ -33,7 +33,6 @@ internal static class MachineRunBudget
 {
     public const string SingleParkedSleep = "single_mode_parked_sleep";
     public const string SingleAlreadyRunning = "single_mode_already_running";
-    public const string RestartSuperseded = WorkflowSupersessionReasons.NewerTrigger;
     public const string ConcurrencyLimitReached = "concurrency_limit_reached";
     public const string QueueDisabled = "queue_disabled";
     public const string QueueFull = "queue_full";
@@ -46,10 +45,10 @@ internal static class MachineRunBudget
     };
 
     public static MachineRunBudgetDecision Decide(
-        MachineRunBudgetSettings settings, MachineRunBudgetRow row, IReadOnlyCollection<MachineRunBudgetRow> others) => settings.Mode switch
+        MachineRunBudgetSettings settings, IReadOnlyCollection<MachineRunBudgetRow> others) => settings.Mode switch
     {
         WorkflowMode.Single => DecideSingle(others),
-        WorkflowMode.Restart => DecideRestart(row, others),
+        WorkflowMode.Restart => DecideRestart(others),
         WorkflowMode.Parallel => others.Count(other => other.HoldsPlace) < settings.MaxConcurrentRuns
             ? new MachineRunBudgetDecision.Grant([])
             : Overflow(settings, ConcurrencyLimitReached),
@@ -71,7 +70,7 @@ internal static class MachineRunBudget
     public static bool WakeMayTakeAPlace(MachineRunBudgetSettings settings, IReadOnlyCollection<MachineRunBudgetRow> others) => settings.Mode switch
     {
         WorkflowMode.Single => !others.Any(other => other.HoldsPlace || other.IsPending),
-        WorkflowMode.Restart => !others.Any(other => other.HoldsPlace || other.State is MachineRunState.Admitted or MachineRunState.RestartPending),
+        WorkflowMode.Restart => !others.Any(other => other.HoldsPlace || other.State == MachineRunState.RestartPending),
         WorkflowMode.Parallel or WorkflowMode.Queued => true,
         _ => throw new ArgumentOutOfRangeException(nameof(settings), settings.Mode, "The workflow's mode is not one the budget knows."),
     };
@@ -85,10 +84,8 @@ internal static class MachineRunBudget
         return new MachineRunBudgetDecision.Refuse(MachineRunRefusal.Skipped, onlySleepers ? SingleParkedSleep : SingleAlreadyRunning);
     }
 
-    private static MachineRunBudgetDecision DecideRestart(MachineRunBudgetRow row, IReadOnlyCollection<MachineRunBudgetRow> others)
+    private static MachineRunBudgetDecision DecideRestart(IReadOnlyCollection<MachineRunBudgetRow> others)
     {
-        if (others.Any(other => other.AdmissionOrder > row.AdmissionOrder && (other.HoldsPlace || other.State == MachineRunState.RestartPending)))
-            return new MachineRunBudgetDecision.Refuse(MachineRunRefusal.Skipped, RestartSuperseded);
         var standAside = others.Where(other => other.State == MachineRunState.RestartPending).Select(other => other.ExecutionId).ToList();
         var holders = others.Where(other => other.HoldsPlace).Select(other => other.ExecutionId).ToList();
         return holders.Count == 0

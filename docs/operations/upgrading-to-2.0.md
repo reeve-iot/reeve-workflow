@@ -141,7 +141,7 @@ that yours does each of them:
 | Removed or changed | Replaced by | What to do |
 | --- | --- | --- |
 | `WorkflowEngine.ForgetWorkflow` | none | Delete the call. The Editor refuses to delete a workflow with unfinished runs; a host that deletes workflows itself cancels their runs first. |
-| `IWorkflowEngine`, `WorkflowEngine`, `WorkflowEngineSeams`, `WorkflowEngineSettings`, `WorkflowReplayOutcome` | `MachineCore.Start`, `MachineRunAdmissions.AdmitAsync`, `MachineRunKernel`, `MachineWorkflowKernel` | Start and drive runs with your driver. |
+| `IWorkflowEngine`, `WorkflowEngine`, `WorkflowEngineSeams`, `WorkflowEngineSettings`, `WorkflowReplayOutcome` | `MachineCore.Start`, `MachineRunAdmissions.AdmitAsync` (from 3.1.0 on: `MachineRunAdmissions.Of` with `MachineWorkflowKernel.StartAsync`), `MachineRunKernel`, `MachineWorkflowKernel` | Start and drive runs with your driver. |
 | `WorkflowRunAdmission` is now a static class that holds `MaxWorkflowCallDepth`: its constructor and `WorkflowRunAdmission.AdmitAsync` are gone | The start steps above | Remove the construction. |
 | `WorkflowAdmissionRequest`, `WorkflowAdmissionResult`, `WorkflowAdmissionDecision`, `WorkflowAdmissionDecisionKind`, `WorkflowAdmissionOptions` | `MachineRunDecision` | Read the decision from the workflow kernel's actions. |
 | `WorkflowRunPin`, `WorkflowRunPinScope`, `WorkflowVersionPinScope` | The pin manifest and `RunImage.PinnedVersions` | Pass the manifest to the compile. |

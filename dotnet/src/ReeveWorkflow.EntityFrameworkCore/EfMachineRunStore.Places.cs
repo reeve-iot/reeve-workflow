@@ -6,14 +6,10 @@ namespace ReeveWorkflow.EntityFrameworkCore;
 public sealed partial class EfMachineRunStore
 {
     /// <inheritdoc />
-    public Task<MachineRunDecision> StartAsync(
-        MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default) =>
-        StartAsync(admission, now, opening, null, cancellationToken);
-
-    /// <inheritdoc />
     /// <remarks>A start the book grants is one conditional insert, which stores nothing when the workflow's stamp or settings are not the book's. That start, and every other, then replaces the stamp in the same transaction, which locks the workflow's budget row, reads the runs and decides from them.</remarks>
     public async Task<MachineRunDecision> StartAsync(
-        MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, MachineWorkflowBook? book, CancellationToken cancellationToken)
+        MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, MachineWorkflowBook? book = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(opening);
         var decision = await StoredAsync(admission, () => InTransactionAsync(
@@ -21,14 +17,6 @@ public sealed partial class EfMachineRunStore
         if (decision is not MachineRunDecision.Refused)
             metrics?.RecordRunImageSize(admission.Image.LongLength);
         return decision;
-    }
-
-    /// <inheritdoc />
-    public async Task<MachineRunDecision> DecideAsync(
-        Guid executionId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(opening);
-        return await InTransactionAsync(db => DecideInAsync(db, executionId, now, opening, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -43,13 +31,13 @@ public sealed partial class EfMachineRunStore
         WorkflowDbContext db, MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, MachineWorkflowBook? book,
         CancellationToken cancellationToken)
     {
-        var run = Undecided(admission);
-        if (book is not null && Decide(book, run) is MachineRunBudgetDecision.Grant { StandAside.Count: 0 }
+        var run = NewRun(admission);
+        if (book is not null && Decide(book, run.ExecutionId) is MachineRunBudgetDecision.Grant { StandAside.Count: 0 }
             && await GrantUnderAsync(db, admission, now, opening, book, cancellationToken).ConfigureAwait(false) is { } granted)
             return granted;
         if (await MachineRunBooks.ClaimAsync(db, admission.WorkflowId, cancellationToken).ConfigureAwait(false) is not { } claimed)
             throw WorkflowMissing(admission);
-        var decision = Decide(claimed, run);
+        var decision = Decide(claimed, run.ExecutionId);
         if (decision is MachineRunBudgetDecision.Refuse refuse)
             return await IsStoredAsync(db, admission.ExecutionId, cancellationToken).ConfigureAwait(false)
                 ? throw RunExists(admission)
@@ -58,14 +46,14 @@ public sealed partial class EfMachineRunStore
         return await ApplyAsync(db, run, decision, claimed, now, opening, cancellationToken).ConfigureAwait(false);
     }
 
-    private static MachineRunBudgetDecision Decide(MachineWorkflowBook book, MachineRunEntity run) =>
-        MachineRunBudget.Decide(book.Settings, run.ToBudgetRow() with { AdmissionOrder = long.MaxValue }, Others(book, run.ExecutionId));
+    private static MachineRunBudgetDecision Decide(MachineWorkflowBook book, Guid executionId) =>
+        MachineRunBudget.Decide(book.Settings, Others(book, executionId));
 
     private static async Task<MachineRunDecision?> GrantUnderAsync(
         WorkflowDbContext db, MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, MachineWorkflowBook book,
         CancellationToken cancellationToken)
     {
-        var run = Undecided(admission);
+        var run = NewRun(admission);
         var history = Opened(run, now, opening);
         if (!await MachineRunBooks.InsertUnderAsync(db, book, run, cancellationToken).ConfigureAwait(false))
             return null;
@@ -79,19 +67,6 @@ public sealed partial class EfMachineRunStore
         new(MachineRunStoreRules.StartUnconfirmed,
             $"The commit that starts run {admission.ExecutionId} of workflow {admission.WorkflowId} was sent and its answer was lost. The run is either stored and decided, and the next reconcile drives it, "
             + "or it is not there. Look it up with FindAsync before starting it again.", fault);
-
-    private static async Task<MachineRunDecision> DecideInAsync(
-        WorkflowDbContext db, Guid executionId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken)
-    {
-        if (await RowAsync(db, executionId, cancellationToken).ConfigureAwait(false) is not { WorkflowId: var workflowId }
-            || await MachineRunBooks.ClaimAsync(db, workflowId, cancellationToken).ConfigureAwait(false) is not { } book
-            || await MachineRunLocks.LockRunAsync(db, executionId, cancellationToken).ConfigureAwait(false) is not { } run)
-            return new MachineRunDecision.Missing();
-        if (run.State != MachineRunState.Admitted)
-            return new MachineRunDecision.AlreadyDecided(run.ToRow());
-
-        return await ApplyAsync(db, run, MachineRunBudget.Decide(book.Settings, run.ToBudgetRow(), Others(book, executionId)), book, now, opening, cancellationToken).ConfigureAwait(false);
-    }
 
     private static async Task<MachineRunDecision> ApplyAsync(
         WorkflowDbContext db, MachineRunEntity run, MachineRunBudgetDecision decision, MachineWorkflowBook book, DateTimeOffset now,
@@ -115,11 +90,6 @@ public sealed partial class EfMachineRunStore
                 run.State = MachineRunState.RestartPending;
                 Touch(run, now);
                 answer = () => new MachineRunDecision.RestartPending(run.ToRow(), pend.Superseding, superseded) { Book = After(book, superseded).With(run.ToRow()) };
-                break;
-            case MachineRunBudgetDecision.Refuse refuse:
-                var last = run.ToRow();
-                db.Remove(run);
-                answer = () => new MachineRunDecision.Refused(last, refuse.Refusal, refuse.Reason) { Book = book.Without(last.ExecutionId, last.Revision) };
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(decision), decision, "The budget answered with a decision the store does not know.");

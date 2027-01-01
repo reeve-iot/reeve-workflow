@@ -25,7 +25,7 @@ public sealed class MachineRunListOnPostgresTests(PostgresServer server)
     {
         var world = await WorldAsync($"run_pages_{runs}_{pageSize}");
         for (var index = 1; index <= runs; index++)
-            await InsertAsync(world, Id(index), MachineRunState.Admitted, admitted: Now.AddSeconds(index / 3));
+            await InsertAsync(world, Id(index), MachineRunState.Queued, admitted: Now.AddSeconds(index / 3));
 
         var seen = new List<Guid>();
         var pages = new List<(int Size, bool HasMore)>();
@@ -48,7 +48,7 @@ public sealed class MachineRunListOnPostgresTests(PostgresServer server)
     {
         var world = await WorldAsync("run_filters");
         var other = await WorkflowAsync(world);
-        await InsertAsync(world, Id(1), MachineRunState.Admitted, admitted: Now);
+        await InsertAsync(world, Id(1), MachineRunState.Queued, admitted: Now);
         await InsertAsync(world, Id(2), MachineRunState.Queued, admitted: Now.AddMinutes(1));
         await InsertAsync(world, Id(3), MachineRunState.Running, admitted: Now.AddMinutes(2));
         await InsertAsync(world, Id(4), MachineRunState.Parked, MachineRunParkedKind.Sleep, admitted: Now.AddMinutes(3));
@@ -63,7 +63,7 @@ public sealed class MachineRunListOnPostgresTests(PostgresServer server)
         (await ListAsync(new MachineRunQuery())).Should().Equal(Id(8), Id(7), Id(6), Id(5), Id(4), Id(3), Id(2), Id(1));
         (await ListAsync(new MachineRunQuery { WorkflowId = other })).Should().Equal(Id(8));
         (await ListAsync(new MachineRunQuery { Statuses = new() { States = [MachineRunState.Queued, MachineRunState.Parked] } }))
-            .Should().Equal(Id(5), Id(4), Id(2));
+            .Should().Equal(Id(5), Id(4), Id(2), Id(1));
         (await ListAsync(new MachineRunQuery { Statuses = new() { ParkedKinds = [MachineRunParkedKind.Trigger, MachineRunParkedKind.Recheck] } }))
             .Should().Equal(Id(5));
         (await ListAsync(new MachineRunQuery { Statuses = new() { Outcomes = [MachineRunOutcome.Failed] } })).Should().Equal(Id(7));
@@ -109,7 +109,7 @@ public sealed class MachineRunListOnPostgresTests(PostgresServer server)
     public async Task A_list_reads_neither_the_images_nor_the_history_cursors()
     {
         var world = await WorldAsync("run_list_columns_machine");
-        await InsertAsync(world, Id(1), MachineRunState.Admitted, admitted: Now);
+        await InsertAsync(world, Id(1), MachineRunState.Queued, admitted: Now);
         var commands = new QueryPlans.RecordingCommands();
         await using var container = QueryPlans.Container(world.ConnectionString, commands);
         var recorded = new EfMachineRunStore(container.GetRequiredService<IServiceScopeFactory>());
@@ -126,9 +126,10 @@ public sealed class MachineRunListOnPostgresTests(PostgresServer server)
         var world = await WorldAsync("run_list_root_version");
         var version = Guid.NewGuid();
         var callee = new MachineRunPin(Guid.NewGuid(), Guid.NewGuid());
-        await world.Store.AdmitAsync(Admission(Id(1), world.WorkflowId, [callee, new MachineRunPin(world.WorkflowId, version)]));
-        await world.Store.AdmitAsync(Admission(Id(2), world.WorkflowId, [callee]));
-        await InsertAsync(world, Id(3), MachineRunState.Admitted, admitted: Now);
+        await InsertAsync(world, Id(3), MachineRunState.Running, admitted: Now);
+        await TestDatabase.ExecuteSqlAsync(world.ConnectionString, $"UPDATE automation.workflows SET mode = {(int)WorkflowMode.Queued}");
+        await StartQueuedAsync(world, Admission(Id(1), world.WorkflowId, [callee, new MachineRunPin(world.WorkflowId, version)]));
+        await StartQueuedAsync(world, Admission(Id(2), world.WorkflowId, [callee]));
         var admitted = (await world.Store.ListAsync(new MachineRunQuery { ExecutionIds = [Id(1)] })).Rows.Single();
 
         await world.Store.CancelPendingAsync(Id(1), Now.AddMinutes(3));
@@ -146,6 +147,10 @@ public sealed class MachineRunListOnPostgresTests(PostgresServer server)
 
     private static MachineRunAdmission Admission(Guid id, Guid workflowId, IReadOnlyList<MachineRunPin> pins) =>
         new(id, workflowId, [1], "{}", Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Now, pins);
+
+    private static async Task StartQueuedAsync(World world, MachineRunAdmission admission) =>
+        (await world.Store.StartAsync(admission, Now, _ => throw new InvalidOperationException("A queued run opens no history.")))
+            .Should().BeOfType<MachineRunDecision.Queued>();
 
     private static async Task InsertAsync(
         World world, Guid id, MachineRunState state, MachineRunParkedKind? kind = null, MachineRunOutcome? outcome = null,

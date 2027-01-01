@@ -96,9 +96,9 @@ public sealed class KernelBookTests
         using var rig = Rig();
         var kernel = rig.Workflow;
         await StartAsync(rig, kernel);
-        rig.Store.AdmitFault = new InvalidOperationException("the answer was lost");
+        rig.Store.StartFault = new MachineRunStoreException(MachineRunStoreRules.StartUnconfirmed, "the answer was lost");
         await kernel.Invoking(starting => StartAsync(rig, starting)).Should().ThrowAsync<MachineRunStoreException>();
-        rig.Store.AdmitFault = null;
+        rig.Store.StartFault = null;
 
         await StartAsync(rig, kernel);
 
@@ -167,12 +167,12 @@ public sealed class KernelBookTests
         using var rig = Rig();
         var kernel = rig.Workflow;
         var holder = (await StartAsync(rig, kernel)).Run.Single();
-        rig.Store.DecideScript = id => new MachineRunDecision.RestartPending(rig.Store.Row(id) with { State = MachineRunState.RestartPending }, [holder.ExecutionId], []);
+        rig.Store.StartScript = id => new MachineRunDecision.RestartPending(rig.Store.Row(id) with { State = MachineRunState.RestartPending }, [holder.ExecutionId], []);
         rig.Store.Calls.Clear();
 
         var actions = await StartAsync(rig, kernel);
 
-        rig.Store.Calls.Should().ContainSingle().Which.Should().StartWith("decide:");
+        rig.Store.Calls.Should().ContainSingle().Which.Should().StartWith("start:");
         actions.Run.Should().Equal(holder);
         actions.Cancel.Should().Equal(holder.ExecutionId);
     }

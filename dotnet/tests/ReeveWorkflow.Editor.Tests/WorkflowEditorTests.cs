@@ -329,7 +329,6 @@ public sealed class WorkflowEditorTests
     }
 
     [Theory]
-    [InlineData("Admitted", null)]
     [InlineData("Queued", null)]
     [InlineData("RestartPending", null)]
     [InlineData("Running", null)]

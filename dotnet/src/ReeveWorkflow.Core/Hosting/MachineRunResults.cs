@@ -1,6 +1,6 @@
 namespace ReeveWorkflow.Core.Hosting;
 
-/// <summary>What <see cref="IMachineRunStore.StartAsync(MachineRunAdmission, DateTimeOffset, Func{MachineRunSnapshot, MachineRunHistory}, CancellationToken)"/> did with a start, or <see cref="IMachineRunStore.DecideAsync"/> with a run that was admitted before.</summary>
+/// <summary>What <see cref="IMachineRunStore.StartAsync"/> did with a start.</summary>
 public abstract record MachineRunDecision
 {
     private MachineRunDecision()
@@ -19,14 +19,8 @@ public abstract record MachineRunDecision
     /// <summary>The run waits for <paramref name="Superseding"/>, the runs holding places, which the caller cancels. <paramref name="StoodAside"/> are the Restart starts deleted for it.</summary>
     public sealed record RestartPending(MachineRunRow Row, IReadOnlyList<Guid> Superseding, IReadOnlyList<MachineRunRow> StoodAside) : MachineRunDecision;
 
-    /// <summary>The start was refused and has no row; <paramref name="Row"/> is what it would have been, for the caller's audit.</summary>
+    /// <summary>The start was refused and has no row; <paramref name="Row"/> is what it would have been, for the caller's audit, and its <see cref="MachineRunRow.State"/> says nothing.</summary>
     public sealed record Refused(MachineRunRow Row, MachineRunRefusal Refusal, string Reason) : MachineRunDecision;
-
-    /// <summary>The run was not <see cref="MachineRunState.Admitted"/>; nothing changed. A store that decides a start in the transaction that stores it never answers it to a start.</summary>
-    public sealed record AlreadyDecided(MachineRunRow Row) : MachineRunDecision;
-
-    /// <summary>There is no such run. A store that decides a start in the transaction that stores it never answers it to a start.</summary>
-    public sealed record Missing : MachineRunDecision;
 }
 
 /// <summary>A run <see cref="IMachineRunStore.PromoteAsync"/> granted a place.</summary>

@@ -33,7 +33,6 @@ public sealed class MachineRunTransitionsTests
     }
 
     [Theory]
-    [InlineData(MachineRunState.Admitted)]
     [InlineData(MachineRunState.Queued)]
     [InlineData(MachineRunState.RestartPending)]
     [InlineData(MachineRunState.Finished)]
