@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace ReeveWorkflow.EntityFrameworkCore.PostgreSql.Migrations;
 
 /// <inheritdoc />
-public partial class _20270101103955_WorkflowOneStepStart : Migration
+public partial class WorkflowOneStepStart : Migration
 {
     private const string QueueTheUndecidedRuns = "UPDATE automation.machine_runs SET state = 'Queued' WHERE state = 'Admitted';";
 

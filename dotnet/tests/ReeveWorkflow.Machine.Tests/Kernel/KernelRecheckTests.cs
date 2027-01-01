@@ -247,6 +247,32 @@ public sealed class KernelRecheckTests
         Written(rig).Should().Be(written);
     }
 
+    [Fact]
+    public async Task A_read_that_fails_after_a_lost_answer_is_made_again_at_the_next_step()
+    {
+        var helper = new Helper();
+        using var rig = await KernelRig.GrantedAsync(Waits(helper));
+        var (kernel, _) = await rig.ActiveAsync();
+        helper.Value = "yes";
+        rig.Store.LostAnswer = _ => new KernelCrash();
+        await WakeAsync(rig, kernel, false).Should().ThrowAsync<KernelCrash>();
+        rig.Store.LostAnswer = null;
+        rig.Store.FindFault = new InvalidOperationException("the store is down");
+        var written = Written(rig);
+        var finds = rig.Store.Finds;
+
+        kernel.Wake();
+        await kernel.Invoking(k => k.SettleAsync()).Should().ThrowAsync<InvalidOperationException>();
+        rig.Store.FindFault = null;
+        kernel.Wake();
+        var last = (await kernel.SettleAsync()).Last;
+
+        var lost = last.Should().BeOfType<MachineRunStep.Lost>().Which;
+        rig.Store.Finds.Should().Be(finds + 2);
+        lost.Current.Should().Be(rig.Store.Row(rig.ExecutionId));
+        Written(rig).Should().Be(written);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

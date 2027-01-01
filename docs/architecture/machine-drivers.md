@@ -203,7 +203,8 @@ is one the wait names (a key it does not name would be refused by the leaf host 
 `WaitSequence` is newer than the row the kernel remembers is queued, because the store committed a park that the kernel has
 not remembered yet. Only the kernel's own commits move the sequence, and none is in flight when a step begins, so a step that
 begins with such a delivery queued knows that the answer of a commit was lost: it reads the row again, closes the kernel and
-answers `Lost` with the delivery in `Undelivered`. A pending run cancel goes first, and its commit answers `Lost` by itself.
+answers `Lost` with the delivery in `Undelivered`. That read, like the one after a commit that was not answered, comes before a pending run cancel is applied, and a
+`Lost` answer carries the cancel in `CancelPending`.
 Deliveries are evaluated in arrival order, each fenced again at its turn, where one whose sequence is older than the row's,
 or whose row is no longer parked on it, is dropped, and one that arrives during a step with a newer sequence stays
 queued. `Cancel` cancels a token that reaches every leaf and every wake being built, the host's `BeforeSleepEndsAsync`

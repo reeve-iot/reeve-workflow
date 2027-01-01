@@ -13,7 +13,7 @@ namespace ReeveWorkflow.EntityFrameworkCore.PostgreSql.Migrations;
 
 [DbContext(typeof(WorkflowDbContext))]
 [Migration("20270101103955_WorkflowOneStepStart")]
-partial class _20270101103955_WorkflowOneStepStart
+partial class WorkflowOneStepStart
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
