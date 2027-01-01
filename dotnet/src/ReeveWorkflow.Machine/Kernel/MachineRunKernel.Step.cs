@@ -78,18 +78,27 @@ public sealed partial class MachineRunKernel
         var now = Now();
         if (retryNotBefore is { } due && now >= due)
             retryNotBefore = null;
+        if (await LostToAStoredChangeAsync(stop).ConfigureAwait(false) is { } lost)
+            return lost;
         if (CancelRequested && image!.Ending is null)
             return Concluded(await CommitInputAsync(new MachineCancel(), stop).ConfigureAwait(false));
-        if (RowIsOutdated())
-            return await LostToANewerParkAsync(stop).ConfigureAwait(false);
         if (retryNotBefore is null && HeadDelivery() is { } delivery && !WaitIsDue(now))
             return await DeliverAsync(delivery, now, stop).ConfigureAwait(false);
         return await DecideAsync(now, stop).ConfigureAwait(false);
     }
 
-    private async Task<MachineRunStep> LostToANewerParkAsync(CancellationToken stop)
+    private async Task<MachineRunStep?> LostToAStoredChangeAsync(CancellationToken stop)
     {
+        var newerPark = HoldsADeliveryForANewerPark();
+        if (!newerPark && !commitUnanswered)
+            return null;
         var snapshot = await services.Store.FindAsync(executionId, stop).ConfigureAwait(false);
+        if (!newerPark && snapshot?.Row.Revision == row!.Revision)
+        {
+            commitUnanswered = false;
+            return null;
+        }
+
         Close();
         return new MachineRunStep.Lost(snapshot?.Row, Undelivered(), CancelPending(), Released);
     }
