@@ -13,15 +13,29 @@ internal sealed class BlockExpressions(CompiledNode node, Func<ExpressionEvaluat
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(variables);
-        var port = node.Shape.Inputs.FirstOrDefault(p => string.Equals(p.Name, input, StringComparison.Ordinal));
-        if (port is null || !port.Type.IsExpression)
-            throw new ArgumentException($"'{input}' is not an Expression<T> input of block '{node.Shape.BlockTypeId}'.", nameof(input));
-        if (!node.Expressions.TryGetValue(input, out var expression))
-            throw new ArgumentException($"Input '{input}' of node '{node.NodeId}' holds no expression to evaluate.", nameof(input));
-
+        var (port, expression) = ExpressionOf(input);
         var admitted = Admit(node, port, variables);
         var value = TypedExpressionEvaluator.Evaluate(expression.Tree, (built ??= scope()).WithVariables(admitted));
         return expression.Conversion is { } conversion ? conversion.Apply(value) : value;
+    }
+
+    public WorkflowExpressionReads ReadsOf(string input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var tree = ExpressionOf(input).Expression.Tree;
+        return new WorkflowExpressionReads(
+            [.. tree.HelperPaths.Select(path => path.Segments)],
+            tree.Reads().Any(read => string.Equals(read.Namespace, "now", StringComparison.Ordinal)));
+    }
+
+    private (PortShape Port, CompiledExpression Expression) ExpressionOf(string input)
+    {
+        var port = node.Shape.Inputs.FirstOrDefault(p => string.Equals(p.Name, input, StringComparison.Ordinal));
+        if (port is null || !port.Type.IsExpression)
+            throw new ArgumentException($"'{input}' is not an Expression<T> input of block '{node.Shape.BlockTypeId}'.", nameof(input));
+        return node.Expressions.TryGetValue(input, out var expression)
+            ? (port, expression)
+            : throw new ArgumentException($"Input '{input}' of node '{node.NodeId}' holds no expression to evaluate.", nameof(input));
     }
 
     private static Dictionary<string, object?> Admit(CompiledNode node, PortShape port, IReadOnlyDictionary<string, object?> variables) =>

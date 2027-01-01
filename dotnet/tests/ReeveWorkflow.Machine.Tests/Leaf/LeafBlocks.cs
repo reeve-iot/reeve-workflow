@@ -145,6 +145,8 @@ internal sealed class FakeSandbox : IWorkflowBlockSandbox
         public object? Evaluate(string input, IReadOnlyDictionary<string, object?> variables) =>
             Mark(inner.Evaluate(input, variables));
 
+        public WorkflowExpressionReads ReadsOf(string input) => inner.ReadsOf(input);
+
         private static object? Mark(object? value) => value is string text ? text + "!" : value;
     }
 }

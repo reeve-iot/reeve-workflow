@@ -19,4 +19,14 @@ public interface IWorkflowBlockExpressions
     /// its code is <c>expression-runtime-error</c> and its category says why (<c>overflow</c>, <c>division-by-zero</c>,
     /// <c>narrowing</c>, <c>value-absent</c>, <c>too-large</c>), so the node fails with that code, not <c>block-failed</c>.</exception>
     object? Evaluate(string input, IReadOnlyDictionary<string, object?> variables);
+
+    /// <summary>What the typed tree of <paramref name="input"/> reads that may change while a run waits: helpers and the clock. Reads of
+    /// <c>previous</c>, <c>parameter</c>, scope variables and host namespaces are not reported. It evaluates and reads nothing.
+    /// The default refuses, so a wrapper of another instance forwards it.</summary>
+    /// <param name="input">The name of an <c>Expression&lt;T&gt;</c> input of the node.</param>
+    /// <exception cref="ArgumentException"><paramref name="input"/> is not an <c>Expression&lt;T&gt;</c> input of the node with an
+    /// expression.</exception>
+    /// <exception cref="InvalidOperationException">The context was built outside a compiled run, which has no typed tree.</exception>
+    WorkflowExpressionReads ReadsOf(string input) =>
+        throw new InvalidOperationException("This context was built outside a compiled run, so it has no expressions to read.");
 }
