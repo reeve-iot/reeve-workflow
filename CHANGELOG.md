@@ -20,13 +20,16 @@ This version is a major one: a host has to act on the changes under Upgrading.
 
 ### Added
 
-- `IWorkflowBlockExpressions.ReadsOf`, what an expression input reads: its helper paths and whether it reads the clock,
-  as `WorkflowExpressionReads`. The default refuses, so a wrapper of the interface forwards it.
+- `IWorkflowBlockExpressions.ReadsOf`, what an expression input reads: its helper paths, whether it reads the clock and
+  which of the host's namespaces it reads, as `WorkflowExpressionReads`. The default refuses.
 - `MachineCore.Decide` takes `checkedAt`, when the recheck wait of the image was last asked.
 
 ### Upgrading
 
-- All replicas run the same major version: an older one does not read `reeve.run-image/2`.
+- **The versions must not overlap: stop every replica first, then start the new version.** An older version does not
+  read `reeve.run-image/2`: a run stored by this version ends failed (`run_image_format_unknown`) on it, so drain the
+  unfinished runs before a rollback.
+- A wrapper of `IWorkflowBlockExpressions` forwards `ReadsOf`.
 - A driver of its own keeps the instant its last recheck began, passes it to `Decide`, forgets it when it commits, and
   commits nothing when a recheck answers `null`. A code that builds `RunImageWaiting` or handles `WaitRechecked` changes.
 

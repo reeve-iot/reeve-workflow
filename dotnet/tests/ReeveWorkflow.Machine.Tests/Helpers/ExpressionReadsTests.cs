@@ -13,9 +13,24 @@ public sealed class ExpressionReadsTests
 {
     private static readonly HelperPath Kitchen = new(["Kitchen", "Light"]);
 
+    private sealed class Space(string name) : IExpressionNamespaceStaticCheck, IExpressionNamespaceResolver
+    {
+        public string Namespace => name;
+
+        public NamespacePathCheckAnswer CheckWithKeyType(IReadOnlyList<string> segments) => new(NamespacePathCheck.Yes, "String");
+
+        public ResolveResult Resolve(string[] segments) => ResolveResult.Failed();
+
+        public static WorkflowExpressionNamespace Registered(string name) =>
+            new(name, 1, new Space(name), (_, _) => Task.FromResult<IExpressionNamespaceResolver>(new Space(name)));
+    }
+
     private static BlockExpressions Expressions(string condition)
     {
-        var compilation = new CompilationOptions { HelperResolver = NullHelperResolver.Instance }.WithHelperChecks(
+        var compilation = new CompilationOptions
+        {
+            HelperResolver = NullHelperResolver.Instance, NamespaceRegistrations = [Space.Registered("site"), Space.Registered("ctx")],
+        }.WithHelperChecks(
             new Dictionary<HelperPath, NamespacePathCheckAnswer> { [Kitchen] = new(NamespacePathCheck.Yes, "String") });
         var world = WaitWorlds.Chain(
             ["w"], _ => true, (plan, _) => plan.Recheck("w", TimeSpan.FromSeconds(10)),
@@ -35,6 +50,17 @@ public sealed class ExpressionReadsTests
 
         reads.HelperPaths.Select(segments => new HelperPath(segments)).Should().Equal(helper ? [Kitchen] : Array.Empty<HelperPath>());
         reads.ReadsClock.Should().Be(clock);
+        reads.HostNamespaces.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_host_namespaces_an_input_reads_are_named_once_each_in_order()
+    {
+        var reads = Expressions("expr:${site.a} == ${ctx.b} && ${site.c} != ${previous.start.Name}").ReadsOf("Condition");
+
+        reads.HostNamespaces.Should().Equal("ctx", "site");
+        reads.HelperPaths.Should().BeEmpty();
+        reads.ReadsClock.Should().BeFalse();
     }
 
     [Theory]

@@ -20,13 +20,15 @@ public interface IWorkflowBlockExpressions
     /// <c>narrowing</c>, <c>value-absent</c>, <c>too-large</c>), so the node fails with that code, not <c>block-failed</c>.</exception>
     object? Evaluate(string input, IReadOnlyDictionary<string, object?> variables);
 
-    /// <summary>What the typed tree of <paramref name="input"/> reads that may change while a run waits: helpers and the clock. Reads of
-    /// <c>previous</c>, <c>parameter</c>, scope variables and host namespaces are not reported. It evaluates and reads nothing.
-    /// The default refuses, so a wrapper of another instance forwards it.</summary>
+    /// <summary>What the typed tree of <paramref name="input"/> reads that may change while a run waits: helpers, the clock and the
+    /// host's namespaces. Reads of <c>previous</c>, <c>parameter</c> and scope variables are not reported. It evaluates and reads
+    /// nothing. The default refuses, so a wrapper of another instance forwards it.</summary>
     /// <param name="input">The name of an <c>Expression&lt;T&gt;</c> input of the node.</param>
     /// <exception cref="ArgumentException"><paramref name="input"/> is not an <c>Expression&lt;T&gt;</c> input of the node with an
     /// expression.</exception>
-    /// <exception cref="InvalidOperationException">The context was built outside a compiled run, which has no typed tree.</exception>
+    /// <exception cref="InvalidOperationException">The context was built outside a compiled run, which has no typed tree, or it wraps
+    /// another and does not forward this member.</exception>
     WorkflowExpressionReads ReadsOf(string input) =>
-        throw new InvalidOperationException("This context was built outside a compiled run, so it has no expressions to read.");
+        throw new InvalidOperationException(
+            "This context has no expressions to read: it was built outside a compiled run, or it wraps another context and does not forward ReadsOf.");
 }

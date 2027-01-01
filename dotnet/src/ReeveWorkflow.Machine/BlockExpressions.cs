@@ -23,10 +23,17 @@ internal sealed class BlockExpressions(CompiledNode node, Func<ExpressionEvaluat
     {
         ArgumentNullException.ThrowIfNull(input);
         var tree = ExpressionOf(input).Expression.Tree;
-        return new WorkflowExpressionReads(
-            [.. tree.HelperPaths.Select(path => path.Segments)],
-            tree.Reads().Any(read => string.Equals(read.Namespace, "now", StringComparison.Ordinal)));
+        var namespaces = tree.Reads().Select(read => read.Namespace).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        return new WorkflowExpressionReads
+        {
+            HelperPaths = [.. tree.HelperPaths.Select(path => path.Segments)],
+            ReadsClock = namespaces.Contains("now"),
+            HostNamespaces = [.. namespaces.Where(IsOfTheHost)],
+        };
     }
+
+    private static bool IsOfTheHost(string name) =>
+        name is not ("previous" or "parameter" or "now" or "helper") && !WorkflowExpressionNamespaces.IsScopeVariableName(name);
 
     private (PortShape Port, CompiledExpression Expression) ExpressionOf(string input)
     {
