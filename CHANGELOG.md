@@ -7,6 +7,8 @@ version number. Removing or renaming a public member is a major change.
 
 ## [Unreleased]
 
+## [4.0.0] - 2027-01-01
+
 This version is a major one: a host has to act on the changes under Upgrading.
 
 ### Changed
@@ -16,7 +18,6 @@ This version is a major one: a host has to act on the changes under Upgrading.
 - The run image is written as `reeve.run-image/2`. An image tagged `reeve.run-image/1` is still read.
 - `MachineLeafRunner.ResumeAsync` and `IMachineLeafHost.ResumeAsync` answer `null` for `MachineDue.RecheckDue` when the
   wait stays as it is.
-- `RunImageWaiting.NextCheck` and the machine input `WaitRechecked` are removed.
 - A start is always one transaction. `IMachineRunStore.StartAsync` is one member with an optional
   `MachineWorkflowBook`, and every store implements it.
 - `MachineWorkflowAudit.Granted.From` is `MachineRunState?`, and null for a new start.
@@ -25,6 +26,7 @@ This version is a major one: a host has to act on the changes under Upgrading.
 
 ### Removed
 
+- `RunImageWaiting.NextCheck` and the machine input `WaitRechecked`.
 - `IMachineRunStore.AdmitAsync` and `IMachineRunStore.DecideAsync`, and `MachineRunAdmissions.AdmitAsync`.
 - `MachineRunState.Admitted`, `MachineRunDecision.AlreadyDecided` and `MachineRunDecision.Missing`.
 - `Workflow.WaitPollIntervalSeconds`, `Workflow.SetWaitPollIntervalSeconds` and the column
@@ -1203,7 +1205,8 @@ Across both halves:
   compiler and the TypeScript editor must agree on.
 - `examples/dispatch-host` is a complete .NET host, tested as several replicas against real PostgreSQL and Redis.
 
-[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve-workflow/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v4.0.0
 [3.2.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.2.0
 [3.1.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.1.0
 [3.0.0]: https://github.com/reeve-iot/reeve-workflow/releases/tag/v3.0.0
